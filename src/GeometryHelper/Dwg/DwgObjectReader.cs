@@ -721,7 +721,7 @@ namespace GeometryHelper.Dwg
 
             if (materialHandle != 0)
             {
-                _object.Common.Add(new DwgGroup(347, materialHandle));
+                _object.Common.Add(new DwgGroup(347, new DwgOwnMaterial(materialHandle)));
             }
             else if (material == 1 || material == 2)
             {

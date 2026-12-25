@@ -851,34 +851,33 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A length as AutoCAD 2021 wrote it into a body of a dimension or of a parameter of its samples' copies (plugin
-        /// D27b): to the places the drawing shows lengths to (LUPREC), its trailing zeros and point left out where DIMZIN
-        /// has 8 and a leading zero where it has 4, as 562.3457 and 25 at LUPREC 4 and DIMZIN 8, and 5.0000 at DIMZIN 0; an
-        /// angle, in degrees, to the places the drawing shows angles to (AUPREC), as 151 at AUPREC 0.
+        /// A value as AutoCAD 2021 shows a constraint's: a length by LUNITS, LUPREC and DIMZIN, as rtos writes it (562.3457
+        /// and 25 at LUPREC 4 and DIMZIN 8, 5.0000 at DIMZIN 0, 5'-4 1/2" at LUNITS 4), and an angle, given in degrees, by
+        /// AUNITS, AUPREC and DIMZIN, as angtos writes it (30 at DIMZIN 8, .52r at AUNITS 3 and DIMZIN 4). A surveyor's
+        /// angle (AUNITS 4) is written in degrees.
         /// </summary>
         internal static string Shown(double value, DxfDatabase database, bool angle)
         {
-            int places = Math.Max(0, Math.Min(15, angle ? database?.Auprec ?? 0 : database?.Luprec ?? 4));
             int zeros = database?.Dimzin ?? 0;
-            string text = value.ToString(
-                "F" + places.ToString(CultureInfo.InvariantCulture),
-                CultureInfo.InvariantCulture
+
+            if (!angle)
+            {
+                return DxfDimFormat.Length(value, database?.Lunits ?? 2, database?.Luprec ?? 4, zeros, '.', 2, 1.0);
+            }
+
+            int units = database?.Aunits ?? 0;
+            string text = DxfDimFormat.Angle(
+                value * Math.PI / 180.0,
+                units,
+                database?.Auprec ?? 0,
+                ((zeros & 4) != 0 ? 1 : 0) | ((zeros & 8) != 0 ? 2 : 0),
+                '.'
             );
 
-            if ((zeros & 8) != 0 && text.IndexOf('.') >= 0)
-            {
-                text = text.TrimEnd('0').TrimEnd('.');
-            }
-
-            if (
-                (zeros & 4) != 0
-                && (text.StartsWith("0.", StringComparison.Ordinal) || text.StartsWith("-0.", StringComparison.Ordinal))
-            )
-            {
-                text = text.Replace("0.", ".");
-            }
-
-            return text == "-0" ? "0" : text;
+            // A dimension writes the degree sign; angtos writes none after decimals and a d in minutes and seconds.
+            return units == 1 ? text.Replace("\u00B0", "d")
+                : units == 2 || units == 3 ? text
+                : text.Replace("\u00B0", string.Empty);
         }
 
         /// <summary>

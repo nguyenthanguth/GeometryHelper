@@ -757,6 +757,15 @@ namespace GeometryHelper.Dxf
         private bool OneColumn() =>
             ColumnType == DxfColumnType.NoColumns || (ColumnType == DxfColumnType.DynamicColumns && ColumnCount <= 1);
 
+        /// <summary>The width and the height of the words as the drawing's fonts lay them out, stacks as AutoCAD stacks them; false where they do not.</summary>
+        internal bool TryLaidSize(out double width, out double height)
+        {
+            DxfMTextLayout layout = Layout(true);
+            width = layout?.ActualWidth ?? 0.0;
+            height = layout?.ActualHeight ?? 0.0;
+            return layout != null;
+        }
+
         private DxfMTextLayout Layout(bool stacks = false, bool strikes = false)
         {
             // A copy in no drawing is laid out in the fonts of the drawing it was copied from, as a table's words are when it is exploded.
@@ -1274,8 +1283,7 @@ namespace GeometryHelper.Dxf
         /// 2021 reads and writes it: a mask they hold is read, changed and set off there. An MTEXT with none there is given none:
         /// setting one on throws, as it does where one has been set off.
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018),
-        /// but for a mask a drawing of R2000 holds already.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
         public bool BackgroundFill
         {
             get => (MaskFlags() & 1) != 0;
@@ -1285,8 +1293,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets whether the background takes the colour of the drawing's background (flag 2 of group 90), as AutoCAD's <c>UseBackgroundColor</c>.</summary>
         /// <value>Set on, <see cref="BackgroundFill"/> is set on with it (flags 1 and 2), and the colour, scale and
         /// transparency are written where the record has none.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018),
-        /// but for a mask a drawing of R2000 holds already.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
         public bool UseBackgroundColor
         {
             get => (MaskFlags() & 2) != 0;
@@ -1300,8 +1307,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is outside 1 to 5, as AutoCAD takes it.</exception>
         /// <remarks>Set to another value than the one read, <see cref="BackgroundFill"/> is turned on with it, as AutoCAD 2021
         /// turns it on; the value read, set again, changes nothing.</remarks>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018),
-        /// but for a mask a drawing of R2000 holds already.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
         public double BackgroundScaleFactor
         {
             get =>
@@ -1340,8 +1346,7 @@ namespace GeometryHelper.Dxf
         /// with it, as <see cref="DxfEntity.Color"/> writes them; null takes them out, but for the index 256, BYLAYER, kept while
         /// the background is on. A colour set turns <see cref="BackgroundFill"/> on with it, as AutoCAD 2021 turns it on.</value>
         /// <exception cref="ArgumentException">Thrown when the colour set is by layer, by block or of no index or true colour.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018),
-        /// but for a mask a drawing of R2000 holds already.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
         public DxfColor BackgroundFillColor
         {
             get
@@ -4364,20 +4369,13 @@ namespace GeometryHelper.Dxf
         private bool MaskInData => Item.File.Supports(1015) && !Item.File.TakesTrueColours;
 
         /// <summary>
-        /// Whether such a drawing holds a mask of this MTEXT, one that can be changed: in its extended data, or in the groups of
-        /// R2004, as a DXF of R2000 written from an opened DWG has it. AutoCAD 2021 reads both.
-        /// </summary>
-        private bool HasMaskData =>
-            MaskInData
-            && (((WholeOf(Value(90)) ?? 0) & 1) != 0 || GetXDataForApplication("ACAD")?.Any(IsBackgroundData) == true);
-
-        /// <summary>
-        /// Makes a change to the mask where the drawing keeps it: where it holds one already (<see cref="HasMaskData"/>) the
-        /// extended data are turned into the groups of R2004 (<see cref="TakeForm"/>), changed, and turned back.
+        /// Makes a change to the mask where the drawing keeps it: where that is in the extended data (<see cref="MaskInData"/>),
+        /// those are turned into the groups of R2004 (<see cref="TakeForm"/>), changed, and turned back. A text of no mask is
+        /// given one so, as AutoCAD 2021 gives one.
         /// </summary>
         private void ChangeMask(Action change)
         {
-            if (_maskLifted || !HasMaskData)
+            if (_maskLifted || !MaskInData)
             {
                 change();
                 return;
@@ -4606,8 +4604,8 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            // The frame (16) is not of the mask: a drawing of R2000 that keeps the mask in its data takes no change to it.
-            if (mask != 16 && !_maskLifted && HasMaskData)
+            // The frame (16) is not of the mask: a drawing of R2000 keeps it on its own.
+            if (mask != 16 && !_maskLifted && MaskInData)
             {
                 ChangeMask(() => SetFill(mask, on));
                 return;

@@ -155,6 +155,76 @@ namespace GeometryHelper.UnitTest.Dwg
             return found.ToArray();
         }
 
+        // The linetype of every line a cell's grid format gives one, as "row,column edge:name".
+        private static List<string> CellLinetypes(byte[] dwg)
+        {
+            List<DwgAnswerKey.Record> records = DwgAnswerKey.Parse(DwgReader.ToDxf(dwg));
+            var names = records
+                .Where(r => r.Type == "LTYPE")
+                .ToDictionary(
+                    r => r.Groups.First(g => g.Key == 5).Value.Trim(),
+                    r => r.Groups.First(g => g.Key == 2).Value.Trim()
+                );
+            var found = new List<string>();
+            int row = -1;
+            int column = -1;
+            string edge = null;
+            bool cell = false;
+
+            foreach (KeyValuePair<int, string> group in records.First(r => r.Type == "TABLECONTENT").Groups)
+            {
+                switch (group.Value)
+                {
+                    case "LINKEDTABLEDATAROW_BEGIN":
+                        row++;
+                        column = -1;
+                        break;
+                    case "LINKEDTABLEDATACELL_BEGIN":
+                        column++;
+                        break;
+                    case "CELLTABLEFORMAT":
+                        cell = true;
+                        break;
+                    case "ROWTABLEFORMAT":
+                    case "COLUMNTABLEFORMAT":
+                    case "TABLEFORMAT":
+                        cell = false;
+                        break;
+                }
+
+                if (group.Key == 95)
+                {
+                    edge = group.Value.Trim();
+                }
+                else if (
+                    cell
+                    && group.Key == 340
+                    && names.TryGetValue(group.Value.Trim(), out string name)
+                    && name == "DASHED"
+                )
+                {
+                    found.Add(row + "," + column + " " + edge + ":" + name);
+                }
+            }
+
+            return found;
+        }
+
+        [Fact]
+        public void ALineTypeOfACell_IsKept_WhereTheGroupsGiveItsColourOrItsShowing()
+        {
+            // A table of four rows and three columns AutoCAD 2021 wrote: the top of (1,1) dashed and hidden, the left of (2,0)
+            // dashed and red. Its groups give the colour and the showing alone, and its TABLECONTENT the linetypes.
+            DxfDatabase db = DxfDatabase.Parse(
+                System.Text.Encoding.UTF8.GetString(DwgAnswerKey.Key("tcelllines_AC1032"))
+            );
+
+            List<string> kept = CellLinetypes(Written(db, "AC1032"));
+
+            Assert.Contains("1,1 1:DASHED", kept);
+            Assert.Contains("2,0 8:DASHED", kept);
+        }
+
         private static int Drawn(DxfTable table, short colour, bool across)
         {
             table.RecomputeTableBlock();

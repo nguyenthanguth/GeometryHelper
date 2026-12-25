@@ -6,6 +6,28 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfTable.RecomputeTableBlock` raises the rows whose words do not fit, as AutoCAD 2021 does when it closes a table, where the drawing's fonts measure them: words wrapped in the cell's width less its margins, several lines, MTEXT paragraphs, turned words, merged blocks and block cells. In a metric Standard of margins 1.5 a row of 9 with eight words in a column of 30 becomes 52.57. A row set higher stays. Text of a style of width factor other than 1 or of an oblique angle, and words whose height changes in the middle (`\H`), are not measured. A table of 200 rows by 20 columns redraws 50 to 65 ms slower (about 120 to 170 ms) where fonts are given; without fonts nothing changes.
+
+**FIXED.** A table copied through a scaled or mirrored INSERT (the path of NCOPY) comes as AutoCAD 2021 leaves it: the columns by the X scale, the rows and text heights by the Y scale, the margins unchanged.
+
+**FIXED.** A table of a DXF read and saved as a DWG keeps the linetype of a cell's line whose colour or showing its groups give: it was lost, the line drawn by block.
+
+**FIXED.** A table of an AutoCAD DWG scaled by `TransformBy` keeps its cell margins where AutoCAD reads them (`Borders.Vertical.Margin` read 0.18 for 1.08 before).
+
+**FIXED.** A table mirrored twice holds no flow direction of its own, as AutoCAD 2021 leaves it.
+
+**FIXED.** True colours of the cells of a table not yet in a drawing are refused by a drawing of R2000 (AC1015), as an entity's are; they were taken and written where AutoCAD reads none.
+
+**FIXED.** A drawing a table was made in, or copied from, is no longer kept in memory by the library for as long as the program runs, nor by a clone of the table appended to another drawing.
+
+**FIXED.** A colour book's name of letters beyond ASCII is read back as written from a DXF of R2004 and a DWG of R2000 and R2004, not as `\U+01A1`.
+
+**FIXED.** An MTEXT of no mask in a drawing of R2000 is given one, as AutoCAD 2021 gives one; `BackgroundFill` threw.
+
+**FIXED.** The DXF of a DWG names no material (347) on an entity of the ByLayer material, as AutoCAD 2021 lists none.
+
+**FIXED.** The words the library writes of a dynamic constraint's value follow LUNITS, AUNITS and DIMZIN as AutoCAD 2021's do (`5'-4 1/2"` at LUNITS 4, `.52r` in radians).
+
 **FIXED.** Saving after an erasure in a drawing that was opened no longer walks every record from the second time on: in
 an opened drawing of 100 000 lines an erasure and a save went from 38 ms to under 1 ms, and with an XRECORD on every line
 from 228 ms to 3 ms (.NET Framework 4.8). The bytes written are those of before. The index is made at the second such

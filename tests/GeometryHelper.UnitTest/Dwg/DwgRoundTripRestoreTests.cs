@@ -743,11 +743,10 @@ namespace GeometryHelper.UnitTest.Dwg
             Holds(db, "no mask", false);
             Assert.DoesNotContain("ACAD_MTEXT_BBRT", db.ToText());
 
-            // A text with no mask is given none, as before.
-            string without = db.ToText();
-            Assert.Throws<InvalidOperationException>(() => text.BackgroundFill = true);
-            Assert.Throws<InvalidOperationException>(() => text.BackgroundScaleFactor = 2);
-            Assert.Equal(without, db.ToText());
+            // A text with no mask is given one, as AutoCAD 2021 gives one.
+            text.BackgroundFill = true;
+            text.BackgroundScaleFactor = 2;
+            Holds(db, "mask index 256 2", false);
         }
 
         // In the memory, in the DXF and in the DWG of R2000 saved from it, the mask is the one said; in the drawing itself it is

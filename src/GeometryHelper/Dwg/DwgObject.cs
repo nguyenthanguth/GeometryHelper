@@ -145,6 +145,19 @@ namespace GeometryHelper.Dwg
     }
 
     /// <summary>
+    /// The material an entity names by its handle. That of ByLayer is none at all to AutoCAD 2021, which lists no 347 for it:
+    /// the transcoder writes any other.
+    /// </summary>
+    internal sealed class DwgOwnMaterial
+    {
+        /// <summary>The handle of the MATERIAL.</summary>
+        public readonly ulong Handle;
+
+        /// <summary>The material of that <paramref name="handle"/>.</summary>
+        public DwgOwnMaterial(ulong handle) => Handle = handle;
+    }
+
+    /// <summary>
     /// A linetype given by its place among the records of the linetype table, as an MLINESTYLE before R2018 gives the
     /// linetype of an element; the transcoder writes its name.
     /// </summary>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -60,11 +61,16 @@ namespace GeometryHelper.Dxf
         /// its title merged across, is drawn with 7 lines, the last of no length, and 4 texts.
         /// </summary>
         /// <remarks>
-        /// Rows keep their heights: a text taller than its row is not made room for, as AutoCAD would make its row taller. A
-        /// table of 100 rows of 20 columns is drawn in some tens of milliseconds.
+        /// First each row lower than its cells ask is raised, as AutoCAD 2021 lays a table out, where the drawing's fonts
+        /// (<see cref="DxfDatabase.FontSearchPath"/>) measure the words: the words of a cell wrapped in its width less its
+        /// margins and turned, or its block at its scale, and the margins above and below; a row never less than one line,
+        /// four thirds of the text height, of its first cell; a block of merged cells across rows raises them in proportion
+        /// to their heights. A row is never lowered. In a cell 30 wide with text 4.5 high and margins 0.06, eight words that
+        /// wrap to eight lines raise a row of 9 to 57.12. A table of 100 rows of 20 columns is drawn in some tens of
+        /// milliseconds.
         /// </remarks>
         /// <exception cref="InvalidOperationException">Thrown when the table is in no drawing, or is erased.</exception>
-        public void RecomputeTableBlock() => DrawPicture(null);
+        public void RecomputeTableBlock() => DrawPicture(null, true);
 
         /// <summary>
         /// Draws the table anew as <see cref="RecomputeTableBlock()"/> does, knowing the block <paramref name="fresh"/> names,
@@ -72,7 +78,7 @@ namespace GeometryHelper.Dxf
         /// made just now, so that the drawing's entities are not walked to count those that do, which 1 600 tables added one
         /// after another did once each.
         /// </summary>
-        private void DrawPicture(string fresh)
+        private void DrawPicture(string fresh, bool growRows)
         {
             CheckEditable();
 
@@ -105,8 +111,17 @@ namespace GeometryHelper.Dxf
             Dictionary<string, DxfEntity> holders = FieldHolders(picture);
             var moves = new List<KeyValuePair<DxfEntity, DxfEntity>>();
 
-            // All that can fail comes before the parts the block holds are erased.
-            List<DxfEntity> parts = Picture(holders: holders, moves: moves);
+            // All that can fail comes before the parts the block holds are erased. The rows their cells have no room in are
+            // raised first, and the table drawn over again where one was.
+            List<RowAsk> asks = growRows && database.Fonts != null ? new List<RowAsk>() : null;
+            List<DxfEntity> parts = Picture(holders: holders, moves: moves, asks: asks);
+
+            if (asks != null && GrowRows(asks))
+            {
+                holders = FieldHolders(picture);
+                moves.Clear();
+                parts = Picture(holders: holders, moves: moves);
+            }
 
             // A drawing with no tables of layers and linetypes takes no record: AutoCAD makes the layer of the lines itself.
             if (
@@ -260,6 +275,12 @@ namespace GeometryHelper.Dxf
         /// <summary>A table made in code, now in its drawing: its first row merged across as AutoCAD's title, and drawn in its block.</summary>
         internal override void Appended(bool madeInCode)
         {
+            // In a drawing now, its style is its own: nothing keeps the drawing it was copied from, or what was read there.
+            _copiedFrom = null;
+            _layout = null;
+            _pending.Clear();
+            _styleFlags = null;
+
             if (!madeInCode)
             {
                 return;
@@ -272,7 +293,7 @@ namespace GeometryHelper.Dxf
 
             string fresh = _freshPicture;
             _freshPicture = null;
-            DrawPicture(fresh);
+            DrawPicture(fresh, true);
         }
 
         /// <summary>
@@ -427,7 +448,8 @@ namespace GeometryHelper.Dxf
             int skipRow = -1,
             int skipColumn = -1,
             Dictionary<string, DxfEntity> holders = null,
-            List<KeyValuePair<DxfEntity, DxfEntity>> moves = null
+            List<KeyValuePair<DxfEntity, DxfEntity>> moves = null,
+            List<RowAsk> asks = null
         )
         {
             Layout layout = Read();
@@ -461,47 +483,9 @@ namespace GeometryHelper.Dxf
 
             // The top left cell of the block of merged cells each cell is in, by row * columns + column.
             int count = Math.Min(rows * columns, layout.CellStart.Count);
-            var owner = new int[rows * columns];
-            int[] spans = layout.Spans();
+            int[] owner = Owners(layout);
 
-            for (int k = 0; k < owner.Length; k++)
-            {
-                owner[k] = k;
-            }
-
-            for (int k = 0; k < count; k++)
-            {
-                int width = Math.Max(1, spans[2 * k]);
-                int height = Math.Max(1, spans[2 * k + 1]);
-
-                if ((width > 1 || height > 1) && owner[k] == k)
-                {
-                    int r0 = k / columns;
-                    int c0 = k % columns;
-
-                    for (int r = r0; r <= LastOfSpan(r0, height, rows); r++)
-                    {
-                        for (int c = c0; c <= LastOfSpan(c0, width, columns); c++)
-                        {
-                            owner[r * columns + c] = k;
-                        }
-                    }
-                }
-            }
-
-            // The kind of each row as RowType tells it: the title first and the header next, where the table shows them.
-            var kinds = new int[rows];
-            bool titleOn = !IsTitleSuppressed;
-            bool headerOn = !IsHeaderSuppressed;
-
-            for (int r = 0; r < rows; r++)
-            {
-                int first = titleOn ? 1 : 0;
-                kinds[r] =
-                    titleOn && r == 0 ? 0
-                    : headerOn && r == first ? 1
-                    : 2;
-            }
+            var kinds = RowKindsByPlace(rows);
 
             // The looks of each kind: the table's own, read once, else its style's.
             var colours = new PictureColours();
@@ -577,26 +561,7 @@ namespace GeometryHelper.Dxf
                 };
             }
 
-            double tableAcross = HorizontalCellMargin;
-            double tableDown = VerticalCellMargin;
-            bool ownAcross = TableReal(40, double.NaN) >= 0.0;
-            bool ownDown = TableReal(41, double.NaN) >= 0.0;
-            double standard = StandardMargin();
-
-            // A cell's margin: its own, else the table's own, else the one the style gives its kind of row where that is not
-            // AutoCAD's own Standard's, else the style's. Where the style's data rows have margins of their own, the style's
-            // (40, 41) are theirs, and a kind the map gives none has AutoCAD's 0.06.
-            const double DefaultCellMargin = 0.06;
-            bool Own(double? margin) =>
-                margin.HasValue && Math.Abs(margin.Value - standard) > Tolerance.Default.EqualPoint;
-            double MarginOf(double? cell, bool own, double? ofKind, double? ofData, double table) =>
-                cell
-                ?? (
-                    own ? table
-                    : Own(ofKind) ? ofKind.Value
-                    : Own(ofData) ? DefaultCellMargin
-                    : table
-                );
+            var margins = new CellMarginRules(this, formats, styled, formatKinds, columns);
             bool up = FlowDirection == DxfFlowDirection.BottomToTop;
             var fills = new List<DxfEntity>();
             var texts = new List<DxfEntity>();
@@ -626,20 +591,7 @@ namespace GeometryHelper.Dxf
                 CellView cell = layout.CellAt(r0, c0);
                 int kind = kinds[r0];
                 CellFormat format = formats?[k];
-                double hMargin = MarginOf(
-                    format?.HorizontalMargin,
-                    ownAcross,
-                    styled[formatKinds[r0]]?.HorizontalMargin,
-                    styled[2]?.HorizontalMargin,
-                    tableAcross
-                );
-                double vMargin = MarginOf(
-                    format?.VerticalMargin,
-                    ownDown,
-                    styled[formatKinds[r0]]?.VerticalMargin,
-                    styled[2]?.VerticalMargin,
-                    tableDown
-                );
+                margins.Of(k, out double hMargin, out double vMargin);
                 string Look(int code, int bit, int slot) =>
                     cell.Override(code, bit) is string given
                         ? (code == 63 || code == 64 ? colours.Text(given, cell.WithColour(code)) : given)
@@ -701,6 +653,12 @@ namespace GeometryHelper.Dxf
                             }
 
                             double[] seen = TurnedBox(box, scale, angle);
+
+                            if (cell.Whole(174, 0) == 0)
+                            {
+                                asks?.Add(new RowAsk(r0, r1, seen[3] - seen[1] + 2.0 * vMargin));
+                            }
+
                             double ix =
                                 across == 0 ? x - seen[0]
                                 : across == 1 ? x - (seen[0] + seen[2]) / 2.0
@@ -832,6 +790,11 @@ namespace GeometryHelper.Dxf
                 // "Hg" 2 high turned a quarter in a cell of top left alignment has its box's left and top at the margins.
                 mtext.MeasuredIn = database;
 
+                if (asks != null && words.Length > 0 && WordsHeight(mtext, spin) is double needed && needed > 0.0)
+                {
+                    asks.Add(new RowAsk(r0, r1, needed + 2.0 * vMargin));
+                }
+
                 if (spin != 0.0)
                 {
                     double[] turned = TurnedWords(mtext, spin);
@@ -857,6 +820,17 @@ namespace GeometryHelper.Dxf
                 }
 
                 texts.Add(mtext);
+            }
+
+            // The first cell of each row, whatever it holds and whatever merge hides it, asks one line of its text height for
+            // its row alone.
+            for (int r = 0; asks != null && r < rows && r * columns < count; r++)
+            {
+                CellView first = layout.CellAt(r, 0);
+                string given = first.Override(140, 0x20) ?? style[kinds[r]][5];
+                double line = Numbers.TryRead(given, out double h) && Guard.IsFinite(h) && h > 0.0 ? h : 4.5;
+                margins.Of(r * columns, out _, out double vMargin);
+                asks.Add(new RowAsk(r, r, line * 4.0 / 3.0 + 2.0 * vMargin));
             }
 
             // All on the table's layer, as AutoCAD 2021 draws them, and transparent by block; the words and the blocks of its
@@ -1002,20 +976,22 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The text as AutoCAD 2021 lays a word too long for its cell, broken between its letters: each line the most letters
-        /// that fit the text's width, one at least. "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKL" 2 high in txt.shx, 75.33 long,
-        /// in a width of 29.88 is three lines. Null for a text of more than one word, one with format codes, and one that fits.
+        /// The text as AutoCAD 2021 lays words too long for its cell: each starts a line of its own and is broken between its
+        /// letters, each piece the most letters that fit the text's width, one at least; the words after it go on from its last
+        /// piece. "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKL" 2 high in txt.shx, 75.33 long, in a width of 29.88 is three lines;
+        /// "ii epsilonepsilon" in arial.ttf 4.5 high and 12 wide is five. Null for a text of format codes other than <c>\P</c>,
+        /// and one whose words all fit.
         /// </summary>
         private static DxfMText Broken(DxfMText mtext)
         {
-            string word = mtext.Contents;
+            string text = mtext.Contents;
             double room = mtext.Width;
             double slack = Tolerance.Default.EqualPoint;
 
             if (
                 !(room > slack)
-                || word.Length < 2
-                || word.IndexOfAny(new[] { ' ', '\\', '{', '}', '^', '%' }) >= 0
+                || text.Length < 2
+                || text.Replace("\\P", " ").IndexOfAny(new[] { '\\', '{', '}', '^', '%' }) >= 0
                 || !(mtext.ActualWidth > room + slack)
             )
             {
@@ -1025,34 +1001,66 @@ namespace GeometryHelper.Dxf
             var probe = (DxfMText)mtext.Clone();
             probe.MeasuredIn = mtext.MeasuredIn;
             probe.Width = 0.0;
-            var lines = new List<string>();
 
-            for (int from = 0; from < word.Length; )
+            bool TooLong(string word)
             {
-                // The longest piece from here that fits, found by halving; one letter where none does.
-                int fits = 1,
-                    over = word.Length - from + 1;
+                probe.Contents = word;
+                return probe.ActualWidth > room + slack;
+            }
 
-                while (over - fits > 1)
+            bool broke = false;
+            var paragraphs = new List<string>();
+
+            foreach (string paragraph in text.Split(new[] { "\\P" }, StringSplitOptions.None))
+            {
+                var made = new StringBuilder();
+
+                foreach (string word in paragraph.Split(' '))
                 {
-                    int half = (fits + over) / 2;
-                    probe.Contents = word.Substring(from, half);
-
-                    if (probe.ActualWidth > room + slack)
+                    if (word.Length < 2 || !TooLong(word))
                     {
-                        over = half;
+                        made.Append(made.Length == 0 ? word : " " + word);
+                        continue;
                     }
-                    else
+
+                    broke = true;
+                    made.Append(made.Length == 0 ? string.Empty : "\\P");
+
+                    for (int from = 0; from < word.Length; )
                     {
-                        fits = half;
+                        // The longest piece from here that fits, found by halving; one letter where none does.
+                        int fits = 1,
+                            over = word.Length - from + 1;
+
+                        while (over - fits > 1)
+                        {
+                            int half = (fits + over) / 2;
+
+                            if (TooLong(word.Substring(from, half)))
+                            {
+                                over = half;
+                            }
+                            else
+                            {
+                                fits = half;
+                            }
+                        }
+
+                        made.Append(from == 0 ? string.Empty : "\\P").Append(word, from, fits);
+                        from += fits;
                     }
                 }
 
-                lines.Add(word.Substring(from, fits));
-                from += fits;
+                paragraphs.Add(made.ToString());
             }
 
-            probe.Contents = string.Join("\\P", lines);
+            if (!broke)
+            {
+                return null;
+            }
+
+            probe.Width = room;
+            probe.Contents = string.Join("\\P", paragraphs);
             return probe;
         }
 

@@ -245,6 +245,11 @@ namespace GeometryHelper.Dwg
                         cell.Style = was.Style;
                         cell.Style.Overrides &= ~0x210;
                     }
+                    else
+                    {
+                        // The groups give a line's colour, weight and showing, and nothing of its style or linetype.
+                        TakeLineStyles(cell.Style, was.Style);
+                    }
 
                     // The link to data is not in the groups of R2007; a field's looks are the content format it kept.
                     cell.State = was.State;
@@ -268,6 +273,42 @@ namespace GeometryHelper.Dwg
             }
 
             content.Fields.AddRange(kept.Fields);
+        }
+
+        /// <summary>
+        /// Gives a style the line styles, the linetypes and the spacings of the lines of one kept: what the groups of R2007 do
+        /// not hold. A line the style has none of is added by block, of the default lineweight, shown.
+        /// </summary>
+        private static void TakeLineStyles(DwgCellStyle style, DwgCellStyle kept)
+        {
+            foreach (DwgCellBorder line in kept.Borders)
+            {
+                if (line.Edge == 0 || (line.Type != 2 && line.Linetype == 0))
+                {
+                    continue;
+                }
+
+                DwgCellBorder border = style.Borders.Find(one => one.Edge == line.Edge);
+
+                if (border == null)
+                {
+                    // A line of the default look: by block, the default lineweight, shown.
+                    border = new DwgCellBorder
+                    {
+                        Edge = line.Edge,
+                        Colour = unchecked((int)0xC1000000),
+                        LineWeight = -2,
+                    };
+                    style.Borders.Add(border);
+                    style.Borders.Sort((a, b) => a.Edge.CompareTo(b.Edge));
+                }
+
+                // The bits of its line style, its linetype and its spacing.
+                border.Overrides |= line.Overrides & (1 | 4 | 0x20);
+                border.Type = line.Type;
+                border.Linetype = line.Linetype;
+                border.Spacing = line.Spacing;
+            }
         }
 
         /// <summary>
@@ -2071,33 +2112,7 @@ namespace GeometryHelper.Dwg
                     }
                 }
 
-                foreach (DwgCellBorder line in kept.Borders)
-                {
-                    if (line.Edge == 0 || (line.Type != 2 && line.Linetype == 0))
-                    {
-                        continue;
-                    }
-
-                    DwgCellBorder border = row.Style.Borders.Find(one => one.Edge == line.Edge);
-
-                    if (border == null)
-                    {
-                        // A line of the default look: by block, the default lineweight, shown.
-                        border = new DwgCellBorder
-                        {
-                            Edge = line.Edge,
-                            Colour = unchecked((int)0xC1000000),
-                            LineWeight = -2,
-                        };
-                        row.Style.Borders.Add(border);
-                    }
-
-                    // The bits of its line style, its linetype and its spacing.
-                    border.Overrides |= line.Overrides & (1 | 4 | 0x20);
-                    border.Type = line.Type;
-                    border.Linetype = line.Linetype;
-                    border.Spacing = line.Spacing;
-                }
+                TakeLineStyles(row.Style, kept);
             }
         }
 

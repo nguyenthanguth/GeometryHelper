@@ -624,6 +624,9 @@ namespace GeometryHelper.Dxf
                         ownLook = true;
                         break;
                 }
+
+                // A table's cells and lines have true colours of their own (421 to 427, a book's name 431 to 437).
+                coloured |= type == "ACAD_TABLE" && DxfTable.IsColourGroup(pairs[i].Code);
             }
 
             if (ownLook && !style.Markers && !ReducesToR12)

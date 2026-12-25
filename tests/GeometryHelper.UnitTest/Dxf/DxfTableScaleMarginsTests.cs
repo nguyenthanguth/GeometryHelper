@@ -178,6 +178,13 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Table(db).TransformBy(GeoTransform3.Scaling(2.0));
             Assert.Equal(new[] { "3.2 4.0" }, ContentMargins(db));
+
+            // And the spacings with them, flagged (91 408576), as AutoCAD 2021 flags those it scales: its
+            // Borders.Vertical.Margin read 1.08 for 0.18 scaled by 6.
+            string content = Records(db.ToText())
+                .Single(r => r.StartsWith("  0\nTABLECONTENT\n", StringComparison.Ordinal));
+            Assert.Contains("\n408576\n", content);
+            Assert.DoesNotContain("\n15360\n", content);
         }
     }
 }
