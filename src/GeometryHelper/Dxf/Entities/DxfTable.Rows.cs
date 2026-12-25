@@ -3,11 +3,12 @@ using System.Collections.Generic;
 
 namespace GeometryHelper.Dxf
 {
-    // The rows a table grows to hold its cells, as AutoCAD 2021's table lays itself out when it is closed.
+    // The rows a table grows, and the columns it widens, to hold its cells, as AutoCAD 2021's table lays itself out when it is
+    // closed.
     public sealed partial class DxfTable
     {
         // What the content of a block of merged cells (a cell alone is a block of one) asks of the rows it spans, the margins
-        // above and below in.
+        // above and below in; or of the columns, the margins left and right in (Top and Bottom its first and last column then).
         private struct RowAsk
         {
             internal RowAsk(int top, int bottom, double need)
@@ -25,10 +26,11 @@ namespace GeometryHelper.Dxf
         }
 
         // The words of each cell as they were last laid out for the rows, by row * columns + column, so that a redraw lays out
-        // those alone that are new, or in another font, height or width: 4 000 cells laid out again took 50 ms of a redraw.
+        // those alone that are new, or in another font, height, width, width factor or oblique angle: 4 000 cells laid out again
+        // took 50 ms of a redraw.
         private Dictionary<
             int,
-            ((DxfFont, DxfFonts.Big, string, double, double) Of, double Wide, double High)
+            ((DxfFont, DxfFonts.Big, string, double, double, double, double) Of, double Wide, double High)
         > _laidWords;
 
         /// <summary>
@@ -37,10 +39,11 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void RecomputeTableBlockKeepingRows() => DrawPicture(null, false);
 
-        // The height the words of a cell need, the margins left out: wrapped as the picture wraps them and turned in their
-        // cell, the box they fill then, a word too long for the cell broken between its letters; zero where the drawing's
-        // fonts do not measure them. A quarter turn wraps them in the cell's height, and asks nothing of the row.
-        private double WordsHeight(
+        // The height the words of a cell need, the margins left out, and the width their turned box needs: wrapped as the picture
+        // wraps them (in the cell's width, or its height turned a quarter) and turned in their cell, the box they fill then, a
+        // word too long for the cell broken between its letters; zeros where the drawing's fonts do not measure them. Words
+        // turned a quarter ask nothing of the row, and those not turned nothing of the column.
+        private (double High, double Across) WordsNeed(
             int cell,
             string words,
             DxfMText mtext,
@@ -50,42 +53,41 @@ namespace GeometryHelper.Dxf
         )
         {
             DxfRotationAngle quarters = Quarters(spin);
-
-            if (quarters == DxfRotationAngle.Degrees090 || quarters == DxfRotationAngle.Degrees270)
-            {
-                return 0.0;
-            }
+            bool quarter = quarters == DxfRotationAngle.Degrees090 || quarters == DxfRotationAngle.Degrees270;
 
             // The font of a text style is found once a drawing of the table, not once a cell.
             if (!fonts.TryGetValue(styleName, out (DxfFont Font, DxfFonts.Big Big) laying))
             {
-                mtext.TryLayingFont(out laying.Font, out laying.Big);
+                mtext.TryLayingFont(out laying.Font, out laying.Big, true);
                 fonts.Add(styleName, laying);
             }
 
             if (laying.Font == null)
             {
-                return 0.0;
+                return (0.0, 0.0);
             }
 
-            var of = (laying.Font, laying.Big, words, mtext.TextHeight, mtext.Width);
+            DxfTextStyleTableRecord style = mtext.LayingStyle();
+            var of = (
+                laying.Font,
+                laying.Big,
+                words,
+                mtext.TextHeight,
+                mtext.Width,
+                style.XScale,
+                style.ObliquingAngle
+            );
             _laidWords = _laidWords
                 ?? new Dictionary<
                     int,
-                    ((DxfFont, DxfFonts.Big, string, double, double) Of, double Wide, double High)
+                    ((DxfFont, DxfFonts.Big, string, double, double, double, double) Of, double Wide, double High)
                 >();
 
             if (!_laidWords.TryGetValue(cell, out var laid) || !laid.Of.Equals(of))
             {
-                if (!mtext.TryLaidSize(out double measured, out double tall))
+                if (!mtext.TryLaidSize(out double measured, out double tall, true))
                 {
-                    return 0.0;
-                }
-
-                // Words wider than their room hold one too long for it, broken between its letters and measured again.
-                if (measured > mtext.Width + Tolerance.Default.EqualPoint && Broken(mtext) is DxfMText broken)
-                {
-                    broken.TryLaidSize(out measured, out tall);
+                    return (0.0, 0.0);
                 }
 
                 _laidWords[cell] = laid = (of, measured, tall);
@@ -94,28 +96,39 @@ namespace GeometryHelper.Dxf
             double wide = laid.Wide;
             double high = laid.High;
 
-            double sine = Math.Abs(Math.Sin(spin));
-
-            // Turned by 30 degrees "alpha beta gamma" asks its height by the cosine and its width, 0.1 more as AutoCAD lays
-            // it, by the sine.
-            return high > 0.0 && sine > 1E-9 ? (wide + 0.1) * sine + high * Math.Abs(Math.Cos(spin)) : high;
-        }
-
-        // Raises each row that is lower than what its cells ask, as AutoCAD 2021 does, and tells whether one was raised: a
-        // row never comes down. A block of one row raises it to what it needs; a block across rows, in the order of the asks,
-        // raises the rows it spans in proportion to their heights until they hold it (a block of 12 lines over two rows of
-        // 12 and 20 makes 32.67 and 54.45).
-        private bool GrowRows(List<RowAsk> asks)
-        {
-            int rows = NumRows;
-            var heights = new double[rows];
-
-            for (int r = 0; r < rows; r++)
+            if (!(high > 0.0))
             {
-                heights[r] = RowHeight(r);
+                return (0.0, 0.0);
             }
 
-            var wanted = (double[])heights.Clone();
+            double sine = Math.Abs(Math.Sin(spin));
+            double cosine = Math.Abs(Math.Cos(spin));
+
+            if (!(sine > 1E-9))
+            {
+                return (high, 0.0);
+            }
+
+            // Turned by 30 degrees "alpha beta gamma" asks its height by the cosine and its width, 0.1 more as AutoCAD lays
+            // it, by the sine; and its column the width by the cosine and the height by the sine.
+            return quarter ? (0.0, high) : ((wide + 0.1) * sine + high * cosine, (wide + 0.1) * cosine + high * sine);
+        }
+
+        // Raises each row that is lower than what its cells ask, as AutoCAD 2021 does, or widens each column that is narrower
+        // than what its turned words ask, and tells whether one was: neither ever comes down. A block of one row raises it to
+        // what it needs; a block across rows, in the order of the asks, raises the rows it spans in proportion to their heights
+        // until they hold it (a block of 12 lines over two rows of 12 and 20 makes 32.67 and 54.45), and columns the same.
+        private bool Grow(List<RowAsk> asks, bool columns)
+        {
+            int count = columns ? NumColumns : NumRows;
+            var sizes = new double[count];
+
+            for (int r = 0; r < count; r++)
+            {
+                sizes[r] = columns ? ColumnWidth(r) : RowHeight(r);
+            }
+
+            var wanted = (double[])sizes.Clone();
 
             foreach (RowAsk ask in asks)
             {
@@ -151,11 +164,19 @@ namespace GeometryHelper.Dxf
 
             bool grown = false;
 
-            for (int r = 0; r < rows; r++)
+            for (int r = 0; r < count; r++)
             {
-                if (wanted[r] > heights[r] + Tolerance.Default.EqualPoint && !double.IsInfinity(wanted[r]))
+                if (wanted[r] > sizes[r] + Tolerance.Default.EqualPoint && !double.IsInfinity(wanted[r]))
                 {
-                    SetRowHeight(r, wanted[r]);
+                    if (columns)
+                    {
+                        SetColumnWidth(r, wanted[r]);
+                    }
+                    else
+                    {
+                        SetRowHeight(r, wanted[r]);
+                    }
+
                     grown = true;
                 }
             }

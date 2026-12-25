@@ -707,6 +707,109 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// From R2004 an entity names a colour of a book by the handle of its DBCOLOR, which a drawing made from a DXF with
+        /// none of them, or in code, does not hold: its name was lost. One is made here for each name an entity gives and no
+        /// DBCOLOR holds, with the colour of the first entity of the name, in the dictionary ACAD_COLOR, made where there is none.
+        /// </summary>
+        private void AddBookColours()
+        {
+            if (_number < 1018)
+            {
+                return;
+            }
+
+            var held = new HashSet<string>(StringComparer.Ordinal);
+            var lacking = new List<(string Name, int Index, int Rgb)>();
+
+            foreach (DwgRecord record in _drawing.Objects)
+            {
+                if (record.Type == "DBCOLOR" && record.Of("AcDbColor").Has(430))
+                {
+                    held.Add(record.Of("AcDbColor").Text(430).Trim());
+                }
+            }
+
+            foreach (DwgRecord record in _drawing.All)
+            {
+                if (!record.Body.Exists(g => g.Key == 430))
+                {
+                    continue;
+                }
+
+                DwgGroups entity = record.Of("AcDbEntity");
+
+                if (entity.Has(430) && entity.Has(420))
+                {
+                    string name = entity.Text(430).Trim();
+
+                    if (name.IndexOf('$') > 0 && held.Add(name))
+                    {
+                        lacking.Add((name, entity.Int(62, 256), entity.Int(420)));
+                    }
+                }
+            }
+
+            DwgRecord root = lacking.Count == 0 ? null : Root();
+
+            if (root == null)
+            {
+                return;
+            }
+
+            PastEveryHandle();
+            string Hex(ulong handle) => handle.ToString("X", CultureInfo.InvariantCulture);
+            DwgRecord colours = _drawing.Find(EntryOf(root, "ACAD_COLOR"));
+
+            DwgRecord Made(string type, ulong handle, params (int Code, string Value)[] groups)
+            {
+                var record = new DwgRecord { Type = type };
+                record.Groups.Add(new KeyValuePair<int, string>(5, Hex(handle)));
+
+                foreach ((int code, string value) in groups)
+                {
+                    record.Groups.Add(new KeyValuePair<int, string>(code, value));
+                }
+
+                record.Split();
+                _drawing.RegisterRecord(record);
+                _drawing.Objects.Add(record);
+                return record;
+            }
+
+            if (colours == null)
+            {
+                colours = Made("DICTIONARY", ++_handseed, (330, Hex(root.Handle)), (100, "AcDbDictionary"), (281, "1"));
+                root.Body = new List<KeyValuePair<int, string>>(root.Body)
+                {
+                    new KeyValuePair<int, string>(3, "ACAD_COLOR"),
+                    new KeyValuePair<int, string>(350, Hex(colours.Handle)),
+                };
+            }
+
+            var entries = new List<KeyValuePair<int, string>>(colours.Body);
+
+            foreach ((string name, int index, int rgb) in lacking)
+            {
+                DwgRecord colour = Made(
+                    "DBCOLOR",
+                    ++_handseed,
+                    (102, "{ACAD_REACTORS"),
+                    (330, Hex(colours.Handle)),
+                    (102, "}"),
+                    (330, Hex(colours.Handle)),
+                    (100, "AcDbColor"),
+                    (62, index.ToString(CultureInfo.InvariantCulture)),
+                    (420, rgb.ToString(CultureInfo.InvariantCulture)),
+                    (430, name)
+                );
+                entries.Add(new KeyValuePair<int, string>(3, name));
+                entries.Add(new KeyValuePair<int, string>(350, Hex(colour.Handle)));
+            }
+
+            colours.Body = entries;
+        }
+
+        /// <summary>
         /// A table style of a file before R2010 keeps its cell styles in a CELLSTYLEMAP under its extension dictionary, in
         /// the entry <c>ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP</c>, which AutoCAD makes for each style it saves so and
         /// the DXF of a drawing of R2010 or later does not hold. The map is made here, with the next handle, for each style
@@ -1596,6 +1699,7 @@ namespace GeometryHelper.Dwg
         {
             ListClassesOfFields();
             ListClassOfCellStyleMaps();
+            AddBookColours();
             ListClassesOfExtensions();
 
             foreach (DwgRecord one in _drawing.Classes)

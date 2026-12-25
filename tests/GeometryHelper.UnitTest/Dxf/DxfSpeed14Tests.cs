@@ -37,28 +37,29 @@ namespace GeometryHelper.UnitTest.Dxf
         // The SHA-256 (24 hex) of the file each run of 120 edits saves, as the library gave it before the work of dxfver14.
         // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000 and when adding a DxfTableStyle began listing TABLESTYLE in CLASSES.
         // And when the table's own groups of a code took AutoCAD's order of the kinds of row, data, title, header: the files are the same but for it.
+        // And when a save began to give the cells the table's own lines of their rows, as AutoCAD 2021 holds them: the same.
         private static readonly string[] RunsLines =
         {
-            "AC1032 seed 1 5A8D8F9A8734CD33E223EF4D",
-            "AC1032 seed 2 7CA054007AF2172661D6FE4C",
-            "AC1032 seed 3 F2A6D26FDAA3598F46667465",
-            "AC1032 seed 4 92A765CCA987818770062442",
-            "AC1027 seed 1 98C67AF96F7F99D4D19029F2",
-            "AC1027 seed 2 7954E35E0F2AAB67ECA066A0",
-            "AC1027 seed 3 D1139A3553007870A46ED07D",
-            "AC1027 seed 4 CF00331BC0BCCE433D2A384B",
-            "AC1021 seed 1 0BBEAD9FE74B077DE52FA615",
-            "AC1021 seed 2 ACF2DFFAF768109EC81CD5DD",
-            "AC1021 seed 3 3DD9A1C74CD11C93C729A58D",
-            "AC1021 seed 4 6C1461FDAC0FA66A7D5E7F49",
-            "AC1018 seed 1 F40BFFDAFDFF2E87682F58BD",
-            "AC1018 seed 2 8749D0ED246532CEB8CE0AA2",
-            "AC1018 seed 3 80B4CCDF95F6E88B40288EF0",
-            "AC1018 seed 4 DDB393E856E8357D72491374",
-            "AC1015 seed 1 2D60F45988496BCE96D52773",
-            "AC1015 seed 2 8242AE1D84F23EBC2D738F5D",
-            "AC1015 seed 3 16E03EB7C6E4F51DB4B24429",
-            "AC1015 seed 4 C020130230491FA59E362CA2",
+            "AC1032 seed 1 4DA609C528A42F34031280EC",
+            "AC1032 seed 2 FAC43B73F959B766644F3D7C",
+            "AC1032 seed 3 986E358E08D11E1504C2128E",
+            "AC1032 seed 4 F7394E70BEBCC55553F17B0D",
+            "AC1027 seed 1 0D41AF23A83CD9A9057B2405",
+            "AC1027 seed 2 7DBD96DCB4D7E90776891722",
+            "AC1027 seed 3 9C5A47CA85A43BC82CECF633",
+            "AC1027 seed 4 E68CCFB79F24062A8FAEA7E1",
+            "AC1021 seed 1 AD5D60E7CDF9984DF14147E9",
+            "AC1021 seed 2 4A0AF5FF40AFD1CF3E76DA08",
+            "AC1021 seed 3 6ACAEE5CBC7391034544C7BA",
+            "AC1021 seed 4 490D006406C722A1C555B3A6",
+            "AC1018 seed 1 C494158D6EA91EAF3DB7E2F8",
+            "AC1018 seed 2 D5244761121FD0794DA88A27",
+            "AC1018 seed 3 3F5B7C27E6098E4EB5A14D2D",
+            "AC1018 seed 4 8F6C37434BD86A13B6296546",
+            "AC1015 seed 1 B8ADC78FCC257B7F2431B8C0",
+            "AC1015 seed 2 27C43B07A3BC415EEAF4CF0C",
+            "AC1015 seed 3 F6FB142C0ED46B6D6F595865",
+            "AC1015 seed 4 BA38C26DC657151817896165",
         };
 
         [Fact]

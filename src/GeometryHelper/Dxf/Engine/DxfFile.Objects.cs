@@ -307,9 +307,16 @@ namespace GeometryHelper.Dxf
 
             if (item.First < 0)
             {
-                if (item.Home.Remove(item.Piece) && _usage != null)
+                // Emptied where it stands, not searched for: thousands of records taken out one by one, as a COPY of
+                // path arrays takes its dependencies, are not each a walk of the list.
+                if (!item.Piece.Gone)
                 {
-                    UsageGone(item.Piece.Records);
+                    if (_usage != null)
+                    {
+                        UsageGone(item.Piece.Records);
+                    }
+
+                    TakeOut(item.Home, item.Piece);
                 }
             }
             else

@@ -454,13 +454,17 @@ is copied without that INSERT, and where the other drawing has a block of the na
 reference to nothing). `BindXref` ties a dimension tied to an object of the reference, in its model space or in a block
 nested there, to the copy of that object, through the INSERT and the copies of the nested INSERTs, and AutoCAD opens the
 file with the dimension following the INSERT (AutoCAD's own bound file loses the tie when opened again). Copied into
-another drawing, a tie into an external reference is kept where the INSERT of the reference comes; AutoCAD 2021's WBLOCK
-drops it, and follows the one kept.
+another drawing, a tie into an external reference is kept where the INSERT of the reference comes, as AutoCAD 2021's
+paste and INSERT keep it; its WBLOCK command drops it, as `CloneWithConstraints` with `withParameters` does.
 
 A LEADER tied by its DIMASSOC, as AutoCAD 2021's QLEADER and LEADER tie one, is copied in the same way: copied with the
 INSERT it is tied through, its copy is tied through the copy of that INSERT. Copied into a space without its object, the
 leader's copy is tied to nothing, as AutoCAD's COPY leaves it; taken into a block definition it stays tied, as BLOCK
 leaves it.
+
+A dimension is copied into a space in the same way: it is tied only to what is copied with it. A dimension tied to two
+lines, copied alone into model space (COPY, MIRROR, ARRAY), is tied to nothing; copied with one of them, its one tied
+point is on that line's copy. Taken into a block definition it keeps the objects it was tied to.
 
 ## See also
 
