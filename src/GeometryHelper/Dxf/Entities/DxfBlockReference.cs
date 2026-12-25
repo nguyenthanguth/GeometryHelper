@@ -1092,7 +1092,8 @@ namespace GeometryHelper.Dxf
         /// <c>$PDSIZE &gt; 0</c>, empty when <c>$PDMODE</c> is 1 outside layer Defpoints). A REGION, 3DSOLID, BODY or surface of
         /// the block counts by the box of its faces where the INSERT puts it, turned, mirrored or scaled unevenly.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the INSERT places no shape with extents.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the INSERT places no shape with extents; a nest of more than
+        /// <see cref="DxfReadOptions.MaxPlacedEntities"/> entities that holds a body among them.</exception>
         public override GeoAabb3 GeometricExtents
         {
             get

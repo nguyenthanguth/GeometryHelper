@@ -108,6 +108,25 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(read, attribute.Rotation * 180.0 / Math.PI, 6);
         }
 
+        // On a tilted normal too: of an INSERT of normal (0, 0.6, 0.8) scaled by (-1, 1, 1), the words turned 30 degrees are
+        // written 330 on that normal, as AutoCAD 2021 wrote them.
+        [Fact]
+        public void TheNormalOfATiltedInsert_GoesAsADirectionToo()
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db);
+            DxfAttributeDefinition definition = Define(block, 30);
+            var insert = new DxfBlockReference(P(300, 0), block) { ScaleFactors = new GeoVector3(-1, 1, 1) };
+            db.ModelSpace.AppendEntity(insert);
+            insert.Normal = new GeoVector3(0, 0.6, 0.8);
+            var attribute = new DxfAttributeReference();
+
+            attribute.SetAttributeFromBlock(definition, insert.BlockTransform);
+
+            Assert.Equal(0.6, attribute.Normal.Y, 9);
+            Assert.Equal(0.8, attribute.Normal.Z, 9);
+            Assert.Equal(330.0, attribute.Rotation * 180.0 / Math.PI, 6);
+        }
+
         // An attribute on no INSERT yet is measured in the fonts of its definition's drawing: one top justified, turned over to
         // the bottom, stands the font's descent above its point, as one filled again on its INSERT does.
         [Theory]

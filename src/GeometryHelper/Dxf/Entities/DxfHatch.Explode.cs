@@ -689,6 +689,10 @@ namespace GeometryHelper.Dxf
             // took them as one 1E-7 apart and as two 1E-6 apart.
             private const double Met = 5E-7;
 
+            // How near a straight edge lies to a pattern line that runs along it, both ends of it: AutoCAD 2021 drew nothing along
+            // the top of a hole 9.9E-7 off its line, and the whole line 1.01E-6 off it.
+            private const double EdgeOnLine = 1E-6;
+
             private readonly double _dx;
             private readonly double _dy;
             private readonly double _bx;
@@ -779,8 +783,8 @@ namespace GeometryHelper.Dxf
                             if (
                                 !curve.IsConic
                                 && !curve.IsSpline
-                                && Math.Abs(piece.Ua - k) * Math.Abs(_apart) <= tolerance
-                                && Math.Abs(piece.Ub - k) * Math.Abs(_apart) <= tolerance
+                                && Math.Abs(piece.Ua - k) * Math.Abs(_apart) <= EdgeOnLine
+                                && Math.Abs(piece.Ub - k) * Math.Abs(_apart) <= EdgeOnLine
                             )
                             {
                                 double sa = _dx * (a.X - (_bx + k * _ox)) + _dy * (a.Y - (_by + k * _oy));
@@ -845,7 +849,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (List<double[]> edges in edgesOn.Values)
                 {
-                    Join(edges, tolerance);
+                    Join(edges, EdgeOnLine);
                 }
 
                 for (int i = 0; i < found.Count; )

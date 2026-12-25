@@ -189,6 +189,41 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(1404.0, attribute.Position.X, 4);
         }
 
+        // The same with the ATTRIB as it is filled today, of normal +Z: AutoCAD 2021 moved it from x = 1404 to 1384.33333.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ALevelMarkOfAnInsertMirroredAlongY_HasANewAttributeFlippedToTheOtherSide(bool raised)
+        {
+            if (!HasFonts)
+            {
+                return;
+            }
+
+            (_, DxfBlockReference insert) = Level(false);
+            insert.ScaleFactors = new GeoVector3(1, -1, 1);
+            insert.AttributeCollection.Single().Erase();
+            var attribute = new DxfAttributeReference();
+            attribute.SetAttributeFromBlock(
+                insert.BlockTableRecord.OfType<DxfAttributeDefinition>().Single(),
+                insert.BlockTransform
+            );
+            insert.AttributeCollection.AppendAttribute(attribute);
+            Assert.Equal(1.0, attribute.Normal.Z, 9);
+
+            if (raised)
+            {
+                Set(insert, "Stem length", 25.0);
+            }
+
+            Set(insert, "Side", 1);
+
+            Assert.Equal(1384.33333, attribute.Position.X, 4);
+            Assert.Equal(raised ? -26.0 : -11.0, attribute.Position.Y, 4);
+            Set(insert, "Side", 0);
+            Assert.Equal(1404.0, attribute.Position.X, 4);
+        }
+
         [Fact]
         public void ALevelMarkFlippedBack_HasItsWordsWhereTheStemPutThem()
         {

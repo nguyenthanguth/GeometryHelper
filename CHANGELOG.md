@@ -6,14 +6,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** `SetAttributeFromBlock` of a mirrored INSERT carries the normal as AutoCAD 2021 does: +Z still on an INSERT
-scaled by (-1, 1, 1) or (1, -1, 1), -Z on one scaled by (1, 1, -1). It made the ATTRIB's normal -Z on a new attribute of
-an INSERT mirrored in the plane, with angles of +Z, so that the words read mirrored; an attribute not on an INSERT yet and
-turned over from top to bottom is measured in the fonts of its definition's drawing. 182 ATTRIBs of 13 justifications on 12
-INSERTs are now as AutoCAD made them (95 of 130 differed).
+**FIXED.** `SetAttributeFromBlock` of a mirrored INSERT on a tilted normal, or of a tilted attribute, carries the normal
+as AutoCAD 2021 does: an INSERT on (0, 0.6, 0.8) scaled by (-1, 1, 1) gives an ATTRIB on (0, 0.6, 0.8), turned by 330
+degrees where the definition is turned by 30. It was turned over, as `TransformBy` turns it.
 
 **FIXED.** `Explode` and the lines of a HATCH: nothing is drawn along an edge of a loop, the top of a hole and the slit of
-a loop that runs back on itself too, and a pattern line that crosses a slit is cut there, as AutoCAD 2021 does.
+a loop that runs back on itself too, and a pattern line that crosses a slit is cut there, as AutoCAD 2021 does. An edge
+is along a line within 0.000001 of it: a line 0.001 off the top of a hole is drawn whole.
 
 **FIXED.** The state an undo list keeps of a drawing holds the RGB of `$CECOLOR`, of which a DXF holds the index alone:
 rgb(10,20,30) changed to rgb(1,2,3) and undone came back as index 168.
@@ -44,7 +43,7 @@ entity, as a copy that converts nothing does.
 the solid moves whole, as AutoCAD 2021 moves it: a box from x = 80 to 95 and a frame from x = 90. It was refused as
 having no point in the frame.
 
-**FIXED.** The extents of an INSERT of a deep nest of blocks that holds more bodies than 2 000 000
+**FIXED.** The extents of an INSERT of a nest of blocks that holds a body and more than 2 000 000 entities
 (`DxfReadOptions.MaxPlacedEntities`) are refused at once, as an INSERT that places nothing: 4 million regions were boxed
 one by one.
 
