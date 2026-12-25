@@ -2015,8 +2015,10 @@ namespace GeometryHelper.Dwg
             _data.BitLong(2);
             T("Table");
 
-            // Then the cell styles of its own (101 on) its CELLSTYLEMAP holds.
-            named.AddRange(CellStylesOf(_record).FindAll(one => one.Id >= 101));
+            // What its CELLSTYLEMAP gives the rows beyond their groups, then the cell styles of its own (101 on) it holds.
+            List<NamedCellStyle> mapped = CellStylesOf(_record);
+            KeepOfMap(named, mapped);
+            named.AddRange(mapped.FindAll(one => one.Id >= 101));
 
             // Each cell style after its own id, as AutoCAD writes it: the ids 4 and 5 there crashed AutoCAD 2021.
             _data.BitLong(named.Count);
@@ -2028,6 +2030,69 @@ namespace GeometryHelper.Dwg
                 _data.BitLong(one.Id);
                 _data.BitLong(one.Kind);
                 T(one.Name);
+            }
+        }
+
+        /// <summary>
+        /// Gives the three row styles what the groups of R2007 cannot say and the style's CELLSTYLEMAP keeps: the double
+        /// lines, their spacing and the linetypes of the grid, and the margins of a kind of row that are not 0.06, as the
+        /// picture of a table takes them. The colours, lineweights and showing of the lines stay those of the groups, which
+        /// an edit changes. AutoCAD 2021 draws a table of R2018 written without them with 11 lines for 28.
+        /// </summary>
+        private static void KeepOfMap(List<NamedCellStyle> rows, List<NamedCellStyle> mapped)
+        {
+            bool Own(DwgCellStyle style, int i) =>
+                style != null
+                && (style.MarginFlags & 1) != 0
+                && Math.Abs(style.Margins[i] - 0.06) > Tolerance.Default.EqualPoint;
+            DwgCellStyle data = mapped.Find(one => one.Id == 3)?.Style;
+
+            foreach (NamedCellStyle row in rows)
+            {
+                DwgCellStyle kept = mapped.Find(one => one.Id == row.Id)?.Style;
+
+                if (kept == null || !kept.HasData)
+                {
+                    continue;
+                }
+
+                // The margins above and below (0 and 2) and left and right (1 and 3).
+                for (int i = 0; i < 4; i++)
+                {
+                    if (Own(kept, i) || Own(data, i))
+                    {
+                        row.Style.MarginFlags = 1;
+                        row.Style.Margins[i] = Own(kept, i) ? kept.Margins[i] : 0.06;
+                    }
+                }
+
+                foreach (DwgCellBorder line in kept.Borders)
+                {
+                    if (line.Edge == 0 || (line.Type != 2 && line.Linetype == 0))
+                    {
+                        continue;
+                    }
+
+                    DwgCellBorder border = row.Style.Borders.Find(one => one.Edge == line.Edge);
+
+                    if (border == null)
+                    {
+                        // A line of the default look: by block, the default lineweight, shown.
+                        border = new DwgCellBorder
+                        {
+                            Edge = line.Edge,
+                            Colour = unchecked((int)0xC1000000),
+                            LineWeight = -2,
+                        };
+                        row.Style.Borders.Add(border);
+                    }
+
+                    // The bits of its line style, its linetype and its spacing.
+                    border.Overrides |= line.Overrides & (1 | 4 | 0x20);
+                    border.Type = line.Type;
+                    border.Linetype = line.Linetype;
+                    border.Spacing = line.Spacing;
+                }
             }
         }
 

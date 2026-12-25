@@ -251,10 +251,62 @@ namespace GeometryHelper.Dxf
 
             Refuse(block, sheet, type, measure);
 
+            return WriteConstraint(block, sheet, type, name, description, valueSet, grips, labelOffset, measure, () =>
+            {
+                DxfConstraintSheet.Node[] tied = Array.ConvertAll(measure.On, spot => Ensure(sheet, spot));
+                string value = sheet.AddVariable(name, measure.Value);
+                return driver =>
+                {
+                    if (angular)
+                    {
+                        sheet.Angle(
+                            tied[0],
+                            tied[1],
+                            tied[2],
+                            new[] { measure.Vertex.X, measure.Vertex.Y },
+                            Way(measure.Base),
+                            Way(measure.End),
+                            value,
+                            driver
+                        );
+                    }
+                    else if (radial || diametric)
+                    {
+                        sheet.Radius(tied[0], diametric, value, driver);
+                    }
+                    else
+                    {
+                        sheet.Distance(tied[0], tied[1], measure.Along, value, driver);
+                    }
+
+                    sheet.Save();
+                };
+
+                double[] Way(GeoPoint3 to) => new[] { to.X - measure.Vertex.X, to.Y - measure.Vertex.Y };
+            });
+        }
+
+        // Writes the parameter's node, its grips and edges; what ties its dimensional constraint and variable is made by
+        // prepare before the node, and tied to the node's dependency by what prepare gives back.
+        private static DxfBlockConstraintParameter WriteConstraint(
+            DxfBlockTableRecord block,
+            DxfConstraintSheet sheet,
+            DxfConstraintParameterType type,
+            string name,
+            string description,
+            DxfBlockParameterValueSet valueSet,
+            int grips,
+            double labelOffset,
+            Measure measure,
+            Func<Action<string>> prepare
+        )
+        {
+            bool radial = type == DxfConstraintParameterType.Radial;
+            bool diametric = type == DxfConstraintParameterType.Diametric;
+            bool angular = type == DxfConstraintParameterType.Angular;
             Graph graph = Graph.Of(block);
             DxfFile file = graph.File;
-            DxfConstraintSheet.Node[] tied = Array.ConvertAll(measure.On, spot => Ensure(sheet, spot));
-            string value = sheet.AddVariable(name, measure.Value);
+            Action<string> constrain = prepare();
             GeoPoint3 start = measure.Base;
             GeoPoint3 end = measure.End;
 
@@ -320,31 +372,7 @@ namespace GeometryHelper.Dxf
             int marker = written.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockConstraintParameter");
             file.SetValueAt(parameter, marker + 1, driver);
 
-            if (angular)
-            {
-                sheet.Angle(
-                    tied[0],
-                    tied[1],
-                    tied[2],
-                    new[] { measure.Vertex.X, measure.Vertex.Y },
-                    Way(start),
-                    Way(end),
-                    value,
-                    driver
-                );
-
-                double[] Way(GeoPoint3 to) => new[] { to.X - measure.Vertex.X, to.Y - measure.Vertex.Y };
-            }
-            else if (radial || diametric)
-            {
-                sheet.Radius(tied[0], diametric, value, driver);
-            }
-            else
-            {
-                sheet.Distance(tied[0], tied[1], measure.Along, value, driver);
-            }
-
-            sheet.Save();
+            constrain(driver);
 
             if (grips > 0)
             {
