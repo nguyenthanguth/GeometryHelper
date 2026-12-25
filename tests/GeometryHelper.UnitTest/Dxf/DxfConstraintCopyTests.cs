@@ -85,6 +85,19 @@ namespace GeometryHelper.UnitTest.Dxf
             db.File.ReplaceTail(item, 0, all);
         }
 
+        // A radius dimension in the place of the first length, drawn by a block of its own.
+        private static DxfDimension Round(DxfDatabase db, string text)
+        {
+            var block = new DxfBlockTableRecord { Name = "*D" };
+            db.BlockTable.Add(block);
+            var dimension = new DxfRadialDimension(new GeoPoint3(0, 100, 0), new GeoPoint3(50, 100, 0), 10, text, null)
+            {
+                DimBlock = block,
+            };
+            db.ModelSpace.AppendEntity(dimension);
+            return dimension;
+        }
+
         private static DxfDimension Measure(DxfDatabase db, double y, string text)
         {
             var block = new DxfBlockTableRecord { Name = "*D" };
@@ -104,7 +117,7 @@ namespace GeometryHelper.UnitTest.Dxf
             return dimension;
         }
 
-        private static Fixture Drawing(string version = "AC1032")
+        private static Fixture Drawing(string version = "AC1032", bool radial = false)
         {
             var f = new Fixture { Db = new DxfDatabase(version) };
             DxfDatabase db = f.Db;
@@ -112,7 +125,7 @@ namespace GeometryHelper.UnitTest.Dxf
             f.Second = new DxfLine(new GeoPoint3(0, 125, 0), new GeoPoint3(50, 125, 0));
             db.ModelSpace.AppendEntity(f.First);
             db.ModelSpace.AppendEntity(f.Second);
-            f.Length = Measure(db, 100, "d1=50.0000");
+            f.Length = radial ? Round(db, "rad1=50.0000") : Measure(db, 100, "d1=50.0000");
             f.Half = Measure(db, 125, "d2=d1/2");
 
             foreach (
@@ -579,7 +592,8 @@ namespace GeometryHelper.UnitTest.Dxf
         public void CopyingToBeMoved_TellsWhatItBrought_AndPutsTheGroupWhereTheCopiesGo()
         {
             Fixture f = Drawing();
-            var to = new DxfDatabase("AC1032");
+            // DIMZIN 0: the block takes its values anew by the units of the drawing, 50.0000 as the dimension shows it.
+            var to = new DxfDatabase("AC1032") { Dimzin = 0 };
             DxfBlockTableRecord block = to.Insert("PART", f.Db, true);
             GeoTransform3 move = GeoTransform3.Translation(new GeoVector3(900, 400, 0));
 
@@ -835,6 +849,218 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             file.ReplaceTail(list, 0, actions);
             f.Half.DimensionText = "d2=d1/2+" + name;
+        }
+
+        // d2 = d1/2+Wide, into a block definition as BLOCK makes one: AutoCAD 2021 brings Wide, which the expression reads,
+        // and not Unused; the dimensions of the block hold their values alone.
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void ABlockMadeOfConstrainedEntities_BringsTheUserVariablesItsExpressionsRead(string version, bool dwg)
+        {
+            Fixture f = Drawing();
+            ReadingAlso(f, "Wide", "7");
+            Unread(f, "Unused", "3");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
+            DxfDatabase read = Reopened(f.Db, dwg, version);
+
+            Assert.Equal(new[] { "Wide:7", "d1:50", "d2:d1/2+Wide" }, Read(read, read.BlockTable["B"]).Variables);
+            Assert.Equal(new[] { "50", "25" }, TextsOf(read.BlockTable["B"]));
+        }
+
+        // d1 = d2*2 of the first line alone: AutoCAD 2021 brings d2 too, though its line stays behind.
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void ABlockMadeOfConstrainedEntities_BringsALengthItReadsThoughItsLineStays(string version, bool dwg)
+        {
+            Fixture f = Reading("d2*2", "25");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First }, block, null, out _);
+            DxfDatabase read = Reopened(f.Db, dwg, version);
+
+            Assert.Equal(new[] { "d1:d2*2", "d2:25" }, Read(read, read.BlockTable["B"]).Variables);
+            Assert.Equal(new[] { "50" }, TextsOf(read.BlockTable["B"]));
+        }
+
+        [Fact]
+        public void ABlockDefinitionOfAnotherDrawing_TakesTheVariablesRead_AndTheirNamesStay()
+        {
+            Fixture f = Drawing();
+            ReadingAlso(f, "Wide", "7");
+            var to = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            to.BlockTable.Add(block);
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
+
+            Assert.Equal(new[] { "Wide:7", "d1:50", "d2:d1/2+Wide" }, Read(to, block).Variables);
+            Assert.Empty(Read(to, to.ModelSpace).Variables);
+        }
+
+        // Out of the block, the dimensions show name and expression again; in another drawing Wide is not there to be read.
+        [Fact]
+        public void CopyingOutOfABlockDefinition_ShowsNameAndExpressionAgain()
+        {
+            Fixture f = Drawing();
+            f.Db.Dimzin = 0;
+            ReadingAlso(f, "Wide", "7");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
+            var to = new DxfDatabase("AC1032") { Dimzin = 0 };
+
+            f.Db.CloneWithConstraints(block.OfType<DxfLine>().ToArray(), to.ModelSpace, null, out _);
+
+            Assert.Equal(new[] { "d1=50.0000", "d2=d1/2+7" }, Texts(to));
+        }
+
+        // A copy within the block reads what the block holds: Wide is not brought a second time, and the text stays.
+        [Fact]
+        public void ACopyWithinTheBlockMade_ReadsTheVariablesItHolds()
+        {
+            Fixture f = Drawing();
+            ReadingAlso(f, "Wide", "7");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
+
+            f.Db.CloneWithConstraints(block.OfType<DxfLine>().ToArray(), block, null, out _);
+
+            Assert.Equal(
+                new[] { "Wide:7", "d1:50", "d2:d1/2+Wide", "d3:50", "d4:d3/2+Wide" },
+                Read(f.Db, block).Variables
+            );
+            Assert.Equal(new[] { "50", "25", "50", "25" }, TextsOf(block));
+        }
+
+        // A block made after LUPREC was changed: AutoCAD 2021 writes every value anew by the units of the drawing, a plain
+        // number too (d1=50.0000 goes in as 50.00 at LUPREC 2 with DIMZIN 0).
+        [Fact]
+        public void ADimensionPutIntoABlock_WritesItsValueByTheUnitsOfTheDrawing()
+        {
+            Fixture f = Drawing();
+            f.Db.Luprec = 2;
+            f.Db.Dimzin = 0;
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
+
+            Assert.Equal(new[] { "50.00", "25.00" }, TextsOf(block));
+        }
+
+        // A definition whose dimensions show names, as the Block Editor writes them, keeps what it shows where it is copied
+        // into another definition, of the same drawing or another, as a block brought with its INSERT is.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ABlockDefinitionCopiedToAnother_KeepsTheTextsItHas(bool another)
+        {
+            Fixture f = Drawing();
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
+            var dimensions = block.OfType<DxfDimension>().ToList();
+            dimensions[0].DimensionText = "d1=50.0000";
+            dimensions[1].DimensionText = "d2=d1/2";
+            DxfDatabase to = another ? new DxfDatabase("AC1032") : f.Db;
+            var other = new DxfBlockTableRecord { Name = "C" };
+            to.BlockTable.Add(other);
+
+            f.Db.CloneWithConstraints(block.OfType<DxfLine>().ToArray(), other, null, out _);
+
+            Assert.Equal(new[] { "d1=50.0000", "d2=d1/2" }, TextsOf(other));
+        }
+
+        // What AutoCAD 2021 draws in the picture of each dimension that goes into a block, and out of it again.
+        [Theory]
+        [InlineData(false, "d1=50.0000", "50.0000")]
+        [InlineData(true, "rad1=50.0000", "R50.0000")]
+        public void ADimensionPutIntoABlock_DrawsItsValueAlone(bool radial, string was, string shown)
+        {
+            Fixture f = Drawing(radial: radial);
+            f.Db.Dimzin = 0;
+            f.Length.DimBlock.AppendEntity(
+                new DxfMText
+                {
+                    Location = new GeoPoint3(25, 110, 0),
+                    Contents = "\\A1;" + was,
+                    TextHeight = 2.5,
+                }
+            );
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First }, block, null, out _);
+            DxfDimension inside = Assert.Single(block.OfType<DxfDimension>());
+
+            Assert.Equal("50.0000", inside.DimensionText);
+            Assert.Equal("\\A1;" + shown, Assert.Single(inside.DimBlock.OfType<DxfMText>()).Contents);
+            Assert.NotEqual(f.Length.DimBlock.Name, inside.DimBlock.Name);
+            Assert.Equal("\\A1;" + was, Assert.Single(f.Length.DimBlock.OfType<DxfMText>()).Contents);
+        }
+
+        // A copy within the drawing has a picture of its own though its text is that of the original.
+        [Fact]
+        public void ADimensionCopiedWithinTheDrawing_HasAPictureOfItsOwn()
+        {
+            Fixture f = Drawing();
+            f.Half.DimBlock.AppendEntity(
+                new DxfMText
+                {
+                    Location = new GeoPoint3(25, 135, 0),
+                    Contents = "\\A1;d2=d1/2",
+                    TextHeight = 2.5,
+                }
+            );
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, f.Db.ModelSpace, null, out _);
+
+            var dimensions = f.Db.ModelSpace.OfType<DxfDimension>().ToList();
+            Assert.Equal(4, dimensions.Select(d => d.DimBlock.Name).Distinct().Count());
+        }
+
+        private static string[] TextsOf(DxfBlockTableRecord block) =>
+            block.OfType<DxfDimension>().Select(d => d.DimensionText).ToArray();
+
+        // A user variable of the name and value given, which nothing reads, listed in the network of model space.
+        private static void Unread(Fixture f, string name, string value)
+        {
+            DxfDatabase db = f.Db;
+            var network = (DxfDBDictionary)db.ModelSpace.ExtensionDictionary.GetAt("ACAD_ASSOCNETWORK");
+            DxfItem list = network.GetAt("ACAD_ASSOCNETWORK").Item;
+            DxfItem user = Record(db, "ACDBASSOCVARIABLE", HandleOf(list));
+            Body(
+                db,
+                user,
+                Groups(
+                    "100=AcDbAssocAction 90=2 90=0 330={net} 360=0 90=5 90=0 90=0 90=0 90=0 90=0 90=0 "
+                        + "100=AcDbAssocVariable 90=2 1="
+                        + name
+                        + " 1="
+                        + value
+                        + " 1=AcDbCalc:1.0 1= 40="
+                        + value
+                        + " 290=0 290=0 90=0",
+                    new Dictionary<string, string> { { "net", HandleOf(list) } }
+                )
+            );
+            List<KeyValuePair<int, string>> actions = db
+                .File.TailOf(list, 0)
+                .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                .ToList();
+            int count = actions.FindIndex(g => g.Key == 100 && g.Value == "AcDbAssocNetwork") + 2;
+            actions[count] = new KeyValuePair<int, string>(90, "5");
+            actions[count + 1] = new KeyValuePair<int, string>(90, "5");
+            actions.Insert(
+                actions.FindLastIndex(g => g.Key == 360) + 1,
+                new KeyValuePair<int, string>(360, HandleOf(user))
+            );
+            db.File.ReplaceTail(list, 0, actions);
         }
 
         [Theory]

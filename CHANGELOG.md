@@ -14,6 +14,45 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** `SolveConstraints` leaves a block that was not edited as it was: it rewrote numbers by rounding (0.8320502943378436 as 0.8320502943378437). A solution that would shrink a circle or an arc to nothing is refused by name, where `ArgumentOutOfRangeException` came out of the middle of the writing.
 
+**NEW.** The colours of a table's cells and lines and of its style's kinds of row may be true colours and colours of books, in a drawing of R2004 or later: `SetContentColor`, `SetBackgroundColor`, `SetGridColor` and `SetGridProperty` of `DxfTable` and `SetColor`, `SetBackgroundColor` and `SetGridColor` of `DxfTableStyle` took an index alone and refused the rest, and the getters gave the index nearest a true colour read. `RecomputeTableBlock` draws them as AutoCAD 2021 does, where it drew the nearest index. A true colour set in an older drawing throws `InvalidOperationException`, as an entity's does, where it threw `ArgumentException`.
+
+**FIXED.** `RecomputeTableBlock` draws the line between two kinds of row in the colour and lineweight of the upper one's bottom where the table style gives the top of the lower one by block, as AutoCAD 2021 does: a header's bottom set red on the style of a table in a drawing was not drawn. A table saved with such a line takes its true colour, not the index alone.
+
+**FIXED.** `DwgWriter` keeps a block of merged cells whose top left cell says it is merged too (`173 1`, which AutoCAD 2021 reads from a DXF): a title so merged was two cells in a DWG of R2010 or later.
+
+**FIXED.** A table style that has a map of its cell styles, as one read from a DWG or DXF has, reaches AutoCAD with what its setters give it: `HorizontalCellMargin = 5` set on such a style was written to its record alone, and AutoCAD 2021, which reads the looks of the style from the map, kept the old margin. The margins go to the title's, the header's and the data's cell styles, and the text style, height, alignment, colours, data type, format and lines of a kind of row to the cell style of the kind.
+
+**CHANGED.** A `DxfTable` scaled by `TransformBy` takes its cell margins scaled, as AutoCAD 2021's `SCALE` and `TransformBy` leave it, and is given as its own, in its head, the margins and the text heights of its kinds of rows it had from its style: a table of a style of margins 1.5 scaled by 2 reads margins of 3 where it read 1.5, and its words stood 1.5 from its sides. The margins its TABLECONTENT holds are scaled with it, so that AutoCAD reads them scaled from a DWG too. `GetTransformedCopy` keeps the margins, as AutoCAD 2021's does, and a clone or a part of an exploded INSERT that is scaled before it is added takes what its original's style gives it.
+
+**FIXED.** `ResetBlock` puts each ATTRIB locked in the block back at its definition's place, as AutoCAD 2021's ResetBlock does: one a stretch had taken 5 along stayed there beside the reset drawing. The ATTRIBs of a mirrored INSERT stay.
+
+**FIXED.** A point parameter's value was read wrong, and later values of the INSERT refused as if a grip had moved a base point, where the point's own move takes along what shows it.
+
+**NEW.** Dynamic blocks whose rotate or scale takes a parameter along are set, as AutoCAD 2021 sets them: a rotate a linear, a point or a flip parameter, a scale a rotation or a point parameter, a move the rotation parameter or the scaled parameter whose base point the rotate or scale works about, and a point parameter together with all its own moves move; and a rotate that takes an array along turns its copies. So are AutoCAD's samples Arrows, Elevation, Callout Bubble and Section Callout. Where the drawing would follow the order of the sets the value is refused by name.
+
+**FIXED.** An angle of a polar or a rotation parameter in steps with no minimum counts them from the block's own angle, as AutoCAD 2021 does: they were counted from nought. With no maximum either it takes the nearest step round the circle, 0 to 333 of an own 33 and steps of 100.
+
+**FIXED.** An attribute definition of a drawing older than R2010 saved as R2007 or later is written with its lock, and as R2010 or later with its version too, and a dimension with its version from R2010: the first `280 0` was missing.
+
+**FIXED.** A block made of constrained objects with `CloneWithConstraints`, as AutoCAD 2021's BLOCK makes one, keeps
+its expressions: every variable they read comes into the block, a user variable or a length that was not copied, where
+`d1 = wide*8` came in empty.
+
+**FIXED.** The constraint dimensions that go into a block hold their values alone as AutoCAD 2021 writes them
+(`50.0100`, and `R10.0000` in the picture of a radius), where they kept `d1=50.0100`; copied out of the block they show
+name and expression again. The values are written by the drawing's units, as AutoCAD writes them (`50` at `LUPREC` 2
+with `DIMZIN` 8), and a dimension copied from one block into another shows what it showed. A constraint dimension
+copied within a drawing has a picture of its own: a change of the one showed in the other.
+
+**FIXED.** Writing many objects of the classes a drawing lists already no longer reads the CLASSES section for each:
+4 000 arrays' worth of classes took 1.2 s and take 3 ms.
+
+**FIXED.** A block looked up by its handle after others were added or erased no longer reads the whole block table
+again: 16 000 blocks added, each looked up, took 12 s and take under a second, and OpenCAD2D's COPY of 2 000 path arrays took
+19 s and takes 10 s.
+
+**NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances between two points, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them. An angle turns its second line about where the two cross, or its first where the second is held level, upright or fixed, as AutoCAD 2021 turns it.
+
 **NEW.** An angular constraint parameter takes a value set, in radians: a list, a range or steps. AutoCAD 2021 lists and snaps to it.
 
 **FIXED.** An angular constraint parameter on two lines that do not end where they cross is set about that point, as AutoCAD 2021 sets it: the library turned the line about its own end and drew it elsewhere.

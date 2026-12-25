@@ -784,7 +784,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            var source = new CopiedNetwork(network, network, false);
+            var source = new CopiedNetwork(network, network, false, false);
             source.Groups.Add(new KeyValuePair<DxfItem, DxfConstraintGraph>(group, graph));
 
             // A length of another plane, whose group is not cut, may read it too.

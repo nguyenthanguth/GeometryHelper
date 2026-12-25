@@ -233,8 +233,8 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Contains(Cells(Encoding.UTF8.GetBytes(db.ToText())), one => one.StartsWith("1:0 64="));
 
             // The index the true colour has beside it, too.
-            table.SetContentColor(0, 0, held);
-            Assert.Equal(held, table.ContentColor(0, 0));
+            table.SetContentColor(0, 0, Index(held.ColorIndex));
+            Assert.Equal(Index(held.ColorIndex), table.ContentColor(0, 0));
             List<string> left = Cells(Encoding.UTF8.GetBytes(db.ToText()));
             Assert.DoesNotContain(left, one => one.StartsWith("1:0 64="));
             Assert.Contains(left, one => one.StartsWith("1:0 63="));
