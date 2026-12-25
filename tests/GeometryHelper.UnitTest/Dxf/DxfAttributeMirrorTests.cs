@@ -93,6 +93,43 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert30(attribute, read, x, y);
         }
 
+        // AutoCAD 2021 carried the normal as a direction: +Z still where the INSERT is mirrored in the plane, -Z where its z
+        // is turned over, the angle then that of the plane of -Z.
+        [Theory]
+        [InlineData(-1, 1, 1, 1.0, 330.0)]
+        [InlineData(1, -1, 1, 1.0, 330.0)]
+        [InlineData(1, 1, -1, -1.0, 330.0)]
+        public void TheNormal_GoesAsADirection(int sx, int sy, int sz, double z, double read)
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db);
+            DxfAttributeReference attribute = Filled(db, Define(block, 30), new GeoVector3(sx, sy, sz));
+
+            Assert.Equal(z, attribute.Normal.Z, 9);
+            Assert.Equal(read, attribute.Rotation * 180.0 / Math.PI, 6);
+        }
+
+        // An attribute on no INSERT yet is measured in the fonts of its definition's drawing: one top justified, turned over to
+        // the bottom, stands the font's descent above its point, as one filled again on its INSERT does.
+        [Theory]
+        [InlineData(DxfTextVerticalMode.TextTop)]
+        [InlineData(DxfTextVerticalMode.TextBottom)]
+        public void ANewAttributeTurnedOver_StandsAsOneFilledAgain(DxfTextVerticalMode up)
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db);
+            db.FontSearchPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            db.TextStyleTable["Standard"].FileName = "arial.ttf";
+            DxfAttributeDefinition definition = Define(block, 30, up: up);
+
+            DxfAttributeReference attribute = Filled(db, definition, new GeoVector3(1, -1, 1));
+            GeoPoint3 asNew = attribute.Position;
+            attribute.SetAttributeFromBlock(
+                definition,
+                db.ModelSpace.OfType<DxfBlockReference>().Single().BlockTransform
+            );
+
+            Assert.True(asNew.IsEqualTo(attribute.Position, Printed), asNew + " then " + attribute.Position);
+        }
+
         [Theory]
         [InlineData(-1, 1, 259.689110867545, 47.5)]
         [InlineData(1, -1, 279.689110867545, -12.5)]

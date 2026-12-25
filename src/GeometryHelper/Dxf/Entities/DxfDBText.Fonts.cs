@@ -91,7 +91,11 @@ namespace GeometryHelper.Dxf
         private protected bool HasFonts => DrawingFonts != null;
 
         /// <summary>The font resolver of the drawing holding this text (or the drawing it was copied from).</summary>
-        private DxfFonts DrawingFonts => (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
+        private DxfFonts DrawingFonts =>
+            _measuredIn?.Fonts ?? (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
+
+        // The drawing a text in no file is measured in while it is placed for it, its style with it.
+        private DxfDatabase _measuredIn;
 
         /// <summary>
         /// The box the text's words fill as <see cref="GeometryHelper.Dxf.DxfDBText.GeometricExtents"/> gives it, measured in the
@@ -149,7 +153,10 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            DxfTextStyleTableRecord style = TextStyle;
+            DxfTextStyleTableRecord style =
+                _measuredIn != null && _measuredIn.TextStyleTable.Has(TextStyleName)
+                    ? _measuredIn.TextStyleTable[TextStyleName]
+                    : TextStyle;
             verticalStyle = style != null && style.IsVertical;
             font = fonts.FontOf(style, out big, allowVertical: true);
             string raw = big?.Font != null ? GetString(1) ?? string.Empty : string.Empty;
@@ -280,6 +287,21 @@ namespace GeometryHelper.Dxf
             finally
             {
                 _realigning = false;
+            }
+        }
+
+        /// <summary><see cref="Realign"/> for a text in no file, measured in the fonts and the style of a drawing.</summary>
+        private protected void MeasureIn(DxfDatabase database)
+        {
+            _measuredIn = database;
+
+            try
+            {
+                Realign(true);
+            }
+            finally
+            {
+                _measuredIn = null;
             }
         }
 

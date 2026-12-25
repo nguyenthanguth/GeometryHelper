@@ -359,7 +359,7 @@ namespace GeometryHelper.Dxf
 
             if (contexts == null)
             {
-                PlaceBy(blockTransform);
+                PlaceBy(blockTransform, definition.IsResident ? definition.Item.File.Database : null);
                 return;
             }
 
@@ -371,11 +371,11 @@ namespace GeometryHelper.Dxf
         /// Places the attribute, filled and still where the block has it, by the block's transformation. A mirror places it not as
         /// <see cref="DxfEntity.TransformBy(GeoTransform3)"/> does but as AutoCAD 2021's <c>SetAttributeFromBlock</c> did in the
         /// drawing's plane: its points mirrored, its justification kept, its words turned to read from the left or upwards from
-        /// the top down (an angle of 90 up to 270 degrees turned by 180), and top and bottom changed where that leaves the
+        /// the top down (an angle of 90 up to 270 degrees turned by 180), its normal carried as a direction, and top and bottom changed where that leaves the
         /// letters' upright the other way. An aligned or fitted one goes from its first point to its second, whichever way that
         /// reads. One of several lines is mirrored as TransformBy mirrors it.
         /// </summary>
-        private void PlaceBy(GeoTransform3 blockTransform)
+        private void PlaceBy(GeoTransform3 blockTransform, DxfDatabase measuredIn)
         {
             if (
                 blockTransform.GetDeterminant() >= 0.0
@@ -392,16 +392,27 @@ namespace GeometryHelper.Dxf
             DxfTextVerticalMode vertical = VerticalMode;
             bool held = horizontal != DxfTextHorizontalMode.TextLeft || vertical != DxfTextVerticalMode.TextBase;
             double turn = Rotation;
-            var along = new GeoVector3(Math.Cos(turn), Math.Sin(turn), 0.0);
-            GeoVector3 mirrored = blockTransform.Transform(along);
-            GeoVector3 upright = blockTransform.Transform(new GeoVector3(-along.Y, along.X, 0.0));
+
+            // The normal goes as a direction, as AutoCAD 2021 gave it: +Z still on an INSERT scaled by (-1, 1, 1), -Z on one
+            // scaled by (1, 1, -1). Angles are those of the plane of the normal, whose x axis is -X under a normal of -Z.
+            double was = Normal.Z < 0.0 ? -1.0 : 1.0;
+            GeoVector3 normal = blockTransform.Transform(Normal).Normalize();
+            double side = normal.Z < 0.0 ? -1.0 : 1.0;
+
+            GeoVector3 Sided(double x, double y, double sign) => new GeoVector3(sign * x, y, 0.0);
+
+            GeoVector3 along = Sided(Math.Cos(turn), Math.Sin(turn), was);
+            GeoVector3 carried = blockTransform.Transform(along);
+            GeoVector3 raised = blockTransform.Transform(Sided(-Math.Sin(turn), Math.Cos(turn), was));
+            GeoVector3 mirrored = Sided(carried.X, carried.Y, side);
+            GeoVector3 upright = Sided(raised.X, raised.Y, side);
             GeoPoint3 first = blockTransform.Transform(Position);
             GeoPoint3 second = blockTransform.Transform(AlignmentPoint);
 
             // Where the first point of a text held by its second stands from it, along the words and across them.
             GeoVector3 offset = AlignmentPoint.GetVectorTo(Position);
             double ahead = offset.DotProduct(along);
-            double above = offset.Y * along.X - offset.X * along.Y;
+            double above = was * (offset.Y * along.X - offset.X * along.Y);
 
             // The lean is that of the letters along the mirrored baseline, as AutoCAD 2021 gave an INSERT scaled by (-2, 1) the
             // lean of one scaled by (2, 1).
@@ -412,13 +423,14 @@ namespace GeometryHelper.Dxf
             );
 
             TransformBy(blockTransform);
+            Normal = normal;
             Oblique = Math.Abs(lean) <= Tolerance.Default.EqualVector ? 0.0 : Turn(lean);
 
             if (horizontal == DxfTextHorizontalMode.TextAlign || horizontal == DxfTextHorizontalMode.TextFit)
             {
                 Position = first;
                 AlignmentPoint = second;
-                Rotation = Turn(Math.Atan2(second.Y - first.Y, second.X - first.X));
+                Rotation = Turn(Math.Atan2(second.Y - first.Y, side * (second.X - first.X)));
                 return;
             }
 
@@ -451,13 +463,21 @@ namespace GeometryHelper.Dxf
                 double tall = Math.Abs(mirrored.X * upright.Y - mirrored.Y * upright.X) / wide;
                 bool swapped =
                     over && (vertical == DxfTextVerticalMode.TextTop || vertical == DxfTextVerticalMode.TextBottom);
-                var reading = new GeoVector3(Math.Cos(angle), Math.Sin(angle), 0.0);
                 AlignmentPoint = second;
                 Position =
                     second
-                    + reading * (ahead * wide)
-                    + new GeoVector3(-reading.Y, reading.X, 0.0) * (swapped ? 0.0 : above * tall);
-                Realign();
+                    + Sided(Math.Cos(angle), Math.Sin(angle), side) * (ahead * wide)
+                    + Sided(-Math.Sin(angle), Math.Cos(angle), side) * (swapped ? 0.0 : above * tall);
+
+                // An attribute on no INSERT yet is measured in the drawing of its definition.
+                if (IsResident)
+                {
+                    Realign();
+                }
+                else
+                {
+                    MeasureIn(measuredIn);
+                }
             }
             else
             {
