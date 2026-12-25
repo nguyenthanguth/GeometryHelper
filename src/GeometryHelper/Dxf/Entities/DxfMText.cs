@@ -757,44 +757,53 @@ namespace GeometryHelper.Dxf
         private bool OneColumn() =>
             ColumnType == DxfColumnType.NoColumns || (ColumnType == DxfColumnType.DynamicColumns && ColumnCount <= 1);
 
-        /// <summary>The width and the height of the words as the drawing's fonts lay them out, stacks as AutoCAD stacks them; false where they do not.</summary>
-        internal bool TryLaidSize(out double width, out double height)
+        /// <summary>
+        /// The width and the height of the words as the drawing's fonts lay them out, stacks as AutoCAD stacks them; false where
+        /// they do not. As the words of a table's <paramref name="cell"/> they are measured further, at the style's width factor
+        /// and oblique angle (see <see cref="DxfFonts.MTextLetters"/>).
+        /// </summary>
+        internal bool TryLaidSize(out double width, out double height, bool cell = false)
         {
-            DxfMTextLayout layout = Layout(true);
+            DxfMTextLayout layout = Layout(true, false, cell);
             width = layout?.ActualWidth ?? 0.0;
             height = layout?.ActualHeight ?? 0.0;
             return layout != null;
         }
 
-        private DxfMTextLayout Layout(bool stacks = false, bool strikes = false) =>
-            TryLayingFont(out DxfFont font, out DxfFonts.Big big)
-                ? DxfMTextLayout.Of(
-                    font,
-                    big,
-                    Written,
-                    TextHeight,
-                    Width,
-                    LineSpacingFactor,
-                    LineSpacingStyle == DxfLineSpacingStyle.Exactly,
-                    stacks,
-                    strikes
-                )
-                : null;
-
-        /// <summary>The font, and the big font beside it, the words are laid out in; false where they are not laid out.</summary>
-        internal bool TryLayingFont(out DxfFont font, out DxfFonts.Big big)
+        private DxfMTextLayout Layout(bool stacks = false, bool strikes = false, bool cell = false)
         {
-            font = null;
-            big = null;
-
-            // A copy in no drawing is laid out in the fonts of the drawing it was copied from, as a table's words are when it is exploded.
-            DxfFonts fonts = MeasuredIn?.Fonts ?? (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
-
-            if (fonts == null)
+            if (!TryLayingFont(out DxfFont font, out DxfFonts.Big big, cell))
             {
-                return false;
+                return null;
             }
 
+            return DxfMTextLayout.Of(
+                font,
+                big,
+                Written,
+                TextHeight,
+                Width,
+                LineSpacingFactor,
+                LineSpacingStyle == DxfLineSpacingStyle.Exactly,
+                stacks,
+                strikes,
+                cell
+                    ? new DxfFonts.CellWords(
+                        LayingFonts(),
+                        LayingStyle().XScale,
+                        Math.Tan(LayingStyle().ObliquingAngle)
+                    )
+                    : null
+            );
+        }
+
+        // A copy in no drawing is laid out in the fonts of the drawing it was copied from, as a table's words are when it is exploded.
+        private DxfFonts LayingFonts() =>
+            MeasuredIn?.Fonts ?? (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
+
+        /// <summary>The text style the words are laid out in; null where the drawing has none of their name.</summary>
+        internal DxfTextStyleTableRecord LayingStyle()
+        {
             DxfTextStyleTableRecord style = TextStyle;
 
             if (style == null && MeasuredIn != null && MeasuredIn.TextStyleTable.Has(TextStyleName))
@@ -802,7 +811,28 @@ namespace GeometryHelper.Dxf
                 style = MeasuredIn.TextStyleTable[TextStyleName];
             }
 
-            if (style == null || !Same(style.XScale, 1.0) || style.ObliquingAngle != 0.0 || !OneColumn())
+            return style;
+        }
+
+        /// <summary>
+        /// The font, and the big font beside it, the words are laid out in; false where they are not laid out. A style of a width
+        /// factor other than 1 or an oblique angle lays out the words of a table's <paramref name="cell"/> alone.
+        /// </summary>
+        internal bool TryLayingFont(out DxfFont font, out DxfFonts.Big big, bool cell = false)
+        {
+            font = null;
+            big = null;
+
+            DxfFonts fonts = LayingFonts();
+
+            if (fonts == null)
+            {
+                return false;
+            }
+
+            DxfTextStyleTableRecord style = LayingStyle();
+
+            if (style == null || (!cell && (!Same(style.XScale, 1.0) || style.ObliquingAngle != 0.0)) || !OneColumn())
             {
                 return false;
             }

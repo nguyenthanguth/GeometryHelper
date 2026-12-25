@@ -102,9 +102,17 @@ namespace GeometryHelper.Dxf
         /// it, or the font an MTEXT draws such a letter from. False too for a letter a TrueType font has not, which Windows may
         /// draw from another font (check F2): Arial "中" 4 high is 5.514 wide in a TEXT of AutoCAD 2021, not the 4.191 of
         /// Arial's own stand-in. A letter of an MTEXT is given too the factor its pen's move is spread by and the lines drawn
-        /// with it, as <see cref="DxfFonts.Letter"/> holds them.
+        /// with it, as <see cref="DxfFonts.Letter"/> holds them, and the tangent of the angle it is slanted by.
         /// </summary>
-        internal bool Add(int number, double widthFactor, double height, bool strict, double track = 1.0, int marks = 0)
+        internal bool Add(
+            int number,
+            double widthFactor,
+            double height,
+            bool strict,
+            double track = 1.0,
+            int marks = 0,
+            double slant = 0.0
+        )
         {
             DxfFont.Glyph glyph = _font.GlyphOf(number, _vertical);
 
@@ -118,7 +126,7 @@ namespace GeometryHelper.Dxf
                 glyph = _font.GlyphOf('?', _vertical);
             }
 
-            Add(_font, glyph, number, widthFactor, height, track, marks);
+            Add(_font, glyph, number, widthFactor, height, track, marks, slant);
             return true;
         }
 
@@ -136,7 +144,8 @@ namespace GeometryHelper.Dxf
             double widthFactor,
             double height,
             double track = 1.0,
-            int marks = 0
+            int marks = 0,
+            double slant = 0.0
         )
         {
             double scale = height / font.Above;
@@ -169,10 +178,16 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            for (int k = 0; k < glyph.Xs.Length; k++)
+            // A slanted letter of TrueType, whose ink is two corners of its box, slants all four of them.
+            int corners = slant != 0.0 && font is DxfTrueTypeFont ? 2 : 1;
+
+            for (int k = 0; k < glyph.Xs.Length * corners; k++)
             {
-                double x = Advance + (across * glyph.Xs[k]);
-                double y = _vertical ? AdvanceY + (scale * glyph.Ys[k]) : scale * glyph.Ys[k];
+                int at = k / corners;
+                int up = corners == 1 ? at : k % corners;
+                double x = Advance + (across * glyph.Xs[at]);
+                double y = _vertical ? AdvanceY + (scale * glyph.Ys[up]) : scale * glyph.Ys[up];
+                x += slant * scale * glyph.Ys[up];
                 Dot(x, y);
 
                 if (!EndsWithSpace)
@@ -196,7 +211,7 @@ namespace GeometryHelper.Dxf
                 _wordsRight = InkRight - _overhang;
             }
 
-            if (_font is DxfTrueTypeFont && glyph.HasInk)
+            if (_font is DxfTrueTypeFont && font is DxfTrueTypeFont && glyph.HasInk)
             {
                 Words(scale * glyph.Ys[0], scale * glyph.Ys[1]);
             }
@@ -260,6 +275,23 @@ namespace GeometryHelper.Dxf
             StackReach = Math.Max(StackReach, shape.Top);
             Advance += shape.Advance;
             return true;
+        }
+
+        /// <summary>
+        /// Moves the pen on to the next tab stop past it, as AutoCAD 2021 sets the stops of an MTEXT: every four times its text
+        /// height. A tab counts as a letter that leaves no ink, and the word after it is measured from the stop.
+        /// </summary>
+        internal void Tab(double stop, double height)
+        {
+            Height = Count == 0 ? height : Math.Max(Height, height);
+            EndsWithSpace = false;
+            StartsWithSpace = Count != 0 && StartsWithSpace;
+            AllSpaces = false;
+            Count++;
+            _previous = '\t';
+            Advance = (Math.Floor((Advance + (Tolerance.Default.EqualPoint / 1000.0)) / stop) + 1.0) * stop;
+            _fitPen = Advance;
+            _fitInked = false;
         }
 
         /// <summary>Marks the line drawn beside a big font, which <see cref="AlignmentBox"/> boxes as AutoCAD 2021 boxes one (check F3).</summary>

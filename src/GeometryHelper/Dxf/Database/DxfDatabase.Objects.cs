@@ -44,6 +44,91 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets the dictionary of table styles (ACAD_TABLESTYLE), as AutoCAD's <c>TableStyleDictionaryId</c> names it; null where the drawing has none.</summary>
         public DxfDBDictionary TableStyleDictionary => Named("ACAD_TABLESTYLE");
 
+        /// <summary>
+        /// A copy of the drawing's file, to be saved, in which the cells of a table's rows that hold a line of their own hold the
+        /// table's own lines of their kind of row too (<see cref="DxfTable.CarryKindLines"/>); null where none lacks one.
+        /// </summary>
+        internal DxfFile WithTableLines(DxfFile file)
+        {
+            IEnumerable<DxfTable> Lacking(DxfDatabase of) =>
+                of
+                    ._blockTable.SelectMany(b => b.AllItems())
+                    .Where(item => item.Type == "ACAD_TABLE")
+                    .Select(item => (DxfTable)DxfEntity.Of(item))
+                    .Where(table => table.CarryKindLines(false));
+
+            if (!file.Supports(1012) || !Lacking(this).Any())
+            {
+                return null;
+            }
+
+            var copy = new DxfDatabase(file.Copy(), true);
+
+            foreach (DxfTable table in Lacking(copy).ToList())
+            {
+                table.CarryKindLines(true);
+            }
+
+            return copy.File;
+        }
+
+        /// <summary>
+        /// A copy of the drawing's file, to be converted to a version before R2007, in which every cell of a table that shows
+        /// a line without a lineweight gives it one (<see cref="DxfTable.CarryShownWeights"/>); null where none lacks one.
+        /// </summary>
+        internal DxfFile WithShownWeights(DxfFile file)
+        {
+            IEnumerable<DxfTable> Lacking(DxfDatabase of) =>
+                of
+                    ._blockTable.SelectMany(b => b.AllItems())
+                    .Where(item => item.Type == "ACAD_TABLE")
+                    .Select(item => (DxfTable)DxfEntity.Of(item))
+                    .Where(table => table.CarryShownWeights(false));
+
+            if (!file.Supports(1021) || !Lacking(this).Any())
+            {
+                return null;
+            }
+
+            var copy = new DxfDatabase(file.Copy(), true);
+
+            foreach (DxfTable table in Lacking(copy).ToList())
+            {
+                table.CarryShownWeights(true);
+            }
+
+            return copy.File;
+        }
+
+        /// <summary>
+        /// A copy of the drawing's file, for a DWG, in which every table that names no table style of the drawing (342) names
+        /// one: a DXF may hold such a table, which AutoCAD 2021 gives Standard as it reads it, but whose DWG crashed it. Null
+        /// where every table names one, as in every drawing AutoCAD saved.
+        /// </summary>
+        internal DxfFile WithTableStyles(DxfFile file)
+        {
+            IEnumerable<DxfTable> Unstyled(DxfDatabase of) =>
+                of
+                    ._blockTable.SelectMany(b => b.AllItems())
+                    .Where(item => item.Type == "ACAD_TABLE")
+                    .Select(item => (DxfTable)DxfEntity.Of(item))
+                    .Where(table => table.TableStyleName == null);
+
+            if (!file.HasMarkers || !Unstyled(this).Any())
+            {
+                return null;
+            }
+
+            var copy = new DxfDatabase(file.Copy(), true);
+
+            foreach (DxfTable table in Unstyled(copy).ToList())
+            {
+                table.NameAStyle(copy);
+            }
+
+            return copy.File;
+        }
+
         /// <summary>Gets the dictionary of multiline styles (ACAD_MLINESTYLE), as AutoCAD's <c>MLStyleDictionaryId</c> names it; null where the drawing has none.</summary>
         public DxfDBDictionary MLStyleDictionary => Named("ACAD_MLINESTYLE");
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace GeometryHelper.Dxf
 {
@@ -105,6 +106,90 @@ namespace GeometryHelper.Dxf
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// The names of the family and the bold and italic (<c>head</c>'s <c>macStyle</c>) of the first face of a font's file,
+        /// read from those two tables alone, so that a folder of fonts is looked through without reading each whole; false
+        /// where the file has none or cannot be read.
+        /// </summary>
+        internal static bool TryReadNames(string path, out string[] families, out int style)
+        {
+            families = null;
+            style = 0;
+
+            try
+            {
+                using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    byte[] ReadAt(long at, int length)
+                    {
+                        if (at < 0 || length < 0 || at + length > file.Length)
+                        {
+                            return null;
+                        }
+
+                        var bytes = new byte[length];
+                        file.Position = at;
+
+                        for (int done = 0; done < length; )
+                        {
+                            int read = file.Read(bytes, done, length - done);
+
+                            if (read <= 0)
+                            {
+                                return null;
+                            }
+
+                            done += read;
+                        }
+
+                        return bytes;
+                    }
+
+                    byte[] start = ReadAt(0, 16);
+                    long face = start != null && U32(start, 0) == OfCollection ? U32(start, 12) : 0;
+                    byte[] offsets = ReadAt(face, 12);
+                    byte[] records = offsets == null ? null : ReadAt(face + 12, U16(offsets, 4) * 16);
+
+                    if (records == null)
+                    {
+                        return false;
+                    }
+
+                    byte[] head = null;
+                    byte[] name = null;
+
+                    for (int i = 0; i < records.Length; i += 16)
+                    {
+                        long tag = U32(records, i);
+
+                        if (tag == 0x68656164)
+                        {
+                            head = ReadAt(U32(records, i + 8), 46);
+                        }
+                        else if (tag == 0x6E616D65)
+                        {
+                            long length = U32(records, i + 12);
+                            name = length >= 6 && length < 1 << 20 ? ReadAt(U32(records, i + 8), (int)length) : null;
+                        }
+                    }
+
+                    if (head == null || name == null)
+                    {
+                        return false;
+                    }
+
+                    families = Families(name, 0, name.Length);
+                    style = U16(head, 44);
+                    return true;
+                }
+            }
+            catch (Exception e)
+                when (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException)
+            {
+                return false;
+            }
         }
 
         /// <summary>Whether the bytes of a file are of an OpenType font of CFF outlines, or a collection whose first face is one, whose ink is not read.</summary>

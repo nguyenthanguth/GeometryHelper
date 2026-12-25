@@ -96,10 +96,12 @@ namespace GeometryHelper.Dxf
         /// INSERT of a drawing, an exploded INSERT and WBLOCK): the copy of a DIMLINEAR tied to both ends of a LINE, copied with
         /// that LINE, is tied to both ends of the LINE's copy, each of the two listing the new DIMASSOC among its reactors, and
         /// the original stays as it was. An object the dimension was tied to that is not copied with it stays the one the copy
-        /// is tied to where the copy is in this drawing (BLOCK of a dimension and the first of two lines: the first point on
-        /// the copy of that line, the second still on the second line, which lists the new DIMASSOC too; BLOCK of the dimension
-        /// alone ties it to the lines it was tied to), and is left out in another drawing (WBLOCK of the same two: one point
-        /// tied, to the copy of the first line; the dimension alone, copied into another drawing, is tied to nothing). A point
+        /// is tied to where the copy goes into a block of this drawing (BLOCK of a dimension and the first of two lines: the
+        /// first point on the copy of that line, the second still on the second line, which lists the new DIMASSOC too; BLOCK
+        /// of the dimension alone ties it to the lines it was tied to), and is left out where it goes into a space, as COPY,
+        /// MIRROR and ARRAY leave it (COPY of the dimension alone: tied to nothing; with one of its two lines: one point
+        /// tied, to that line's copy), and in another drawing (WBLOCK of the same two: one point tied, to the copy of the
+        /// first line; the dimension alone: tied to nothing). A point
         /// tied into a block, or into an external reference, is kept where the INSERT on the way there is copied, to the same
         /// object of the block within a drawing and to its copy in another, and left out where the INSERT is not copied or the
         /// drawing copied into has a block of the name already, whose objects are not the ones named. This holds for the entities given and not for those
@@ -197,7 +199,8 @@ namespace GeometryHelper.Dxf
         /// Copies entities together as the overload without <c>withParameters</c>
         /// does; with <paramref name="withParameters"/>, as AutoCAD 2021's WBLOCK command copies, which its .NET
         /// <c>WblockCloneObjects</c> does not: every variable the expressions read comes into the block too, and those they read
-        /// in turn, under their own names and with their expressions.
+        /// in turn, under their own names and with their expressions. Into another drawing, a dimension or LEADER tied into an
+        /// external reference loses that tie, as AutoCAD's WBLOCK leaves it; a paste and an INSERT keep it.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -717,8 +720,8 @@ namespace GeometryHelper.Dxf
         /// copy whose objects were none of them copied is tied to nothing. A tie into a block is kept where the INSERT in the
         /// space was copied: to the same objects of the block within a drawing, to their copies in another, the blocks brought
         /// with the copies being in <paramref name="inBlocks"/>, those an Insert merged before in <paramref name="merged"/>.
-        /// A leader copied into a space (<paramref name="intoLayout"/>) without its object is tied to nothing, as AutoCAD's
-        /// COPY leaves it; taken into a block it stays tied, as AutoCAD's BLOCK leaves it.
+        /// A dimension or leader copied into a space (<paramref name="intoLayout"/>) without an object is not tied to it, as
+        /// AutoCAD's COPY leaves it; taken into a block it stays tied, as AutoCAD's BLOCK leaves it.
         /// </summary>
         private void TieCopiedDimensions(
             List<DxfEntity> entities,
@@ -752,6 +755,12 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfOsnapPointRef reference in assoc.PointReferences)
                 {
+                    // AutoCAD's WBLOCK command drops a tie into an external reference, which a paste and an INSERT keep.
+                    if (copy.Item.File.CopyParameters && copy.Item.File != File && IntoXref(reference))
+                    {
+                        continue;
+                    }
+
                     string Copied(string handle) =>
                         ItemByHandle(handle.Trim()) is DxfItem named
                         && copyOf.TryGetValue(named, out DxfEntity made)
@@ -763,11 +772,7 @@ namespace GeometryHelper.Dxf
                     // is no object of another drawing.
                     string Map(string handle) =>
                         Copied(handle)
-                        ?? (
-                            copy.Item.File == File && !(intoLayout && copy is DxfLeader)
-                                ? ItemByHandle(handle.Trim())?.Handle
-                                : null
-                        );
+                        ?? (copy.Item.File == File && !intoLayout ? ItemByHandle(handle.Trim())?.Handle : null);
 
                     // An object in a block is shared with the copy within the drawing; in another it is what was brought.
                     string Inside(string handle)
@@ -830,6 +835,20 @@ namespace GeometryHelper.Dxf
                     DxfDimension.Tie(copy, references);
                 }
             }
+        }
+
+        /// <summary>Whether a reference names an object of an external reference, its own or one of its last points'.</summary>
+        private static bool IntoXref(DxfOsnapPointRef reference)
+        {
+            for (DxfOsnapPointRef at = reference; at != null; at = at.LastPointReference)
+            {
+                if (at.XrefHandles.Count > 0 || at.IntersectionXrefHandles.Count > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

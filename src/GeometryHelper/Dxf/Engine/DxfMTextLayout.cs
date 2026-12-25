@@ -173,6 +173,11 @@ namespace GeometryHelper.Dxf
         /// <item>Where <paramref name="strikes"/> asks for it, letters struck through (<c>\K</c>) are no look of their own (they
         /// are one TEXT with the letters about them), and each line has the <see cref="Line.Strikes"/> AutoCAD 2021 draws
         /// through them when it saves R12.</item>
+        /// <item>Given <paramref name="cell"/>, the words are those of a table's cell (see
+        /// <see cref="DxfFonts.MTextLetters"/>), and a word longer than the width is broken between its letters, each piece the
+        /// most that fit, one at least, as AutoCAD 2021's table breaks it, a stack held whole. A tab moves down with the word
+        /// after it; where the two do not fit a line of their own, the tab of a paragraph's start stays on a line alone, and
+        /// any other, which AutoCAD 2021 lays no one way, leaves the words unmeasured.</item>
         /// </list>
         /// </summary>
         internal static DxfMTextLayout Of(
@@ -184,10 +189,11 @@ namespace GeometryHelper.Dxf
             double factor,
             bool exactly,
             bool stacks = false,
-            bool strikes = false
+            bool strikes = false,
+            DxfFonts.CellWords cell = null
         )
         {
-            List<DxfFonts.Letter> letters = DxfFonts.MTextLetters(font, big, contents, height, stacks);
+            List<DxfFonts.Letter> letters = DxfFonts.MTextLetters(font, big, contents, height, stacks, cell);
 
             if (letters == null)
             {
@@ -208,7 +214,7 @@ namespace GeometryHelper.Dxf
 
                 int was = spans.Count;
 
-                if (!Wrap(font, big, letters, begin, k, height, width, spans, measured))
+                if (!Wrap(font, big, letters, begin, k, height, width, spans, measured, cell != null))
                 {
                     return null;
                 }
@@ -309,7 +315,8 @@ namespace GeometryHelper.Dxf
             double height,
             double width,
             List<KeyValuePair<int, int>> spans,
-            List<DxfTextLine> measured
+            List<DxfTextLine> measured,
+            bool breakWords
         )
         {
             int start = from;
@@ -341,6 +348,45 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    // The first word of a line that is longer than the width, in a table's cell: a tab is not told apart from
+                    // its word here, and the letters are not measured; other words are broken between their letters.
+                    if (breakWords && width > 0.0 && kept <= start)
+                    {
+                        if (letters[start].Number == '\t' && !(line.FitWidth < width))
+                        {
+                            // A tab the paragraph begins with stands on a line of its own, its word on the next.
+                            if (start > from || p - start < 2)
+                            {
+                                return false;
+                            }
+
+                            spans.Add(new KeyValuePair<int, int>(start, start + 1));
+                            measured.Add(DxfFonts.Measure(font, big, letters, start, start + 1, height));
+                            start++;
+                            kept = -1;
+                            continue;
+                        }
+
+                        if (line.ActualWidth > width + Tolerance.Default.EqualPoint)
+                        {
+                            int piece = Piece(font, big, letters, start, p, height, width, out DxfTextLine broken);
+
+                            if (piece < 0)
+                            {
+                                return false;
+                            }
+
+                            if (piece > 0)
+                            {
+                                spans.Add(new KeyValuePair<int, int>(start, start + piece));
+                                measured.Add(broken);
+                                start += piece;
+                                kept = -1;
+                                continue;
+                            }
+                        }
+                    }
+
                     kept = p;
                     fits = line;
                     break;
@@ -363,6 +409,56 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// How many letters of a word too long for the width, from its start up to <paramref name="to"/>, go on a line of their
+        /// own: the most that fit it, one at least; nought where no letter but spaces would be left for the next line, and below
+        /// nought where one is not measured.
+        /// </summary>
+        private static int Piece(
+            DxfFont font,
+            DxfFonts.Big big,
+            List<DxfFonts.Letter> letters,
+            int from,
+            int to,
+            double height,
+            double width,
+            out DxfTextLine line
+        )
+        {
+            // The longest piece from here that fits, found by halving; one letter where none does.
+            int fits = 1,
+                over = to - from + 1;
+            line = null;
+
+            while (over - fits > 1)
+            {
+                int half = (fits + over) / 2;
+                DxfTextLine tried = DxfFonts.Measure(font, big, letters, from, from + half, height);
+
+                if (tried == null)
+                {
+                    return -1;
+                }
+
+                if (tried.ActualWidth > width + Tolerance.Default.EqualPoint)
+                {
+                    over = half;
+                }
+                else
+                {
+                    fits = half;
+                }
+            }
+
+            if (letters.FindIndex(from + fits, to - from - fits, l => !l.IsSpace) < 0)
+            {
+                return 0;
+            }
+
+            line = DxfFonts.Measure(font, big, letters, from, from + fits, height);
+            return line == null ? -1 : fits;
+        }
+
+        /// <summary>
         /// Whether a line may break between two letters of a paragraph, as AutoCAD 2021 breaks one (check F4): after spaces,
         /// before the first letter that is none; before or after a letter of Chinese, Japanese or Korean writing, but not before
         /// a space, nor before a sign a line does not begin with (，。、；：？！．…, the closing brackets and quotes, ・ ー 々) or
@@ -370,6 +466,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal static bool Breaks(int before, int after)
         {
+            // Before a tab, never after it: a tab moves down with the word it sets.
+            if (after == '\t' || before == '\t')
+            {
+                return after == '\t';
+            }
+
             if (after == ' ')
             {
                 return false;

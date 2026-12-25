@@ -1099,6 +1099,20 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>
+        /// Whether a dependency on geometry names its edge by one of the classes a DWG of R2013 or later has a number for; one
+        /// of another name, written as the number of another class, would name another edge, and is left out.
+        /// </summary>
+        private static bool EdgeNameIsKnown(DwgRecord record)
+        {
+            string name = SequenceOf(record, "AcDbAssocGeomDependency").Find(g => g.Key == 1).Value;
+            return name == null
+                || name == "AcDbAssocSingleEdgePersSubentId"
+                || name == "AcDbAssocSimplePersSubentId"
+                || name == "AcDbAssocEdgePersSubentId"
+                || name == "AcDbAssocAsmBasedEntityPersSubentId";
+        }
+
         /// <summary>Whether every AcGeCurve3d embedded in an ACDBASSOCEDGEACTIONPARAM is of a supported curve kind.</summary>
         private static bool EdgeCurvesAreKnown(DwgRecord record)
         {

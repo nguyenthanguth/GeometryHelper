@@ -18,7 +18,8 @@ namespace GeometryHelper.Dxf
         /// Initializes a table in no file, as AutoCAD's <c>new Table()</c> given its <c>Position</c> and <c>SetSize</c>: rows of
         /// one height and columns of one width, every cell an empty text cell that takes its look from the table style, to be
         /// added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>. Added, it names the drawing's current
-        /// table style (<see cref="DxfDatabase.Tablestyle"/>, where the drawing has it), its first row is merged across the table
+        /// table style (<see cref="DxfDatabase.Tablestyle"/>, else Standard, which a drawing of neither is given), its first row
+        /// is merged across the table
         /// as AutoCAD's title is, and it is drawn in a new anonymous block (<c>*T1</c> and on) by
         /// <see cref="RecomputeTableBlock"/>: <c>new DxfTable(new GeoPoint3(0, 0, 0), 6, 5, 9, 63.5)</c> is a table 317.5 wide
         /// and 54 high, its top left at the origin, its title, header and four rows of data in five columns.
@@ -65,7 +66,11 @@ namespace GeometryHelper.Dxf
         /// (<see cref="DxfDatabase.FontSearchPath"/>) measure the words: the words of a cell wrapped in its width less its
         /// margins and turned, or its block at its scale, and the margins above and below; a row never less than one line,
         /// four thirds of the text height, of its first cell; a block of merged cells across rows raises them in proportion
-        /// to their heights. A row is never lowered. In a cell 30 wide with text 4.5 high and margins 0.06, eight words that
+        /// to their heights. A row is never lowered. Words turned a quarter are wrapped in their cell's height and widen their
+        /// column to hold their lines, as AutoCAD 2021 does ("alpha beta" of txt.shx 4.5 high turned a quarter in a row of 9
+        /// widens a column of 9.12 to 34.62), and words turned otherwise ask both. The words are measured at their text style's
+        /// width factor and oblique angle, their codes of height, width, tabs, fonts and stacks among them, a word longer than
+        /// the cell broken between its letters. In a cell 30 wide with text 4.5 high and margins 0.06, eight words that
         /// wrap to eight lines raise a row of 9 to 57.12. A table of 100 rows of 20 columns is drawn in some tens of
         /// milliseconds.
         /// </remarks>
@@ -112,11 +117,13 @@ namespace GeometryHelper.Dxf
             var moves = new List<KeyValuePair<DxfEntity, DxfEntity>>();
 
             // All that can fail comes before the parts the block holds are erased. The rows their cells have no room in are
-            // raised first, and the table drawn over again where one was.
+            // raised first, and the columns too narrow for turned words widened, both asked of the sizes the table has, and the
+            // table drawn over again where one was.
             List<RowAsk> asks = growRows && database.Fonts != null ? new List<RowAsk>() : null;
-            List<DxfEntity> parts = Picture(holders: holders, moves: moves, asks: asks);
+            List<RowAsk> widths = asks == null ? null : new List<RowAsk>();
+            List<DxfEntity> parts = Picture(holders: holders, moves: moves, asks: asks, widths: widths);
 
-            if (asks != null && GrowRows(asks))
+            if (asks != null && (Grow(asks, false) | Grow(widths, true)))
             {
                 holders = FieldHolders(picture);
                 moves.Clear();
@@ -201,13 +208,7 @@ namespace GeometryHelper.Dxf
                 var picture = new DxfBlockTableRecord { Name = "*T" };
                 database.BlockTable.Add(picture);
                 g.Set(2, picture.Name, g.Base, Order);
-                DxfDBDictionary styles = database.TableStyleDictionary;
-                string current = database.Tablestyle;
-
-                if (styles != null && styles.Contains(current) && styles[current] != null)
-                {
-                    g.Set(342, styles[current].Handle, Head(g), Order);
-                }
+                g.Set(342, StyleForNew(database).Handle, Head(g), Order);
 
                 g.Set(343, picture.Handle, Head(g), Order);
                 _freshPicture = picture.Name;
@@ -263,6 +264,41 @@ namespace GeometryHelper.Dxf
                 file.AddClass("ACAD_TABLE", "AcDbTable", 1025, entity: true);
                 file.CountClass("ACAD_TABLE");
             }
+        }
+
+        /// <summary>Names in the table's 342 the style a new table of its drawing takes.</summary>
+        internal void NameAStyle(DxfDatabase database)
+        {
+            DxfDimGroups g = Own();
+            g.Set(342, StyleForNew(database).Handle, Head(g), Order);
+            g.Write(Order);
+        }
+
+        /// <summary>
+        /// The table style a new table takes: the current one, else Standard, which a drawing of neither is given, as AutoCAD
+        /// always has one: a table in a DWG that names no style crashed AutoCAD 2021 as it was read.
+        /// </summary>
+        private static DxfDBObject StyleForNew(DxfDatabase database)
+        {
+            if (database.TableStyleDictionary == null)
+            {
+                database.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary());
+            }
+
+            DxfDBDictionary styles = database.TableStyleDictionary;
+            string current = database.Tablestyle;
+
+            if (styles.Contains(current) && styles[current] != null)
+            {
+                return styles[current];
+            }
+
+            if (!styles.Contains("Standard") || styles["Standard"] == null)
+            {
+                styles.SetAt("Standard", new DxfTableStyle());
+            }
+
+            return styles["Standard"];
         }
 
         /// <summary>The AcDbTable header range before the first cell (171), so setting 342/343 never lands inside a cell's group 2 text chunk.</summary>
@@ -450,7 +486,8 @@ namespace GeometryHelper.Dxf
             int skipColumn = -1,
             Dictionary<string, DxfEntity> holders = null,
             List<KeyValuePair<DxfEntity, DxfEntity>> moves = null,
-            List<RowAsk> asks = null
+            List<RowAsk> asks = null,
+            List<RowAsk> widths = null
         )
         {
             Layout layout = Read();
@@ -792,14 +829,19 @@ namespace GeometryHelper.Dxf
                 // "Hg" 2 high turned a quarter in a cell of top left alignment has its box's left and top at the margins.
                 mtext.MeasuredIn = database;
 
-                if (
-                    asks != null
-                    && words.Length > 0
-                    && WordsHeight(k, words, mtext, spin, styleName, laying) is double needed
-                    && needed > 0.0
-                )
+                if (asks != null && words.Length > 0)
                 {
-                    asks.Add(new RowAsk(r0, r1, needed + 2.0 * vMargin));
+                    (double high, double wide) = WordsNeed(k, words, mtext, spin, styleName, laying);
+
+                    if (high > 0.0)
+                    {
+                        asks.Add(new RowAsk(r0, r1, high + 2.0 * vMargin));
+                    }
+
+                    if (wide > 0.0)
+                    {
+                        widths.Add(new RowAsk(c0, c1, wide + 2.0 * hMargin));
+                    }
                 }
 
                 if (spin != 0.0)
@@ -963,7 +1005,11 @@ namespace GeometryHelper.Dxf
             double length = measured.ActualWidth;
             double high = measured.ActualHeight;
 
-            if (!(length > Tolerance.Default.EqualPoint && high > Tolerance.Default.EqualPoint))
+            // Words of a style of a width factor or an oblique angle are measured as a table's cell's alone.
+            if (
+                !(length > Tolerance.Default.EqualPoint && high > Tolerance.Default.EqualPoint)
+                && !mtext.TryLaidSize(out length, out high, true)
+            )
             {
                 length = 0.0;
                 high = height;

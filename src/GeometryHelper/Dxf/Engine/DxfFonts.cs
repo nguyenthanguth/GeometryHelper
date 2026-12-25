@@ -291,6 +291,78 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The families, and the bold and italic, of each TrueType file of the folders, read from its head and name tables when a
+        // typeface is first asked for: by folder, then by name.
+        private List<(string Path, string[] Families, int Style)> _faces;
+
+        /// <summary>
+        /// The TrueType font of a typeface, bold or not and italic or not, as <c>\f</c> names it in an MTEXT: the first file of
+        /// the folders, by folder and then by name, that holds that face, as <see cref="DxfTrueTypeFont.IsFace"/> tells; null
+        /// where none does, or the file cannot be read.
+        /// </summary>
+        internal DxfFont Face(string typeFace, bool bold, bool italic)
+        {
+            lock (_lock)
+            {
+                if (_faces == null)
+                {
+                    _faces = new List<(string, string[], int)>();
+
+                    foreach (string folder in _folders)
+                    {
+                        foreach (string path in FilesOf(folder))
+                        {
+                            if (IsTrueType(path) && DxfTrueTypeFont.TryReadNames(path, out var families, out int style))
+                            {
+                                _faces.Add((path, families, style));
+                            }
+                        }
+                    }
+                }
+
+                foreach ((string path, string[] families, int style) in _faces)
+                {
+                    if (
+                        (style & 3) == ((bold ? 1 : 0) | (italic ? 2 : 0))
+                        && families.Contains(typeFace, StringComparer.OrdinalIgnoreCase)
+                    )
+                    {
+                        if (!_fonts.TryGetValue(path, out DxfFont font))
+                        {
+                            font = Load(path);
+                            _fonts.Add(path, font);
+                        }
+
+                        return font;
+                    }
+                }
+
+                return null;
+            }
+        }
+
+        /// <summary>The files of a folder, by name; none where it cannot be listed.</summary>
+        private static IEnumerable<string> FilesOf(string folder)
+        {
+            try
+            {
+                string full = Path.GetFullPath(folder);
+                return Directory.Exists(full)
+                    ? Directory.GetFiles(full).OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToArray()
+                    : new string[0];
+            }
+            catch (Exception e)
+                when (e is ArgumentException
+                    || e is NotSupportedException
+                    || e is IOException
+                    || e is UnauthorizedAccessException
+                    || e is System.Security.SecurityException
+                )
+            {
+                return new string[0];
+            }
+        }
+
         /// <summary>The full path of a font's file in the first folder that has it; null, said once at Debug, where it is no SHX or TrueType file (.shx, .ttf, .ttc, .otf) or none has it.</summary>
         private string Locate(string name)
         {
@@ -877,9 +949,13 @@ namespace GeometryHelper.Dxf
                 int marks = 0,
                 int tint = 0,
                 StackWords stack = null,
-                int color = -1
+                int color = -1,
+                DxfFont font = null,
+                double slant = 0.0
             )
             {
+                Font = font;
+                Slant = slant;
                 Color = color;
                 Number = number;
                 Width = width;
@@ -893,6 +969,12 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The words of a stack (<c>\S</c>) where the letter is <see cref="Stacked"/>; null for every other.</summary>
             internal StackWords Stack { get; }
+
+            /// <summary>The font a <c>\f</c> or <c>\F</c> before it names, in the words of a table's cell; null for the text style's.</summary>
+            internal DxfFont Font { get; }
+
+            /// <summary>The tangent of the angle its ink is slanted by, of the text style's oblique angle in a table's cell.</summary>
+            internal double Slant { get; }
 
             /// <summary>The number of the letter in its font, <see cref="Paragraph"/> for a new paragraph.</summary>
             internal int Number { get; }
@@ -923,6 +1005,26 @@ namespace GeometryHelper.Dxf
 
             /// <summary>Whether it is a space a line breaks at (U+0020, not the space of <c>\~</c>, which does not break).</summary>
             internal bool IsSpace => Number == ' ';
+        }
+
+        /// <summary>
+        /// What the words of a table's cell are laid out with beyond an MTEXT's, to measure the room they ask: the fonts that
+        /// <c>\f</c> and <c>\F</c> switch to, and the text style's width factor and oblique angle (its tangent).
+        /// </summary>
+        internal sealed class CellWords
+        {
+            internal CellWords(DxfFonts fonts, double widthFactor, double slant)
+            {
+                Fonts = fonts;
+                WidthFactor = widthFactor;
+                Slant = slant;
+            }
+
+            internal DxfFonts Fonts { get; }
+
+            internal double WidthFactor { get; }
+
+            internal double Slant { get; }
         }
 
         /// <summary>The number <see cref="Letter"/> gives a new paragraph.</summary>
@@ -1071,13 +1173,20 @@ namespace GeometryHelper.Dxf
         /// (<c>\p</c>), a column break (<c>\N</c>) and any other code. Asked for, a stack is one letter of
         /// <see cref="Stacked"/> that <see cref="DxfStackShape"/> lays out as AutoCAD 2021 explodes it, in any font measured,
         /// beside a big font or not, lined under, over or through or not.
+        /// <para>
+        /// Given <paramref name="cell"/>, the words of a table's cell are read as AutoCAD 2021 measures them for the row it
+        /// grows: at the style's width factor and oblique angle, <c>\W1.2x;</c> times the width, a font switched to by
+        /// <c>\f</c> and <c>\F</c>, tabs, and a TrueType font's width or height changed inside the words, set on from the pen and
+        /// not from the ink of the letters before (some thousandths off AutoCAD).
+        /// </para>
         /// </summary>
         internal static List<Letter> MTextLetters(
             DxfFont font,
             Big big,
             string contents,
             double height,
-            bool stacks = false
+            bool stacks = false,
+            CellWords cell = null
         )
         {
             if (!ByUnicode(font))
@@ -1103,7 +1212,10 @@ namespace GeometryHelper.Dxf
             string words = DxfReader.Decode(DxfReader.Carets(contents), true);
             var letters = new List<Letter>();
             var kept = new Stack<Letter>();
-            double width = 1.0;
+            double width = cell?.WidthFactor ?? 1.0;
+            double slant = cell?.Slant ?? 0.0;
+            DxfFont other = null;
+            DxfFont main = font;
             double high = height;
             double track = 1.0;
             int align = 0;
@@ -1128,6 +1240,7 @@ namespace GeometryHelper.Dxf
                     )
                     && letters.Count > 0
                     && font is DxfTrueTypeFont
+                    && cell == null
                 )
                 {
                     return null;
@@ -1135,7 +1248,7 @@ namespace GeometryHelper.Dxf
 
                 if (c == '{')
                 {
-                    kept.Push(new Letter(0, width, high, track, align, marks, tint, null, color));
+                    kept.Push(new Letter(0, width, high, track, align, marks, tint, null, color, other, slant));
                     i++;
                     continue;
                 }
@@ -1152,6 +1265,8 @@ namespace GeometryHelper.Dxf
                         marks = was.Marks;
                         tint = was.Tint;
                         color = was.Color;
+                        other = was.Font;
+                        font = other ?? main;
                     }
 
                     i++;
@@ -1189,7 +1304,9 @@ namespace GeometryHelper.Dxf
 
                         int end = words.IndexOf(';', i);
                         string value = end < 0 ? string.Empty : words.Substring(i + 2, end - i - 2).Trim();
-                        bool times = code == 'H' && value.EndsWith("x", StringComparison.OrdinalIgnoreCase);
+                        bool times =
+                            (code == 'H' || (code == 'W' && cell != null))
+                            && value.EndsWith("x", StringComparison.OrdinalIgnoreCase);
 
                         if (
                             !Numbers.TryRead(times ? value.Substring(0, value.Length - 1) : value, out double v)
@@ -1202,7 +1319,7 @@ namespace GeometryHelper.Dxf
 
                         if (code == 'W')
                         {
-                            width = v;
+                            width = times ? width * v : v;
                         }
                         else if (code == 'H')
                         {
@@ -1281,10 +1398,36 @@ namespace GeometryHelper.Dxf
                         i += 2;
                         continue;
                     }
+                    else if ((code == 'f' || code == 'F') && cell != null)
+                    {
+                        int end = words.IndexOf(';', i);
+
+                        if (end < 0)
+                        {
+                            return null;
+                        }
+
+                        string[] named = words.Substring(i + 2, end - i - 2).Split('|');
+                        other =
+                            code == 'F'
+                                ? cell.Fonts.Find(named[0])
+                                : cell.Fonts.Face(named[0], named.Contains("b1"), named.Contains("i1"));
+
+                        if (other == null || !ByUnicode(other) || (other is DxfShxFont big1 && big1.IsBig))
+                        {
+                            return null;
+                        }
+
+                        font = other;
+                        i = end + 1;
+                        continue;
+                    }
                     else if (code == 'S' && stacks)
                     {
                         StackWords stack = ReadStack(words, i + 2, out int stackEnd);
-                        letters.Add(new Letter(Stacked, width, high, track, align, marks, tint, stack, color));
+                        letters.Add(
+                            new Letter(Stacked, width, high, track, align, marks, tint, stack, color, other, slant)
+                        );
                         i = stackEnd;
                         continue;
                     }
@@ -1305,6 +1448,11 @@ namespace GeometryHelper.Dxf
                     marks = (marks & 4) != 0 ? marks | 8 : marks;
                     i++;
                 }
+                else if (c == '\t' && cell != null)
+                {
+                    number = '\t';
+                    i++;
+                }
                 else if (c == '\r')
                 {
                     return null;
@@ -1314,7 +1462,7 @@ namespace GeometryHelper.Dxf
                     number = NumberOf(font, words, ref i);
                 }
 
-                letters.Add(new Letter(number, width, high, track, align, marks, tint, null, color));
+                letters.Add(new Letter(number, width, high, track, align, marks, tint, null, color, other, slant));
             }
 
             return letters;
@@ -1341,10 +1489,45 @@ namespace GeometryHelper.Dxf
                 {
                     Letter letter = letters[k];
 
-                    if (
+                    // A tab is read for a table's cell alone; its stops are every four heights of the MTEXT.
+                    if (letter.Number == '\t')
+                    {
+                        line.Tab(4.0 * height, letter.Height);
+                        continue;
+                    }
+
+                    if (letter.Font != null && letter.Stack == null)
+                    {
+                        DxfFont.Glyph glyph = letter.Font.GlyphOf(letter.Number);
+
+                        if (glyph == null)
+                        {
+                            return null;
+                        }
+
+                        line.Add(
+                            letter.Font,
+                            glyph,
+                            letter.Number,
+                            letter.Width,
+                            letter.Height,
+                            letter.Track,
+                            letter.Marks,
+                            letter.Slant
+                        );
+                    }
+                    else if (
                         letter.Stack != null
                             ? !line.AddStack(letter)
-                            : !line.Add(letter.Number, letter.Width, letter.Height, true, letter.Track, letter.Marks)
+                            : !line.Add(
+                                letter.Number,
+                                letter.Width,
+                                letter.Height,
+                                true,
+                                letter.Track,
+                                letter.Marks,
+                                letter.Slant
+                            )
                     )
                     {
                         return null;
@@ -1352,6 +1535,12 @@ namespace GeometryHelper.Dxf
                 }
 
                 return line;
+            }
+
+            // Beside a big font a switch of fonts is not measured.
+            if (letters.FindIndex(from, to - from, l => l.Font != null) >= 0)
+            {
+                return null;
             }
 
             var numbers = new List<int>(to - from);

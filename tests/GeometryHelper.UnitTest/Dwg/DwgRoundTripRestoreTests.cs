@@ -177,9 +177,9 @@ namespace GeometryHelper.UnitTest.Dwg
             DxfDatabase made = Drawing();
             DxfDatabase newer = OfDwg(DwgWriter.ToDwg(OfDwg(R2000(made)), "AC1032"));
 
-            // A DWG of R2004 on names a colour of a book through its DBCOLOR, which a drawing made in code has none of: the
-            // true colour stays and the name goes, as in any drawing the library writes so.
-            List<string> expected = Shown(made).Select(s => s.Replace(Book, string.Empty)).ToList();
+            // A DWG of R2004 on names a colour of a book through its DBCOLOR, which is made for one a drawing made in code
+            // has none of: AutoCAD 2021 read the name back from both drawings.
+            List<string> expected = Shown(made);
             Assert.Equal(expected, Shown(newer));
             Assert.Equal(expected, Shown(OfDwg(R2000(newer))));
         }

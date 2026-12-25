@@ -82,10 +82,15 @@ columns, is drawn with 10 lines, the last of no length; one of 100 rows of 20 co
 grows to hold its words, as AutoCAD 2021 raises it when it closes a table: where the drawing's fonts measure the text style,
 `RecomputeTableBlock` wraps each cell's words in the cell less its margins and raises the row to their height and twice the
 margin above and below (in a metric Standard of margins 1.5, a row of 9 with eight words in a column of 30 becomes 52.57),
-for several lines, turned words, merged cells and block cells alike. A row set higher than its words stays. Without fonts, and
-for a style of width factor other than 1 or of an oblique angle, or words with a tab, a font of their own (`\f`) or a height that
-changes in the middle (`\H`), rows keep their heights. Columns are not widened, also where AutoCAD widens one for words turned
-a quarter. The block of a table is placed at the table's point,
+for several lines, turned words, merged cells and block cells alike. A row set higher than its words stays. The words are
+measured at their text style's width factor and oblique angle, with their codes of height (`\H`), width (`\W`), stacks
+(`\S`), fonts (`\f`, `\F`) and tabs, and a word longer than its cell is broken between its letters: eight words at factor
+0.8 raise a row of 9 to 37.57, and at an oblique angle of 15 degrees to 52.57. Words turned a quarter are wrapped in their
+cell's height and widen their column to hold their lines ("alpha beta" of txt.shx 4.5 high turned a quarter in a row of 9
+widens a column of 9.12 to 34.62); words turned otherwise raise the row and widen the column both. Rows keep their heights
+without fonts, and for words with a tab whose word fits no line of the cell, a slanted run (`\Q`), indents (`\p`) and a
+column break. Letters of a TrueType font that change height or width inside the words are set on from the pen, where
+AutoCAD sets them from the ink of those before, some thousandths off. The block of a table is placed at the table's point,
 its entities turned along the table's direction, as `TransformBy` carries them. The block of a block cell is placed by its
 extents (the box its entities fill, an attribute definition among them by the words the cell shows for it where the drawing's
 fonts measure them and none where it is invisible or its words empty, from its base point), not by its insertion point: the
@@ -228,6 +233,14 @@ laid out one, which needs the metrics of a font: the rows grow to fit their text
 header to the height of its text) as they do when its cells are edited in AutoCAD, and the cells of the format it writes then
 gain their margins and the six lines; the library does not measure text. A line written hidden is written 0, as AutoCAD reads
 a hidden line, where AutoCAD writes 1 and reads it back as drawn.
+
+The table's own lines of its rows (a teal left line of the data rows, say) are given to each cell in the file saved, in a
+DXF and a DWG alike, as AutoCAD holds them: from the table's lines alone it draws them on the first row of each kind only.
+Between two rows the upper one's bottom line stands, else the lower one's top, a header's line before either; the line
+inside a kind of rows is none of a cell's. A line a cell holds of its own is kept, and the drawing in memory is left as it
+was. A table that holds a TABLECONTENT, as one AutoCAD wrote does, is saved as it stands. Saving as R2000 or R2004, a cell that shows its bottom or left line over
+rows that hide it is given the lineweight the line has (the table's for that kind of row, else the style's), since those
+versions tell of the line by its lineweight alone: a data line of 0.50 was drawn by block.
 
 Saving costs in proportion to what is written. Five tables of 100 rows by 20 columns (10 000 cells, 11.3 MB saved) take 127 ms
 to save as R2018 on .NET Framework 4.8, 295 ms as R2013 and 330 ms as R2000, with 189 MB allocated for the first; 1 000 cells take 11,
