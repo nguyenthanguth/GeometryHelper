@@ -40,8 +40,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal List<KeyValuePair<DxfItem, DxfItem>> BroughtEntities { get; set; }
 
-        /// <summary>Whether this drawing keeps a dynamic block copied into it dynamic: one of R2010 (AC1024) or later, with objects and handles.</summary>
-        internal bool KeepsDynamicBlocks => Supports(1024) && HoldsObjects && UsesHandles();
+        /// <summary>
+        /// Whether this drawing keeps a dynamic block copied into it dynamic: one of R2000 (AC1015) or later, with objects and
+        /// handles. AutoCAD 2021 keeps a dynamic block brought into a drawing older than R2010 dynamic, and saves it there under
+        /// an anonymous name with its true name beside it.
+        /// </summary>
+        internal bool KeepsDynamicBlocks => Supports(1015) && HoldsObjects && UsesHandles();
 
         /// <summary>
         /// The dynamic block of the other drawing an INSERT of it places through an anonymous block standing for it, the 1005 of
@@ -119,7 +123,7 @@ namespace GeometryHelper.Dxf
         /// an entity copied, the block copied or this drawing's own of the name, a record of a table of the same name, else
         /// null (0). A dynamic block of a name this drawing has is this drawing's own: what stands for it stands for this
         /// drawing's where that is dynamic, else comes static. The classes of the objects are listed and the applications of
-        /// their extended data registered. Nothing in a drawing older than R2010, in which the library writes no dynamic block,
+        /// their extended data registered. Nothing in a drawing older than R2000, which holds no objects for it,
         /// nor where the other drawing has none.
         /// </summary>
         internal void CopyDynamicBlocks(DxfFile origin, InsertCopies copies)
@@ -274,10 +278,9 @@ namespace GeometryHelper.Dxf
                 string xdictionary = origin.Xdictionary(block.Item);
                 string[] entries = definition ? DefinitionEntries : RepresentationEntries;
 
-                if (
-                    NetworkHeld(origin, origin.ObjectItem(xdictionary)) is DxfItem held
-                    && DxfBlockConstraints.HoldsConstraintsOnly(origin, held)
-                )
+                DxfItem held = NetworkHeld(origin, origin.ObjectItem(xdictionary));
+
+                if (held != null && DxfBlockConstraints.HoldsConstraintsOnly(origin, held))
                 {
                     entries = entries.Append(DxfConstraintSheet.Entry).ToArray();
                 }
@@ -292,6 +295,16 @@ namespace GeometryHelper.Dxf
                     }
 
                     Plan(origin, xdictionary, here.Item, entries, units);
+
+                    if (held != null && !Supports(1024))
+                    {
+                        KeepVertexIds(here);
+                    }
+
+                    if (!Supports(1021))
+                    {
+                        KeepAttributeLocks(here);
+                    }
                 }
             }
 
@@ -351,6 +364,65 @@ namespace GeometryHelper.Dxf
                     "DxfFile: "
                         + nulled.ToString(CultureInfo.InvariantCulture)
                         + " handles of the dynamic blocks' objects copied named nothing copied nor of a name here, and are null."
+                );
+            }
+        }
+
+        // A DWG older than R2010 has no identifier of a vertex in a LWPOLYLINE: AutoCAD 2021 keeps them in a record of the
+        // polyline, as a drawing made into such a version holds them, without which the DWG writer leaves the constraints of
+        // the block out.
+        private static void KeepVertexIds(DxfBlockTableRecord block)
+        {
+            foreach (DxfPolyline polyline in block.OfType<DxfPolyline>().ToList())
+            {
+                int[] ids = polyline.VertexIds();
+
+                if (
+                    Array.TrueForAll(ids, id => id == 0)
+                    || DxfDynamicProperties.Entry(polyline.ExtensionDictionary, "ACAD_XREC_ROUNDTRIP") != null
+                )
+                {
+                    continue;
+                }
+
+                polyline.CreateExtensionDictionary();
+                polyline.ExtensionDictionary.Add("ACAD_XREC_ROUNDTRIP", "XRECORD", b =>
+                {
+                    b.Group(100, "AcDbXrecord");
+                    b.Group(280, "1");
+                    b.Group(102, "VERTEXIDENTIFIER");
+
+                    foreach (string bytes in DxfVersionConverter.IdentifierBytes(ids))
+                    {
+                        b.Group(310, bytes);
+                    }
+                });
+            }
+        }
+
+        // A drawing older than R2007 has no group for the lock of an attribute definition: AutoCAD 2021 keeps it in the
+        // extended data of AcDbAttr, without which its actions no longer move the attribute as they did.
+        private void KeepAttributeLocks(DxfBlockTableRecord block)
+        {
+            foreach (DxfAttributeDefinition definition in block.OfType<DxfAttributeDefinition>().ToList())
+            {
+                if (
+                    !definition.LockPositionInBlock
+                    || definition.GetXDataForApplication(DxfVersionConverter.AttributeXDataApp) != null
+                )
+                {
+                    continue;
+                }
+
+                EnsureApplication(DxfVersionConverter.AttributeXDataApp);
+                definition.WriteXData(
+                    new[]
+                    {
+                        new DxfTypedValue(1001, DxfVersionConverter.AttributeXDataApp),
+                        new DxfTypedValue(1070, "0"),
+                        new DxfTypedValue(1070, "1"),
+                    },
+                    false
                 );
             }
         }

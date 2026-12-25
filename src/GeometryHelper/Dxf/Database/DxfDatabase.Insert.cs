@@ -49,7 +49,7 @@ namespace GeometryHelper.Dxf
         /// GH_PANEL of a Width of 100 with an INSERT of it set to 200 comes as GH_PANEL, dynamic, with an INSERT that reads
         /// Width 200 and is set again as the one it was copied from. A dynamic block of a name this drawing has is this
         /// drawing's own: the INSERTs copied stand for it where it is dynamic, and are static copies otherwise; and a drawing
-        /// older than R2010 (AC1024), which the library writes no dynamic block into, takes them all static.
+        /// older than R2000 (AC1015) takes them all static; one of R2000 to R2007 keeps them dynamic, as AutoCAD 2021 does.
         /// </para>
         /// <para>
         /// Every entity is checked before anything is written, its copy and its copy moved, so that a drawing this one cannot

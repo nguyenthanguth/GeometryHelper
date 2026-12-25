@@ -58,7 +58,7 @@ namespace GeometryHelper.Dxf
         /// the pointer of the INSERT's representation, and then what makes them dynamic, as that <c>Insert</c> copies it. An
         /// INSERT of GH_PANEL set to a Width of 200, copied alone into a new drawing, brings *U1 and GH_PANEL, reads Width 200
         /// and is set again as the one it was copied from. A block of the name the drawing has is its own: the copies stand for
-        /// it where it is dynamic, and are static otherwise; a drawing older than R2010 takes a static copy of the INSERT's block
+        /// it where it is dynamic, and are static otherwise; a drawing older than R2000 takes a static copy of the INSERT's block
         /// alone, as before.
         /// </para>
         /// <para>

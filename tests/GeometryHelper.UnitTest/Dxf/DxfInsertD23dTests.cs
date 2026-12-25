@@ -333,10 +333,10 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ADynamicInsertCopiedAloneIntoADrawingOfR2004_ComesStatic_WithoutItsDynamicBlock_AsBefore()
+        public void ADynamicInsertCopiedAloneIntoADrawingOfR12_ComesStatic_WithoutItsDynamicBlock()
         {
             DxfDatabase source = Source();
-            var db = new DxfDatabase("AC1018");
+            DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R12);
 
             source.WblockCloneObjects(new[] { Panels(source.ModelSpace)[1] }, db.ModelSpace);
             db = Reopened(db);

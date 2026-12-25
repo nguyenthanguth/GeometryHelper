@@ -108,6 +108,9 @@ loop of lines and arcs whose points are those of the LINEs, ARCs and polylines i
 object's is; any other loop of a reshaped boundary (a circle moved without the HATCH, one picked inside its objects, or
 one whose objects no longer meet) refuses the value by name, the drawing untouched. A HATCH the visibility state hides
 is left as it is. AutoCAD may also start a loop at another of its corners, which draws the same; the library keeps its own.
+A loop whose objects no action reshapes is kept as the block's definition holds it, also where the definition's loop no
+longer agrees with them; AutoCAD 2021 may make such a loop anew (the HATCH of a closet of a real drawing came out 0.0014
+by 0.006 of the drawing's units otherwise).
 
 ## Drawings saved before R2010
 
@@ -119,7 +122,9 @@ empty name, one starting with `*`, and a block without its evaluation graph are 
 before R2010 writes the anonymous name and the true name again. A block with 2D constraints or constraint parameters
 ([tables and constraints](dynamic-tables.md)) stays dynamic in each of these versions: a length of 100 set to 150 in
 AutoCAD 2021 on a DWG of R2000 or R2004 saved here draws what it draws on AutoCAD's own R2000 file. Inserting or cloning a
-dynamic block into a drawing older than R2010 still gives a copy that is not dynamic.
+dynamic block into a drawing of R2000, R2004 or R2007 keeps it dynamic, as AutoCAD 2021 does: a plate of a Width of 100
+brought into a drawing of R2000 by `Insert` is saved as DXF or DWG, opens there with no audit error and is set to 270.
+A drawing older than R2000, which holds no objects, takes a copy that is not dynamic.
 
 ## Reading the properties of an INSERT
 

@@ -360,9 +360,9 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void IntoADrawingOfR2000_TheDynamicBlockComesStatic_AsBefore()
+        public void IntoADrawingOfR12_TheDynamicBlockComesStatic()
         {
-            var db = new DxfDatabase("AC1015");
+            DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R12);
             db.Insert(GeoTransform3.Identity, Source(), true);
             db = Reopened(db);
 
