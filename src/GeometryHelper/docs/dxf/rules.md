@@ -336,7 +336,9 @@ by the fourth argument, `db.CloneWithConstraints(entities, other.ModelSpace, mov
 name give the block's entities. A line of length `d2 = d1*2 - wide` copied so from a drawing where `d1 = tall*4` and
 `tall = wide*2` brings `d1`, `tall` and `wide`, and AutoCAD makes the line 150 long when `wide` is set from 7 to 10 in
 the new drawing; without the argument it reads the values, `d2 = d1*2 - 7`. A variable the block copied into holds
-already under the name of a user variable copied stands for it, whatever its value.
+already under the name and value of a user variable copied stands for it; one of another value comes under a name of its
+own, as AutoCAD brings it: `wide = 7` into a drawing where `wide = 100` comes as `wide1`, and the lengths brought read
+`wide1`. `Insert` of a whole drawing does the same.
 
 `CloneWithConstraints` adds more to the block than it gives back: the constraint dimensions of the geometry copied, told in
 `brought`. Copies that are to be moved take the transformation with them, for a group keeps the places of its geometry, a

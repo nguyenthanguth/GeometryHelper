@@ -119,6 +119,12 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>
+            /// Whether the piece was taken out of the list it stood in (<see cref="DxfFile.TakeOut(List{Piece}, Piece)"/>): it holds no records
+            /// and no entity reaches it, and it stands in the list until the next sweep.
+            /// </summary>
+            internal bool Gone;
+
+            /// <summary>
             /// The records, as they stand: the cells a table has had written since its record was last read (<see cref="Defer"/>)
             /// are put into it first, once, so that whoever reads the records reads those. Set, the records are those given and
             /// nothing is pending.
@@ -2692,9 +2698,14 @@ namespace GeometryHelper.Dxf
 
             if (item.First < 0)
             {
-                if (item.Home.Remove(item.Piece) && _usage != null)
+                if (!item.Piece.Gone)
                 {
-                    UsageGone(item.Piece.Records);
+                    if (_usage != null)
+                    {
+                        UsageGone(item.Piece.Records);
+                    }
+
+                    TakeOut(item.Home, item.Piece);
                 }
             }
             else
@@ -2711,6 +2722,37 @@ namespace GeometryHelper.Dxf
             space.Removed();
             EntityEdited(item);
             return true;
+        }
+
+        // How many pieces of a list are gone and not yet swept out of it.
+        private Dictionary<List<Piece>, int> _gone;
+
+        /// <summary>
+        /// Takes a piece out of the list it stands in without looking for it: it is emptied where it stands, and the list is
+        /// swept once half of it or more is gone. Erasing the last 10 000 of 100 000 entities added one by one, each sought in
+        /// the list and closed up behind, took 2.7 s.
+        /// </summary>
+        private void TakeOut(List<Piece> home, Piece piece)
+        {
+            piece.Records = new List<Rec>();
+            piece.Gone = true;
+
+            if (_gone == null)
+            {
+                _gone = new Dictionary<List<Piece>, int>();
+            }
+
+            _gone.TryGetValue(home, out int gone);
+
+            if (++gone * 2 >= home.Count)
+            {
+                home.RemoveAll(one => one.Gone);
+                _gone.Remove(home);
+            }
+            else
+            {
+                _gone[home] = gone;
+            }
         }
 
         /// <summary>The handle of a record put out: never given again, and what points at it seen to on saving.</summary>
@@ -3558,6 +3600,57 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The handles of the dimensions that have named each block to be drawn by, kept with the names: more than name it now,
+        // never fewer, so that whether one dimension alone does is asked of those listed and not of every record.
+        private Dictionary<string, List<string>> _dimensionsNaming;
+
+        private void DimensionNames(string name, Rec record)
+        {
+            string handle = Record(record).Text(5)?.Trim();
+
+            if (handle == null)
+            {
+                return;
+            }
+
+            if (!_dimensionsNaming.TryGetValue(name, out List<string> handles))
+            {
+                _dimensionsNaming.Add(name, handles = new List<string>(1));
+            }
+
+            // Written one after another, as a dimension whose groups are set, it is listed once.
+            if (handles.Count == 0 || !DxfDatabase.SameHandle(handles[handles.Count - 1], handle))
+            {
+                handles.Add(handle);
+            }
+        }
+
+        /// <summary>Whether no dimension but the one of a handle, and no INSERT, draws by a block now.</summary>
+        internal bool DrawnOnlyBy(string name, string handle)
+        {
+            KeepInsertNames();
+
+            if (_insertedNames.Contains(name) || !_dimensionsNaming.TryGetValue(name, out List<string> handles))
+            {
+                return false;
+            }
+
+            // Those erased since, and those that name another block now, are forgotten.
+            handles.RemoveAll(other =>
+                !DxfDatabase.SameHandle(other, handle)
+                && !(
+                    Database.ItemByHandle(other) is DxfItem item
+                    && !item.IsRemoved
+                    && string.Equals(
+                        DxfReader.NameOf(ValueOf(item, 2) ?? string.Empty),
+                        name,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+            );
+            return handles.Count == 1 && DxfDatabase.SameHandle(handles[0], handle);
+        }
+
         /// <summary>Keeps the names the INSERTs of the file give from now on, read in one walk of the file where they are not kept.</summary>
         internal void KeepInsertNames()
         {
@@ -3565,6 +3658,7 @@ namespace GeometryHelper.Dxf
             {
                 _insertNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 _insertedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                _dimensionsNaming = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
                 InsertsWritten(Current(0, _starts.Length));
             }
         }
@@ -3612,6 +3706,11 @@ namespace GeometryHelper.Dxf
                     string name = DxfReader.NameOf(Text(record, pair));
                     _insertNames.Add(name);
                     named = true;
+
+                    if (IsDimensionType(record.Type))
+                    {
+                        DimensionNames(name, record);
+                    }
 
                     if (inserts)
                     {

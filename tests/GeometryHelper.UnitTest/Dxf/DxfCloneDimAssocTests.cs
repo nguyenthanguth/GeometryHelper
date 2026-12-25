@@ -546,6 +546,213 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Empty(bound.GetPersistentReactorIds());
         }
 
+        // AutoCAD 2021 writes a snap into a block of an external reference as the INSERT and then a 301 for the nested INSERT
+        // and one for the object, by their handles in the referenced file; bound, its -XREF Bind goes 331 through all three.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ATieIntoANestedBlockOfAnExternalReference_IsThroughTheCopies_OnceItIsBound(bool insertBind)
+        {
+            var referenced = new DxfDatabase("AC1032");
+            var inner = new DxfBlockTableRecord { Name = "INNER" };
+            referenced.BlockTable.Add(inner);
+            var there = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            inner.AppendEntity(there);
+            var step = new DxfBlockReference(GeoPoint3.Origin, inner);
+            referenced.ModelSpace.AppendEntity(step);
+            DxfDatabase db = Host();
+            DxfBlockTableRecord x = db.AttachXref("x.dxf", "x");
+            var insert = new DxfBlockReference(GeoPoint3.Origin, x);
+            db.ModelSpace.AppendEntity(insert);
+            DxfRotatedDimension dimension = Dimension(db, there.StartPoint, there.EndPoint);
+            db.ModelSpace.AppendEntity(dimension);
+            var nested = new[] { step.Handle, there.Handle };
+            dimension.SetDimAssoc(
+                new[]
+                {
+                    Seen(0, DxfOsnapType.StartPoint, insert.Handle, 0.0, there.StartPoint, nested),
+                    Seen(1, DxfOsnapType.Endpoint, insert.Handle, 1.0, there.EndPoint, nested),
+                }
+            );
+
+            db.BindXref(x, referenced, insertBind);
+
+            var boundStep = x.OfType<DxfBlockReference>().Single();
+            DxfLine bound = db.BlockTable[boundStep.Name].OfType<DxfLine>().Single();
+            Assert.NotEqual(there.Handle, bound.Handle);
+            Assert.Equal(2, dimension.DimAssoc.PointReferences.Count);
+            Assert.All(dimension.DimAssoc.PointReferences, r =>
+            {
+                Assert.Equal(new[] { insert.Handle, boundStep.Handle }, r.PathHandles);
+                Assert.Equal(bound.Handle, r.ObjectHandle);
+                Assert.Empty(r.XrefHandles);
+            });
+            Assert.Equal(new[] { dimension.DimAssoc.Handle }, insert.GetPersistentReactorIds());
+        }
+
+        private static DxfOsnapPointRef Seen(
+            int index,
+            DxfOsnapType snap,
+            string insert,
+            double parameter,
+            GeoPoint3 point,
+            string[] xref
+        ) => new DxfOsnapPointRef(index, snap, insert, 2, 0, parameter, point, null, 2, 0, null, null, xref);
+
+        /// <summary>The drawing of <see cref="Nested"/> with a LEADER from the start of the line, tied there through the two
+        /// INSERTs, as AutoCAD 2021's QLEADER ties one.</summary>
+        private static DxfDatabase Led(out DxfBlockReference outer, out DxfLine line, out DxfLeader leader)
+        {
+            DxfDatabase db = Nested(out outer, out line, out DxfRotatedDimension dimension);
+            string[] path = dimension.DimAssoc.PointReferences[0].PathHandles.ToArray();
+            dimension.Erase();
+            leader = new DxfLeader();
+            leader.AppendVertex(line.StartPoint);
+            leader.AppendVertex(new GeoPoint3(30, 40, 0));
+            db.ModelSpace.AppendEntity(leader);
+            DxfDimension.Tie(
+                leader,
+                new List<DxfOsnapPointRef>
+                {
+                    Through(0, DxfOsnapType.StartPoint, line.Handle, 0.0, line.StartPoint, path),
+                }
+            );
+            return db;
+        }
+
+        private static DxfDimAssoc AssocOf(DxfEntity entity) => DxfDimension.AssocOf(entity);
+
+        private static void AssertLedThrough(DxfDatabase db, DxfLeader leader, DxfBlockReference outer, double y = 0)
+        {
+            DxfDimAssoc assoc = AssocOf(leader);
+            Assert.NotNull(assoc);
+            Assert.Equal(leader.Handle, assoc.DimensionHandle);
+            var step = (DxfBlockReference)db.BlockTable["O"].Single();
+            DxfLine line = db.BlockTable["B"].OfType<DxfLine>().Single();
+            DxfOsnapPointRef reference = Assert.Single(assoc.PointReferences);
+            Assert.Equal(new[] { outer.Handle, step.Handle }, reference.PathHandles);
+            Assert.Equal(line.Handle, reference.ObjectHandle);
+            Assert.Equal(y, reference.Point.Y, 6);
+            Assert.Contains(assoc.Handle, outer.GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void ALeaderCopiedWithTheInsert_IsTiedThroughTheCopyOfIt()
+        {
+            DxfDatabase db = Led(out DxfBlockReference outer, out _, out DxfLeader leader);
+
+            IReadOnlyList<DxfEntity> made = db.WblockCloneObjects(new DxfEntity[] { outer, leader }, db.ModelSpace);
+
+            AssertLedThrough(db, (DxfLeader)made[1], (DxfBlockReference)made[0]);
+            AssertLedThrough(db, leader, outer);
+            Assert.Single(((DxfBlockReference)made[0]).GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void ALeaderCopiedAloneWithinTheDrawing_FollowsTheRuleOfADimension_AndIsTiedToNothingThroughABlock()
+        {
+            DxfDatabase db = Led(out DxfBlockReference outer, out _, out DxfLeader leader);
+
+            IReadOnlyList<DxfEntity> made = db.WblockCloneObjects(new DxfEntity[] { leader }, db.ModelSpace);
+
+            Assert.Null(AssocOf((DxfEntity)made[0]));
+            AssertLedThrough(db, leader, outer);
+        }
+
+        // AutoCAD 2021: a LEADER of a line copied alone by COPY is tied to nothing; taken into a block by BLOCK, the line left
+        // where it is, it stays tied to it.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ALeaderOfALineCopiedAlone_IsTiedToItOnlyInABlockDefinition(bool intoABlock)
+        {
+            var db = new DxfDatabase("AC1032");
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            db.ModelSpace.AppendEntity(line);
+            var leader = new DxfLeader();
+            leader.AppendVertex(line.StartPoint);
+            leader.AppendVertex(new GeoPoint3(30, 40, 0));
+            db.ModelSpace.AppendEntity(leader);
+            DxfDimension.Tie(
+                leader,
+                new List<DxfOsnapPointRef>
+                {
+                    new DxfOsnapPointRef(0, DxfOsnapType.StartPoint, line.Handle, 0, 0.0, line.StartPoint, null),
+                }
+            );
+            var block = new DxfBlockTableRecord { Name = "HB" };
+            db.BlockTable.Add(block);
+
+            var copy = (DxfLeader)
+                db.WblockCloneObjects(new DxfEntity[] { leader }, intoABlock ? block : db.ModelSpace)[0];
+
+            if (intoABlock)
+            {
+                Assert.Equal(line.Handle, Assert.Single(AssocOf(copy).PointReferences).ObjectHandle);
+            }
+            else
+            {
+                Assert.Null(AssocOf(copy));
+                Assert.Single(line.GetPersistentReactorIds());
+            }
+        }
+
+        [Fact]
+        public void ALeaderCopiedIntoAnotherDrawing_IsTiedThroughTheBlocksBrought()
+        {
+            DxfDatabase source = Led(out DxfBlockReference outer, out _, out DxfLeader leader);
+            DxfDatabase host = Host();
+
+            IReadOnlyList<DxfEntity> made = source.WblockCloneObjects(
+                new DxfEntity[] { outer, leader },
+                host.ModelSpace
+            );
+
+            AssertLedThrough(host, (DxfLeader)made[1], (DxfBlockReference)made[0]);
+        }
+
+        [Fact]
+        public void ALeaderInsertedMovedIntoAnotherDrawing_IsTiedWhereItStands()
+        {
+            DxfDatabase source = Led(out _, out _, out _);
+            DxfDatabase host = Host();
+
+            host.Insert(GeoTransform3.Translation(new GeoVector3(0, 500, 0)), source, true);
+
+            AssertLedThrough(
+                host,
+                host.ModelSpace.OfType<DxfLeader>().Single(),
+                host.ModelSpace.OfType<DxfBlockReference>().Single(),
+                500
+            );
+        }
+
+        [Fact]
+        public void ALeaderOfALine_IsTiedToTheCopyOfIt_InADrawingMadeABlock()
+        {
+            var source = new DxfDatabase("AC1032");
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            source.ModelSpace.AppendEntity(line);
+            var leader = new DxfLeader();
+            leader.AppendVertex(line.StartPoint);
+            leader.AppendVertex(new GeoPoint3(30, 40, 0));
+            source.ModelSpace.AppendEntity(leader);
+            DxfDimension.Tie(
+                leader,
+                new List<DxfOsnapPointRef>
+                {
+                    new DxfOsnapPointRef(0, DxfOsnapType.StartPoint, line.Handle, 0, 0.0, line.StartPoint, null),
+                }
+            );
+
+            DxfBlockTableRecord block = Host().Insert("IN", source, true);
+
+            DxfDimAssoc assoc = AssocOf(block.OfType<DxfLeader>().Single());
+            DxfLine copy = block.OfType<DxfLine>().Single();
+            Assert.Equal(copy.Handle, Assert.Single(assoc.PointReferences).ObjectHandle);
+            Assert.Equal(new[] { assoc.Handle }, copy.GetPersistentReactorIds());
+        }
+
         [Fact]
         public void BoundInADrawingWithTiesToNoObject_TheReferenceIsBound_AndTheOtherTiesAreLeftAsTheyWere()
         {
