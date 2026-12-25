@@ -6,6 +6,34 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `Insert` and `WblockCloneObjects` of a drawing of R2010 or later into one of R2000 to R2007 no longer write a
+DXF AutoCAD 2021 discards: a HATCH of spline edges in a block kept the fit counts of the newer version, and locks of
+attribute definitions were kept; reading the DXF of a DWG with a scale context of a HATCH of several loops dropped all
+but the first.
+
+**FIXED.** A dynamic block with an array and a parameter, brought by `Insert`, `WblockCloneObjects` or
+`CopyDynamicBlocks`, keeps the array: 28 INSERTs of a stair lost the property that sets it.
+
+**FIXED.** A move that takes all of a block is set with its flips in either order, and a move of the base point alone by a
+distance is as a stretch of the base: 21 of 21 values of a sliding door of a real drawing are set as AutoCAD 2021 sets
+them (1 before).
+
+**NEW.** `SetAttributeFromBlock` and `ResetBlock` work a mirrored INSERT out as AutoCAD 2021 does, the words kept
+readable, a visibility state hides the locked ATTRIBs it hides, and a value is set on an INSERT scaled unlike along its
+axes (a length by the largest factor, as AutoCAD 2021 took it).
+
+**FIXED.** `RemoveConstraintParameter` no longer moves an ATTRIB twice: one a parameter had moved by 20 stood 40 away once
+another parameter was taken out.
+
+**FIXED.** `SolveConstraints` costs what the constrained entities cost, not what the block holds: one edit in a block of
+300 000 lines took 0.84 s and takes 0.05 s (.NET Framework 4.8).
+
+**CHANGED.** `DwgWriter` leaves out the anonymous blocks nothing places, as AutoCAD 2021 does on saving a DWG; a DXF keeps
+them.
+
+**CHANGED.** A dynamic block with a flip and a move or a stretch of the same entities is set while only one of the two is,
+and one whose stretch holds the base point of a flip line alone while nothing moves it: such blocks were refused whole.
+
 **FIXED.** A dynamic block with array actions draws an array's copies only once the array's parameter has been set, on its own or with a parameter a lookup or the block properties table ties it to, or holds a value other than the block's own, as AutoCAD 2021 does: a flip, a move, a visibility state or a turn set on such an INSERT drew copies AutoCAD does not.
 
 **FIXED.** An angle of a polar or a rotation parameter in steps with a maximum only, with a minimum above the block's own angle or with bounds running across nought (-300 to -60) is taken as AutoCAD 2021 takes it. An angle that is a whole number of steps from the own angle only as a number, the steps not dividing a turn, is refused by name, AutoCAD's choice there being its rounding.

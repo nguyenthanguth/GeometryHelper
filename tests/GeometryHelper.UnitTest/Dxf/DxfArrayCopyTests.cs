@@ -153,7 +153,12 @@ namespace GeometryHelper.UnitTest.Dxf
         /// A drawing with a line in the block *U, two INSERTs of it in a second *U block, the INSERT of that block at (0, 0)
         /// as an associative array, and a line (0, 0) to (60, 0) that is the path of a path array.
         /// </summary>
-        private static DxfDatabase Array(bool path, string version = "AC1032", bool changedItem = false)
+        private static DxfDatabase Array(
+            bool path,
+            string version = "AC1032",
+            bool changedItem = false,
+            bool inBlock = false
+        )
         {
             var db = new DxfDatabase(version);
             var source = new DxfBlockTableRecord { Name = "*U" };
@@ -166,12 +171,21 @@ namespace GeometryHelper.UnitTest.Dxf
             items.AppendEntity(first);
             items.AppendEntity(second);
             var array = new DxfBlockReference(new GeoPoint3(0, 0, 0), items);
-            db.ModelSpace.AppendEntity(array);
+            DxfBlockTableRecord holding = db.ModelSpace;
+
+            if (inBlock)
+            {
+                holding = new DxfBlockTableRecord { Name = "STAIR" };
+                db.BlockTable.Add(holding);
+                db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(100, 0, 0), holding));
+            }
+
+            holding.AppendEntity(array);
             var curve = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(60, 0, 0));
             db.ModelSpace.AppendEntity(curve);
 
             string text = db.ToText().Replace("\r", string.Empty);
-            string space = db.ModelSpace.Handle;
+            string space = holding.Handle;
             string named = db.NamedObjectsDictionary.Handle;
             bool later = version != "AC1024" && version != "AC1015";
             const string Xdictionary = "A001";
@@ -276,6 +290,59 @@ namespace GeometryHelper.UnitTest.Dxf
             text = text.Insert(next + 1, objects);
             text = text.Insert(next + 1, Pairs(3, "ACAD_ASSOCNETWORK", 350, TopHolder));
             return DxfDatabase.Parse(text);
+        }
+
+        // A stair whose posts an array counts by a user parameter: the block's network holds the array and the variable, and
+        // is brought whole with the block, or the inserted copy has lost the property.
+        [Theory]
+        [InlineData("AC1024", "insert")]
+        [InlineData("AC1032", "insert")]
+        [InlineData("AC1032", "block")]
+        [InlineData("AC1032", "clone")]
+        [InlineData("AC1032", "same")]
+        public void ADynamicBlockOfAnArrayAndAParameter_IsCopiedWithBoth(string version, string how)
+        {
+            DxfDatabase source = Array(false, inBlock: true);
+            source.BlockTable["STAIR"].AddUserParameter("POSTS", DxfUserParameterType.Real, "4");
+
+            var target = how == "same" ? source : new DxfDatabase(version);
+            var reference = source.ModelSpace.OfType<DxfBlockReference>().Single();
+
+            if (how == "insert")
+            {
+                target.Insert(GeoTransform3.Identity, source, true);
+            }
+            else if (how == "block")
+            {
+                target.Insert("PART", source, true);
+                target = DxfDatabase.Parse(target.ToText());
+            }
+            else
+            {
+                source.WblockCloneObjects(new DxfEntity[] { reference }, target.ModelSpace);
+            }
+
+            DxfDatabase read = DxfDatabase.Parse(target.ToText());
+            DxfBlockTableRecord stair = read.BlockTable["STAIR"];
+            DxfBlockReference copy = read
+                .BlockTable.SelectMany(b => b.OfType<DxfBlockReference>())
+                .Last(r => r.BlockTableRecord.Name == "STAIR");
+
+            Assert.Equal("POSTS", stair.UserParameters.Single().Name);
+            Assert.Contains(copy.DynamicBlockReferencePropertyCollection, p => p.PropertyName == "POSTS");
+            AssertTied(read, ArrayOf(stair));
+        }
+
+        [Fact]
+        public void AnArrayCopiedOutOfItsDynamicBlock_ComesWithItsAssociation()
+        {
+            DxfDatabase source = Array(false, inBlock: true);
+            source.BlockTable["STAIR"].AddUserParameter("POSTS", DxfUserParameterType.Real, "4");
+            var target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(new[] { ArrayOf(source.BlockTable["STAIR"]) }, target.ModelSpace);
+
+            AssertTied(target, ArrayOf(target.ModelSpace));
         }
 
         private static DxfBlockReference ArrayOf(DxfBlockTableRecord block) =>

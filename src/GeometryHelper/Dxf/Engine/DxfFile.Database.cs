@@ -1037,6 +1037,52 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // A copy of an entity of a block brought, given the form of this drawing's version where Adopt takes its records as
+        // they are, as AppendEntity gives a copy of model space it: a HATCH's spline edges count their fit points (97) from
+        // R2010 and not before (AutoCAD discards a drawing of R2007 that has the count), and before R2007 the lock of an
+        // attribute definition is kept in the extended data of AcDbAttr.
+        private DxfItem Formed(DxfItem copy, string block)
+        {
+            if (copy.Type == "HATCH" && Database != null && Database.BlockTable.Has(block))
+            {
+                ((DxfHatch)DxfHatch.Create(copy)).Appending(Database.BlockTable[block]);
+            }
+
+            return copy;
+        }
+
+        // A drawing older than R2007 has no group for the lock of an attribute definition: AutoCAD 2021 keeps it in the
+        // extended data of AcDbAttr, without which its actions no longer move the attribute as they did.
+        internal void KeepAttributeLocks(DxfBlockTableRecord block)
+        {
+            if (!Supports(1015) || Supports(1021))
+            {
+                return;
+            }
+
+            foreach (DxfAttributeDefinition definition in block.OfType<DxfAttributeDefinition>().ToList())
+            {
+                if (
+                    !definition.LockPositionInBlock
+                    || definition.GetXDataForApplication(DxfVersionConverter.AttributeXDataApp) != null
+                )
+                {
+                    continue;
+                }
+
+                EnsureApplication(DxfVersionConverter.AttributeXDataApp);
+                definition.WriteXData(
+                    new[]
+                    {
+                        new DxfTypedValue(1001, DxfVersionConverter.AttributeXDataApp),
+                        new DxfTypedValue(1070, "0"),
+                        new DxfTypedValue(1070, "1"),
+                    },
+                    false
+                );
+            }
+        }
+
         private void CopyBlocksInto(DxfFile origin, List<DxfFileBlock> blocks)
         {
             HashSet<string> kept = null;
@@ -1131,6 +1177,11 @@ namespace GeometryHelper.Dxf
                     Database.BlockTable[_blockCopies[block]].WriteXData(annotative, false);
                 }
 
+                DxfBlockTableRecord here =
+                    Database != null && Database.BlockTable.Has(_blockCopies[block])
+                        ? Database.BlockTable[_blockCopies[block]]
+                        : null;
+
                 bool? scales = null;
                 HashSet<DxfItem> borders = Supports(1032) && !origin.Supports(1032) ? BordersIn(origin, block) : null;
 
@@ -1156,7 +1207,7 @@ namespace GeometryHelper.Dxf
                     // A HATCH keeps the handles of its boundary, which comes with it in the block, to follow its copies.
                     DxfItem copy = DxfUnknownEntity.IsAcisBody(item.Type)
                         ? AdoptBody(made.Items, item)
-                        : Adopt(made.Items, origin.CopyOf(item, true));
+                        : Adopt(made.Items, Formed(origin.CopyOf(item, true), _blockCopies[block]));
 
                     // Its frame and mask in the form of this drawing's version.
                     if (copy != null && copy.Type == "MTEXT" && DxfEntity.Of(copy) is DxfMText words)
@@ -1203,6 +1254,11 @@ namespace GeometryHelper.Dxf
                         _copiedItems[copy.Handle] = copy;
                         Copies?.Entity(item.Handle, copy.Handle);
                     }
+                }
+
+                if (here != null)
+                {
+                    KeepAttributeLocks(here);
                 }
             }
         }

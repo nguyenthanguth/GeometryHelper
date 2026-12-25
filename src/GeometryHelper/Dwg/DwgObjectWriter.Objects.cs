@@ -1151,9 +1151,14 @@ namespace GeometryHelper.Dwg
 
             _data.BitDouble(hatch.Double(40, 1.0));
             _data.Point3(hatch.Point(10));
-            _data.BitLong(hatch.Int(90));
-            _data.BitLong(hatch.Int(90));
-            _data.Bit(hatch.Int(290) != 0);
+            int loops = hatch.Count(90);
+            _data.BitLong(loops);
+
+            for (int i = 0; i < loops; i++)
+            {
+                _data.BitLong(hatch.Int(90));
+                _data.Bit(hatch.Int(290) != 0);
+            }
         }
 
         private void WriteHatchViewObjectContextData()

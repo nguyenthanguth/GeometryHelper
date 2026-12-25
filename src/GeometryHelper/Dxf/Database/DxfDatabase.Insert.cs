@@ -531,6 +531,7 @@ namespace GeometryHelper.Dxf
 
                     File.Copies?.Block(block.Name, made.Name);
                     source.CloneWithConstraints(new List<DxfEntity>(block), made, null, out _);
+                    File.KeepAttributeLocks(made);
                 }
             }
             finally

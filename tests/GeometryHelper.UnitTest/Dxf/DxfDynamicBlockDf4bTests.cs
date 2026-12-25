@@ -295,6 +295,216 @@ namespace GeometryHelper.UnitTest.Dxf
             AssertLine(Lines(insert)[1], 0, 5, 10, 5);
         }
 
+        /// <summary>
+        /// A block of two lines from x 0 to 10 whose point One moves its base point, carrying all of it, and whose flip about
+        /// x 7.5 mirrors all but <paramref name="left"/> of them, the base point and One with them.
+        /// </summary>
+        private static DxfDatabase MovedAndFlipped(int left)
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db, "MOVEFLIP");
+            var lines = new DxfEntity[]
+            {
+                Add(block, new DxfLine(P(0, 0), P(10, 0))),
+                Add(block, new DxfLine(P(0, 5), P(10, 5))),
+            };
+            DxfBlockPointParameter grip = block.AddPointParameter("One", null, P(-2, 0));
+            block.AddMoveAction(grip, lines);
+            DxfItem move = Node(block, "BLOCKMOVEACTION");
+            DxfItem point = Node(block, "BLOCKPOINTPARAMETER");
+            DxfBlockFlipParameter side = block.AddFlipParameter("Side", null, P(7.5, -5), P(7.5, 10));
+            block.AddFlipAction(side, lines);
+            DxfItem flip = Node(block, "BLOCKFLIPACTION");
+            Carries(move, Node(block, "BLOCKFLIPPARAMETER"));
+
+            // The library's own flip mirrors all the move moves; another writer's may leave a line.
+            foreach (DxfEntity line in lines.Skip(2 - left))
+            {
+                Edit(flip, groups =>
+                {
+                    groups.RemoveAt(groups.FindIndex(g => g.Key == 330 && g.Value == line.Handle));
+                    Lower(groups, 71);
+                });
+            }
+
+            block.AddBasePointParameter(P(0, 0));
+            DxfItem basis = Node(block, "BLOCKBASEPOINTPARAMETER");
+            Carries(move, basis);
+            Ties(block, move, basis);
+            Carries(flip, basis);
+            Carries(flip, point);
+            Ties(block, flip, basis);
+            return db;
+        }
+
+        // Lines 0..100 with a width that stretches the top one's end, and a flip about x 20 that mirrors the top one without
+        // holding the stretch: either alone is one result, both depend on their order.
+        private static DxfDatabase StretchedAndFlipped()
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db, "CLASH");
+            DxfLine top = Add(block, new DxfLine(P(0, 10), P(100, 10)));
+            DxfBlockLinearParameter width = block.AddLinearParameter("Width", null, P(0, 0), P(100, 0), -10, null);
+            block.AddStretchAction(width, new GeoPoint2(90, 0), new GeoPoint2(105, 20), new[] { top });
+            DxfBlockFlipParameter side = block.AddFlipParameter("Side", null, P(20, -5), P(20, 20));
+            block.AddFlipAction(side, new DxfEntity[] { top });
+            DxfItem flip = Node(block, "BLOCKFLIPACTION");
+            LetsGo(flip, Node(block, "BLOCKLINEARPARAMETER"));
+            LetsGo(flip, Node(block, "BLOCKSTRETCHACTION"));
+            return db;
+        }
+
+        [Fact]
+        public void AClashingBlockDrawnWithMoreThanItsStateShows_IsSetOnlyWithItsState()
+        {
+            DxfDatabase db = StretchedAndFlipped();
+            DxfBlockTableRecord block = db.BlockTable["CLASH"];
+            DxfLine dot = Add(block, new DxfLine(P(0, 30), P(10, 30)));
+            block.AddVisibilityParameter(
+                "Show",
+                null,
+                P(50, -20),
+                new[]
+                {
+                    new DxfBlockVisibilityState("Bare", new DxfEntity[0]),
+                    new DxfBlockVisibilityState("Dotted", new DxfEntity[] { dot }),
+                }
+            );
+            // The definition shows what the first state hides, as one left drawn in another state in the Block Editor.
+            dot.Visible = true;
+            DxfBlockReference insert = Placed(db, "CLASH");
+
+            Assert.Throws<NotSupportedException>(() => SetValue(insert, "Width", 130.0));
+            SetValue(insert, "Show", "Dotted");
+            SetValue(insert, "Width", 130.0);
+            Assert.Equal(130.0, (double)ValueOf(insert, "Width"), 9);
+        }
+
+        [Fact]
+        public void AFlipAndAStretchOfOneEntity_AreSetAlone_AndRefusedTogether()
+        {
+            DxfBlockReference insert = Placed(StretchedAndFlipped(), "CLASH");
+
+            SetValue(insert, "Width", 130.0);
+            AssertLine(Lines(insert).Single(), 0, 10, 130, 10);
+            SetValue(insert, "Width", 100.0);
+            SetValue(insert, "Side", (short)1);
+            AssertLine(Lines(insert).Single(), 40, 10, -60, 10);
+
+            string flipped = insert.Item.File.Database.ToText();
+            Assert.Throws<NotSupportedException>(() => SetValue(insert, "Width", 130.0));
+            Assert.Equal(flipped, insert.Item.File.Database.ToText());
+
+            SetValue(insert, "Side", (short)0);
+            SetValue(insert, "Width", 130.0);
+            Assert.Throws<NotSupportedException>(() => SetValue(insert, "Side", (short)1));
+        }
+
+        [Fact]
+        public void AStretchHoldingTheBasePointOfAFlipLineAlone_IsRefusedOnlyWhereItWouldMoveIt()
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db, "TURNED");
+            DxfLine top = Add(block, new DxfLine(P(0, 10), P(100, 10)));
+            DxfLine dot = Add(block, new DxfLine(P(0, 30), P(10, 30)));
+            DxfBlockLinearParameter width = block.AddLinearParameter("Width", null, P(0, 0), P(100, 0), -10, null);
+            DxfBlockLinearParameter other = block.AddLinearParameter("Other", null, P(0, 30), P(10, 30), 10, null);
+            block.AddStretchAction(width, new GeoPoint2(90, -10), new GeoPoint2(105, 20), new[] { top });
+            DxfItem stretch = Node(block, "BLOCKSTRETCHACTION");
+            block.AddStretchAction(other, new GeoPoint2(8, 25), new GeoPoint2(12, 35), new[] { dot });
+            DxfBlockFlipParameter side = block.AddFlipParameter("Side", null, P(100, -5), P(100, 20));
+            block.AddFlipAction(side, new DxfEntity[] { top });
+            Holds(stretch, Node(block, "BLOCKFLIPPARAMETER"), 0);
+            DxfBlockReference insert = Placed(db, "TURNED");
+
+            SetValue(insert, "Other", 20.0);
+            Assert.Equal(20.0, (double)ValueOf(insert, "Other"), 9);
+            Assert.Throws<NotSupportedException>(() => SetValue(insert, "Width", 130.0));
+        }
+
+        // AutoCAD 2021 sets a dynamic property of an INSERT scaled unlike along its axes, though it does not take it as a dynamic
+        // block's: a distance by the largest factor, so a width set to 260 at (2, 1, 1), (1, 3, 1) or (-2, 1, 1) draws the line
+        // to 130, 86.667 or 130.
+        [Theory]
+        [InlineData(2, 1, 1)]
+        [InlineData(1, 3, 1)]
+        [InlineData(-2, 1, 1)]
+        public void AnInsertScaledUnlike_TakesADistanceByItsLargestFactor(double x, double y, double z)
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db, "WIDE");
+            DxfLine line = Add(block, new DxfLine(P(0, 10), P(100, 10)));
+            DxfBlockLinearParameter width = block.AddLinearParameter("Width", null, P(0, 0), P(100, 0), -10, null);
+            block.AddStretchAction(width, new GeoPoint2(90, 0), new GeoPoint2(105, 20), new[] { line });
+            DxfBlockReference insert = Placed(db, "WIDE");
+            insert.ScaleFactors = new GeoVector3(x, y, z);
+            double most = Math.Max(Math.Abs(x), Math.Abs(y));
+            Assert.False(insert.IsDynamicBlock);
+            Assert.Equal(100.0 * most, (double)ValueOf(insert, "Width"), 9);
+
+            SetValue(insert, "Width", 260.0);
+
+            Assert.Equal(260.0, (double)ValueOf(insert, "Width"), 9);
+            AssertLine(Lines(insert).Single(), 0, 10, 260 / most, 10);
+            Assert.Equal(new GeoVector3(x, y, z), insert.ScaleFactors);
+        }
+
+        // A real drawing's sliding door, moved by 50 and flipped about x 7.5 in either order, stood at x 65 in AutoCAD 2021,
+        // and read its point where its base point is.
+        [Theory]
+        [InlineData(true, 0)]
+        [InlineData(false, 0)]
+        [InlineData(true, 1)]
+        [InlineData(false, 1)]
+        public void AMoveOfAllTheBlockAndAFlip_SetInEitherOrder_PutTheInsertAtTheSamePlace(bool moveFirst, int left)
+        {
+            DxfBlockReference insert = Placed(MovedAndFlipped(left), "MOVEFLIP", 30, 40);
+
+            if (moveFirst)
+            {
+                SetValue(insert, "One X", 48.0);
+                SetValue(insert, "Side", (short)1);
+            }
+            else
+            {
+                // Flipped, the point reads mirrored about its base point: 2, and 52 is 50 further.
+                SetValue(insert, "Side", (short)1);
+                Assert.Equal(2.0, (double)ValueOf(insert, "One X"), 9);
+                SetValue(insert, "One X", 52.0);
+            }
+
+            // Moved by 50 and by the 15 the flip takes the base point.
+            Assert.True(insert.Position.IsEqualTo(P(95, 40), Exact), "position " + insert.Position);
+            Assert.Equal(2.0, (double)ValueOf(insert, "One X"), 9);
+
+            SetValue(insert, "Side", (short)0);
+            Assert.True(insert.Position.IsEqualTo(P(80, 40), Exact), "position " + insert.Position);
+            AssertLine(Lines(insert)[0], 0, 0, 10, 0);
+        }
+
+        [Fact]
+        public void AMoveOfTheBasePointAlone_TakesTheInsert_TheBlockDrawnAboutThePoint()
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db, "BASEALONE");
+            DxfLine one = Add(block, new DxfLine(P(0, 0), P(10, 0)));
+            DxfBlockLinearParameter run = block.AddLinearParameter("Run", null, P(0, 0), P(0, 4), -10, null);
+            block.AddMoveAction(run, new DxfEntity[] { one });
+            DxfItem move = Node(block, "BLOCKMOVEACTION");
+            block.AddBasePointParameter(P(0, 0));
+            DxfItem basis = Node(block, "BLOCKBASEPOINTPARAMETER");
+            Carries(move, basis);
+            Ties(block, move, basis);
+            Edit(move, groups =>
+            {
+                groups.RemoveAt(groups.FindIndex(g => g.Key == 330 && g.Value == one.Handle));
+                Lower(groups, 71);
+            });
+            DxfBlockReference insert = Placed(db, "BASEALONE", 30, 40);
+
+            SetValue(insert, "Run", 7.0);
+
+            // Up 3 with the end of Run.
+            Assert.True(insert.Position.IsEqualTo(P(30, 43), Exact), "position " + insert.Position);
+            AssertLine(Lines(insert)[0], 0, -3, 10, -3);
+            Assert.Equal(7.0, (double)ValueOf(insert, "Run"), 9);
+        }
+
         [Fact]
         public void ALinearMeasuredFromItsMiddle_MovesBothItsEnds_AsAutoCadDid()
         {

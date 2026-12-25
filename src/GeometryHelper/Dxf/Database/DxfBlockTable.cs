@@ -1564,7 +1564,18 @@ namespace GeometryHelper.Dxf
             Mine(parameter?.Block, nameof(parameter));
             Dynamic("be changed");
             List<KeyValuePair<DxfBlockReference, List<KeyValuePair<string, object>>>> placed = Placed();
+
+            // Where each ATTRIB stands from its definition is taken from the block as it was: the values set again move it anew.
+            List<KeyValuePair<DxfAttributeReference, GeoTransform3>> followed = placed
+                .SelectMany(pair => DxfDynamicBlockRepresentation.FollowedFromOwn(pair.Key))
+                .ToList();
             DxfDynamicBlockWriter.RemoveConstraint(this, parameter);
+
+            foreach (KeyValuePair<DxfAttributeReference, GeoTransform3> attribute in followed)
+            {
+                attribute.Key.TransformBy(attribute.Value.Inverse(Tolerance.Default));
+            }
+
             PlaceAgain(placed);
         }
 

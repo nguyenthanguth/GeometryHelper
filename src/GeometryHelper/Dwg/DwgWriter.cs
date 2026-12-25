@@ -350,6 +350,7 @@ namespace GeometryHelper.Dwg
             DwgDrawing drawing = RecordsOf(held.Database?.WithAnonymousNames(held, target) ?? held, named, steps);
             drawing.MergeKeptNetworks(file.RawObjects, DxfVersions.Number(named));
             drawing.AddRawObjects(file.RawObjects);
+            drawing.DropUnusedAnonymousBlocks(NamedBlocks(file));
 
             // What was broken in the DWG the drawing was read from is not in it, and so is left out of this one; so are the
             // groups of 2D constraints an erasure took out of it.
@@ -377,6 +378,30 @@ namespace GeometryHelper.Dwg
             }
             drawing.ChangedTables = file.ChangedTables.Select(item => item.Handle);
             return drawing;
+        }
+
+        // The handles of the block records of the drawing itself whose names are not anonymous ones.
+        private static HashSet<ulong> NamedBlocks(DxfFile file)
+        {
+            var handles = new HashSet<ulong>();
+
+            foreach (DxfBlockTableRecord block in file.Database?.BlockTable ?? Enumerable.Empty<DxfBlockTableRecord>())
+            {
+                if (
+                    !block.Name.StartsWith("*", StringComparison.Ordinal)
+                    && ulong.TryParse(
+                        block.Handle,
+                        NumberStyles.HexNumber,
+                        CultureInfo.InvariantCulture,
+                        out ulong handle
+                    )
+                )
+                {
+                    handles.Add(handle);
+                }
+            }
+
+            return handles;
         }
 
         private static DwgDrawing RecordsOf(DxfFile file, string named, ProgressSteps steps)

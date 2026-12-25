@@ -172,9 +172,24 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Whether a network holds a block's constraints and nothing else: no array and no surface (ACDBASSOCACTION), which no copy brings.</summary>
-        internal static bool HoldsConstraintsOnly(DxfFile file, DxfItem network) =>
-            !Tree(file, network).Exists(i => i.Type == "ACDBASSOCACTION");
+        /// <summary>
+        /// Whether a dynamic block's network is brought whole with what makes the block dynamic
+        /// (<c>DxfFile.CopyDynamicBlocks</c>): it holds the block's constraints alone, or constraints and associative arrays
+        /// that read their variables, as a stair whose posts an array counts by the user parameter. Brought apart from
+        /// the variables, the arrays' copy left the parameters behind, and an INSERT of the copy had lost the property. A
+        /// network of arrays alone is left to the arrays' copy, and one with any other action (a surface) is brought by none.
+        /// </summary>
+        internal static bool GoesWithBlock(DxfFile file, DxfItem network)
+        {
+            List<DxfItem> tree = Tree(file, network);
+            List<DxfItem> actions = tree.FindAll(i => i.Type == "ACDBASSOCACTION");
+            return actions.Count == 0
+                || tree.Exists(i => i.Type == "ACDBASSOCVARIABLE" || i.Type == "ACDBASSOC2DCONSTRAINTGROUP")
+                    && actions.TrueForAll(a => file.TailOf(a, 0).Exists(g => IsArrayBody(file, g)));
+        }
+
+        private static bool IsArrayBody(DxfFile file, DxfTypedValue group) =>
+            group.TypeCode == 360 && file.ObjectItem(group.Value.Trim())?.Type == "ACDBASSOCARRAYACTIONBODY";
 
         /// <summary>
         /// Lists a network copied from another drawing (<c>DxfFile.CopyDynamicBlocks</c>) in the network of this one, made
@@ -200,14 +215,17 @@ namespace GeometryHelper.Dxf
 
                 int on = Start(item.Groups, "AcDbAssocDependency");
 
-                if (
-                    on >= 0
-                    && Dependency(item.Groups, on)
-                    && file.Database.ItemByHandle(item.Groups[on + 7].Value.Trim()) is DxfItem target
-                    && !target.IsRemoved
-                )
+                if (on >= 0 && Dependency(item.Groups, on))
                 {
-                    file.SetReactor(target, item.Handle, true);
+                    // An array depends on block records too, a table's records, which the entities' look-up does not hold.
+                    string named = item.Groups[on + 7].Value.Trim();
+                    DxfItem target = file.Database.ItemByHandle(named)
+                        ?? file.Database.BlockTable.ByHandle(named)?.Item;
+
+                    if (target != null && !target.IsRemoved)
+                    {
+                        file.SetReactor(target, item.Handle, true);
+                    }
                 }
             }
         }
@@ -561,6 +579,31 @@ namespace GeometryHelper.Dxf
                     _file.ReplaceTail(item, 0, groups);
                 }
             }
+        }
+
+        /// <summary>
+        /// The entities of a block the network and what it owns point at: what a solution can move, by their handles.
+        /// </summary>
+        internal Dictionary<string, DxfEntity> Tied(DxfBlockTableRecord block)
+        {
+            var named = new HashSet<string>(
+                Tree(_file, _network)
+                    .SelectMany(item => item.Groups)
+                    .Where(g => g.TypeCode >= 320 && g.TypeCode <= 369)
+                    .Select(g => g.Value.Trim()),
+                StringComparer.OrdinalIgnoreCase
+            );
+            var tied = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity entity in block)
+            {
+                if (named.Contains(entity.Handle))
+                {
+                    tied[entity.Handle] = entity;
+                }
+            }
+
+            return tied;
         }
 
         /// <summary>
