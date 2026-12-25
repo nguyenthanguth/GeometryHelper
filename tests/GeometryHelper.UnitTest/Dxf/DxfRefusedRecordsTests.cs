@@ -136,6 +136,80 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        // A DXF writes a control character as ^ and a letter (^I a tab), which AutoCAD refuses in a name, and a caret as
+        // "^ ", which it takes.
+        [Theory]
+        [InlineData("A^IB", "A_IB")]
+        [InlineData("A^ B", "A^ B")]
+        public void ACaretThatWritesAControlCharacter_IsRefused_ACaretItselfIsNot(string written, string name)
+        {
+            DxfDatabase db = DxfDatabase.Parse(Renamed(Drawing(), "Qlayer", written));
+
+            using (var saved = new MemoryStream())
+            {
+                db.Save(saved);
+                string text = System.Text.Encoding.UTF8.GetString(saved.ToArray()).Replace("\r\n", "\n");
+
+                Assert.Contains("\n  2\n" + name + "\n", text);
+                Assert.Contains("\n  8\n" + name + "\n", text);
+            }
+        }
+
+        // A layout and a page setup name the view they plot (6).
+        [Fact]
+        public void AViewOfARefusedName_IsRenamedWithTheLayoutThatPlotsIt()
+        {
+            var made = new DxfDatabase("AC1032");
+            made.ViewTable.Add(
+                new DxfViewTableRecord
+                {
+                    Name = "Qview",
+                    Height = 100,
+                    Width = 100,
+                }
+            );
+            var plan = new DxfLayout { LayoutName = "Plan" };
+            plan.AddToLayoutDictionary(made, null);
+            plan.PlotType = DxfPlotType.View;
+            plan.PlotViewName = "Qview";
+            DxfDatabase db = DxfDatabase.Parse(Renamed(made.ToText(), "Qview", "A<B"));
+
+            foreach (DxfDatabase read in new[] { Saved(db), SavedDwg(db) })
+            {
+                Assert.True(read.ViewTable.Has("A_B"));
+                Assert.Equal("A_B", read.Layouts.Single(l => l.LayoutName == "Plan").PlotViewName);
+            }
+        }
+
+        // What only the drawing in the memory holds goes into the DWG of a drawing put right as into any other.
+        [Fact]
+        public void ADrawingPutRightForADwg_KeepsItsCurrentTrueColour()
+        {
+            DxfDatabase db = DxfDatabase.Parse(Renamed(Drawing(), "Qlayer", "A<B"));
+            db.CurrentColor = DxfColor.FromRgb(12, 34, 56);
+
+            Assert.Equal(DxfColor.FromRgb(12, 34, 56), SavedDwg(db).CurrentColor);
+        }
+
+        // "AB " is AB to the library, which takes the spaces off a name where it reads one: what names the one cannot be
+        // told from what names the other, so neither is renamed, and the sound record is left as it is.
+        [Fact]
+        public void TwoRecordsThatDifferByASpaceAtAnEndAlone_AreNotRenamed()
+        {
+            DxfDatabase made = DxfDatabase.Parse(Drawing());
+            made.LayerTable.Add(new DxfLayerTableRecord { Name = "AB" });
+            DxfDatabase db = DxfDatabase.Parse(Renamed(made.ToText().Replace("\r\n", "\n"), "Qlayer", "AB "));
+
+            using (var saved = new MemoryStream())
+            {
+                db.Save(saved);
+                string written = System.Text.Encoding.UTF8.GetString(saved.ToArray()).Replace("\r\n", "\n");
+
+                Assert.Contains("\n  2\nAB\n", written);
+                Assert.DoesNotContain("AB_", written);
+            }
+        }
+
         // The group of the handle of the nth record of a type, as the index of its value.
         private static int HandleAt(string[] lines, string type, int nth)
         {

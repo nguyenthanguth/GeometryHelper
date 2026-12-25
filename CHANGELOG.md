@@ -16,11 +16,11 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A 3DSOLID copied within its drawing (`Clone` and `AppendEntity`, `WblockCloneObjects`) named the original's history (its 350): the copy now names none, as one copied into another drawing does.
 
-**NEW.** `GeometricExtents` of a REGION, a 3DSOLID, a BODY or a surface gives the box of its faces, where it threw, so `UpdateExt` counts them, as AutoCAD does.
+**NEW.** `GeometricExtents` of a REGION, a 3DSOLID, a BODY or a surface gives the box of its faces, where it threw, so `UpdateExt` counts those of the space, as AutoCAD does; a body inside an INSERT is still not measured. Boxes, spheres, cylinders, cones, tori, extrusions, revolutions and solids cut or joined come as AutoCAD's; a spline sweep, a loft or a helix sweep may differ by some hundredths of a millimetre, one loft through three circles by 5 on 158.
 
 **FIXED.** A DWG of a drawing of R12 whose justified TEXT gives its second point for its first too (a centred `Hello` 5 high at 50,20) keeps the text where AutoCAD 2021 shows it on opening the DXF, its first point at 40.8333,20 where txt.shx measures it, not at 50,20. The fonts are looked for on the drawing's `FontSearchPath`.
 
-**FIXED.** A drawing with a record of a name AutoCAD 2021 refuses (a layer `A<B`, a linetype `A;B`, a `|` outside an external reference), a layer `*W` with no record, a table of handle 0 or a handle given twice was saved as it was, and AutoCAD discarded the DXF or audited the DWG. Both are now saved with the name's refused characters as underscores, what names it renamed with it, the layer's record put in and new handles given. An application name ending in a no-break space keeps it: the DXF saved named an application its table did not have.
+**FIXED.** A drawing with a record of a name AutoCAD 2021 refuses (a layer `A<B`, a linetype `A;B`, a `|` outside an external reference), a layer `*W` with no record, a table of handle 0 or a handle given twice was saved as it was, and AutoCAD discarded the DXF or audited the DWG. Both are now saved with the name's refused characters as underscores, what names it renamed with it (a layout's plot view too), the layer's record put in and new handles given. A name that differs from another record's by a space at an end alone (`AB ` beside `AB`) is left as it is, and logged. An application name ending in a no-break space keeps it: the DXF saved named an application its table did not have.
 
 **FIXED.** A dictionary entry of a DWG of the handle 0, such as the layer state AutoCAD 2021 keeps empty for an external reference (S-03 of AutoCAD's sample drawings), is not read: a DXF saved of the drawing held it, one audit error in AutoCAD (eNullObjectId).
 

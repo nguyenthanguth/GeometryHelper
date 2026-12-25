@@ -78,7 +78,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the box the entity's shapes fill, as AutoCAD's <c>GeometricExtents</c>: of a REGION, a 3DSOLID, a BODY or a
         /// surface the box of its faces (<see cref="DxfWireframe.Extents"/>), read from its ACIS data and kept while the file
-        /// is not changed; a box 10 by 20 by 30 about the origin gives (-5, -10, -15) to (5, 10, 15). An entity of another type,
+        /// is not changed; a box 10 by 20 by 30 about the origin gives (-5, -10, -15) to (5, 10, 15). A face on a spline counts by
+        /// its control points, so that a spline sweep, a loft or a helix sweep may differ from AutoCAD's. An entity of another type,
         /// and one whose data is not read, gives what the shapes of <see cref="DxfEntity.GetGeometry"/> reach.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the entity has no shape the library reads.</exception>

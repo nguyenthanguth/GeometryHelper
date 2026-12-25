@@ -260,15 +260,16 @@ namespace GeometryHelper.Dxf
         /// written: an ordinary space at either end, a control character, one of &lt; &gt; / \ " : ; ? * = , ` in it, a |
         /// in the name of a record of no external reference, or a * at the start of anything but a layer, the block of an
         /// anonymous block record or the viewport <c>*Active</c>. A layer <c>A&lt;B</c> is one; a layer <c>*W</c> and one
-        /// whose name ends in a no-break space are not.
+        /// whose name ends in a no-break space are not. A DXF writes a control character as <c>^</c> and a letter, so that
+        /// <c>A^IB</c> is refused and <c>A^ B</c>, a caret, is not; for a DWG, which holds a caret as a letter, neither is.
         /// </summary>
-        internal List<(Rec Record, string Name)> RefusedRecords(string table)
+        internal List<(Rec Record, string Name)> RefusedRecords(string table, bool forDwg = false)
         {
             var refused = new List<(Rec, string)>();
 
             foreach (Rec record in TableRecords(table))
             {
-                if (RefusedName(table, record) is string name)
+                if (RefusedName(table, record, forDwg) is string name)
                 {
                     refused.Add((record, name));
                 }
@@ -277,22 +278,42 @@ namespace GeometryHelper.Dxf
             return refused;
         }
 
-        // The name of a table's record as written, where it is one AutoCAD 2021 refuses; null otherwise.
-        private string RefusedName(string table, Rec record)
+        /// <summary>
+        /// Whether the table has a record that the library takes for the name given, as written, though it is written
+        /// otherwise: <c>AB</c> beside <c>"AB "</c>.
+        /// </summary>
+        internal bool HasTwin(string table, string written)
         {
-            // The name as written, spaces at its ends with it.
-            string written = null;
+            string name = DxfReader.NameOf(written);
+            return TableRecords(table)
+                .Exists(record =>
+                    WrittenName(record) is string other
+                    && !string.Equals(other, written, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(DxfReader.NameOf(other), name, StringComparison.OrdinalIgnoreCase)
+                );
+        }
 
+        // The name of a table's record as written, spaces at its ends with it; null where it has none.
+        private string WrittenName(Rec record)
+        {
             // Read to the name alone: a block's record holds lines of its preview after it.
             var walk = new GroupWalk(record);
 
-            while (written == null && walk.Next(out int code, out int start, out int end))
+            while (walk.Next(out int code, out int start, out int end))
             {
                 if (code == 2)
                 {
-                    written = Text(record, start, end).TrimEnd('\r', '\n');
+                    return Text(record, start, end).TrimEnd('\r', '\n');
                 }
             }
+
+            return null;
+        }
+
+        // The name of a table's record as written, where it is one AutoCAD 2021 refuses; null otherwise.
+        private string RefusedName(string table, Rec record, bool forDwg = false)
+        {
+            string written = WrittenName(record);
 
             if (written == null || !MayBeRefused(written))
             {
@@ -325,9 +346,8 @@ namespace GeometryHelper.Dxf
                 name = name.Remove(bar, 1);
             }
 
-            // A caret is left as it is: a DWG holds it as a letter, and the DXF writes a control character with it.
             bool refused =
-                DxfVersionConverter.RefusedName(table, name.Replace('^', '_'))
+                DxfVersionConverter.RefusedName(table, forDwg ? name.Replace('^', '_') : name)
                 || (!dependent && name.IndexOf('|') >= 0);
             return refused ? written : null;
 
@@ -339,7 +359,7 @@ namespace GeometryHelper.Dxf
         private static readonly char[] Suspicious = Enumerable
             .Range(0, 32)
             .Select(i => (char)i)
-            .Concat("<>/\\\":;?*=,`|\u007f")
+            .Concat("<>/\\\":;?*=,`|^\u007f")
             .ToArray();
 
         /// <summary>The names the records of a table give.</summary>
@@ -359,7 +379,7 @@ namespace GeometryHelper.Dxf
 
             Flush();
 
-            if (_walkedClash || Demanded.Any(table => RefusedRecords(table.Table).Count > 0))
+            if (_walkedClash || Demanded.Any(table => RefusedRecords(table.Table, true).Count > 0))
             {
                 return true;
             }

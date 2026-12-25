@@ -237,7 +237,16 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile whole = Whole();
-            return whole == null ? this : new DxfDatabase(whole) { FontSearchPath = FontSearchPath };
+
+            if (whole == null)
+            {
+                return this;
+            }
+
+            // What the memory alone holds, and a DWG takes.
+            whole.CurrentTrueColor = File.CurrentTrueColor;
+            whole.DwgIsolines = File.DwgIsolines;
+            return new DxfDatabase(whole) { FontSearchPath = FontSearchPath };
         }
 
         /// <summary>
@@ -282,6 +291,19 @@ namespace GeometryHelper.Dxf
 
                 foreach ((DxfFile.Rec record, string written) in refused)
                 {
+                    // What names "AB " cannot be told from what names AB beside it, a sound record: neither is renamed.
+                    if (made.HasTwin(table, written))
+                    {
+                        GeometryHelperLog.Warn(
+                            "DxfDatabase: AutoCAD 2021 refuses the "
+                                + table
+                                + " record '"
+                                + written
+                                + "', not renamed for another record of the same name."
+                        );
+                        continue;
+                    }
+
                     string old = DxfReader.NameOf(written);
                     string name = Sanitized(table, DxfReader.Decode(written));
 
@@ -297,6 +319,11 @@ namespace GeometryHelper.Dxf
                     copy.RenameRefused(table, old, name);
                     said.Add(table + " " + old + " to " + name);
                 }
+            }
+
+            if (said.Count == 0)
+            {
+                return null;
             }
 
             GeometryHelperLog.Warn(
@@ -349,8 +376,20 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            // A view, a viewport and an application have no other names to them but their own and, for the last, the groups
-            // 1001 of extended data.
+            if (table == "VIEW")
+            {
+                // A layout and a page setup name the view they plot.
+                File.Rename(
+                    new[] { "OBJECTS" },
+                    (type, code) => code == 6 && (type == "LAYOUT" || type == "PLOTSETTINGS"),
+                    -1,
+                    old,
+                    name
+                );
+            }
+
+            // A view, a viewport and an application have their own names besides, and the last the groups 1001 of extended
+            // data.
             File.Rename(
                 new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" },
                 (type, code) => code == 2 && type == table,
