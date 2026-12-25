@@ -150,6 +150,42 @@ namespace GeometryHelper.UnitTest.Dxf
             Words(insert, -15.66667, 31);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ALevelMarkOfAnInsertMirroredAlongY_HasItsAttributeFlippedByItsOwnWords(bool raised)
+        {
+            if (!HasFonts)
+            {
+                return;
+            }
+
+            // The ATTRIB of an INSERT scaled by (1, -1) reads against the block's words: AutoCAD 2021 flipped it about its own,
+            // from x = 4 to 7.67 where the definition went to -15.67.
+            (_, DxfBlockReference insert) = Level(false);
+            insert.ScaleFactors = new GeoVector3(1, -1, 1);
+            insert.AttributeCollection.Single().Erase();
+            var attribute = new DxfAttributeReference();
+            attribute.SetAttributeFromBlock(
+                insert.BlockTableRecord.OfType<DxfAttributeDefinition>().Single(),
+                insert.BlockTransform
+            );
+            insert.AttributeCollection.AppendAttribute(attribute);
+            Assert.Equal(-1.0, attribute.Normal.Z, 9);
+
+            if (raised)
+            {
+                Set(insert, "Stem length", 25.0);
+            }
+
+            Set(insert, "Side", 1);
+
+            Assert.Equal(1407.66667, attribute.Position.X, 4);
+            Assert.Equal(raised ? -26.0 : -11.0, attribute.Position.Y, 4);
+            Set(insert, "Side", 0);
+            Assert.Equal(1404.0, attribute.Position.X, 4);
+        }
+
         [Fact]
         public void ALevelMarkFlippedBack_HasItsWordsWhereTheStemPutThem()
         {

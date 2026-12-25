@@ -17,7 +17,8 @@ namespace GeometryHelper.Dxf
         /// <param name="entities">The entities of the block to move; may be empty where a parameter is carried.</param>
         /// <param name="carried">The linear, flip, rotation and point parameters of this block to carry, other than
         /// <paramref name="parameter"/>. A rotation parameter is one with no action; a point parameter is one with no action, or
-        /// with moves of entities moved here.</param>
+        /// with moves of entities moved here; a linear parameter a scale follows is one whose scale works on entities moved here
+        /// alone, and is added after the move.</param>
         /// <param name="distanceMultiplier">What the change of the parameter's point is multiplied by, as
         /// <see cref="AddMoveAction(DxfBlockLinearParameter, IEnumerable{DxfEntity}, double, double)"/> says.</param>
         /// <param name="angleOffset">The angle the move is turned by, counter-clockwise in radians.</param>
@@ -33,8 +34,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="NotSupportedException">Thrown as <see cref="AddMoveAction(DxfBlockLinearParameter, IEnumerable{DxfEntity})"/>
         /// says, and, naming the parameter, when a block that carried it so would be one whose INSERTs the library does not set:
         /// an XY or a polar parameter, a parameter whose Chain actions is on, a flip parameter carried by a move a flip holds, a
-        /// rotation parameter with an action, or a point parameter with an action of its own that does not move with the move.
-        /// Nothing is written then.</exception>
+        /// rotation parameter with an action, a point parameter with an action of its own that does not move with the move, or a
+        /// linear parameter with a scale that works on an entity the move leaves or was added before the move: AutoCAD 2021
+        /// scaled such an entity about where the point stood when the value was set. Nothing is written then.</exception>
         public void AddMoveAction(
             IDxfBlockParameter parameter,
             IEnumerable<DxfEntity> entities,
@@ -375,8 +377,14 @@ namespace GeometryHelper.Dxf
                     switch (carrier.What)
                     {
                         case "move":
+                            // A rotate or a scale of a linear parameter taken along works about a point the move takes: in
+                            // either order of the sets one shape only where the move takes all it works on, and works first.
+                            bool about = own.TrueForAll(a =>
+                                (a.What != "turn" && a.What != "scale")
+                                || (Within(a) && actions.IndexOf(carrier) < actions.IndexOf(a))
+                            );
                             works =
-                                linear
+                                (linear && about)
                                 || (rotation && own.Count == 0)
                                 || (flip && !Flipped(carrier))
                                 || (point && own.TrueForAll(a => a.What == "move" && Within(a)));

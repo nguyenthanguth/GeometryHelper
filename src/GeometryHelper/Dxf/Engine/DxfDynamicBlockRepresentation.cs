@@ -449,7 +449,7 @@ namespace GeometryHelper.Dxf
             block.Stands(values, dynamic.Name);
             block.KeepsLines(before, values, dynamic.Name);
             block.KeepsTurns(before, values, dynamic.Name);
-            block.KeepsPivots(values, dynamic.Name);
+            block.KeepsPivots(values, dynamic);
             GeoVector3 whole = MoveInsert(block, before, values, asked?.Id);
 
             // Each lookup shows the label of the first row of the values now, or its label of no match, the lookup set too, as
@@ -2906,7 +2906,8 @@ namespace GeometryHelper.Dxf
             );
             double slack = Tolerance.Default.EqualPoint;
 
-            // The definitions moved and flipped whose flip changed, whose ATTRIB of other words is kept readable by its own.
+            // The definitions moved and flipped whose flip changed, whose ATTRIB of other words, or reading against the
+            // definition's, is kept readable by its own.
             var moved = new Dictionary<string, (List<BlockAction>, BlockAction, DxfAttributeDefinition)>(
                 StringComparer.OrdinalIgnoreCase
             );
@@ -3097,7 +3098,10 @@ namespace GeometryHelper.Dxf
 
                 if (
                     moved.TryGetValue(tag, out (List<BlockAction>, BlockAction, DxfAttributeDefinition) over)
-                    && !string.Equals(attribute.TextString, over.Item3.TextString, StringComparison.Ordinal)
+                    && (
+                        !string.Equals(attribute.TextString, over.Item3.TextString, StringComparison.Ordinal)
+                        || ReadsBack(attribute, over.Item3, placing)
+                    )
                     && OwnMovedFlip(block, over.Item1, over.Item2, before, values, attribute, placing)
                         is GeoTransform3 carried
                 )
@@ -3106,7 +3110,10 @@ namespace GeometryHelper.Dxf
                 }
                 else if (
                     flipped.TryGetValue(tag, out KeyValuePair<BlockAction, DxfAttributeDefinition> by)
-                    && !string.Equals(attribute.TextString, by.Value.TextString, StringComparison.Ordinal)
+                    && (
+                        !string.Equals(attribute.TextString, by.Value.TextString, StringComparison.Ordinal)
+                        || ReadsBack(attribute, by.Value, placing)
+                    )
                     && OwnFlip(block, by.Key, before, values, attribute, placing) is GeoTransform3 own
                 )
                 {
@@ -3165,6 +3172,20 @@ namespace GeometryHelper.Dxf
 
             GeoTransform3 world = placing.Multiply(now ?? was).Multiply(placing.Inverse(Tolerance.Default));
             return attribute.Readable(world);
+        }
+
+        /// <summary>
+        /// Whether an ATTRIB reads against the way its INSERT carries the baseline of its definition, as AutoCAD 2021 makes
+        /// one of an INSERT scaled by (1, -1): a flip keeps it readable about its own words, not the definition's.
+        /// </summary>
+        private static bool ReadsBack(
+            DxfAttributeReference attribute,
+            DxfAttributeDefinition definition,
+            GeoTransform3 placing
+        )
+        {
+            GeoVector3 carried = placing.Transform(definition.Baseline());
+            return carried.DotProduct(attribute.Baseline()) < -(1.0 - Tolerance.Default.EqualVector) * carried.Length;
         }
 
         /// <summary>The move of the block's moves and stretches of an attribute definition at the values given.</summary>
@@ -5951,7 +5972,7 @@ namespace GeometryHelper.Dxf
             /// taken along by another turn, or by a move of a point the turn takes along from elsewhere: AutoCAD 2021 turned
             /// a window's symbol and then scaled it otherwise than the two give from the block alone.
             /// </summary>
-            internal void KeepsPivots(Dictionary<string, double[]> values, string name)
+            internal void KeepsPivots(Dictionary<string, double[]> values, DxfBlockTableRecord record)
             {
                 foreach (BlockAction turn in Actions)
                 {
@@ -5965,6 +5986,36 @@ namespace GeometryHelper.Dxf
                     if (Dimensional.Same(values[about.Id][0], about.Own[0]))
                     {
                         continue;
+                    }
+
+                    // A move carries the parameter, and the point with it. AutoCAD 2021 worked about where the point stood when
+                    // the value was set: one shape in either order only where the move takes all the rotate or scale works on,
+                    // and works first.
+                    if (
+                        Carried(this, values, about.Id).TryGetValue(about.Id, out double[] shift)
+                        && !Still(new GeoVector3(shift[0], shift[1], 0.0))
+                        && Actions.Exists(move =>
+                            move.Kind == ActionKind.Move
+                            && move.Carried.Contains(about.Id)
+                            && (
+                                Actions.IndexOf(turn) < Actions.IndexOf(move)
+                                || !turn.Entities.TrueForAll(h =>
+                                    move.Entities.Contains(h, StringComparer.OrdinalIgnoreCase)
+                                )
+                            )
+                        )
+                    )
+                    {
+                        DxfBlockElement element = DxfBlockAuthoring
+                            .Elements(record)
+                            .Find(e => e.Node.ToString(CultureInfo.InvariantCulture) == about.Id);
+                        throw new NotSupportedException(
+                            "The block "
+                                + record.Name
+                                + " is set so that a move takes the parameter "
+                                + (element?.Labels.Count > 0 ? element.Labels[0] : about.Id)
+                                + ", which a rotation or a scale follows, but not all it works on, or works after it: AutoCAD 2021 then gives a shape that depends on the order of the sets, which the library does not work out. Set one of the two back."
+                        );
                     }
 
                     bool pushedAway = Actions.Exists(move =>
@@ -5985,7 +6036,7 @@ namespace GeometryHelper.Dxf
                     {
                         throw new NotSupportedException(
                             "The block "
-                                + name
+                                + record.Name
                                 + " is set so that a rotation or a scale works about a point another one, or a move of a point it takes along, has moved, and AutoCAD 2021 then gives a shape that depends on the order of the sets: the library does not work it out. Set one of the two back."
                         );
                     }

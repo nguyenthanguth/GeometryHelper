@@ -11,11 +11,18 @@ AutoCAD's Block Editor that holds them does (chained parameters): overloads of `
 `AddRotateAction`, `AddScaleAction` and `AddFlipAction` take them as `IDxfBlockParameter`. A level mark whose stem moves
 the line at its top and carries its Line length keeps that grip on the line; what the library could not then set is
 refused, naming the parameter. An XML doc `cref` to `AddMoveAction`, `AddRotateAction`,
-`AddScaleAction` or `AddFlipAction` without its parameter list is ambiguous now (CS0419).
+`AddScaleAction` or `AddFlipAction` without its parameter list is ambiguous now (CS0419). An INSERT of a
+block whose move takes a rotation or a linear parameter with a rotate or a scale of it, but not all these work on, or
+works after it, is refused once both are set: AutoCAD 2021 then works about where the point stood when the value was set,
+so that no value tells the shape.
 
 **NEW.** An attribute definition is moved or stretched by one action and mirrored by a flip, and the ATTRIBs of the
 INSERTs follow, as AutoCAD 2021 does: a level mark's words raised by 20 and flipped about its stem stand at
 (-15.67, 31). It was refused. The flip holds all the move's entities and those of its parameter's other actions.
+
+**FIXED.** A flip mirrors the ATTRIB of an INSERT that reads against its attribute definition, as that of an INSERT scaled
+by (1, -1) does, about its own words, as AutoCAD 2021 does: an ATTRIB "+3.400" at x = 4 of a level mark flipped about its
+stem goes to 7.67. It went to -15.67, where the definition goes.
 
 **NEW.** A stretch action of a dynamic block takes a 3DSOLID and moves it whole, as AutoCAD 2021 does; a REGION, a BODY
 and a surface are still refused.
@@ -113,7 +120,8 @@ them (1 before).
 
 **NEW.** `SetAttributeFromBlock` and `ResetBlock` work a mirrored INSERT out as AutoCAD 2021 does, the words kept
 readable, a visibility state hides the locked ATTRIBs it hides, and a value is set on an INSERT scaled unlike along its
-axes (a length by the largest factor, as AutoCAD 2021 took it).
+axes (a length by the largest factor, as AutoCAD 2021 took it). Of an INSERT scaled by (1, -1) that holds for words
+aligned left; words centred, right, aligned, fitted or turned there still stand otherwise than in AutoCAD.
 
 **FIXED.** `RemoveConstraintParameter` no longer moves an ATTRIB twice: one a parameter had moved by 20 stood 40 away once
 another parameter was taken out.

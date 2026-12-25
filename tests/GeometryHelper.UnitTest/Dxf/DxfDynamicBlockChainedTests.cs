@@ -212,6 +212,62 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        /// <summary>
+        /// A move At along y that carries Size, a distance along x from (60, 20) a scale follows. The scale holds the line at
+        /// y = 20 the move takes, and, where <paramref name="partly"/>, one at y = 25 the move leaves.
+        /// </summary>
+        private static (Made, DxfBlockLinearParameter, DxfBlockLinearParameter, DxfEntity[]) Scaled(bool partly)
+        {
+            var made = new Made();
+            DxfLine near = made.Line(60, 20, 75, 20),
+                far = made.Line(60, 25, 70, 25);
+            DxfBlockLinearParameter at = made.Block.AddLinearParameter("At", null, P(0, 0), P(0, 60), -15, null);
+            DxfBlockLinearParameter size = made.Block.AddLinearParameter("Size", null, P(60, 20), P(75, 20), 5, null);
+            var moved = partly ? new DxfEntity[] { near } : new DxfEntity[] { near, far };
+            made.Block.AddMoveAction(at, moved, new IDxfBlockParameter[] { size });
+            return (made, at, size, new DxfEntity[] { near, far });
+        }
+
+        [Fact]
+        public void AScaleThatLeavesWhatTheMoveCarryingItsParameterTakes_IsRefused()
+        {
+            // AutoCAD 2021 scaled the line left behind about (60, 20) where Size was set before At, and about (60, 40) after
+            // it: no value of such a block tells its shape.
+            (Made made, _, DxfBlockLinearParameter size, DxfEntity[] both) = Scaled(true);
+            var refused = Assert.Throws<NotSupportedException>(() => made.Block.AddScaleAction(size, both));
+            Assert.Contains("Size", refused.Message);
+        }
+
+        [Fact]
+        public void AScaleOfWhatTheMoveCarryingItsParameterTakes_IsSetAsAutoCadSetsIt()
+        {
+            (Made made, _, DxfBlockLinearParameter size, DxfEntity[] both) = Scaled(false);
+            made.Block.AddScaleAction(size, both);
+            DxfBlockReference insert = Set(Set(made.Insert(), "Size", 30.0), "At", 80.0);
+
+            HasLine(insert, 60, 40, 90, 40);
+            HasLine(insert, 60, 50, 80, 50);
+        }
+
+        [Fact]
+        public void SuchAScaleAsTheBlockEditorWritesIt_IsRefusedWhenSet()
+        {
+            (Made made, _, DxfBlockLinearParameter size, DxfEntity[] both) = Scaled(true);
+
+            // The writer refuses it; a block of the Block Editor may hold it: forget what was carried to make one.
+            typeof(DxfBlockTableRecord)
+                .GetField(
+                    "_carriedHere",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance
+                )
+                .SetValue(made.Block, null);
+            made.Block.AddScaleAction(size, both);
+            DxfBlockReference insert = Set(made.Insert(), "Size", 30.0);
+
+            var refused = Assert.Throws<NotSupportedException>(() => Set(insert, "At", 80.0));
+            Assert.Contains("Size", refused.Message);
+        }
+
         [Fact]
         public void WhatTheLibraryCouldNotSet_IsRefusedByNameAndNothingIsWritten()
         {

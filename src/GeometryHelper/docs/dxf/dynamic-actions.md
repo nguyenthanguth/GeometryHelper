@@ -206,7 +206,7 @@ What each action carries:
 
 | Action | Carries | On what terms |
 |---|---|---|
-| move | linear, flip, rotation and point parameters, other than its own | a rotation parameter with no action; a point parameter with no action but moves of entities moved here; a flip parameter no flip holds the move of |
+| move | linear, flip, rotation and point parameters, other than its own | a rotation parameter with no action; a point parameter with no action but moves of entities moved here; a flip parameter no flip holds the move of; a scale of a linear parameter added after the move and working on entities moved here alone |
 | stretch | what its frame holds of linear, flip and point parameters | both points of a linear parameter followed by stretches, moves and arrays; one point of a linear parameter, or a point parameter, with no action; both points of a flip parameter |
 | rotate | linear and point parameters | the entities their actions work on turned too |
 | scale | point and rotation parameters | a rotation parameter with no action; a point parameter's entities scaled too |
@@ -214,8 +214,9 @@ What each action carries:
 
 No parameter carried has Chain actions on. An XY or a polar parameter is not carried, and an array or a polar stretch
 action carries none. What would make a block whose INSERTs the library does not set is refused with
-`NotSupportedException`, naming the parameter, when the action is added or when an action is later given to a parameter
-carried since the drawing was opened; a block read from a file is otherwise taken as AutoCAD made it.
+`NotSupportedException`, naming the parameter, when the action is added. A block AutoCAD's Block Editor made may hold a
+move that takes a parameter with a rotate or a scale, but not all these work on: AutoCAD 2021 then turned or scaled the
+rest about where the point stood when the value was set, so its INSERTs are refused once both values are set.
 
 ## Arcs, multipliers, arrays, lookups and grips
 
