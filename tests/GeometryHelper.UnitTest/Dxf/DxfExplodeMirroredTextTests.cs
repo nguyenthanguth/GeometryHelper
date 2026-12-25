@@ -48,6 +48,109 @@ namespace GeometryHelper.UnitTest.Dxf
             return Assert.IsType<DxfDBText>(insert.Explode().Single());
         }
 
+        // A text fitted or aligned from (20, 8) to (60, 18), 10 high: out of a mirrored INSERT its first point is the second
+        // one mirrored, and its second stands as far off as before the scale; the height of an aligned one and the width
+        // factor of a fitted one are those the two points give.
+        [Theory]
+        [InlineData(3, -2, 2, 2, 0, -20, 86, 20, 76, 14.354008, 1.0)]
+        [InlineData(3, -3, 3, 3, 61, -34.495196, -81.251828, -6.356614, -51.115136, 14.354008, 1.0)]
+        [InlineData(3, -0.5, 0.5, 0.5, 0, 70, 59, 110, 49, 14.354008, 1.0)]
+        [InlineData(3, 2, -2, 2, 35, 152.214382, 33.028880, 190.716228, 47.780417, 14.354008, 1.0)]
+        [InlineData(5, -2, 2, 2, 0, -20, 86, 20, 76, 20.0, 0.717700)]
+        [InlineData(5, -0.5, 0.5, 0.5, 0, 70, 59, 110, 49, 5.0, 2.870802)]
+        [InlineData(5, -3, 3, 3, 61, -34.495196, -81.251828, -6.356614, -51.115136, 30.0, 0.478467)]
+        public void AFittedOrAlignedTextOfAMirroredInsertScaledAlike_KeepsTheLengthOfItsBaseline(
+            int horizontal,
+            double x,
+            double y,
+            double z,
+            double rotation,
+            double firstX,
+            double firstY,
+            double secondX,
+            double secondY,
+            double height,
+            double widthFactor
+        )
+        {
+            var db = new DxfDatabase("AC1032")
+            {
+                FontSearchPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts),
+            };
+            db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "AR", FileName = "arial.ttf" });
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(
+                new DxfDBText
+                {
+                    TextString = "ABC",
+                    Height = 10,
+                    TextStyleName = "AR",
+                    HorizontalMode = (DxfTextHorizontalMode)horizontal,
+                    Position = new GeoPoint3(20, 8, 0),
+                    AlignmentPoint = new GeoPoint3(60, 18, 0),
+                    Rotation = Math.Atan2(10, 40),
+                }
+            );
+            var insert = new DxfBlockReference(new GeoPoint3(100, 50, 0), block)
+            {
+                ScaleFactors = new GeoVector3(x, y, z),
+                Rotation = rotation * Math.PI / 180.0,
+            };
+            db.ModelSpace.AppendEntity(insert);
+
+            DxfDBText text = Assert.IsType<DxfDBText>(insert.Explode().Single());
+
+            At(firstX, firstY, text.Position);
+            At(secondX, secondY, text.AlignmentPoint);
+            Assert.Equal(height, text.Height, 5);
+            Assert.Equal(widthFactor, text.WidthFactor, 5);
+        }
+
+        // An attribute definition of model space is drawn as its tag, and AutoCAD 2021 turns it over by the tag's box: held
+        // by its middle, its second point is the mirrored one and its first is worked out about it, across x = 40 and across
+        // y = 40 (MIRROR, accoreconsole). Its value, "Wpg", reaches below the baseline where its tag does not.
+        [Theory]
+        [InlineData(40, 0, 1, 0, 50.079681, 35.278872, 49, 9)]
+        [InlineData(0, 40, 0, 1, 32.079681, 97.278872, 31, 71)]
+        public void AMiddleDefinitionOfModelSpaceMirrored_IsTurnedOverByItsTag(
+            double x,
+            double y,
+            double across,
+            double up,
+            double firstX,
+            double firstY,
+            double secondX,
+            double secondY
+        )
+        {
+            var db = new DxfDatabase("AC1032")
+            {
+                FontSearchPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts),
+            };
+            db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "AR", FileName = "arial.ttf" });
+            var definition = new DxfAttributeDefinition
+            {
+                Tag = "MMMMMMMM",
+                TextString = "Wpg",
+                Height = 7,
+                WidthFactor = 0.8,
+                TextStyleName = "AR",
+                HorizontalMode = DxfTextHorizontalMode.TextMid,
+                Rotation = 100 * Math.PI / 180.0,
+                Position = new GeoPoint3(4, -6, 0),
+                AlignmentPoint = new GeoPoint3(31, 9, 0),
+            };
+            db.ModelSpace.AppendEntity(definition);
+
+            definition.TransformBy(
+                GeoTransform3.Mirror(new GeoPlane3(new GeoPoint3(x, y, 0), new GeoVector3(across, up, 0)))
+            );
+
+            At(secondX, secondY, definition.AlignmentPoint);
+            At(firstX, firstY, definition.Position);
+        }
+
         private static void At(double x, double y, GeoPoint3 point)
         {
             Assert.Equal(x, point.X, 5);

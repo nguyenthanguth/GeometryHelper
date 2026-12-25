@@ -853,10 +853,18 @@ namespace GeometryHelper.Dxf
                 SetText(groups);
             }
 
-            // A text held by its middle, turned across its upright, keeps the first point the mirror alone gives it.
+            // A text held by its middle, turned across its upright, keeps the first point the mirror alone gives it; an
+            // attribute definition of model or paper space has it worked out about its second point, by its tag.
             if (first.HasValue)
             {
-                SetText(TextPointGroups(10, WorldToOcs(Normal, first.Value)));
+                if (this is DxfAttributeDefinition { PlacedInSpace: true })
+                {
+                    Realign(true);
+                }
+                else
+                {
+                    SetText(TextPointGroups(10, WorldToOcs(Normal, first.Value)));
+                }
             }
 
             if (_exploding && turned != null && TextContexts() == null)
@@ -2331,21 +2339,39 @@ namespace GeometryHelper.Dxf
         /// Shifts a text a mirrored INSERT scaled alike has turned over, as AutoCAD 2021's EXPLODE leaves it: the second point
         /// of one centred, right or not on its baseline is worked out from its first by the words before the scale. Words 28.72
         /// wide, justified right, out of an INSERT scaled (-2, 2, 2) end 28.72 short of where their mirror image ends. A text
-        /// held by its middle, its two ends or one point on its left is not shifted.
+        /// held by its middle or by one point on its left is not shifted. One aligned or fitted keeps its first point, and its
+        /// second stands as far from it as before the scale, its height or width factor worked out from the two: aligned on
+        /// points 41.23 apart out of the same INSERT, its points are 41.23 apart still.
         /// </summary>
         private void ExplodedByUnscaledWords(GeoTransform3 transform)
         {
             double scale = transform.Transform(new GeoVector3(1.0, 0.0, 0.0)).Length;
             int horizontal = TextInt(72, 0);
 
+            bool ends = (horizontal == 3 || horizontal == 5) && TextInt(VerticalCode, 0) == 0;
+
             if (
                 Math.Abs(scale - 1.0) <= 1E-9
-                || horizontal > 2
+                || (horizontal > 2 && !ends)
                 || (horizontal == 0 && TextInt(VerticalCode, 0) == 0)
                 || !(TextPoint(10) is GeoPoint3 first)
                 || !(TextPoint(11) is GeoPoint3 second)
             )
             {
+                return;
+            }
+
+            if (ends)
+            {
+                // With no fonts to work the height or width factor out anew, the two points stay as the mirror carries them.
+                if (IsMeasured)
+                {
+                    double along = first.X + ((second.X - first.X) / scale);
+                    double up = first.Y + ((second.Y - first.Y) / scale);
+                    SetText(AlignmentGroups(new GeoPoint3(along, up, second.Z)));
+                    Realign(true);
+                }
+
                 return;
             }
 

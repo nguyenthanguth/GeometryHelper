@@ -618,6 +618,13 @@ namespace GeometryHelper.Dxf
                 return GeoTransform3.Mirror(new GeoPlane3(position.Add(along.Multiply(shift)), along));
             }
 
+            // A definition of model or paper space held by its middle stands by its tag, while its value is what is measured
+            // here: AutoCAD 2021 keeps its second point where the mirror takes it.
+            if (middle && this is DxfAttributeDefinition { PlacedInSpace: true })
+            {
+                return GeoTransform3.Mirror(new GeoPlane3(second, up));
+            }
+
             double across = words.Box(out _, out _, out double bottom, out double top)
                 ? (bottom + top) / 2.0
                 : height / 2.0;

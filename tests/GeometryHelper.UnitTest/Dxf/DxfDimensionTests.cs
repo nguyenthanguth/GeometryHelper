@@ -469,8 +469,8 @@ namespace GeometryHelper.UnitTest.Dxf
 
             // The block, the dimension's alone and placed at no point of its own, is moved with it, as ezdxf moves it.
             DxfLine line = rotated.DimBlock.OfType<DxfLine>().First();
-            Near(new GeoPoint3(45.32754963085077, 111.15063509461098, 5.0), line.StartPoint);
-            Near(new GeoPoint3(37.53332099679083, 115.65063509461098, 5.0), line.EndPoint);
+            Near(new GeoPoint3(45.32754963085077, 111.15063509461098, 0.0), line.StartPoint);
+            Near(new GeoPoint3(37.53332099679083, 115.65063509461098, 0.0), line.EndPoint);
 
             string saved = db.ToText();
             Assert.Equal(
@@ -562,7 +562,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 * GeoTransform3.RotationZ(30.0 * Math.PI / 180.0);
             GeoPoint3 text = move.Transform(tilted.TextPosition);
             DxfLine line = tilted.DimBlock.OfType<DxfLine>().First();
-            GeoPoint3 start = move.Transform(OcsWorld(tilted.Normal, line.StartPoint));
+            GeoPoint3 start = move.Transform(
+                OcsWorld(tilted.Normal, new GeoPoint3(line.StartPoint.X, line.StartPoint.Y, tilted.Elevation))
+            );
 
             tilted.TransformBy(move);
 
@@ -576,7 +578,8 @@ namespace GeometryHelper.UnitTest.Dxf
 
             // The block's entities stand in the system of the normal, and are moved so: in the world, the line starts where the
             // turn takes its old start.
-            Near(start, OcsWorld(tilted.Normal, line.StartPoint));
+            Assert.Equal(0.0, line.StartPoint.Z, 9);
+            Near(start, OcsWorld(tilted.Normal, new GeoPoint3(line.StartPoint.X, line.StartPoint.Y, tilted.Elevation)));
         }
 
         [Fact]

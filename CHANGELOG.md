@@ -35,7 +35,13 @@ each line, as AutoCAD gives it, where it stayed an MTEXT of another size (10 hig
 
 **CHANGED.** `Explode` of a mirrored INSERT scaled alike by other than 1 places a TEXT held centred, right or above its
 baseline where AutoCAD 2021's EXPLODE places it, by its words before the scale: centred words 10 high out of an INSERT
-scaled (-2, 2, 2) stand 14.35 to the left of the middle of their mirror image.
+scaled (-2, 2, 2) stand 14.35 to the left of the middle of their mirror image. A TEXT aligned or fitted keeps its first
+point, and its second stands as far off as before the scale: aligned on points 41.23 apart out of that INSERT it is 14.354
+high, where it was 28.708.
+
+**FIXED.** An attribute definition of model or paper space held by its middle, mirrored by `TransformBy` or exploded out
+of a mirrored INSERT, stands as AutoCAD 2021 leaves it: its second point where the mirror takes it and its first about it
+by its tag. One stood with its first point 9 off along x, and one mirrored across its baseline 2 off its second point.
 
 **FIXED.** The limits of a layout whose plot is turned stand its sheet by the margins AutoCAD 2021 brings to the left
 and bottom: the top and left ones at a quarter turn, the right and top at half a turn, the bottom and right at three

@@ -753,11 +753,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives a part a colour as the multileader writes one (a raw colour): of the index or true; BYBLOCK and BYLAYER the
-        /// multileader's own colour (its index and true colour), as AutoCAD 2021's <c>Explode</c> gives them: a BYLAYER leader
-        /// line colour on a red multileader gives red lines. One an entity cannot hold is left as it is.
-        /// </summary>
-        /// <summary>
         /// Gives the words of a multileader their mask as AutoCAD 2021 explodes them: the flags (90) the fill (292) and the
         /// colour of the drawing's background (291), and with a fill the context's colour (91), scale (141) and transparency
         /// (92).
@@ -775,6 +770,11 @@ namespace GeometryHelper.Dxf
             words.TakeMask(flags, colour, Text(content, 141)?.Trim() ?? "1.5", Text(content, 92)?.Trim() ?? "0");
         }
 
+        /// <summary>
+        /// Gives a part a colour as the multileader writes one (a raw colour): of the index or true; BYBLOCK and BYLAYER the
+        /// multileader's own colour (its index and true colour), as AutoCAD 2021's <c>Explode</c> gives them: a BYLAYER leader
+        /// line colour on a red multileader gives red lines. One an entity cannot hold is left as it is.
+        /// </summary>
         private static void Colour(DxfEntity part, string raw, int ownIndex, int? ownTrue)
         {
             DxfColor colour = DxfMLeaderColors.Of(raw);

@@ -172,7 +172,8 @@ lines comes out as a TEXT for each line, placed the same way; one with codes of 
 letters not stretched as AutoCAD stretches the TEXTs it gives. Out of a mirrored INSERT scaled alike by other than 1, a
 text turned over to be read and held centred, right or above its baseline has that point worked out by its words before the
 scale, as AutoCAD works it out: words 28.72 wide, justified right, out of an INSERT scaled (-2, 2, 2) end 28.72 short of
-where their mirror image ends.
+where their mirror image ends. One aligned or fitted keeps its first point, its second as far from it as before the
+scale, and its height or width factor is worked out from the two.
 
 An INSERT inside the block that cannot hold the placing is exploded in its turn, a MINSERT in each of its cells (a circle in 3
 columns by 2 rows turned 30 degrees, in a block inserted at twice its width, comes out as six ellipses, and AutoCAD 2021 refuses
