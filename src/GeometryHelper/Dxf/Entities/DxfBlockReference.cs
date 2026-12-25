@@ -3251,6 +3251,21 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfEntity entity in entities)
             {
+                // An MTEXT of plain lines out of an INSERT not scaled alike comes out as a TEXT for each line, placed as texts
+                // are, as AutoCAD 2021 explodes one. One with codes of its own, whose colours and heights Explode does not give
+                // its lines, stays an MTEXT.
+                if (
+                    entity is DxfMText words
+                    && !DxfOcsTransform.IsUniform3D(placing)
+                    && depth < 64
+                    && words.ColumnType == DxfColumnType.NoColumns
+                    && words.Contents.Replace("\\P", "\n") == words.Text
+                )
+                {
+                    slots.Add(words.Explode());
+                    continue;
+                }
+
                 // An OLE2FRAME is copied where the placing keeps it upright, and left out, as AutoCAD cannot turn it, where not. Of
                 // the types the library keeps as they are, an MLINE, a REGION and the bodies that have ACIS data are moved, as
                 // AutoCAD keeps them.
@@ -3382,7 +3397,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static DxfEntity TransformExploded(DxfEntity entity, GeoTransform3 placing, bool intoSpace)
         {
-            DxfEntity copy = entity.TransformedCopy(placing, false, intoSpace ? true : (bool?)null);
+            DxfEntity copy = entity.TransformedCopy(
+                placing,
+                false,
+                intoSpace ? true : (bool?)null,
+                !DxfOcsTransform.IsUniform3D(placing) || placing.GetDeterminant() < 0.0
+            );
 
             if (
                 copy is DxfDimension dimension

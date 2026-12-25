@@ -1267,6 +1267,10 @@ namespace GeometryHelper.Dxf
                     {
                         LinkDown(record);
                     }
+                    else if (tables && type == "FIELD" && _target < 1021)
+                    {
+                        FieldDown(record);
+                    }
                 }
             }
         }

@@ -963,6 +963,12 @@ namespace GeometryHelper.Dxf
         /// <summary>How many changes the records have had, so that what is worked out of them all is kept until the next.</summary>
         internal int EditCount => _editCount;
 
+        // How many of the changes counted by EditCount were made removing entities.
+        private int _eraseCount;
+
+        /// <summary>The changes of <see cref="EditCount"/> that are no removal of an entity: what an index that a removal leaves good goes by.</summary>
+        internal int EditCountButErasures => _editCount - _eraseCount;
+
         // The entities that joined a space since they were last taken, kept once someone asks for them.
         private List<DxfItem> _joined;
         private bool _joinedKept;

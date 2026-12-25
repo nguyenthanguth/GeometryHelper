@@ -859,11 +859,88 @@ namespace GeometryHelper.Dwg
 
                 for (int k = 0; k < nVals; k++)
                 {
-                    WriteAssocValue(groups, ref at, 1);
+                    if (IsObjectValue(groups, at, k == nVals - 1))
+                    {
+                        _data.BitShort(330);
+                        H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+                    }
+                    else
+                    {
+                        WriteAssocValue(groups, ref at, 1);
+                    }
+
+                    H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
                 }
 
                 H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
-                H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+            }
+        }
+
+        /// <summary>
+        /// Whether the value of a parameter at <paramref name="at"/> is an object (a center mark's CenterDepId), and not the
+        /// object a value of none comes from: another pointer follows it, and after the last value one more after that.
+        /// </summary>
+        private static bool IsObjectValue(List<KeyValuePair<int, string>> groups, int at, bool last)
+        {
+            int pointers = 0;
+
+            while (at + pointers < groups.Count && groups[at + pointers].Key == 330)
+            {
+                pointers++;
+            }
+
+            return pointers >= (last ? 3 : 2);
+        }
+
+        /// <summary>
+        /// Writes the body of a center mark's or a center line's action: its version, before R2013 the parameters it holds
+        /// (those of its record, or of its action where the record is of a later form), and its number.
+        /// </summary>
+        private void WriteAssocSmartCenterActionBody()
+        {
+            WriteActionBodyHead();
+            List<KeyValuePair<int, string>> groups = SequenceFrom(_record, "AcDbSmartCenterActionBody");
+            int at = 0;
+            _data.BitLong(Whole(groups, ref at, 90));
+        }
+
+        /// <summary>
+        /// Writes the version of an action body that holds parameters before R2013, and there the parameters: those of its own
+        /// record, or those of the action that owns it.
+        /// </summary>
+        private void WriteActionBodyHead()
+        {
+            _data.BitLong(R2013Plus ? 2 : 1);
+
+            if (R2013Plus)
+            {
+                return;
+            }
+
+            List<KeyValuePair<int, string>> paramBody = SequenceOf(_record, "AcDbAssocParamBasedActionBody");
+
+            if (paramBody.Count > 0)
+            {
+                int pAt = 0;
+                _data.BitLong(Whole(paramBody, ref pAt, 90));
+                WriteAssocActionParams(paramBody, ref pAt);
+                return;
+            }
+
+            _data.BitLong(0);
+            DwgRecord owner = _drawing.Find(_record.Owner);
+            List<KeyValuePair<int, string>> ownerGroups = owner != null ? SequenceOf(owner, "AcDbAssocAction") : null;
+
+            if (ownerGroups != null && ownerGroups.Count > 0 && TryAdvancePastActionDeps(ownerGroups, out int oAt))
+            {
+                WriteAssocActionParams(ownerGroups, ref oAt);
+            }
+            else
+            {
+                _data.BitLong(0);
+                _data.BitLong(0);
+                _data.BitLong(0);
+                _data.BitLong(0);
             }
         }
 
@@ -875,42 +952,7 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private void WriteAssocArrayActionBody()
         {
-            _data.BitLong(R2013Plus ? 2 : 1);
-
-            if (!R2013Plus)
-            {
-                List<KeyValuePair<int, string>> paramBody = SequenceOf(_record, "AcDbAssocParamBasedActionBody");
-
-                if (paramBody.Count > 0)
-                {
-                    int pAt = 0;
-                    _data.BitLong(Whole(paramBody, ref pAt, 90));
-                    WriteAssocActionParams(paramBody, ref pAt);
-                }
-                else
-                {
-                    _data.BitLong(0);
-                    DwgRecord owner = _drawing.Find(_record.Owner);
-                    List<KeyValuePair<int, string>> ownerGroups =
-                        owner != null ? SequenceOf(owner, "AcDbAssocAction") : null;
-
-                    if (
-                        ownerGroups != null
-                        && ownerGroups.Count > 0
-                        && TryAdvancePastActionDeps(ownerGroups, out int oAt)
-                    )
-                    {
-                        WriteAssocActionParams(ownerGroups, ref oAt);
-                    }
-                    else
-                    {
-                        _data.BitLong(0);
-                        _data.BitLong(0);
-                        _data.BitLong(0);
-                        _data.BitLong(0);
-                    }
-                }
-            }
+            WriteActionBodyHead();
 
             List<KeyValuePair<int, string>> groups = SequenceFrom(_record, "AcDbAssocArrayActionBody");
             int at = 0;

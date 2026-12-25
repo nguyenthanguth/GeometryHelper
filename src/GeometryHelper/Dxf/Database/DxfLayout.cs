@@ -724,10 +724,12 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The limits made the sheet about its plotted area, as ezdxf's <c>reset_paper_limits</c> makes them after its
         /// <c>page_setup</c>: the corner of the plotted area, the left and bottom margins and the plot's origin in from the
-        /// sheet's corner, at (0, 0), in the units of <see cref="DxfPlotSettings.PlotPaperUnits"/>; the sheet lying across, its
-        /// width and height and its left and bottom margins changing places, where the plot is turned a quarter or three
-        /// quarters, as the viewer draws its paper. Model keeps its limits, which are those of model space, and a layout whose
-        /// sheet has no size keeps its own.
+        /// sheet's corner, at (0, 0), in the units of <see cref="DxfPlotSettings.PlotPaperUnits"/>. A plot turned brings another
+        /// margin there, as AutoCAD 2021's -PLOT sets the limits: a quarter turn the top margin to the left and the left one to
+        /// the bottom, half a turn the right and the top, three quarters the bottom and the right; the sheet lies across at a
+        /// quarter and at three, its width and height changing places. Margins 1, 2, 3 and 4 (left, bottom, right, top) of a
+        /// sheet 420 by 594 give limits from (-4, -1) to (590, 419) at a quarter turn. Model keeps its limits, which are those
+        /// of model space, and a layout whose sheet has no size keeps its own.
         /// </summary>
         private protected override void SheetSet(DxfFile file)
         {
@@ -741,11 +743,20 @@ namespace GeometryHelper.Dxf
             double unit = PlotPaperUnits == DxfPlotPaperUnit.Inches ? 25.4 : 1.0;
             DxfExtents2d margins = PlotPaperMargins;
             GeoPoint2 origin = PlotOrigin;
-            bool turned = PlotRotation == DxfPlotRotation.Degrees090 || PlotRotation == DxfPlotRotation.Degrees270;
+            DxfPlotRotation rotation = PlotRotation;
+            bool turned = rotation == DxfPlotRotation.Degrees090 || rotation == DxfPlotRotation.Degrees270;
+
+            // The margin of the sheet that the turn brings to the left, and the one it brings to the bottom; MinPoint holds
+            // the left and bottom margins and MaxPoint the right and top ones.
+            (double atLeft, double atBottom) =
+                rotation == DxfPlotRotation.Degrees090 ? (margins.MaxPoint.Y, margins.MinPoint.X)
+                : rotation == DxfPlotRotation.Degrees180 ? (margins.MaxPoint.X, margins.MaxPoint.Y)
+                : rotation == DxfPlotRotation.Degrees270 ? (margins.MinPoint.Y, margins.MaxPoint.X)
+                : (margins.MinPoint.X, margins.MinPoint.Y);
             double width = (turned ? size.Y : size.X) / unit;
             double height = (turned ? size.X : size.Y) / unit;
-            double left = ((turned ? margins.MinPoint.Y : margins.MinPoint.X) + origin.X) / unit;
-            double bottom = ((turned ? margins.MinPoint.X : margins.MinPoint.Y) + origin.Y) / unit;
+            double left = (atLeft + origin.X) / unit;
+            double bottom = (atBottom + origin.Y) / unit;
             DxfExtents2d was = Limits;
             var values = new List<KeyValuePair<int, string>>();
             Changed(values, 10, -left, was.MinPoint.X);

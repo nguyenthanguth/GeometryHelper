@@ -1765,6 +1765,84 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// A FIELD in the form of R2004 and before, which AutoCAD 2021 reads no field of another in: each of its values (after
+        /// a 6 and its name, or 7 <c>ACFD_FIELD_VALUE</c>) its type and value alone, as a table's are
+        /// (<see cref="ValuesDown"/>), and the format of its own value in a 4 before the 91 of its options. What is not of a
+        /// shape that is known is left as it is.
+        /// </summary>
+        private void FieldDown(Record field)
+        {
+            List<Group> groups = field.Groups;
+            var made = new List<Group>(groups.Count);
+            string format = string.Empty;
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                made.Add(groups[i]);
+                bool own = groups[i].Code == 7 && groups[i].Value == "ACFD_FIELD_VALUE";
+
+                if (
+                    !(own || groups[i].Code == 6)
+                    || i + 2 >= groups.Count
+                    || groups[i + 1].Code != 93
+                    || groups[i + 2].Code != 90
+                )
+                {
+                    continue;
+                }
+
+                int end = groups.FindIndex(i + 3, g => g.Code == 304 && g.Value == ValueEnd);
+                int unit = end < 0 ? -1 : groups.FindIndex(i + 3, end - i - 3, g => g.Code == 94);
+
+                if (unit < 0 || groups[unit + 1].Code != 300)
+                {
+                    return;
+                }
+
+                string type = groups[i + 2].Value.Trim();
+
+                for (int g = i + 2; g < unit; g++)
+                {
+                    Group group = groups[g];
+
+                    if (type == "8" && group.Code == 92)
+                    {
+                        group = Whole(92, 8);
+                    }
+                    else if (type == "8" && group.Code == 310)
+                    {
+                        group = new Group(310, DateDown(group.Value, TimeZoneInfo.Local));
+                    }
+
+                    made.Add(group);
+                }
+
+                if (type == "0" && unit == i + 3)
+                {
+                    made.Add(Whole(91, 0));
+                }
+
+                if (own)
+                {
+                    format = groups[unit + 1].Value;
+                }
+
+                i = end;
+            }
+
+            // The options (91) follow the objects (97 and a 331 for each).
+            int at = made.FindIndex(g => g.Code == 97);
+
+            while (at >= 0 && ++at < made.Count && made[at].Code == 331) { }
+
+            if (at > 0 && at < made.Count && made[at].Code == 91)
+            {
+                made.Insert(at, new Group(4, format));
+                field.Groups = made;
+            }
+        }
+
+        /// <summary>
         /// A data link's custom data and the TABLECONTENT it owns (360), in the form of R2004 and before; what is not of a shape
         /// that is known is left as it is.
         /// </summary>

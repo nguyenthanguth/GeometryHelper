@@ -339,6 +339,8 @@ namespace GeometryHelper.Dxf
             "ACDBASSOCLOFTEDSURFACEACTIONBODY",
             "ACDBASSOCREVOLVEDSURFACEACTIONBODY",
             "ACDBASSOCSWEPTSURFACEACTIONBODY",
+            "AcDbCenterMarkActionBody",
+            "AcDbCenterLineActionBody",
         };
 
         private const string ParameterSubclass = "AcDbAssocParamBasedActionBody";
@@ -362,9 +364,11 @@ namespace GeometryHelper.Dxf
 
                 foreach (Record record in Find("OBJECTS")?.Records ?? new List<Record>())
                 {
-                    string own = record.Type.StartsWith("ACDBASSOC", StringComparison.Ordinal)
-                        ? HandleOf(record)
-                        : null;
+                    string own =
+                        record.Type.StartsWith("ACDBASSOC", StringComparison.Ordinal)
+                        || ParameterBodies.Contains(record.Type)
+                            ? HandleOf(record)
+                            : null;
 
                     if (own != null)
                     {
