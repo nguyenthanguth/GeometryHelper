@@ -259,6 +259,30 @@ namespace GeometryHelper.Dxf
                         );
                     }
 
+                    // A true colour an entity gives with no index of its own, as some programs write one, is left as the
+                    // nearest of the index, as AutoCAD 2021 writes it in a DXF of R2000: 62 of 30 for 0xFF8000.
+                    if (drop && !data && group.Code == 420 && subclass == "AcDbEntity" && NeedsIndex(groups, i))
+                    {
+                        if (
+                            int.TryParse(
+                                group.Value.Trim(),
+                                NumberStyles.Integer,
+                                CultureInfo.InvariantCulture,
+                                out int rgb
+                            )
+                        )
+                        {
+                            drop = false;
+                            written = new Group(
+                                62,
+                                DxfColor
+                                    .FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb)
+                                    .ColorIndex.ToString(CultureInfo.InvariantCulture)
+                                    .PadLeft(6)
+                            );
+                        }
+                    }
+
                     if (!drop && subclass == "AcDbEntity" && (group.Code == 92 || group.Code == 160))
                     {
                         int wanted = _target >= 1024 ? 160 : 92;
@@ -288,6 +312,27 @@ namespace GeometryHelper.Dxf
             {
                 record.Groups = kept;
             }
+        }
+
+        /// <summary>Whether the subclass a group of a record stands in gives no index of a colour (62).</summary>
+        private static bool NeedsIndex(List<Group> groups, int at)
+        {
+            int first = at;
+
+            while (first > 0 && groups[first].Code != 100)
+            {
+                first--;
+            }
+
+            for (int i = first + 1; i < groups.Count && groups[i].Code != 100 && groups[i].Code != 1001; i++)
+            {
+                if (groups[i].Code == 62)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>

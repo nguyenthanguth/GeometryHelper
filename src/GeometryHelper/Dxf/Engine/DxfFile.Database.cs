@@ -678,6 +678,12 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The version of the drawing this file was converted from to be copied (InColoursOfThis), which the converter's
+        /// records keep the dimension style overrides of; nought for any other file.
+        /// </summary>
+        internal int LoweredFrom { get; set; }
+
+        /// <summary>
         /// Writes the records of an entity checked by <see cref="CheckAdoptable"/> into a space of this file, as <see cref="Adopt"/>
         /// says; a copy of another drawing (<paramref name="origin"/>) with its pointers taken to this one.
         /// </summary>
@@ -696,7 +702,7 @@ namespace GeometryHelper.Dxf
 
             // The overrides of a dimension style this drawing's version has no variable of are left out, as AutoCAD's SAVEAS to
             // an older version leaves them out.
-            if (style.Version < source.Style.Version)
+            if (style.Version < Math.Max(source.Style.Version, (origin ?? source).LoweredFrom))
             {
                 records[0] = source.WithoutLaterOverrides(records[0], this);
             }

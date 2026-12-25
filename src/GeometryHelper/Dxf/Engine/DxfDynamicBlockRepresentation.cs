@@ -1535,7 +1535,9 @@ namespace GeometryHelper.Dxf
                             entity is DxfBlockReference insert
                             && !insert.IsErased
                             && placing.TryGetValue(insert.Name, out List<DxfBlockReference> found)
-                            && insert.IsDynamicBlock
+                            // One scaled unlike along its axes is updated too, though it reads as not dynamic.
+                            && !(insert is DxfMInsertBlock)
+                            && dynamic.IsDynamicBlock
                             && DxfDatabase.SameHandle(insert.DynamicBlockTableRecord?.Handle, dynamic.Handle)
                         )
                         {
@@ -1791,7 +1793,9 @@ namespace GeometryHelper.Dxf
                         own[c] = block.Visibility?.States.FirstOrDefault()?.Name;
                         break;
                     case DxfBlockPropertiesTableColumnKind.UserParameter:
-                        own[c] = block.Users.Find(u => u.Id == id)?.Own;
+                        User held = block.Users.Find(u => u.Id == id);
+                        own[c] =
+                            held?.Type == "4" && held.Own is double degrees ? degrees * Math.PI / 180.0 : held?.Own;
                         break;
                     default:
                         Param parameter = block.Parameters.Find(p => p.Id == id);
@@ -2895,6 +2899,11 @@ namespace GeometryHelper.Dxf
             var changes = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase);
             var turns = new Dictionary<string, GeoTransform3>(StringComparer.OrdinalIgnoreCase);
             var apart = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // The definitions a flip alone holds, whose ATTRIB of other words is kept readable by its own.
+            var flipped = new Dictionary<string, KeyValuePair<BlockAction, DxfAttributeDefinition>>(
+                StringComparer.OrdinalIgnoreCase
+            );
             double slack = Tolerance.Default.EqualPoint;
 
             foreach (DxfEntity entity in dynamic)
@@ -2909,7 +2918,27 @@ namespace GeometryHelper.Dxf
                 bool locked = definition.LockPositionInBlock,
                     flips = false;
 
-                if (
+                // A flip that turns the words turns the ATTRIB with them, as AutoCAD 2021 does.
+                BlockAction turning = locked
+                    ? block.Actions.Find(a =>
+                        a.Kind == ActionKind.Flip
+                        && Holds(a, entity.Handle)
+                        && (Turns(Kept(block, a, before, definition)) || Turns(Kept(block, a, values, definition)))
+                    )
+                    : null;
+
+                if (turning != null)
+                {
+                    if (block.Actions.Exists(a => a != turning && Holds(a, entity.Handle)))
+                    {
+                        apart.Add(definition.Tag ?? string.Empty);
+                        continue;
+                    }
+
+                    turned = Kept(block, turning, values, definition)
+                        .Multiply(Kept(block, turning, before, definition).Inverse(Tolerance.Default));
+                }
+                else if (
                     locked
                     && block.Actions.Exists(a =>
                         ((a.Kind == ActionKind.Scale || a.Kind == ActionKind.Rotate) && Holds(a, entity.Handle))
@@ -2964,6 +2993,18 @@ namespace GeometryHelper.Dxf
                 }
 
                 string tag = definition.Tag ?? string.Empty;
+                List<BlockAction> holding = block.Actions.FindAll(a => Holds(a, entity.Handle));
+
+                if (
+                    locked
+                    && !flips
+                    && holding.Count == 1
+                    && holding[0].Kind == ActionKind.Flip
+                    && !flipped.ContainsKey(tag)
+                )
+                {
+                    flipped.Add(tag, new KeyValuePair<BlockAction, DxfAttributeDefinition>(holding[0], definition));
+                }
 
                 if (!changes.ContainsKey(tag) && !turns.ContainsKey(tag) && !apart.Contains(tag))
                 {
@@ -3019,7 +3060,15 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                if (turns.TryGetValue(tag, out GeoTransform3 turned))
+                if (
+                    flipped.TryGetValue(tag, out KeyValuePair<BlockAction, DxfAttributeDefinition> by)
+                    && !string.Equals(attribute.TextString, by.Value.TextString, StringComparison.Ordinal)
+                    && OwnFlip(block, by.Key, before, values, attribute, placing) is GeoTransform3 own
+                )
+                {
+                    follow.Add(new KeyValuePair<DxfAttributeReference, GeoTransform3>(attribute, own));
+                }
+                else if (turns.TryGetValue(tag, out GeoTransform3 turned))
                 {
                     if (!turned.IsIdentity(Exactly))
                     {
@@ -3045,6 +3094,33 @@ namespace GeometryHelper.Dxf
             }
 
             return follow;
+        }
+
+        /// <summary>
+        /// What a flip turned on or off gives an ATTRIB of an INSERT by its own words, as AutoCAD 2021 keeps it readable
+        /// (check df4 and G6): "ABCDABCDAB" of a definition "ABCD" mirrored about its own ink. Null where the flip did not
+        /// change, the line moved while flipped, or the library does not say where the ATTRIB stands.
+        /// </summary>
+        private static GeoTransform3 OwnFlip(
+            Block block,
+            BlockAction flip,
+            Dictionary<string, double[]> before,
+            Dictionary<string, double[]> values,
+            DxfAttributeReference attribute,
+            GeoTransform3 placing
+        )
+        {
+            Param line = block.Parameters.Find(p => p.Id == flip.Parameter);
+            GeoTransform3 was = Transform(block, line, flip, before);
+            GeoTransform3 now = Transform(block, line, flip, values);
+
+            if ((was == null) == (now == null))
+            {
+                return null;
+            }
+
+            GeoTransform3 world = placing.Multiply(now ?? was).Multiply(placing.Inverse(Tolerance.Default));
+            return attribute.Readable(world);
         }
 
         /// <summary>Whether an action works on an entity of the block: among its entities, or, of a stretch, among those it holds.</summary>
@@ -4611,19 +4687,35 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static GeoTransform3 Readable(DxfAttributeDefinition definition, GeoTransform3 mirror)
         {
-            GeoVector3? by = definition.Readable(mirror);
+            GeoTransform3 by = definition.Readable(mirror);
 
-            if (!by.HasValue)
+            if (by == null)
             {
                 throw new NotSupportedException(
                     "A flip mirrors the attribute definition "
                         + definition.Tag
-                        + ", whose words the drawing's fonts do not measure, or not across their baseline: the library does not work out where AutoCAD keeps it readable."
+                        + ", whose words the drawing's fonts do not measure, or in a way the library does not work out: it does not say where AutoCAD keeps it readable."
                 );
             }
 
-            return GeoTransform3.Translation(by.Value);
+            return by;
         }
+
+        /// <summary>The move, or the turn and move, a flip at the values given gives an attribute definition of the block; none where it is not flipped.</summary>
+        private static GeoTransform3 Kept(
+            Block block,
+            BlockAction flip,
+            Dictionary<string, double[]> values,
+            DxfAttributeDefinition definition
+        )
+        {
+            GeoTransform3 mirror = Transform(block, block.Parameters.Find(p => p.Id == flip.Parameter), flip, values);
+            return mirror == null ? GeoTransform3.Identity : Readable(definition, mirror);
+        }
+
+        /// <summary>Whether a transformation turns what it moves.</summary>
+        private static bool Turns(GeoTransform3 transform) =>
+            !transform.Transform(new GeoVector3(1.0, 0.0, 0.0)).IsEqualTo(new GeoVector3(1.0, 0.0, 0.0), Exactly);
 
         /// <summary>
         /// What an action of a kind does to its entities at the parameter's value: a move by the change of the point it follows,
@@ -9037,7 +9129,11 @@ namespace GeometryHelper.Dxf
                     // An attribute definition a flip mirrors is worked out where the drawing's fonts measure its words.
                     if (
                         !entities.TryGetValue(handle, out DxfEntity entity)
-                        || entity is DxfUnknownEntity
+                        // A stretch moves a solid it holds whole, as AutoCAD 2021 does.
+                        || (
+                            entity is DxfUnknownEntity body
+                            && !(Kind == ActionKind.Stretch && body.DxfName == "3DSOLID")
+                        )
                         || entity is DxfOle2Frame
                         || (
                             entity is DxfAttributeDefinition definition
@@ -9595,6 +9691,22 @@ namespace GeometryHelper.Dxf
                     }
 
                     bool angle = connection == "UpdatedAngle" || parameter is Dimensional { Angular: true };
+
+                    // A column of a user parameter of an angle holds radians, the block's parameter degrees.
+                    if (user && block.Users.Find(u => u.Id == column.Node).Type == "4")
+                    {
+                        int at = sheet._nodes.Count;
+
+                        foreach (object[] cells in sheet._table.Rows)
+                        {
+                            cells[at] = cells[at] is double radians ? radians * 180.0 / Math.PI : cells[at];
+                        }
+
+                        column.Unmatched = column.Unmatched is double other
+                            ? other * 180.0 / Math.PI
+                            : column.Unmatched;
+                    }
+
                     sheet._nodes.Add(column.Node);
                     sheet._parts.Add(
                         connection == "UpdatedY" || connection == "UpdatedDistanceY" || (parameter is Polar && angle)

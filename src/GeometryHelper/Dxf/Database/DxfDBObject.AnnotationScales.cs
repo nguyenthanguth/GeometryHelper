@@ -1050,7 +1050,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether a context's groups say it is the default (the 290 of 1 of AcDbObjectContextData).</summary>
-        private static bool IsDefaultContext(IReadOnlyList<DxfTypedValue> groups)
+        private protected static bool IsDefaultContext(IReadOnlyList<DxfTypedValue> groups)
         {
             string marker = null;
 

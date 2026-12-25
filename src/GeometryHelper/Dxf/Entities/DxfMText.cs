@@ -1317,8 +1317,8 @@ namespace GeometryHelper.Dxf
         /// refuses the file. Set off, the colour of the drawing is off with it and the groups of the background (63, 45, 441,
         /// 421, 431) are taken out, which AutoCAD 2021 discards the drawing for; a frame alone in R2018 keeps them. A DXF of
         /// R2000 and a new drawing of R2000 hold the mask in the extended data of ACAD (<c>ACAD_MTEXT_BBRT</c>), where AutoCAD
-        /// 2021 reads and writes it: a mask they hold is read, changed and set off there. An MTEXT with none there is given none:
-        /// setting one on throws, as it does where one has been set off.
+        /// 2021 reads and writes it: a mask they hold is read, changed and set off there, and an MTEXT with none there, or whose
+        /// mask has been set off, is given one there, as AutoCAD 2021 gives one.
         /// </value>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
         public bool BackgroundFill

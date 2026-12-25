@@ -308,16 +308,19 @@ namespace GeometryHelper.Dxf
         internal bool IsMeasured => Words(Height, WidthFactor, out _, out _, out _) != null;
 
         /// <summary>
-        /// How far a mirror across a line that crosses the text's baseline square moves the text where it keeps it readable, as
-        /// a flip of AutoCAD 2021 keeps an attribute definition (check F1b), the text upright and turned as before: one aligned
-        /// right, aligned or fitted on its baseline (72 of 2, 3 and 5) so that its first point is the second mirrored, and its
-        /// second the first; one held by the middle of its words (72 of 4) so that its second point is mirrored; any other so
-        /// that the box of its ink is mirrored, "L1" of txt.shx 5 high at 20, inked 6.67 to the right of it, mirrored about
-        /// x = 45 standing at 63.33; of a TrueType font, the ink of its words without the spaces at either end, as if they were
-        /// not there (check F2), "L1 " and " L1" of Arial both as "L1". Null where its words are not measured
-        /// (<see cref="IsMeasured"/>), or the mirror does not reverse its baseline and keep its upright.
+        /// The move, or the turn and move, that a mirror gives the text where it keeps it readable, as a flip of AutoCAD 2021
+        /// keeps an attribute definition (check F1b and G6). Across a line square to the baseline the text is moved and turned
+        /// as before: one aligned right, aligned or fitted on its baseline (72 of 2, 3 and 5) so that its first point is the
+        /// second mirrored, and its second the first; one held by the middle of its words (72 of 4) so that its second point
+        /// is mirrored; any other so that the box of its ink is mirrored, "L1" of txt.shx 5 high at 20, inked 6.67 to the
+        /// right of it, mirrored about x = 45 standing at 63.33; of a TrueType font, the ink of its words without the spaces
+        /// at either end, as if they were not there (check F2), "L1 " and " L1" of Arial both as "L1". Across any other line
+        /// the text is turned over as <see cref="TurnedOver"/> turns one over: "ABCD" turned 0.5 radians, flipped about a
+        /// vertical line, is turned -0.5. Null where its words are not measured (<see cref="IsMeasured"/>), and across a line
+        /// not square to the baseline of text written backwards, upside down, of several lines or in a vertical style, and of
+        /// one whose mirrored baseline is upright though its own is not, where AutoCAD's choice rests on the last bit.
         /// </summary>
-        internal GeoVector3? Readable(GeoTransform3 mirror)
+        internal GeoTransform3 Readable(GeoTransform3 mirror)
         {
             DxfTextLine words = Words(
                 Height,
@@ -351,26 +354,57 @@ namespace GeometryHelper.Dxf
 
             if (!(mirroredAlong.DotProduct(along) < -1.0 + 1E-9) || !(mirroredUp.DotProduct(up) > 1.0 - 1E-9))
             {
-                return null;
+                return TurnedReadable(mirror, along, mirroredAlong, verticalStyle);
             }
 
             if (verticalStyle)
             {
-                return Position.GetVectorTo(mirror.Transform(Position));
+                return Moved(Position.GetVectorTo(mirror.Transform(Position)));
             }
 
             if (vertical == 0 && (horizontal == 2 || horizontal == 3 || horizontal == 5))
             {
-                return Position.GetVectorTo(mirror.Transform(AlignmentPoint));
+                return Moved(Position.GetVectorTo(mirror.Transform(AlignmentPoint)));
             }
 
             if (vertical == 0 && horizontal == 4)
             {
-                return AlignmentPoint.GetVectorTo(mirror.Transform(AlignmentPoint));
+                return Moved(AlignmentPoint.GetVectorTo(mirror.Transform(AlignmentPoint)));
             }
 
             GeoPoint3 placed = mirror.Transform(Position).Add(along.Multiply(-(words.InkLeft + words.InkRight)));
-            return Position.GetVectorTo(placed);
+            return Moved(Position.GetVectorTo(placed));
+        }
+
+        private static GeoTransform3 Moved(GeoVector3 by) => GeoTransform3.Translation(by);
+
+        /// <summary><see cref="Readable"/> across a line not square to the baseline: the reflection of <see cref="Flip"/>, mirrored after.</summary>
+        private GeoTransform3 TurnedReadable(
+            GeoTransform3 mirror,
+            GeoVector3 along,
+            GeoVector3 mirroredAlong,
+            bool verticalStyle
+        )
+        {
+            var axes = new DxfOcsTransform.Axes(Normal);
+            bool Upright(GeoVector3 v) => Math.Abs(axes.FromWorld(v).X) <= Tolerance.Default.EqualVector * v.Length;
+
+            if (verticalStyle || !Turnable || (Upright(mirroredAlong) && !Upright(along)))
+            {
+                return null;
+            }
+
+            GeoTransform3 turn = Flip(
+                mirror,
+                Position,
+                TextPoint(11) is GeoPoint3 second ? OcsToWorld(Normal, second) : Position,
+                Rotation,
+                Height,
+                TextInt(72, 0),
+                TextInt(VerticalCode, 0),
+                out _
+            );
+            return turn == null ? null : mirror.Multiply(turn);
         }
 
         /// <summary>

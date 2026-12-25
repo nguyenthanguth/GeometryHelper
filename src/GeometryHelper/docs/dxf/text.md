@@ -403,6 +403,10 @@ within a session, one more than the highest number the dictionary has held (afte
 DxfAnnotativeStates.False` erases them all with the data. `PaperOrientation` reads whether an annotative object keeps the way
 up of the sheet from the extended data AcadAnnoPO, a reading of AutoCAD's that is not yet checked either.
 
+`DxfHatch.PatternDefinitionsScale` says of which scale the lines of an annotative hatch are: AutoCAD 2021 writes to a DXF
+the lines of the scale of CANNOSCALE, so a hatch made at 1:2 and saved at 1:10 holds the lines of 1:10, five times as far
+apart, while its default scale is still 1:2.
+
 An annotative TEXT, attribute or attribute definition that has contexts is read where AutoCAD 2021 shows it once it has
 read the drawing: at its context of the scale 1:1, else at its default context, whatever CANNOSCALE says. Its `Position`,
 `AlignmentPoint` and `Rotation` are that context's, at the elevation of its record, and its `Height` the record's (which

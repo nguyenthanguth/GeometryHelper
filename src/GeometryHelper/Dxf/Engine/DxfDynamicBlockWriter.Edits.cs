@@ -192,7 +192,8 @@ namespace GeometryHelper.Dxf
                     type = DxfConstraintParameterType.Angular;
                     Spot line = Resolve(block, sheet.Reference(tied[0]), "name");
                     bool stands = DxfBlockConstraints.Of(block).SecondStands(target.Name);
-                    measure = Between2Lines(drawn, target, line.At, line.To, stands);
+                    Spot other = Resolve(block, sheet.Reference(tied[1]), "name");
+                    measure = Between2Lines(drawn, target, line, other, stands);
                     break;
                 default:
                     throw new NotSupportedException(
@@ -346,15 +347,19 @@ namespace GeometryHelper.Dxf
         // 16. The vertex is where the lines cross; each arm is the way along its line that leaves the arc between them, its
         // point the line's end farther that way. The base point is on the constraint's first line, given by its ends, as
         // AutoCAD 2021 turns the second line of such a constraint at another value; on the second where that one is held and
-        // the first is not (secondStands).
+        // the first is not (secondStands). A DIMENSION left standing where the lines were before SetDimensionalConstraint
+        // moved them says nothing of where they are: the arms are then taken from the lines, the angle whose middle is
+        // nearest the way the DIMENSION's arc stood.
         private static Measure Between2Lines(
             DxfItem dimension,
             DxfConstraintSheet.Variable variable,
-            GeoPoint2 from,
-            GeoPoint2 to,
+            Spot line,
+            Spot other,
             bool secondStands
         )
         {
+            GeoPoint2 from = line.At,
+                to = line.To;
             GeoPoint3 a = DefinedAt(dimension, 13),
                 b = DefinedAt(dimension, 14),
                 c = DefinedAt(dimension, 15),
@@ -373,9 +378,33 @@ namespace GeometryHelper.Dxf
             {
                 (a, b, c, d) = (c, d, a, b);
             }
-            double value = variable.Number * Math.PI / 180.0;
+            double degrees = variable.Number;
+            bool stale =
+                Off(a, b) > Tolerance.Default.EqualPoint
+                || OffOf(other.At, other.To, c, d) > Tolerance.Default.EqualPoint;
+            double way = 0.0;
+
+            if (stale)
+            {
+                way = Math.Atan2(arc.Y - vertex.Y, arc.X - vertex.X);
+                double radius = Math.Sqrt(
+                    (arc.X - vertex.X) * (arc.X - vertex.X) + (arc.Y - vertex.Y) * (arc.Y - vertex.Y)
+                );
+                (a, b) = (new GeoPoint3(from.X, from.Y, 0.0), new GeoPoint3(to.X, to.Y, 0.0));
+                (c, d) = (new GeoPoint3(other.At.X, other.At.Y, 0.0), new GeoPoint3(other.To.X, other.To.Y, 0.0));
+                (ux, uy, vx, vy) = (b.X - a.X, b.Y - a.Y, d.X - c.X, d.Y - c.Y);
+                cross = ux * vy - uy * vx;
+                along = Math.Abs(cross) > 0.0 ? ((c.X - a.X) * vy - (c.Y - a.Y) * vx) / cross : double.NaN;
+                vertex = new GeoPoint3(a.X + along * ux, a.Y + along * uy, 0.0);
+                degrees = (degrees % 360.0 + 360.0) % 360.0;
+                arc = new GeoPoint3(radius, 0.0, 0.0);
+            }
+
+            double value = degrees * Math.PI / 180.0;
             double[] o = { vertex.X, vertex.Y };
             double[] through = { arc.X, arc.Y };
+            Measure nearest = null;
+            double near = double.NegativeInfinity;
 
             foreach (GeoPoint3 first in Arms(a, b))
             {
@@ -386,28 +415,58 @@ namespace GeometryHelper.Dxf
                     double sweep = DxfDynamicProperties.Sweep(o, p, q);
                     bool clockwise = Math.Abs(2.0 * Math.PI - sweep - value) <= 1E-6;
 
+                    if (!clockwise && Math.Abs(sweep - value) > 1E-6)
+                    {
+                        continue;
+                    }
+
+                    GeoPoint3 start = clockwise ? second : first;
+                    double middle = Math.Atan2(start.Y - vertex.Y, start.X - vertex.X) + value / 2.0;
+                    GeoPoint3 on = stale
+                        ? new GeoPoint3(vertex.X + arc.X * Math.Cos(middle), vertex.Y + arc.X * Math.Sin(middle), 0.0)
+                        : new GeoPoint3(arc.X, arc.Y, 0.0);
+
                     if (
-                        (clockwise || Math.Abs(sweep - value) <= 1E-6)
+                        !stale
                         && (
                             clockwise
-                                ? DxfDynamicProperties.Sweep(o, q, through) <= value
-                                : DxfDynamicProperties.Sweep(o, p, through) <= value
+                                ? DxfDynamicProperties.Sweep(o, q, through) > value
+                                : DxfDynamicProperties.Sweep(o, p, through) > value
                         )
                     )
                     {
-                        GeoPoint3 kept = secondStands ? second : first,
-                            turned = secondStands ? first : second;
-                        return new Measure
-                        {
-                            Base = kept,
-                            End = turned,
-                            Vertex = vertex,
-                            Arc = new GeoPoint3(arc.X, arc.Y, 0.0),
-                            Value = variable.Number,
-                            Way = new GeoVector3(vertex.Y - turned.Y, turned.X - vertex.X, 0.0),
-                        };
+                        continue;
+                    }
+
+                    GeoPoint3 kept = secondStands ? second : first,
+                        turned = secondStands ? first : second;
+                    var measure = new Measure
+                    {
+                        Base = kept,
+                        End = turned,
+                        Vertex = vertex,
+                        Arc = on,
+                        Value = degrees,
+                        Way = new GeoVector3(vertex.Y - turned.Y, turned.X - vertex.X, 0.0),
+                    };
+
+                    if (!stale)
+                    {
+                        return measure;
+                    }
+
+                    // Of two equally near, the first stands.
+                    if (Math.Cos(middle - way) > near + 1E-9)
+                    {
+                        nearest = measure;
+                        near = Math.Cos(middle - way);
                     }
                 }
+            }
+
+            if (nearest != null)
+            {
+                return nearest;
             }
 
             throw new NotSupportedException(
@@ -417,14 +476,16 @@ namespace GeometryHelper.Dxf
             );
 
             // How far a line's ends stand off the constraint's first line, its direction taken into account.
-            double Off(GeoPoint3 start, GeoPoint3 end)
+            double Off(GeoPoint3 start, GeoPoint3 end) => OffOf(from, to, start, end);
+
+            double OffOf(GeoPoint2 begin, GeoPoint2 finish, GeoPoint3 start, GeoPoint3 end)
             {
-                double dx = to.X - from.X,
-                    dy = to.Y - from.Y,
+                double dx = finish.X - begin.X,
+                    dy = finish.Y - begin.Y,
                     length = Math.Sqrt(dx * dx + dy * dy);
                 return (
-                        Math.Abs((start.X - from.X) * dy - (start.Y - from.Y) * dx)
-                        + Math.Abs((end.X - from.X) * dy - (end.Y - from.Y) * dx)
+                        Math.Abs((start.X - begin.X) * dy - (start.Y - begin.Y) * dx)
+                        + Math.Abs((end.X - begin.X) * dy - (end.Y - begin.Y) * dx)
                     ) / length;
             }
 

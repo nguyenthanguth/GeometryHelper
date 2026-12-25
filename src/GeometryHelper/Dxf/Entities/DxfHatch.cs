@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 using static GeometryHelper.Dxf.DxfLeaderGroups;
 
@@ -687,6 +688,107 @@ namespace GeometryHelper.Dxf
             var dashes = new double[line.Length - 5];
             Array.Copy(line, 5, dashes, 0, dashes.Length);
             return new DxfPatternDefinition(line[0] * (Math.PI / 180.0), line[1], line[2], line[3], line[4], dashes);
+        }
+
+        /// <summary>
+        /// Gets the annotation scale an annotative HATCH's lines (<see cref="GetPatternDefinitionAt"/>) are of: that of the
+        /// context whose lines the HATCH holds, the default's where several hold them. AutoCAD 2021 holds in memory the lines
+        /// of the scale of CANNOSCALE, and writes them to a DXF so: a hatch made at 1:2 and saved at 1:10 holds the lines of
+        /// 1:10, five times as far apart, while its default context is still 1:2. Null for a HATCH that is not annotative and
+        /// for one whose lines are those of no context, as after <see cref="SetPatternDefinitions"/>.
+        /// </summary>
+        public DxfAnnotationScale PatternDefinitionsScale
+        {
+            get
+            {
+                if (Annotative != DxfAnnotativeStates.True)
+                {
+                    return null;
+                }
+
+                List<double[]> own = Lines(Record());
+                string found = null;
+
+                foreach (DxfItem context in HatchContexts())
+                {
+                    IReadOnlyList<DxfTypedValue> groups = context.File.ObjectGroupsOf(context);
+
+                    if (
+                        own.Count > 0
+                        && SameLines(own, ContextLines(groups))
+                        && (found == null || IsDefaultContext(groups))
+                    )
+                    {
+                        found = ScaleHandleOf(groups);
+                    }
+                }
+
+                return found == null
+                    ? null
+                    : GetContexts()
+                        .OfType<DxfAnnotationScale>()
+                        .FirstOrDefault(scale => DxfDatabase.SameHandle(scale.Handle, found));
+            }
+        }
+
+        // The pattern's lines a context of a HATCH holds, after its marker and before the scale (40) that follows them.
+        private static List<double[]> ContextLines(IReadOnlyList<DxfTypedValue> groups)
+        {
+            var lines = new List<List<double>>();
+            bool inside = false;
+
+            foreach (DxfTypedValue group in groups)
+            {
+                if (group.TypeCode == 100)
+                {
+                    inside = group.Value?.Trim() == HatchContextMarker;
+                }
+                else if (inside && group.TypeCode == 40)
+                {
+                    break;
+                }
+                else if (inside && group.TypeCode == 53)
+                {
+                    lines.Add(new List<double> { Num(group.Value, 0.0) });
+                }
+                else if (
+                    inside
+                    && lines.Count > 0
+                    && (group.TypeCode >= 43 && group.TypeCode <= 46 || group.TypeCode == 49)
+                )
+                {
+                    lines[lines.Count - 1].Add(Num(group.Value, 0.0));
+                }
+            }
+
+            return lines.ConvertAll(line => line.ToArray());
+        }
+
+        // Whether two patterns place their lines alike: points, offsets and dashes; the angle is the pattern's at every scale.
+        private static bool SameLines(List<double[]> a, List<double[]> b)
+        {
+            if (a.Count != b.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (a[i].Length != b[i].Length)
+                {
+                    return false;
+                }
+
+                for (int k = 1; k < a[i].Length; k++)
+                {
+                    if (Math.Abs(a[i][k] - b[i][k]) > 1E-9 * Math.Max(1.0, Math.Abs(a[i][k])))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
         }
 
         /// <summary>

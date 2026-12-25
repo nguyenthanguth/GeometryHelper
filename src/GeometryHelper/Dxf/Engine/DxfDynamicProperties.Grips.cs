@@ -348,7 +348,7 @@ namespace GeometryHelper.Dxf
                         : new GeoVector3(-along.X, -along.Y, -along.Z);
                 direction =
                     type == DxfDynamicBlockGripType.Linear && way.Length > 0.0
-                        ? way.Normalize()
+                        ? Along(way, P(fromOwn).GetVectorTo(P(toOwn)), along).Normalize()
                         : new GeoVector3(0.0, 0.0, 0.0);
             }
             else if (slot >= 2)
@@ -372,11 +372,36 @@ namespace GeometryHelper.Dxf
                         : along;
                 direction =
                     type == DxfDynamicBlockGripType.Linear && way.Length > 0.0
-                        ? way.Normalize()
+                        ? Along(way, P(fromOwn).GetVectorTo(P(toOwn)), along).Normalize()
                         : new GeoVector3(0.0, 0.0, 0.0);
             }
 
             return Placed(type, position, basePoint, direction, own, placed);
+        }
+
+        /// <summary>
+        /// The arrow of a grip as the parameter stands: that the grip keeps lies along the parameter of the block's own, so
+        /// that a parameter mirrored by a flip, or turned, takes it along, the same way or the other as before.
+        /// </summary>
+        private static GeoVector3 Along(GeoVector3 kept, GeoVector3 own, GeoVector3 now)
+        {
+            if (!(own.Length > 0.0) || !(now.Length > 0.0))
+            {
+                return kept;
+            }
+
+            GeoVector3 mine = own.Normalize(),
+                here = now.Normalize();
+
+            if (
+                here.DotProduct(mine) > 1.0 - Tolerance.Default.EqualVector
+                || kept.Normalize().CrossProduct(mine).Length > Tolerance.Default.EqualVector
+            )
+            {
+                return kept;
+            }
+
+            return kept.DotProduct(mine) > 0.0 ? here : here.Negate();
         }
 
         /// <summary>

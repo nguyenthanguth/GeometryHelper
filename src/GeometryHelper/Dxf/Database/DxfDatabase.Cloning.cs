@@ -271,7 +271,8 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                IReadOnlyList<DxfEntity> made = CopyTogether(source, owner, target, constraints, out brought);
+                DxfDatabase from = InTheColoursOf(target.Database, ref source);
+                IReadOnlyList<DxfEntity> made = from.CopyTogether(source, owner, target, constraints, out brought);
                 done = true;
                 return made;
             }
@@ -279,6 +280,78 @@ namespace GeometryHelper.Dxf
             {
                 target.EndLosses(begun, done);
             }
+        }
+
+        // This drawing as another takes a copy of its entities (InColoursOfThis there), the entities given found in it by their
+        // places in their blocks, which the conversion keeps: a file may give no handle, or one twice, which it mends. Itself
+        // where an entity is none, erased or of another drawing, for CloneObjects to refuse by name.
+        private DxfDatabase InTheColoursOf(DxfDatabase target, ref IEnumerable<DxfEntity> source)
+        {
+            if (source == null)
+            {
+                return this;
+            }
+
+            var given = new List<DxfEntity>(source);
+            source = given;
+
+            if (
+                given.Exists(e =>
+                    e == null || !e.IsResident || e.IsErased || e.Item.File != File || e.Item.Parent != null
+                )
+            )
+            {
+                return this;
+            }
+
+            DxfDatabase lowered = target.InColoursOfThis(this);
+
+            if (lowered == this)
+            {
+                return this;
+            }
+
+            var places = new Dictionary<DxfItem, KeyValuePair<DxfBlockTableRecord, int>>();
+            var read = new HashSet<DxfBlockTableRecord>();
+            var taken = new Dictionary<DxfBlockTableRecord, List<DxfEntity>>();
+            var there = new List<DxfEntity>(given.Count);
+
+            foreach (DxfEntity entity in given)
+            {
+                if (!(entity.Owner is DxfBlockTableRecord owner) || !lowered.BlockTable.Has(owner.Name))
+                {
+                    return this;
+                }
+
+                if (read.Add(owner))
+                {
+                    int at = 0;
+
+                    foreach (DxfEntity held in owner)
+                    {
+                        places[held.Item] = new KeyValuePair<DxfBlockTableRecord, int>(owner, at++);
+                    }
+
+                    taken[owner] = new List<DxfEntity>(lowered.BlockTable[owner.Name]);
+                }
+
+                if (!places.TryGetValue(entity.Item, out KeyValuePair<DxfBlockTableRecord, int> place))
+                {
+                    return this;
+                }
+
+                List<DxfEntity> block = taken[place.Key];
+
+                if (place.Value >= block.Count)
+                {
+                    return this;
+                }
+
+                there.Add(block[place.Value]);
+            }
+
+            source = there;
+            return lowered;
         }
 
         private IReadOnlyList<DxfEntity> CopyTogether(

@@ -2986,6 +2986,33 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gives an entity whose record has no handle a new one, after the record's name, as AutoCAD 2021 gives one on opening
+        /// such a file: what lists entities by handle, as a draw order table does, can list it then.
+        /// </summary>
+        internal void GiveHandle(DxfItem item)
+        {
+            Editable(item);
+            List<Rec> records = item.Parent == null && item.Piece != null ? item.Piece.Records : RecordsOf(item);
+            Rec record = records[0];
+            List<Pair> pairs = PairsOf(record);
+            var b = new Builder(this);
+            b.Raw(record, pairs[0]);
+            b.Group(record.Type == "DIMSTYLE" ? 105 : 5, NewHandle());
+
+            // An empty group 5 goes, so that the record gives one handle.
+            for (int i = 1; i < pairs.Count; i++)
+            {
+                if (pairs[i].Code != 5 || Text(record, pairs[i]).Trim().Length > 0)
+                {
+                    b.Raw(record, pairs[i]);
+                }
+            }
+
+            records[0] = b.Done(record.Type);
+            Rewritten(item, records, false);
+        }
+
+        /// <summary>
         /// A new handle, in hexadecimal: the next above every handle of the file as it was read and above <c>$HANDSEED</c>
         /// less one, and above every one given before; <c>$HANDSEED</c> set above it on saving.
         /// </summary>

@@ -360,8 +360,11 @@ It is written in a file of the version read, and one of R2013 or R2018 in either
 otherwise, so an object does not cross between it and the later two; the records of `vlax-ldata-put` are the same in all
 three and do. In any other version it is left out and counted in the writer's Warn line. It is left out as well where its
 owner is left out or gone, where the dictionary that owned it no longer names it (a line erased takes the records of its
-extension dictionary with it), and where it holds an object that is not written by a hard handle: the history of a solid
-goes so where its evaluation graph is not written.
+extension dictionary with it), and where it holds an object that is not written by a hard handle.
+
+The history of a solid (the `ACSH_` objects and the evaluation graph the history owns) is kept so, so that a box, a
+cylinder and a sphere united, written back to a DWG, have in AutoCAD 2021 the history they had. A solid the library moves
+or rebuilds names none any more and none is written, and neither is that of a solid erased.
 
 An entity of a class that is not read, such as a MESH, a HELIX, a LIGHT or a section plane, and a surface whose ACIS data
 have no form in DXF, is kept the same way: with

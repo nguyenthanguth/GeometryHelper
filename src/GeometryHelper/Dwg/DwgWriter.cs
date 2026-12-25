@@ -259,7 +259,11 @@ namespace GeometryHelper.Dwg
             Need(database, nameof(database));
             string named = Check(version);
             ProgressSteps steps = ProgressSteps.Of(progress);
-            DwgDrawing drawing = DrawingOf(Upgraded(database, named).ForDwg().File, named, steps);
+            DwgDrawing drawing = DrawingOf(
+                WithTextsPlaced(database, Upgraded(database, named).ForDwg()).File,
+                named,
+                steps
+            );
             return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
         }
 
@@ -289,6 +293,22 @@ namespace GeometryHelper.Dwg
                 GeometryHelperLog.Info("DwgWriter: the drawing of R12 is written as it is: " + refused.Message);
                 return database;
             }
+        }
+
+        // A DXF of R2000 and later with a justified text at one point for both (not one read from a DWG, which AutoCAD takes
+        // as it stands): the texts are placed in a copy, so that the caller's drawing is not changed.
+        private static DxfDatabase WithTextsPlaced(DxfDatabase database, DxfDatabase whole)
+        {
+            DxfFile file = whole.File;
+
+            if (database.File.FromDwg || file.IsDetached || !file.Supports(1015) || !file.HoldsTextsAtEqualPoints())
+            {
+                return whole;
+            }
+
+            DxfDatabase copy = whole.CopyToWrite();
+            PlaceTexts(copy, database.FontSearchPath);
+            return copy;
         }
 
         // A DXF of R12 may give a justified text its second point for its first too, which AutoCAD 2021 works out on opening a
