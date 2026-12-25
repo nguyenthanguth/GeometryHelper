@@ -652,8 +652,14 @@ namespace GeometryHelper.UnitTest.Dxf
                     "AutoCAD's widths"
                 );
                 Refused<ArgumentException>(
-                    () => table.SetGridColor(1, 1, DxfGridLineType.HorizontalTop, DxfColor.FromRgb(1, 2, 3)),
-                    "AutoCAD's index"
+                    () =>
+                        table.SetGridColor(
+                            1,
+                            1,
+                            DxfGridLineType.HorizontalTop,
+                            DxfColor.FromColorIndex(DxfColorMethod.None, 0)
+                        ),
+                    "of the index"
                 );
             }
         }

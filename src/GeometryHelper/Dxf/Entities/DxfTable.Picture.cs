@@ -504,9 +504,11 @@ namespace GeometryHelper.Dxf
             }
 
             // The looks of each kind: the table's own, read once, else its style's.
+            var colours = new PictureColours();
             string[][] style = StyleLooks();
             List<KeyValuePair<int, string>>[] own = OwnLooks(layout);
-            string[][][] lines = StyleLines();
+            string[][][] lines = StyleLines(colours);
+            var styleColours = StyleColours();
             var ends = new string[3][][];
             // The kind whose formats of the table style a row takes (double lines, linetypes, margins): that of the built-in cell
             // style it is given, where its TABLECONTENT says so; its colours, lineweights and showing stay those of its place.
@@ -523,6 +525,16 @@ namespace GeometryHelper.Dxf
                     int code = KindLookCodes[slot];
                     int at = own[kind].FindIndex(g => g.Key == code);
                     style[kind][slot] = at >= 0 ? own[kind][at].Value : style[kind][slot];
+
+                    if (code == 63 || code == 64)
+                    {
+                        // A true colour of the table's own, else the style's where the table gives the kind none.
+                        DxfColor ofStyle = styleColours?[kind, code - 63];
+                        style[kind][slot] =
+                            at >= 0 ? colours.Text(style[kind][slot], OwnColour(layout, RowLooks[code] + kind))
+                            : ofStyle != null && ofStyle.IsByColor ? colours.Text(ofStyle)
+                            : style[kind][slot];
+                    }
                 }
 
                 for (int part = 0; part < 3; part++)
@@ -532,6 +544,11 @@ namespace GeometryHelper.Dxf
                     for (int line = 0; line < 6; line++)
                     {
                         given[line] = TableLine(part, line, kind);
+
+                        if (part == 0 && given[line] != null)
+                        {
+                            given[line] = colours.Text(given[line], OwnColour(layout, 100 + kind * 6 + line));
+                        }
                     }
 
                     ends[kind][part] = new[] { given[0], given[2] };
@@ -623,7 +640,10 @@ namespace GeometryHelper.Dxf
                     styled[2]?.VerticalMargin,
                     tableDown
                 );
-                string Look(int code, int bit, int slot) => cell.Override(code, bit) ?? style[kind][slot];
+                string Look(int code, int bit, int slot) =>
+                    cell.Override(code, bit) is string given
+                        ? (code == 63 || code == 64 ? colours.Text(given, cell.WithColour(code)) : given)
+                        : style[kind][slot];
                 double left = xs[c0],
                     right = xs[c1 + 1],
                     top = ys[r0],
@@ -632,7 +652,7 @@ namespace GeometryHelper.Dxf
                 if ((Look(283, 0x02, 3) ?? "1").Trim() == "0")
                 {
                     var fill = new DxfSolid(At(left, top), At(left, bottom), At(right, top), At(right, bottom));
-                    fill.Color = DxfColor.OfIndex(WholeOf(Look(63, 0x04, 2), 7));
+                    fill.Color = colours.Of(WholeOf(Look(63, 0x04, 2), 7));
                     fills.Add(fill);
                 }
 
@@ -719,7 +739,7 @@ namespace GeometryHelper.Dxf
                             {
                                 Rotation = turn + angle,
                                 ScaleFactors = new GeoVector3(scale, scale, scale),
-                                Color = DxfColor.OfIndex(WholeOf(Look(64, 0x08, 4), 0)),
+                                Color = colours.Of(WholeOf(Look(64, 0x08, 4), 0)),
                             };
                             AddAttributes(insert, block, r0, c0);
                             texts.Add(insert);
@@ -760,9 +780,10 @@ namespace GeometryHelper.Dxf
                 double height =
                     Numbers.TryRead(Look(140, 0x20, 5), out double h) && Guard.IsFinite(h) && h > 0.0 ? h : 4.5;
                 string styleName = DxfReader.NameOf(Look(7, 0x10, 1) ?? "Standard").Trim();
+                DxfColor wordColour = colours.Of(WholeOf(Look(64, 0x08, 4), 0));
                 var groups = new List<DxfTypedValue>
                 {
-                    new DxfTypedValue(62, WholeOf(Look(64, 0x08, 4), 0).ToString(CultureInfo.InvariantCulture)),
+                    new DxfTypedValue(62, wordColour.ColorIndex.ToString(CultureInfo.InvariantCulture)),
                     new DxfTypedValue(100, "AcDbMText"),
                     new DxfTypedValue(10, Numbers.Exact(at.X + 0.0)),
                     new DxfTypedValue(20, Numbers.Exact(at.Y + 0.0)),
@@ -771,6 +792,20 @@ namespace GeometryHelper.Dxf
                     new DxfTypedValue(41, Numbers.Exact(Math.Max(0.0, room) + 0.0)),
                     new DxfTypedValue(71, alignment.ToString(CultureInfo.InvariantCulture)),
                 };
+
+                // A true colour stands beside the index, among the groups of every entity.
+                if (wordColour.IsByColor)
+                {
+                    groups.Insert(
+                        1,
+                        new DxfTypedValue(420, wordColour.ColorValue.ToString(CultureInfo.InvariantCulture))
+                    );
+
+                    if (!string.IsNullOrEmpty(wordColour.ColorName))
+                    {
+                        groups.Insert(2, new DxfTypedValue(430, wordColour.ColorName));
+                    }
+                }
 
                 // Words of one piece of ASCII are written with the rest; others by Contents, in pieces as it writes them.
                 string written = DxfReader.InCaretForm(words);
@@ -858,7 +893,8 @@ namespace GeometryHelper.Dxf
                     lines,
                     ends,
                     formats,
-                    At
+                    At,
+                    colours
                 )
             )
             {
@@ -1351,7 +1387,8 @@ namespace GeometryHelper.Dxf
             string[][][] style,
             string[][][] ends,
             CellFormat[] formats,
-            Func<double, double, GeoPoint3> at
+            Func<double, double, GeoPoint3> at,
+            PictureColours colours
         )
         {
             var made = new List<DxfEntity>();
@@ -1375,7 +1412,9 @@ namespace GeometryHelper.Dxf
 
                     for (int part = 0; part < 3 && held; part++)
                     {
-                        texts[24 * k + 6 * edge + part] = cell.EdgeText(edge, part);
+                        string text = cell.EdgeText(edge, part);
+                        texts[24 * k + 6 * edge + part] =
+                            part == 0 && text != null ? colours.Text(text, cell.WithColour(EdgeCodes[0][edge])) : text;
                     }
 
                     CellFormat format = formats?[k];
@@ -1664,7 +1703,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (Run run in runs)
                 {
-                    made.Add(LineOf(at(run.From, run.At), at(run.To, run.At), run.Look));
+                    made.Add(LineOf(at(run.From, run.At), at(run.To, run.At), run.Look, colours));
                 }
 
                 runs.Clear();
@@ -1718,7 +1757,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (Run run in runs)
                 {
-                    made.Add(LineOf(at(run.At, run.From), at(run.At, run.To), run.Look));
+                    made.Add(LineOf(at(run.At, run.From), at(run.At, run.To), run.Look, colours));
                 }
 
                 runs.Clear();
@@ -1811,9 +1850,9 @@ namespace GeometryHelper.Dxf
             runs.Add(new Run(look, at, from, to));
         }
 
-        private static DxfLine LineOf(GeoPoint3 start, GeoPoint3 end, Edge look)
+        private static DxfLine LineOf(GeoPoint3 start, GeoPoint3 end, Edge look, PictureColours colours)
         {
-            var line = new DxfLine(start, end) { Color = DxfColor.OfIndex(look.Colour), Linetype = look.Linetype };
+            var line = new DxfLine(start, end) { Color = colours.Of(look.Colour), Linetype = look.Linetype };
 
             if (!look.Shown)
             {
@@ -1833,7 +1872,29 @@ namespace GeometryHelper.Dxf
         /// lineweights (1) and showing (2) of the six lines, as the table's own are read; AutoCAD's Standard's, every line drawn
         /// by block, where the drawing has no style.
         /// </summary>
-        private string[][][] StyleLines()
+        /// <summary>The fill (0) and the words' colour (1) the table style gives each kind of row; null without a style.</summary>
+        private DxfColor[,] StyleColours()
+        {
+            DxfItem item = IsResident ? StyleItem() : null;
+
+            if (!((item == null ? null : OfObject(item)) is DxfTableStyle found))
+            {
+                return null;
+            }
+
+            var colours = new DxfColor[3, 2];
+            DxfRowType[] types = { DxfRowType.TitleRow, DxfRowType.HeaderRow, DxfRowType.DataRow };
+
+            for (int kind = 0; kind < 3; kind++)
+            {
+                colours[kind, 0] = found.BackgroundColor(types[kind]);
+                colours[kind, 1] = found.Color(types[kind]);
+            }
+
+            return colours;
+        }
+
+        private string[][][] StyleLines(PictureColours colours)
         {
             var lines = new string[3][][];
             DxfItem item = IsResident ? StyleItem() : null;
@@ -1847,10 +1908,7 @@ namespace GeometryHelper.Dxf
                 for (int line = 0; line < 6; line++)
                 {
                     var type = (DxfGridLineType)(1 << line);
-                    lines[kind][0][line] =
-                        style == null
-                            ? "0"
-                            : style.GridColor(type, types[kind]).ColorIndex.ToString(CultureInfo.InvariantCulture);
+                    lines[kind][0][line] = style == null ? "0" : colours.Text(style.GridColor(type, types[kind]));
                     lines[kind][1][line] =
                         style == null
                             ? "-2"

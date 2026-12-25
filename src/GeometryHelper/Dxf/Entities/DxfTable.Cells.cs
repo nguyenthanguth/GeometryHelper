@@ -2034,16 +2034,17 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Sets the colour of a cell's content, as AutoCAD's <c>SetContentColor(row, col, color)</c>: the cell's own (64, of the
-        /// index), its flag 0x08 set. A colour of the index, BYLAYER, BYBLOCK or the foreground (7). The block AutoCAD drew the
-        /// table with is not drawn anew.
+        /// index), its flag 0x08 set. A colour of the index, BYLAYER, BYBLOCK, the foreground (7) or a true colour, which may be one
+        /// of a book: 10,120,130 is written <c>64</c> of the index nearest it and <c>422</c>, the name of a book's <c>432</c>, as
+        /// AutoCAD 2021 writes it. The block AutoCAD drew the table with is not drawn anew.
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>
         /// <param name="color">The colour.</param>
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        /// <exception cref="ArgumentException">Thrown when the colour is a true colour or none, which the cell's group, of the index, does not hold.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour is none.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the table is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
         public void SetContentColor(int row, int col, DxfColor color) => SetColour(row, col, 64, color, nameof(color));
 
         /// <summary>Sets the colour of a content of a cell, as AutoCAD's <c>SetContentColor(row, column, contentIndex, color)</c>: of its one content, nought, as <see cref="SetContentColor(int, int, DxfColor)"/>.</summary>
@@ -2053,8 +2054,8 @@ namespace GeometryHelper.Dxf
         /// <param name="color">The colour.</param>
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's, or the content is not nought.</exception>
-        /// <exception cref="ArgumentException">Thrown when the colour is a true colour or none.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour is none.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the table is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
         public void SetContentColor(int row, int column, int contentIndex, DxfColor color)
         {
             CheckContent(contentIndex);
@@ -2068,11 +2069,11 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>
-        /// <param name="color">The colour: of the index, BYLAYER, BYBLOCK or the foreground (7).</param>
+        /// <param name="color">The colour: of the index, BYLAYER, BYBLOCK, the foreground (7) or a true colour.</param>
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        /// <exception cref="ArgumentException">Thrown when the colour is a true colour or none.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour is none.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the table is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
         public void SetBackgroundColor(int row, int col, DxfColor color)
         {
             SetColour(row, col, 63, color, nameof(color));
@@ -2418,44 +2419,21 @@ namespace GeometryHelper.Dxf
             return (DxfRotationAngle)(int)((nearest % 4.0 + 4.0) % 4.0);
         }
 
-        /// <summary>Writes a cell's colour of the index (63 or 64) where it differs from the one it has of its own.</summary>
+        /// <summary>Writes a cell's colour (63 or 64), a true one with its groups, where it differs from the one it has of its own.</summary>
         private void SetColour(int row, int col, int code, DxfColor color, string parameter)
         {
-            if (color == null)
+            CellView cell = CellToEdit(row, col);
+            string text = ColourTexts(color, code, Item.File.TakesTrueColours, parameter, out var with);
+            DxfColor wanted = with == null ? DxfColor.OfIndex(color.ColorIndex) : color;
+
+            if (wanted.Equals(ColourFrom(cell.Override(code, Layout.CellOverrides[code]), cell.WithColour(code))))
             {
-                throw new ArgumentNullException(parameter);
+                return;
             }
 
-            int index;
-
-            switch (color.ColorMethod)
-            {
-                case DxfColorMethod.ByAci:
-                case DxfColorMethod.ByLayer:
-                case DxfColorMethod.ByBlock:
-                case DxfColorMethod.Foreground:
-                    index = color.ColorIndex;
-                    break;
-                default:
-                    throw new ArgumentException(
-                        "A cell's colour is written as a colour of AutoCAD's index (group "
-                            + code.ToString(CultureInfo.InvariantCulture)
-                            + "): "
-                            + color
-                            + " is not one.",
-                        parameter
-                    );
-            }
-
-            DxfColor wanted = DxfColor.OfIndex(index);
-            SetOverride(
-                row,
-                col,
-                code,
-                index.ToString(CultureInfo.InvariantCulture),
-                now => wanted.Equals(Colour(now)),
-                null
-            );
+            CheckEditable();
+            cell.SetOverride(code, text, Item.File.Supports(1021) ? 91 : 177, with);
+            cell.Groups.Write(Order);
         }
 
         #endregion

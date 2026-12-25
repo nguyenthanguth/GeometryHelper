@@ -28,8 +28,14 @@ its own is given the height of its kind of row, scaled, as its own (its 140 with
 table it scales: the table's own height for that kind of row where it has one, else its table style's, from the style the
 table names, else the drawing's Standard, else AutoCAD's own Standard, the title 6 and the header and the data 4.5 in a
 drawing of millimetres (`$MEASUREMENT` 1), 0.25 and 0.18 in one of inches. The table of point 54 scaled by 2 has the two
-cells of its title 12 high and the others 9, its cell of its own 3.5 now 7. AutoCAD read the heights written as the table's
-own instead as 0.18 in every cell, so none is written there. Its rows are still not measured by AutoCAD's font.
+cells of its title 12 high and the others 9, its cell of its own 3.5 now 7. The table is also given, scaled, as its own in
+its head after its flags, the margins and the text heights of its kinds of rows it had none of there, as AutoCAD 2021's
+`SCALE` and `TransformBy` give them: a table of a style of margins 1.5 scaled by 2 reads `HorizontalCellMargin` 3 (`93
+7340056`, `40 3.0`, `41 3.0` and three 140, for the data, the title and the header). Those written after the table's last
+cell AutoCAD read as 0.18. The margins in the table's TABLECONTENT, which AutoCAD reads a table of a DWG by, are scaled too,
+and the formats that held none are given them, so that the words stand as far from their cell's sides. A copy moved by
+`GetTransformedCopy` keeps its margins, as AutoCAD's does, and takes the heights alone. Its rows are still not measured by
+AutoCAD's font.
 
 ## Table styles, new tables and their block
 
@@ -42,6 +48,20 @@ drawing's units: the title 6 and the header and data 4.5 high, margins of 1.5, i
 that Standard, added by `db.TableStyleDictionary.SetAt("GH_SCHEDULE", style)` with every group AutoCAD writes of a style
 (the data's cell, then the title's and the header's, each its text, fill and six lines); its map of cell styles is made
 when the drawing is saved (see [Saving tables made in code](#saving-tables-made-in-code)).
+
+A style read from a drawing of R2007 or later often has that map already, and AutoCAD reads the style's looks from it, so a
+setter changes the map as well as the record, as AutoCAD's own setters do: `HorizontalCellMargin` and `VerticalCellMargin`
+set the margins of the title's, the header's and the data's cell styles alike (`HorizontalCellMargin = 5` gives all three 5
+left and right), and the setters of a kind of row (`SetTextStyle`, `SetTextHeight`, `SetAlignment`, `SetColor`,
+`SetBackgroundColor`, `SetDataType`, `SetFormat` and the lines' colour, lineweight and showing) the cell style of that kind.
+A cell style a user made (`AddCellStyle`) is left as it is.
+
+A colour of a cell's words or fill, of a line of a cell or of the rows of a kind, and of a kind of row of a style may be a
+true colour (`DxfColor.FromRgb(10, 120, 130)`) or one of a book, in a drawing of R2004 or later (and an R2000 DWG read, which
+keeps them as data); an older one refuses it with `InvalidOperationException`, as an entity does. It is written as AutoCAD
+2021 writes it, the index nearest it (63 to 69, or 62 for a style's) then the red, green and blue 358 codes on (420 to 427)
+and a book's name 368 on (430 to 437), read back as given, and `RecomputeTableBlock` draws the fills, words and lines in it.
+`SetContentColor(2, 0, DxfColor.FromRgb(10, 120, 130))` is `64 168` and `422 686210`.
 
 `new DxfTable(position, rows, columns, rowHeight, columnWidth)` makes a table in no file; appended, it names the drawing's
 current table style, its first row is merged across as AutoCAD's title, and it is drawn in a new anonymous block, `*T1`

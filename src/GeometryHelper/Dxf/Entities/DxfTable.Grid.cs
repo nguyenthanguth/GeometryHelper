@@ -59,7 +59,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the colour of a line of a cell, as AutoCAD's <c>GetGridColor(row, column, gridLineType)</c>: the own of the edge
-        /// that holds the line, its top (69), right (65), bottom (66) or left (68), of the index; null where it has none, its
+        /// that holds the line, its top (69), right (65), bottom (66) or left (68), a true colour where the cell gives one; null where it has none, its
         /// table's then. AutoCAD 2021 reads a line between two cells as the top or left edge of the one below or right of it
         /// where that cell holds the edge, its edge flag (172: 1 top, 2 right, 4 bottom, 8 left) set and one of the edge's
         /// overrides at least given with its flag, else as the bottom or right edge of the other where it holds it: the top
@@ -73,7 +73,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The colour, or null.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's, or the line is not one of a cell's four.</exception>
         public DxfColor GetGridColor(int row, int column, DxfGridLineType gridLineType) =>
-            Colour(EdgeOverride(row, column, EdgeOf(gridLineType, nameof(gridLineType)), 0));
+            LineColour(row, column, EdgeOf(gridLineType, nameof(gridLineType)));
 
         /// <summary>
         /// Gets the lineweight of a line of a cell, as AutoCAD's <c>GetGridLineWeight(row, column, gridLineType)</c>: the cell's
@@ -117,7 +117,7 @@ namespace GeometryHelper.Dxf
         {
             int edge = EdgeOf(gridLineType, nameof(gridLineType));
             var found = new DxfGridPropertyParameter();
-            DxfColor color = Colour(EdgeOverride(row, column, edge, 0));
+            DxfColor color = LineColour(row, column, edge);
             DxfLineWeight? weight = Weight(EdgeOverride(row, column, edge, 1));
             bool? shown = Shown(EdgeOverride(row, column, edge, 2));
 
@@ -149,7 +149,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The colour, or null where the cell has none of its own.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's, or the edge is not one of the four.</exception>
         public DxfColor GridColor(int row, int col, DxfCellEdgeMasks edge) =>
-            Colour(EdgeOverride(row, col, EdgeOf(edge, nameof(edge)), 0));
+            LineColour(row, col, EdgeOf(edge, nameof(edge)));
 
         /// <summary>Gets the lineweight of an edge of a cell, as AutoCAD's <c>GridLineWeight(row, col, edge)</c>: as <see cref="GetGridLineWeight(int, int, DxfGridLineType)"/>.</summary>
         /// <param name="row">The row, from nought.</param>
@@ -187,18 +187,19 @@ namespace GeometryHelper.Dxf
         /// <param name="row">The row, from nought.</param>
         /// <param name="column">The column, from nought.</param>
         /// <param name="gridLineType">The lines, one or more of the cell's four.</param>
-        /// <param name="color">The colour: of the index, BYLAYER or BYBLOCK.</param>
+        /// <param name="color">The colour: of the index, BYLAYER, BYBLOCK or a true colour, which may be one of a book.</param>
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's, or the lines hold a flag none of <see cref="DxfGridLineType"/> has.</exception>
-        /// <exception cref="ArgumentException">Thrown when the lines name none of the cell's four, or the colour is a true colour or none.</exception>
+        /// <exception cref="ArgumentException">Thrown when the lines name none of the cell's four, or the colour is none.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetGridColor(int row, int column, DxfGridLineType gridLineType, DxfColor color) =>
             SetLines(
                 OneCell(row, column),
                 gridLineType,
-                new[] { IndexText(color, nameof(color)), null, null },
+                new[] { LineText(color, nameof(color), out var with), null, null },
                 nameof(gridLineType),
-                nameof(row)
+                nameof(row),
+                with
             );
 
         /// <summary>
@@ -254,21 +255,19 @@ namespace GeometryHelper.Dxf
         /// <param name="gridProperty">The properties, those of its mask written.</param>
         /// <exception cref="ArgumentNullException">Thrown when the properties are null, or a colour named is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's, the lines or the mask hold a flag none of their kind has, or a lineweight is none DXF writes.</exception>
-        /// <exception cref="ArgumentException">Thrown when the lines name none of the cell's four, the mask names a property of no group, or a colour is a true colour or none.</exception>
+        /// <exception cref="ArgumentException">Thrown when the lines name none of the cell's four, the mask names a property of no group, or a colour is none.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetGridProperty(
             int row,
             int column,
             DxfGridLineType gridLineType,
             DxfGridPropertyParameter gridProperty
-        ) =>
-            SetLines(
-                OneCell(row, column),
-                gridLineType,
-                PropertyTexts(gridProperty, nameof(gridProperty)),
-                nameof(gridLineType),
-                nameof(row)
-            );
+        )
+        {
+            DxfCellRange cell = OneCell(row, column);
+            string[] texts = PropertyTexts(gridProperty, nameof(gridProperty), out var with);
+            SetLines(cell, gridLineType, texts, nameof(gridLineType), nameof(row), with);
+        }
 
         /// <summary>
         /// Sets properties of the lines of a block of cells, as AutoCAD's <c>SetGridProperty(rangeIn, gridLineTypes,
@@ -282,7 +281,7 @@ namespace GeometryHelper.Dxf
         /// <param name="gridProp">The properties, those of its mask written.</param>
         /// <exception cref="ArgumentNullException">Thrown when the range or the properties are null, or a colour named is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the range reaches past the table, the lines or the mask hold a flag none of their kind has, or a lineweight is none DXF writes.</exception>
-        /// <exception cref="ArgumentException">Thrown when the lines name none of the block's, the mask names a property of no group, or a colour is a true colour or none.</exception>
+        /// <exception cref="ArgumentException">Thrown when the lines name none of the block's, the mask names a property of no group, or a colour is none.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetGridProperty(
             DxfCellRange rangeIn,
@@ -295,13 +294,8 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(rangeIn));
             }
 
-            SetLines(
-                rangeIn,
-                gridLineTypes,
-                PropertyTexts(gridProp, nameof(gridProp)),
-                nameof(gridLineTypes),
-                nameof(rangeIn)
-            );
+            string[] texts = PropertyTexts(gridProp, nameof(gridProp), out var with);
+            SetLines(rangeIn, gridLineTypes, texts, nameof(gridLineTypes), nameof(rangeIn), with);
         }
 
         #endregion
@@ -321,7 +315,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The colour, or null.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the line is not one of the six, or the rows not of one kind.</exception>
         public DxfColor GridColor(DxfGridLineType gridlineType, DxfRowType type) =>
-            Colour(TableLine(0, LineOf(gridlineType, nameof(gridlineType)), RowOf(type, nameof(type))));
+            TableLineColour(LineOf(gridlineType, nameof(gridlineType)), RowOf(type, nameof(type)));
 
         /// <summary>
         /// Gets the lineweight of a line of the rows of a kind, as AutoCAD's <c>GridLineWeight(gridlineType, type)</c>: the
@@ -359,15 +353,19 @@ namespace GeometryHelper.Dxf
         /// blue bottom of a cell set on blue rows when the rows were set yellow. The block AutoCAD drew the table with is not
         /// drawn anew.
         /// </summary>
-        /// <param name="color">The colour: of the index, BYLAYER or BYBLOCK.</param>
+        /// <param name="color">The colour: of the index, BYLAYER, BYBLOCK or a true colour, which may be one of a book.</param>
         /// <param name="borders">The lines, one or more of the six.</param>
         /// <param name="rows">The rows, one or more of the title, the header and the data.</param>
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the lines or the rows are none, or hold a flag none of their kind has.</exception>
-        /// <exception cref="ArgumentException">Thrown when the colour is a true colour or none.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour is none.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when a true colour is set in a drawing older than R2004 (AC1018).</exception>
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
-        public void SetGridColor(DxfColor color, DxfGridLineType borders, DxfRowType rows) =>
-            SetTableLines(0, IndexText(color, nameof(color)), borders, rows);
+        public void SetGridColor(DxfColor color, DxfGridLineType borders, DxfRowType rows)
+        {
+            string text = LineText(color, nameof(color), out var with);
+            SetTableLines(0, text, borders, rows, with);
+        }
 
         /// <summary>
         /// Sets the lineweight of lines of the rows of kinds, as AutoCAD's <c>SetGridLineWeight(lineWeight, borders, rows)</c>:
@@ -567,27 +565,23 @@ namespace GeometryHelper.Dxf
                 ? shown != 0
                 : (bool?)null;
 
-        /// <summary>A colour as a group of the index holds it; a true colour and none refused.</summary>
-        private static string IndexText(DxfColor color, string parameter)
-        {
-            if (color == null)
-            {
-                throw new ArgumentNullException(parameter);
-            }
+        /// <summary>A line's colour as its group of the index holds it, a true colour's other groups with it (<see cref="ColourTexts"/>).</summary>
+        private string LineText(DxfColor color, string parameter, out List<KeyValuePair<int, string>> with) =>
+            ColourTexts(color, EdgeCodes[0][0], Item.File.TakesTrueColours, parameter, out with);
 
-            switch (color.ColorMethod)
-            {
-                case DxfColorMethod.ByAci:
-                case DxfColorMethod.ByLayer:
-                case DxfColorMethod.ByBlock:
-                case DxfColorMethod.Foreground:
-                    return color.ColorIndex.ToString(CultureInfo.InvariantCulture);
-                default:
-                    throw new ArgumentException(
-                        "A line's colour is written as a colour of AutoCAD's index: " + color + " is not one.",
-                        parameter
-                    );
-            }
+        /// <summary>The colour of a line of a cell (<see cref="EdgeOverride(int, int, int, int)"/>), true where it is; null where it has none.</summary>
+        private DxfColor LineColour(int row, int column, int edge)
+        {
+            Layout layout = Read();
+            return ColourFrom(EdgeOverride(layout, row, column, edge, 0), EdgeColour(layout, row, column, edge));
+        }
+
+        /// <summary>The colour of the table's own line of the rows of a kind; null where it has none.</summary>
+        private DxfColor TableLineColour(int line, int rowKind)
+        {
+            Layout layout = Read();
+            int wanted = 100 + rowKind * 6 + line;
+            return ColourFrom(OwnText(layout, wanted), OwnColour(layout, wanted));
         }
 
         private static string WeightText(DxfLineWeight weight, string parameter)
@@ -607,7 +601,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The texts of the properties a mask names, colour, lineweight and showing; null for one not named.</summary>
-        private static string[] PropertyTexts(DxfGridPropertyParameter properties, string parameter)
+        private string[] PropertyTexts(
+            DxfGridPropertyParameter properties,
+            string parameter,
+            out List<KeyValuePair<int, string>> with
+        )
         {
             if (properties == null)
             {
@@ -640,9 +638,10 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            with = null;
             return new[]
             {
-                (mask & DxfGridProperties.Color) != 0 ? IndexText(properties.Color, parameter) : null,
+                (mask & DxfGridProperties.Color) != 0 ? LineText(properties.Color, parameter, out with) : null,
                 (mask & DxfGridProperties.LineWeight) != 0 ? WeightText(properties.LineWeight, parameter) : null,
                 (mask & DxfGridProperties.Visibility) != 0 ? (properties.Visible ? "1" : "0") : null,
             };
@@ -658,7 +657,8 @@ namespace GeometryHelper.Dxf
             DxfGridLineType lines,
             string[] texts,
             string parameter,
-            string rangeParameter
+            string rangeParameter,
+            List<KeyValuePair<int, string>> colour = null
         )
         {
             if (lines == DxfGridLineType.InvalidGridLine || ((int)lines & ~(int)DxfGridLineType.AllGridLines) != 0)
@@ -730,7 +730,7 @@ namespace GeometryHelper.Dxf
                         // right of a cell is set on that cell too where it does, so that the line reads as set.
                         if (beside && (edge == 1 || edge == 2) && Now(cells, made, nr, nc).HoldsEdge(across))
                         {
-                            any |= PutEdge(cells, made, nr, nc, across, texts, flagsCode);
+                            any |= PutEdge(cells, made, nr, nc, across, texts, flagsCode, colour);
                         }
 
                         // A top or left the cell does not hold, read from the cell above or left of it, takes that line's
@@ -750,7 +750,8 @@ namespace GeometryHelper.Dxf
                                 c,
                                 edge,
                                 new[] { held.EdgeText(across, 0), held.EdgeText(across, 1), held.EdgeText(across, 2) },
-                                flagsCode
+                                flagsCode,
+                                held.WithColour(EdgeCodes[0][across])
                             );
                         }
 
@@ -760,8 +761,8 @@ namespace GeometryHelper.Dxf
                             Now(cells, made, r, c).EdgeText(edge, 1),
                             Now(cells, made, r, c).EdgeText(edge, 2),
                         };
-                        any |= PutEdge(cells, made, r, c, edge, texts, flagsCode);
-                        any |= GiveAlongBlock(cells, made, r, c, edge, texts, was, flagsCode);
+                        any |= PutEdge(cells, made, r, c, edge, texts, flagsCode, colour);
+                        any |= GiveAlongBlock(cells, made, r, c, edge, texts, was, flagsCode, colour);
                     }
                 }
             }
@@ -999,7 +1000,8 @@ namespace GeometryHelper.Dxf
             int edge,
             string[] texts,
             string[] was,
-            int flagsCode
+            int flagsCode,
+            List<KeyValuePair<int, string>> colour
         )
         {
             if ((long)row * cells.Columns + column >= cells.Count)
@@ -1059,7 +1061,7 @@ namespace GeometryHelper.Dxf
 
                 if (given)
                 {
-                    any |= PutEdge(cells, made, r, c, edge, give, flagsCode);
+                    any |= PutEdge(cells, made, r, c, edge, give, flagsCode, colour);
                 }
             }
 
@@ -1080,7 +1082,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gives an edge of a cell the properties given (its colour, lineweight, showing; null for one not given), each its own
         /// override with its flag where it differs, and the edge in the cell's edge flags (172), where they do not name it;
-        /// the cell copied apart into the edit where it changes. Whether it changed.
+        /// the cell copied apart into the edit where it changes. A colour takes the groups of a true one with it
+        /// (<paramref name="colour"/>). Whether it changed.
         /// </summary>
         private static bool PutEdge(
             ICells cells,
@@ -1089,7 +1092,8 @@ namespace GeometryHelper.Dxf
             int column,
             int edge,
             string[] texts,
-            int flagsCode
+            int flagsCode,
+            List<KeyValuePair<int, string>> colour = null
         )
         {
             int index = row * cells.Columns + column;
@@ -1108,7 +1112,7 @@ namespace GeometryHelper.Dxf
 
                 bool same =
                     SameWhole((apart ?? cell).Override(code, Layout.CellOverrides[code]), texts[kind])
-                    && (kind != 0 || (apart ?? cell).WithColour(code) == null);
+                    && (kind != 0 || SameColour((apart ?? cell).WithColour(code), colour));
 
                 if (same && ((apart ?? cell).Whole(172, 0) & edgeBit) != 0)
                 {
@@ -1119,7 +1123,7 @@ namespace GeometryHelper.Dxf
 
                 if (!same)
                 {
-                    apart.SetOverride(code, texts[kind], flagsCode);
+                    apart.SetOverride(code, texts[kind], flagsCode, kind == 0 ? ColourFor(colour, code) : null);
                 }
 
                 // AutoCAD reads a line of a cell only where the cell's edge flags (172) name its edge.
@@ -1195,6 +1199,21 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static string OwnText(Layout layout, int wanted)
         {
+            int at = OwnAt(layout, wanted);
+            return at < 0 ? null : layout.Groups.List[at].Value;
+        }
+
+        /// <summary>The true colour and the name of the colour of the table's own group of a rank; null for none.</summary>
+        private static List<KeyValuePair<int, string>> OwnColour(Layout layout, int wanted)
+        {
+            int at = OwnAt(layout, wanted);
+            int after = at < 0 ? 0 : Layout.AfterColour(layout.Groups.List, at);
+            return after > at + 1 ? layout.Groups.List.GetRange(at + 1, after - at - 1) : null;
+        }
+
+        /// <summary>The place of the table's own group of a rank, as <see cref="OwnText"/> finds it; -1 where it has none.</summary>
+        private static int OwnAt(Layout layout, int wanted)
+        {
             int headTo = layout.CellStart.Count > 0 ? layout.CellStart[0] : layout.CellsEnd;
             int[] ranks = TailRanks(layout.Groups, headTo, layout.CellsEnd, out int to);
 
@@ -1202,13 +1221,13 @@ namespace GeometryHelper.Dxf
             {
                 if (ranks[i - layout.CellsEnd] == wanted)
                 {
-                    return layout.Groups.List[i].Value;
+                    return i;
                 }
             }
 
             int[] inHead = HeadRanks(layout.Groups, headTo, out int from, out _);
             int at = Array.IndexOf(inHead, wanted);
-            return at < 0 ? null : layout.Groups.List[from + at].Value;
+            return at < 0 ? -1 : from + at;
         }
 
         /// <summary>
@@ -1217,7 +1236,13 @@ namespace GeometryHelper.Dxf
         /// AutoCAD writes them, with its flag in 94 (colours), 95 (lineweights) or 96 (showing); the record written once,
         /// nothing where each has the value already.
         /// </summary>
-        private void SetTableLines(int kind, string text, DxfGridLineType borders, DxfRowType rows)
+        private void SetTableLines(
+            int kind,
+            string text,
+            DxfGridLineType borders,
+            DxfRowType rows,
+            List<KeyValuePair<int, string>> colour = null
+        )
         {
             if (borders == DxfGridLineType.InvalidGridLine || ((int)borders & ~(int)DxfGridLineType.AllGridLines) != 0)
             {
@@ -1242,9 +1267,9 @@ namespace GeometryHelper.Dxf
             // is the first.
             var set = new LinesSet();
 
-            if (SetTableLinesAlone(kind, text, borders, rows, set))
+            if (SetTableLinesAlone(kind, text, borders, rows, set, colour))
             {
-                FollowRows(kind, text, set);
+                FollowRows(kind, text, set, colour);
                 return;
             }
 
@@ -1252,7 +1277,7 @@ namespace GeometryHelper.Dxf
             DxfDimGroups g = layout.Groups;
             int headTo = layout.CellStart.Count > 0 ? layout.CellStart[0] : layout.CellsEnd;
             int cellsEnd = layout.CellsEnd;
-            EditTableLines(g, ref headTo, ref cellsEnd, kind, text, borders, rows, set);
+            EditTableLines(g, ref headTo, ref cellsEnd, kind, text, borders, rows, set, colour);
 
             if (!g.Same())
             {
@@ -1260,7 +1285,7 @@ namespace GeometryHelper.Dxf
                 g.Write(Order);
             }
 
-            FollowRows(kind, text, set);
+            FollowRows(kind, text, set, colour);
         }
 
         /// <summary>
@@ -1289,7 +1314,7 @@ namespace GeometryHelper.Dxf
         /// lineweight both and what the line had before, and where at least half the cells along that line give one so: a file
         /// of AutoCAD's gives each cell of a kind of row its lines, and an edge given to a cell here stands alone.
         /// </summary>
-        private void FollowRows(int kind, string text, LinesSet set)
+        private void FollowRows(int kind, string text, LinesSet set, List<KeyValuePair<int, string>> colour)
         {
             // A table none of whose cells holds an edge has no line of its rows on a cell, whatever is set.
             if (!set.Any || AloneCells(out _)?.Edged?.Count == 0)
@@ -1421,7 +1446,7 @@ namespace GeometryHelper.Dxf
                         && Array.IndexOf(was[place], edges[3 * edge + kind]) >= 0
                     )
                     {
-                        any |= PutEdge(cells, made, r, c, edge, give, flagsCode);
+                        any |= PutEdge(cells, made, r, c, edge, give, flagsCode, colour);
                     }
                 }
             }
@@ -1574,7 +1599,8 @@ namespace GeometryHelper.Dxf
             string text,
             DxfGridLineType borders,
             DxfRowType rows,
-            LinesSet set
+            LinesSet set,
+            List<KeyValuePair<int, string>> colour
         )
         {
             DxfRowType[] kinds = { DxfRowType.TitleRow, DxfRowType.HeaderRow, DxfRowType.DataRow };
@@ -1621,8 +1647,13 @@ namespace GeometryHelper.Dxf
                         : -1;
 
                     int with = at < 0 ? 0 : Layout.AfterColour(g.List, at) - at - 1;
+                    int added = colour?.Count ?? 0;
+                    bool changes =
+                        at < 0
+                        || !SameWhole(g.List[at].Value, text)
+                        || !SameColour(with > 0 ? g.List.GetRange(at + 1, with) : null, ColourFor(colour, code));
 
-                    if (at < 0 || with > 0 || !SameWhole(g.List[at].Value, text))
+                    if (changes)
                     {
                         set.Set[bit] = true;
                         set.Any = true;
@@ -1630,21 +1661,28 @@ namespace GeometryHelper.Dxf
 
                     if (at >= 0)
                     {
-                        if (with > 0 || !SameWhole(g.List[at].Value, text))
+                        if (!changes)
                         {
-                            g.List[at] = new KeyValuePair<int, string>(code, text);
+                            continue;
                         }
 
-                        // The true colour and the name the line had go with the colour it had.
+                        g.List[at] = new KeyValuePair<int, string>(code, text);
+
+                        // The true colour and the name the line had go with the colour it had, those of the new one come with it.
                         for (int i = 0; i < with; i++)
                         {
                             g.RemoveAt(at + 1);
                         }
 
-                        if (with > 0)
+                        for (int i = 0; i < added; i++)
                         {
-                            headTo -= at < headTo ? with : 0;
-                            cellsEnd -= at < cellsEnd ? with : 0;
+                            g.Insert(at + 1 + i, ColourFor(colour, code)[i]);
+                        }
+
+                        if (added != with)
+                        {
+                            headTo += at < headTo ? added - with : 0;
+                            cellsEnd += at < cellsEnd ? added - with : 0;
                             ranks = TailRanks(g, headTo, cellsEnd, out to);
                             headRanks = HeadRanks(g, headTo, out ownFrom, out ownTo);
                         }
@@ -1669,14 +1707,18 @@ namespace GeometryHelper.Dxf
                                 || g.Find(96, flagged) >= 0
                             )
                         );
-                    g.Insert(
-                        headPlaced
-                            ? PlaceOf(g, headRanks, ownFrom, ownTo, code, wanted)
-                            : PlaceOf(g, ranks, cellsEnd, to, code, wanted),
-                        new KeyValuePair<int, string>(code, text)
-                    );
-                    headTo += headPlaced ? 1 : 0;
-                    cellsEnd += headPlaced ? 1 : 0;
+                    int place = headPlaced
+                        ? PlaceOf(g, headRanks, ownFrom, ownTo, code, wanted)
+                        : PlaceOf(g, ranks, cellsEnd, to, code, wanted);
+                    g.Insert(place, new KeyValuePair<int, string>(code, text));
+
+                    for (int i = 0; i < added; i++)
+                    {
+                        g.Insert(place + 1 + i, ColourFor(colour, code)[i]);
+                    }
+
+                    headTo += headPlaced ? 1 + added : 0;
+                    cellsEnd += headPlaced ? 1 + added : 0;
                     var head = new DxfDimGroups.Range(g.Sub.From, headTo);
                     int flagsCode = 94 + kind;
                     bool had = g.Find(flagsCode, head) >= 0;
@@ -1707,7 +1749,14 @@ namespace GeometryHelper.Dxf
         /// them. False, nothing written, where the places of the cells are not known (<see cref="AloneCells"/>), the table holds
         /// no cell, or its record gives no subclass of the table's own.
         /// </summary>
-        private bool SetTableLinesAlone(int kind, string text, DxfGridLineType borders, DxfRowType rows, LinesSet set)
+        private bool SetTableLinesAlone(
+            int kind,
+            string text,
+            DxfGridLineType borders,
+            DxfRowType rows,
+            LinesSet set,
+            List<KeyValuePair<int, string>> colour
+        )
         {
             CellBytes cells = AloneCells(out DxfFile.PendingCells pending);
 
@@ -1743,7 +1792,7 @@ namespace GeometryHelper.Dxf
             var g = new DxfDimGroups(all, split);
             int headTo = head.Count;
             int cellsEnd = head.Count;
-            EditTableLines(g, ref headTo, ref cellsEnd, kind, text, borders, rows, set);
+            EditTableLines(g, ref headTo, ref cellsEnd, kind, text, borders, rows, set, colour);
 
             List<KeyValuePair<int, string>> headMade = all.GetRange(0, headTo);
             List<KeyValuePair<int, string>> tailMade = all.GetRange(headTo, all.Count - headTo);

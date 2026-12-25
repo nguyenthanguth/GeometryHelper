@@ -354,13 +354,22 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             // Point 54: no table style in the drawing, of millimetres ($MEASUREMENT 1), so AutoCAD's Standard gives the title 6
             // and the header and the data 4.5; AutoCAD 2021's TransformBy by 2 read them 12 and 9, the cell (1, 0) its own 7.
+            // Measured again for this very drawing: its own margins 3 for the style's 1.5 and its own heights of the data 9, the
+            // title 12 and the header 9 in its head (93 7340056, 40 3.0, 41 3.0), as its SCALE leaves it too.
             DxfDatabase db = DxfDatabase.Parse(TableDrawing(version));
             DxfTable table = Table(db);
 
             table.TransformBy(GeoTransform3.Scaling(new GeoPoint3(300, -100, 0), 2.0));
 
             DxfTable read = Table(DxfDatabase.Parse(db.ToText()));
-            Assert.Empty(read.TableStyleOverrides());
+            Assert.Equal(3.0, read.HorizontalCellMargin);
+            Assert.Equal(3.0, read.VerticalCellMargin);
+            Assert.Contains(" 93\n7340056\n", TableRecord(db), StringComparison.Ordinal);
+            Assert.Contains(
+                " 40\n3.0\n 41\n3.0\n140\n9.0\n140\n12.0\n140\n9.0\n141\n",
+                TableRecord(db),
+                StringComparison.Ordinal
+            );
             Assert.Equal(12.0, read.TextHeight(0, 0));
             Assert.Equal(7.0, read.TextHeight(1, 0));
             Assert.Equal(9.0, read.TextHeight(2, 0));
@@ -413,7 +422,14 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.EndsWith("304\nACVALUE_END\n140\n10.0\n", TableRecord(db), StringComparison.Ordinal);
             Assert.Contains("145\n0.0\n140\n0.36\n 92\n0\n340\n", TableRecord(db), StringComparison.Ordinal);
-            Assert.Contains("\n 93\n1048576\n", TableRecord(db), StringComparison.Ordinal);
+
+            // As AutoCAD 2021 scaled this drawing: margins 0.12 and all three heights of the kinds of rows in the head.
+            Assert.Contains(" 93\n7340056\n", TableRecord(db), StringComparison.Ordinal);
+            Assert.Contains(
+                " 40\n0.12\n 41\n0.12\n140\n0.36\n140\n10.0\n140\n0.36\n141\n",
+                TableRecord(db),
+                StringComparison.Ordinal
+            );
         }
 
         [Fact]
