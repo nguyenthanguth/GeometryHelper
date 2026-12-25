@@ -84,7 +84,10 @@ namespace GeometryHelper.Dxf
             // A step of an undo list is read by the library alone, which takes the blocks in any order.
             DxfFile ordered = forState || needTables || needMlatt ? null : File.ConstraintBlocksFirst();
 
-            if (!needTables && !needMlatt && applications == null && ordered == null && !oldStyles)
+            int number = DxfVersions.Number(File.Version);
+            bool oldActions = !forState && number < 1027 && effectiveTarget == number && File.HasActionsOfR2013();
+
+            if (!needTables && !needMlatt && applications == null && ordered == null && !oldStyles && !oldActions)
             {
                 _completedAt = File.EditCount;
                 _completedTarget = forState ? -effectiveTarget : effectiveTarget;
@@ -115,6 +118,12 @@ namespace GeometryHelper.Dxf
             if (oldStyles)
             {
                 made = DxfVersionConverter.WithoutTableColoursOfR2004(made ?? File) ?? made;
+            }
+
+            // Actions written in the form of R2013 into an older drawing (a center mark tied to its circle) take its form.
+            if (oldActions)
+            {
+                made = DxfVersionConverter.ActionsOfBefore2013(made ?? File) ?? made;
             }
 
             // The blocks the constraints name are put first in what was made above, too.

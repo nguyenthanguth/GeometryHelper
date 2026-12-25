@@ -4434,6 +4434,39 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Writes the groups of a mask as another record holds it: the flags (90), and where they fill it (1), the colour (63,
+        /// and 421 for a true one), the scale (45) and the transparency (441).
+        /// </summary>
+        internal void TakeMask(int flags, DxfColor colour, string scale, string transparency)
+        {
+            var groups = new List<KeyValuePair<int, string>>
+            {
+                new KeyValuePair<int, string>(90, flags.ToString(CultureInfo.InvariantCulture)),
+            };
+
+            if ((flags & 1) != 0)
+            {
+                int index =
+                    colour.ColorMethod == DxfColorMethod.ByLayer ? 256
+                    : colour.ColorMethod == DxfColorMethod.ByBlock ? 0
+                    : colour.ColorIndex;
+                groups.Add(new KeyValuePair<int, string>(63, index.ToString(CultureInfo.InvariantCulture)));
+
+                if (colour.IsByColor)
+                {
+                    groups.Add(
+                        new KeyValuePair<int, string>(421, colour.ColorValue.ToString(CultureInfo.InvariantCulture))
+                    );
+                }
+
+                groups.Add(new KeyValuePair<int, string>(45, scale));
+                groups.Add(new KeyValuePair<int, string>(441, transparency));
+            }
+
+            Set(groups.ToArray());
+        }
+
+        /// <summary>
         /// The text of a group of the background (90, 63, 421, 431, 45, 441): the MTEXT's own, else, in a drawing that keeps the
         /// mask in its extended data (<see cref="MaskInData"/>), what they say.
         /// </summary>

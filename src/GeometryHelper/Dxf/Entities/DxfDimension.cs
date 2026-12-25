@@ -2036,7 +2036,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Moves the entities of the block that draws the dimension by a transformation seen from the dimension's system: taken
         /// from the system of the old normal into the world, moved, and taken into the system of the new, as the block's entities
-        /// stand in the system of the dimension's normal.
+        /// stand in the system of the dimension's normal. The move along the normal is left out: the block stands at no height of
+        /// its own, the dimension's elevation (the z of its group 11) lifting it where it is drawn, as AutoCAD 2021 keeps a
+        /// block's lines at z 0 when the dimension is moved up 7.
         /// </summary>
         private static void MovePicture(
             DxfBlockTableRecord block,
@@ -2048,6 +2050,13 @@ namespace GeometryHelper.Dxf
             GeoTransform3 into = Frame(before, false);
             GeoTransform3 outOf = Frame(after, true);
             GeoTransform3 move = outOf * transform * into;
+            double lift = move.Transform(new GeoPoint3(0.0, 0.0, 0.0)).Z;
+
+            if (lift != 0.0)
+            {
+                move = GeoTransform3.Translation(new GeoVector3(0.0, 0.0, -lift)) * move;
+            }
+
             int left = 0;
 
             foreach (DxfEntity entity in block)

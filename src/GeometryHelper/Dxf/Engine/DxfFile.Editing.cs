@@ -2689,6 +2689,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            int edits = _editCount;
+
             // What names the entity among its reactors is seen to on saving, as the lists that hold it are.
             (_toLetGo ?? (_toLetGo = new List<DxfItem>())).Add(item);
             List<Rec> records = RecordsOf(item);
@@ -2725,6 +2727,9 @@ namespace GeometryHelper.Dxf
             item.IsRemoved = true;
             space.Removed();
             EntityEdited(item);
+
+            // All that was counted here is the removal's: the records emptied and the placing to be read again.
+            _eraseCount += _editCount - edits;
             return true;
         }
 

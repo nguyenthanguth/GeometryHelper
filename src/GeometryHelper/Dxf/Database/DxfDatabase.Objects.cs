@@ -11,12 +11,16 @@ namespace GeometryHelper.Dxf
     {
         private Dictionary<string, DxfItem> _entities;
         private int _entitiesAt = -1;
+
+        // The handles found on two entities, the only ones a handle found erased is walked for.
+        private HashSet<string> _twice;
         private readonly object _entitiesMade = new object();
 
         // The records of the tables and the tables (their objects), and the records that follow an entity (their records), by
         // handle, as at an edit count; made under the lock the entities by handle are made under.
         private Dictionary<string, object> _others;
         private int _othersAt = -1;
+        private int _othersBut = -1;
 
         /// <summary>
         /// Gets the named object dictionary, as AutoCAD's <c>NamedObjectsDictionaryId</c> names it: the first DICTIONARY of the
@@ -504,8 +508,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// A record of a table of the drawing, or the table, or a record that follows an entity (a VERTEX or an ATTRIB), of a
-        /// handle; null where there is none. They are found by handle in one walk, made again once the records change, under
-        /// the lock <see cref="ItemByHandle"/> takes, as several threads may look them up at once.
+        /// handle; null where there is none. They are found by handle in one walk, made again once the records change otherwise
+        /// than by an entity erased, under the lock <see cref="ItemByHandle"/> takes, as several threads may look them up at
+        /// once.
         /// </summary>
         private DxfDBObject OtherByHandle(string handle)
         {
@@ -513,14 +518,28 @@ namespace GeometryHelper.Dxf
 
             lock (_entitiesMade)
             {
-                if (_others == null || _othersAt != File.EditCount)
+                // An entity erased leaves the index good: what followed it is found erased, as where it is not found.
+                if (_others == null || _othersBut != File.EditCountButErasures)
                 {
                     IndexOthers();
                 }
 
-                if (!_others.TryGetValue(HandleKey(handle), out found))
+                string key = HandleKey(handle);
+
+                if (!_others.TryGetValue(key, out found))
                 {
                     return null;
+                }
+
+                // One erased since may have another of its handle behind it, in a file that gives a handle twice.
+                if (found is DxfItem erased && erased.IsRemoved && _othersAt != File.EditCount)
+                {
+                    IndexOthers();
+
+                    if (!_others.TryGetValue(key, out found))
+                    {
+                        return null;
+                    }
                 }
             }
 
@@ -590,6 +609,7 @@ namespace GeometryHelper.Dxf
 
             _others = others;
             _othersAt = File.EditCount;
+            _othersBut = File.EditCountButErasures;
         }
 
         /// <summary>
@@ -622,8 +642,9 @@ namespace GeometryHelper.Dxf
         /// The entity of a handle among those of model space, paper space and every block, letters of either case the same; null
         /// where the drawing has none of that handle, or it is erased. The entities are found by handle in one walk of the
         /// drawing, and those appended since are taken in as they are asked for: an entity appended between two questions costs
-        /// no walk, so that a loop that appends to a drawing and to a group stays linear. A handle found erased is looked for
-        /// again by a walk, once for each change of the records, as an entity converted keeps its handle in a record of its own.
+        /// no walk, so that a loop that appends to a drawing and to a group stays linear. An entity converted keeps its handle
+        /// in a record of its own, which is taken in the same way, so that a handle found erased costs no walk either: only one
+        /// the drawing gave to two entities is looked for again, once for each change of the records.
         /// </summary>
         internal DxfEntity EntityByHandle(string handle)
         {
@@ -657,10 +678,19 @@ namespace GeometryHelper.Dxf
                     {
                         string own = joined.Handle;
 
-                        if (own != null)
+                        if (own == null || joined.IsRemoved)
                         {
-                            _entities[HandleKey(own)] = joined;
+                            continue;
                         }
+
+                        string taken = HandleKey(own);
+
+                        if (_entities.TryGetValue(taken, out DxfItem held) && held != joined && !held.IsRemoved)
+                        {
+                            _twice.Add(taken);
+                        }
+
+                        _entities[taken] = joined;
                     }
                 }
 
@@ -674,7 +704,7 @@ namespace GeometryHelper.Dxf
                     return found;
                 }
 
-                if (_entitiesAt == File.EditCount)
+                if (_entitiesAt == File.EditCount || !_twice.Contains(key))
                 {
                     return null;
                 }
@@ -689,6 +719,7 @@ namespace GeometryHelper.Dxf
         {
             File.TakeJoined();
             var entities = new Dictionary<string, DxfItem>(StringComparer.OrdinalIgnoreCase);
+            var twice = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (DxfBlockTableRecord block in BlockTable)
             {
@@ -704,11 +735,16 @@ namespace GeometryHelper.Dxf
                         {
                             entities.Add(key, entity);
                         }
+                        else
+                        {
+                            twice.Add(key);
+                        }
                     }
                 }
             }
 
             _entities = entities;
+            _twice = twice;
             _entitiesAt = File.EditCount;
         }
 

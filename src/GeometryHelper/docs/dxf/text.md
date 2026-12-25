@@ -329,7 +329,9 @@ only (91 of 32) and every other field in every context (91 of 63); codes longer 
 (ACAD_FIELDLIST of the root dictionary), made where the drawing has none. `GetStringValue()` reads the value AutoCAD kept
 (302, else 1) and the words a field shows are its 301. A field made of an object's property, `%<\AcObjProp Object(%<\_ObjId 2130>%).Area>%`, names no
 object here and cannot be evaluated. A field or one it holds already given to an object is refused. The words of the text are not changed; the library does not evaluate a field, and AutoCAD writes its value into
-them when it next evaluates its fields. `RemoveField()` takes a field out with its children, out of the drawing's
+them when it next evaluates its fields. Saved as a DXF of R2000 or R2004, each field is written in the layout AutoCAD 2021 reads there, its values their type
+and value alone and the format of its own in a 4 before its options; in the layout of R2007, AutoCAD read no field of
+such a file, and opened it with no error. `RemoveField()` takes a field out with its children, out of the drawing's
 ACAD_FIELDLIST too where it has one, and ACAD_FIELD with it once it is empty. `GetTextWithFieldCodes()` of a TEXT and
 `GetMTextWithFieldCodes()` of an MTEXT give the words with the codes of their
 fields in their places, `Drawn %<\AcVar Date \f "dd/MM/yyyy">%`, and `ConvertFieldToText()` makes the fields words, keeping

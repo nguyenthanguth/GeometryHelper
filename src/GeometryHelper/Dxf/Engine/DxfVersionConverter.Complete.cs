@@ -140,6 +140,55 @@ namespace GeometryHelper.Dxf
             return any ? read.Written() : null;
         }
 
+        /// <summary>
+        /// A drawing of before R2013 with the actions of its associations that are in the form of R2013 given that of its
+        /// version: the action at version 1, the parameters and values of an array's or a center mark's action in its body,
+        /// the edges and vertices they work from without the numbers R2013 adds. What made them wrote one form for every
+        /// version; AutoCAD 2021 refuses that in a drawing of R2010. Null where there is none.
+        /// </summary>
+        internal static DxfFile ActionsOfBefore2013(DxfFile source)
+        {
+            if (!source.HasActionsOfR2013())
+            {
+                return null;
+            }
+
+            var read = new DxfVersionConverter(DxfVersions.Number(source.Version), false);
+            read.Read(source, null);
+            read._lineEnd = source.LineEndText;
+
+            foreach (Record record in read._sections.SelectMany(s => s.Records))
+            {
+                if (record.Type == "ACDBASSOCACTION")
+                {
+                    read.ActionDown(record);
+                }
+                else if (IsActionParameter(record.Type))
+                {
+                    read.ActionParameter(record, true);
+                }
+            }
+
+            return read.Written();
+        }
+
+        /// <summary>Whether a record is an edge, a path or a point an action works from.</summary>
+        internal static bool IsActionParameter(string type) =>
+            type == "ACDBASSOCEDGEACTIONPARAM"
+            || type == "ACDBASSOCPATHACTIONPARAM"
+            || type == "ACDBASSOCVERTEXACTIONPARAM";
+
+        /// <summary>Whether <see cref="ActionParameter"/> would change the parameter of these groups going before R2013.</summary>
+        internal static bool IsParameterOfR2013(string type, IEnumerable<DxfTypedValue> groups)
+        {
+            var record = new Record();
+            record.Groups.Add(new Group(0, type));
+            record.Groups.AddRange(groups.Select(g => new Group(g.TypeCode, g.Value)));
+            int count = record.Groups.Count;
+            new DxfVersionConverter(DxfVersions.Number("AC1024"), false).ActionParameter(record, true);
+            return record.Groups.Count != count;
+        }
+
         private DxfFile Written()
         {
             byte[] bytes = WriteBytes(out int length, out string kept, out _);

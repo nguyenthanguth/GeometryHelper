@@ -45,8 +45,8 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// A value an association keeps (an AcDbEvalVariant): a kind (none, a text, a real of 40, a whole number of 90 or a
-        /// short one of 70) and the value under the code that names its kind, left out for none.
+        /// A value an association keeps (an AcDbEvalVariant): a kind (none, a text, a real of 40, a whole number of 90, a
+        /// short one of 70 or an object of 330) and the value under the code that names its kind, left out for none.
         /// </summary>
         private void ReadAssocValue(int textCode)
         {
@@ -67,6 +67,9 @@ namespace GeometryHelper.Dwg
                     break;
                 case 70:
                     _object.Add(70, _data.BitShort());
+                    break;
+                case 330:
+                    _object.Add(330, H());
                     break;
                 default:
                     throw new FormatException("An association holds a value of a kind the reader does not know.");
@@ -660,14 +663,37 @@ namespace GeometryHelper.Dwg
                 int nVals = Count(_data.BitLong());
                 _object.Add(90, nVals);
 
+                // Each value with the object it comes from, then the one dependency of the parameter: as the values of a
+                // center line's two directions are written, 90 1 and 330, 90 1 and 330, 330.
                 for (int k = 0; k < nVals; k++)
                 {
                     ReadAssocValue(1);
+                    _object.Add(330, H());
                 }
 
                 _object.Add(330, H());
-                _object.Add(330, H());
             }
+        }
+
+        /// <summary>
+        /// Reads the body of a center mark's or a center line's action (AcDbCenterMarkActionBody,
+        /// AcDbCenterLineActionBody): its version, the parameters it holds before R2013, and a number.
+        /// </summary>
+        private void ReadAssocSmartCenterActionBody()
+        {
+            int bodyVersion = _data.BitLong();
+            _object.Add(100, "AcDbAssocActionBody");
+            _object.Add(90, bodyVersion);
+
+            if (bodyVersion < 2)
+            {
+                _object.Add(100, "AcDbAssocParamBasedActionBody");
+                _object.Add(90, _data.BitLong());
+                ReadAssocActionParams();
+            }
+
+            _object.Add(100, "AcDbSmartCenterActionBody");
+            _object.Add(90, _data.BitLong());
         }
 
         /// <summary>

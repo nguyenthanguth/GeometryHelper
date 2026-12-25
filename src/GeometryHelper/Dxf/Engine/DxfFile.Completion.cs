@@ -459,6 +459,44 @@ namespace GeometryHelper.Dxf
             return false;
         }
 
+        /// <summary>
+        /// Whether an action of an association, or an edge, a path or a point it works from, is in the form of R2013: an
+        /// ACDBASSOCACTION at the version 2, or a parameter with the numbers R2013 adds
+        /// (<see cref="DxfVersionConverter.ActionsOfBefore2013"/>).
+        /// </summary>
+        internal bool HasActionsOfR2013()
+        {
+            Flush();
+
+            foreach (
+                Rec record in RecordsOfType(
+                    n => n == "OBJECTS",
+                    t => t.StartsWith("ACDBASSOC", StringComparison.Ordinal)
+                )
+            )
+            {
+                if (record.Type == "ACDBASSOCACTION")
+                {
+                    var groups = new List<DxfTypedValue>(Record(record).Groups());
+                    int at = groups.FindIndex(g => g.TypeCode == 100 && g.Value == "AcDbAssocAction") + 1;
+
+                    if (at > 0 && at < groups.Count && groups[at].TypeCode == 90 && groups[at].Value.Trim() == "2")
+                    {
+                        return true;
+                    }
+                }
+                else if (
+                    DxfVersionConverter.IsActionParameter(record.Type)
+                    && DxfVersionConverter.IsParameterOfR2013(record.Type, Record(record).Groups())
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         // The block a record names where it is a DIMENSION of a dimensional constraint, else null.
         private string ConstraintBlockOf(Rec record)
         {

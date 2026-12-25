@@ -151,9 +151,12 @@ namespace GeometryHelper.Dxf
                     suffixed = Suffixed(post, "<>", under);
                 }
 
+                // AutoCAD 2021 writes scientific and engineering units with a point, whatever DIMDSEP says, but for the
+                // alternate units, which take it: 1,23E+02 and 10'-3,46" there.
+                char own = lunit == 1 || lunit == 3 ? '.' : separator;
                 primary = FormatWithTolerance(
-                    v => Length(v, lunit, dec, zin, separator, fraction, tfac),
-                    v => Length(v, lunit, tdec, tzin, separator, 2, tfac),
+                    v => Length(v, lunit, dec, zin, own, fraction, tfac),
+                    v => Length(v, lunit, tdec, tzin, own, 2, tfac),
                     rounded,
                     tp,
                     tm,
@@ -201,9 +204,18 @@ namespace GeometryHelper.Dxf
                         alternatePost = Suffixed(alternatePost, "[]", alternateUnder);
                     }
 
+                    // The Windows desktop's units take DIMDSEP too where they are the alternate ones.
+                    Func<string, string> separated =
+                        units == 6
+                            ? text =>
+                                text.Replace(
+                                    CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator,
+                                    separator.ToString()
+                                )
+                            : (Func<string, string>)(text => text);
                     alternate = FormatWithTolerance(
-                        v => Length(v, units, altd, altz, separator, alternateFraction, tfac),
-                        v => Length(v, units, alttd, alttz, separator, 2, tfac),
+                        v => separated(Length(v, units, altd, altz, separator, alternateFraction, tfac)),
+                        v => separated(Length(v, units, alttd, alttz, separator, 2, tfac)),
                         size,
                         tp * altFactor,
                         tm * altFactor,
@@ -415,7 +427,7 @@ namespace GeometryHelper.Dxf
             switch (units)
             {
                 case 1:
-                    text = Scientific(size, places, zin, separator);
+                    text = Scientific(size, places, separator);
                     break;
                 case 3:
                     text = Engineering(size, places, zin, separator);
@@ -512,8 +524,11 @@ namespace GeometryHelper.Dxf
         private static string Decimal(double size, int places, int zin, char separator) =>
             Zeros(Fixed(size, places), (zin & 4) != 0, (zin & 8) != 0).Replace('.', separator);
 
-        /// <summary>A number as 1.5500E+01: one figure before the point, the places after it, the power of ten of two figures at least, 1.0E-20 and 1.0E+300 alike.</summary>
-        private static string Scientific(double size, int places, int zin, char separator)
+        /// <summary>
+        /// A number as 1.5500E+01: one figure before the point, the places after it, the power of ten of two figures at least,
+        /// 1.0E-20 and 1.0E+300 alike. Its noughts stay whatever DIMZIN says, as AutoCAD 2021 writes 1.20E+01 under DIMZIN 8.
+        /// </summary>
+        private static string Scientific(double size, int places, char separator)
         {
             decimal mantissa;
             int power = 0;
@@ -550,14 +565,8 @@ namespace GeometryHelper.Dxf
                 power++;
             }
 
-            string figures = Zeros(
-                    mantissa.ToString(
-                        "F" + places.ToString(CultureInfo.InvariantCulture),
-                        CultureInfo.InvariantCulture
-                    ),
-                    false,
-                    (zin & 8) != 0
-                )
+            string figures = mantissa
+                .ToString("F" + places.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)
                 .Replace('.', separator);
             return figures
                 + "E"

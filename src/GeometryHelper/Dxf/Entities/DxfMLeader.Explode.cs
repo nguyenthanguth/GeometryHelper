@@ -594,6 +594,7 @@ namespace GeometryHelper.Dxf
                 // The multileader's own linetype and lineweight, as AutoCAD 2021 gives its words.
                 mtext.Linetype = Linetype;
                 mtext.LineWeight = LineWeight;
+                Mask(mtext, m);
                 // Their colour is the text colour (92): the context's MTEXT colour (90) AutoCAD 2021 does not read.
                 Colour(mtext, Text(rec.After, 92) ?? ByBlock, ColorIndex, TrueColor);
                 string style = Text(m, 340)?.Trim();
@@ -749,6 +750,24 @@ namespace GeometryHelper.Dxf
             arrow.ScaleFactors = new GeoVector3(size, size, size);
             arrow.Rotation = angle < 0.0 ? angle + 2.0 * Math.PI : angle;
             return arrow;
+        }
+
+        /// <summary>
+        /// Gives the words of a multileader their mask as AutoCAD 2021 explodes them: the flags (90) the fill (292) and the
+        /// colour of the drawing's background (291), and with a fill the context's colour (91), scale (141) and transparency
+        /// (92).
+        /// </summary>
+        private static void Mask(DxfMText words, List<KeyValuePair<int, string>> content)
+        {
+            int flags = (Text(content, 292)?.Trim() == "1" ? 1 : 0) | (Text(content, 291)?.Trim() == "1" ? 2 : 0);
+
+            if (flags == 0)
+            {
+                return;
+            }
+
+            DxfColor colour = DxfMLeaderColors.Of(Text(content, 91));
+            words.TakeMask(flags, colour, Text(content, 141)?.Trim() ?? "1.5", Text(content, 92)?.Trim() ?? "0");
         }
 
         /// <summary>

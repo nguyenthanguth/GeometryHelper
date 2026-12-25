@@ -945,7 +945,12 @@ namespace GeometryHelper.Dxf
         /// <see cref="TransformBy"/> moves them, for the copies the library places itself: an INSERT's parts, a drawing inserted.
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        internal DxfEntity TransformedCopy(GeoTransform3 transform, bool shownAlone, bool? intoSpace = null)
+        internal DxfEntity TransformedCopy(
+            GeoTransform3 transform,
+            bool shownAlone,
+            bool? intoSpace = null,
+            bool explodes = false
+        )
         {
             if (transform == null)
             {
@@ -964,7 +969,12 @@ namespace GeometryHelper.Dxf
 
             if (!DxfOcsTransform.IsIdentity(transform))
             {
-                if (shownAlone)
+                if (explodes && copy is DxfDBText text)
+                {
+                    // EXPLODE of an INSERT not scaled alike, or mirrored, places a text its own way.
+                    text.ExplodeBy(transform);
+                }
+                else if (shownAlone)
                 {
                     copy.MoveCopy(transform);
                 }

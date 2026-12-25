@@ -1105,6 +1105,8 @@ namespace GeometryHelper.Dwg
                 case "BLOCKPARAMDEPENDENCYBODY":
                 case "ACDBASSOCARRAYACTIONBODY":
                 case "ACDBASSOCARRAYMODIFYACTIONBODY":
+                case "AcDbCenterMarkActionBody":
+                case "AcDbCenterLineActionBody":
                 case "ACDBASSOCVERTEXACTIONPARAM":
                 case "ACDBASSOCEDGEACTIONPARAM":
                     return !IsKept(one.Owner);
