@@ -3600,6 +3600,57 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The handles of the dimensions that have named each block to be drawn by, kept with the names: more than name it now,
+        // never fewer, so that whether one dimension alone does is asked of those listed and not of every record.
+        private Dictionary<string, List<string>> _dimensionsNaming;
+
+        private void DimensionNames(string name, Rec record)
+        {
+            string handle = Record(record).Text(5)?.Trim();
+
+            if (handle == null)
+            {
+                return;
+            }
+
+            if (!_dimensionsNaming.TryGetValue(name, out List<string> handles))
+            {
+                _dimensionsNaming.Add(name, handles = new List<string>(1));
+            }
+
+            // Written one after another, as a dimension whose groups are set, it is listed once.
+            if (handles.Count == 0 || !DxfDatabase.SameHandle(handles[handles.Count - 1], handle))
+            {
+                handles.Add(handle);
+            }
+        }
+
+        /// <summary>Whether no dimension but the one of a handle, and no INSERT, draws by a block now.</summary>
+        internal bool DrawnOnlyBy(string name, string handle)
+        {
+            KeepInsertNames();
+
+            if (_insertedNames.Contains(name) || !_dimensionsNaming.TryGetValue(name, out List<string> handles))
+            {
+                return false;
+            }
+
+            // Those erased since, and those that name another block now, are forgotten.
+            handles.RemoveAll(other =>
+                !DxfDatabase.SameHandle(other, handle)
+                && !(
+                    Database.ItemByHandle(other) is DxfItem item
+                    && !item.IsRemoved
+                    && string.Equals(
+                        DxfReader.NameOf(ValueOf(item, 2) ?? string.Empty),
+                        name,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+            );
+            return handles.Count == 1 && DxfDatabase.SameHandle(handles[0], handle);
+        }
+
         /// <summary>Keeps the names the INSERTs of the file give from now on, read in one walk of the file where they are not kept.</summary>
         internal void KeepInsertNames()
         {
@@ -3607,6 +3658,7 @@ namespace GeometryHelper.Dxf
             {
                 _insertNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 _insertedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                _dimensionsNaming = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
                 InsertsWritten(Current(0, _starts.Length));
             }
         }
@@ -3654,6 +3706,11 @@ namespace GeometryHelper.Dxf
                     string name = DxfReader.NameOf(Text(record, pair));
                     _insertNames.Add(name);
                     named = true;
+
+                    if (IsDimensionType(record.Type))
+                    {
+                        DimensionNames(name, record);
+                    }
 
                     if (inserts)
                     {

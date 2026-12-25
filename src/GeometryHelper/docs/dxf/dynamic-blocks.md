@@ -259,7 +259,8 @@ AutoCAD 2021 also keeps in a DXF, drops when it saves a DWG, and `Purge` takes o
 
 No two dimensions of the drawing name one `*D` block through this: as AutoCAD 2021 writes them, a dimension of the
 block's constraints (on `*ADSK_CONSTRAINTS`) is copied hidden, with no block, and any other copy has a block of its own,
-erased with the copy when the INSERT is set again. AutoCAD refuses a DXF where a constraint's dimension shares a block
+one of each scale where it is annotative, filled anew when the INSERT is set again. An array's copy of a dimension is drawn
+where it stands. AutoCAD refuses a DXF where a constraint's dimension shares a block
 ("Invalid dimension block name."); a file written so before is cured when it is saved: of High set to 70 in a block of
 100 by 50, the definition's dimension keeps `*D1` and the copy names none.
 

@@ -207,7 +207,7 @@ file is the order of its R2010 file and the DXF of that the order of the R2018 f
 reader gives them). A DWG that AutoCAD 2018 saves of the same drawings holds the actions (the networks, variables and groups) of
 version 2, which carry four numbers more, and names the way a dependency leans on an edge by a flag and a number of a short
 (1 for `AcDbAssocSingleEdgePersSubentId`, 2 for `AcDbAssocSimplePersSubentId`, which names the axis of an ellipse and holds
-three numbers, 3 for `AcDbAssocEdgePersSubentId`) where the DWG of AutoCAD 2010 gives the class
+three numbers, the first of them 1 from R2013 and 0 before, 3 for `AcDbAssocEdgePersSubentId`) where the DWG of AutoCAD 2010 gives the class
 as a text; both are read. The constraint group of version 2 is another layout, and is read and written too: past the plane,
 the actions it owns and the next identifier it holds two numbers and a flag (0 in every sample), the table of the classes of
 its nodes (their count and their names, in the order of the first identifier that names each), the count of the nodes, a

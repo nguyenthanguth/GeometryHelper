@@ -440,11 +440,13 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         // AutoCAD 2021 names the major axis of an ellipse under a constraint by a fourth class, with three numbers: the reader
-        // dropped such a dependency and the writer wrote one as the first class, which AutoCAD's AUDIT reports.
+        // dropped such a dependency and the writer wrote one as the first class, which AutoCAD's AUDIT reports. Before R2013
+        // the first of the numbers is nought, as AutoCAD 2021 saves it; with 1 there it did not open the drawing (ErrorStatus 53).
         [Theory]
-        [InlineData("AC1032")]
-        [InlineData("AC1024")]
-        public void ADependencyOnTheAxisOfAnEllipse_IsKeptWithItsNumbers(string version)
+        [InlineData("AC1032", 1)]
+        [InlineData("AC1024", 0)]
+        [InlineData("AC1015", 0)]
+        public void ADependencyOnTheAxisOfAnEllipse_IsKeptWithItsNumbers(string version, int first)
         {
             string text = Drawing(Edges, out _)
                 .Replace(
@@ -458,7 +460,7 @@ namespace GeometryHelper.UnitTest.Dwg
             DwgAnswerKey.Record read = DwgAnswerKey.Parse(back).Single(r => Handle(r) == "F202");
 
             Assert.Contains(
-                "1=AcDbAssocSimplePersSubentId|90=1|90=6|90=-90|290=0",
+                "1=AcDbAssocSimplePersSubentId|90=" + first + "|90=6|90=-90|290=0",
                 string.Join("|", read.Groups.Select(g => g.Key + "=" + g.Value.Trim())),
                 StringComparison.Ordinal
             );

@@ -659,6 +659,44 @@ namespace GeometryHelper.UnitTest.Dxf
             AssertLedThrough(db, leader, outer);
         }
 
+        // AutoCAD 2021: a LEADER of a line copied alone by COPY is tied to nothing; taken into a block by BLOCK, the line left
+        // where it is, it stays tied to it.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ALeaderOfALineCopiedAlone_IsTiedToItOnlyInABlockDefinition(bool intoABlock)
+        {
+            var db = new DxfDatabase("AC1032");
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            db.ModelSpace.AppendEntity(line);
+            var leader = new DxfLeader();
+            leader.AppendVertex(line.StartPoint);
+            leader.AppendVertex(new GeoPoint3(30, 40, 0));
+            db.ModelSpace.AppendEntity(leader);
+            DxfDimension.Tie(
+                leader,
+                new List<DxfOsnapPointRef>
+                {
+                    new DxfOsnapPointRef(0, DxfOsnapType.StartPoint, line.Handle, 0, 0.0, line.StartPoint, null),
+                }
+            );
+            var block = new DxfBlockTableRecord { Name = "HB" };
+            db.BlockTable.Add(block);
+
+            var copy = (DxfLeader)
+                db.WblockCloneObjects(new DxfEntity[] { leader }, intoABlock ? block : db.ModelSpace)[0];
+
+            if (intoABlock)
+            {
+                Assert.Equal(line.Handle, Assert.Single(AssocOf(copy).PointReferences).ObjectHandle);
+            }
+            else
+            {
+                Assert.Null(AssocOf(copy));
+                Assert.Single(line.GetPersistentReactorIds());
+            }
+        }
+
         [Fact]
         public void ALeaderCopiedIntoAnotherDrawing_IsTiedThroughTheBlocksBrought()
         {

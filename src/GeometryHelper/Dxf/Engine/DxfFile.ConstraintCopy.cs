@@ -1295,8 +1295,8 @@ namespace GeometryHelper.Dxf
         }
 
         // A copy within the drawing is drawn by the block of what it was copied from, and is given one of its own, as
-        // AutoCAD 2021 gives every dimension copied.
-        private static void OwnPicture(DxfDimension dimension)
+        // AutoCAD 2021 gives every dimension copied; an annotative one a block of its own for each scale too.
+        internal static void OwnPicture(DxfDimension dimension, Queue<DxfBlockTableRecord> spare = null)
         {
             DxfBlockTableRecord picture = dimension.DimBlock;
 
@@ -1305,15 +1305,38 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            var own = new DxfBlockTableRecord { Name = "*D" };
-            dimension.Item.File.Database.BlockTable.Add(own);
+            List<DxfDBObject.DimensionPicture> scales =
+                dimension.Annotative == DxfAnnotativeStates.True ? dimension.DimensionPictures() : null;
+            DxfBlockTableRecord own = CopyOf(picture);
+            dimension.DimBlock = own;
 
-            foreach (DxfEntity drawn in picture.ToList())
+            foreach (DxfDBObject.DimensionPicture scale in scales ?? new List<DxfDBObject.DimensionPicture>())
             {
-                own.AppendEntity((DxfEntity)drawn.Clone());
+                dimension.SetContextBlock(scale.Key, scale.Block == picture ? own : CopyOf(scale.Block));
             }
 
-            dimension.DimBlock = own;
+            DxfBlockTableRecord CopyOf(DxfBlockTableRecord drawn)
+            {
+                DxfBlockTableRecord copy;
+
+                if (spare != null && spare.Count > 0)
+                {
+                    copy = spare.Dequeue();
+                    copy.ToList().ForEach(old => old.Erase());
+                }
+                else
+                {
+                    copy = new DxfBlockTableRecord { Name = "*D" };
+                    dimension.Item.File.Database.BlockTable.Add(copy);
+                }
+
+                foreach (DxfEntity entity in drawn.ToList())
+                {
+                    copy.AppendEntity((DxfEntity)entity.Clone());
+                }
+
+                return copy;
+            }
         }
 
         /// <summary>
@@ -1322,7 +1345,11 @@ namespace GeometryHelper.Dxf
         /// any other has a block of its own. AutoCAD renames the blocks it names itself as it reads a DXF, and refuses one of
         /// a constraint whose block another dimension took ("Invalid dimension block name.").
         /// </summary>
-        internal static void SettlePictures(DxfBlockTableRecord dynamic, DxfBlockTableRecord anonymous)
+        internal static void SettlePictures(
+            DxfBlockTableRecord dynamic,
+            DxfBlockTableRecord anonymous,
+            Queue<DxfBlockTableRecord> spare = null
+        )
         {
             var taken = PicturesOf(dynamic);
 
@@ -1338,42 +1365,84 @@ namespace GeometryHelper.Dxf
                 }
                 else if (!taken.Add(named))
                 {
-                    OwnPicture(dimension);
+                    OwnPicture(dimension, spare);
                     taken.Add(dimension.PictureName);
                 }
             }
         }
 
-        /// <summary>The names of the blocks that draw the dimensions of a block.</summary>
-        internal static HashSet<string> PicturesOf(DxfBlockTableRecord block) =>
-            new HashSet<string>(
-                block.OfType<DxfDimension>().Select(d => d.PictureName).Where(n => n.Length > 0),
-                StringComparer.OrdinalIgnoreCase
-            );
-
-        /// <summary>Erases those of the dimension blocks named that no DIMENSION of the file names any more.</summary>
-        internal void EraseUnnamedPictures(HashSet<string> pictures)
+        /// <summary>The names of the blocks that draw the dimensions of a block, those of each scale of an annotative one too.</summary>
+        internal static HashSet<string> PicturesOf(DxfBlockTableRecord block)
         {
-            if (pictures.Count == 0)
-            {
-                return;
-            }
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            Flush();
-
-            foreach (Rec record in RecordsOfType(IsEntitySection, IsDimensionType))
+            foreach (DxfDimension dimension in block.OfType<DxfDimension>())
             {
-                pictures.Remove(DxfReader.NameOf(Record(record).Text(2) ?? string.Empty));
-            }
-
-            foreach (string name in pictures.OrderBy(n => n, StringComparer.Ordinal))
-            {
-                if (name.StartsWith("*D", StringComparison.OrdinalIgnoreCase) && Database.BlockTable.Has(name))
+                if (dimension.PictureName.Length > 0)
                 {
-                    Database.BlockTable[name].Erase();
+                    names.Add(dimension.PictureName);
+                }
+
+                if (dimension.Annotative == DxfAnnotativeStates.True)
+                {
+                    names.UnionWith(dimension.DimensionPictures().Select(p => p.Block.Name));
                 }
             }
+
+            return names;
         }
+
+        /// <summary>
+        /// The blocks of the dimensions of an anonymous block that are theirs to erase with them: those nothing else draws by,
+        /// as an exploded copy does, and none the definition's dimensions name, as those of a file written before
+        /// <see cref="SettlePictures"/> do. Found without a walk of the file for each INSERT set.
+        /// </summary>
+        internal HashSet<string> OwnPicturesOf(DxfBlockTableRecord anonymous, DxfBlockTableRecord dynamic)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> definitions = null;
+
+            foreach (DxfDimension dimension in anonymous.OfType<DxfDimension>())
+            {
+                string name = dimension.PictureName;
+
+                if (!name.StartsWith("*D", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                // Asked first: the definition's picture is named by every copy ever made of its dimension.
+                definitions = definitions ?? PicturesOf(dynamic);
+
+                if (definitions.Contains(name) || !DrawnOnlyBy(name, dimension.Handle))
+                {
+                    continue;
+                }
+
+                names.Add(name);
+
+                if (dimension.Annotative == DxfAnnotativeStates.True)
+                {
+                    names.UnionWith(
+                        dimension.DimensionPictures().Select(p => p.Block.Name).Where(n => !definitions.Contains(n))
+                    );
+                }
+            }
+
+            return names;
+        }
+
+        /// <summary>
+        /// The blocks of the names <see cref="OwnPicturesOf"/> gave, to draw the dimensions copied anew: a block taken out and
+        /// another named in its place had 1 000 INSERTs set again walk the whole drawing for each name.
+        /// </summary>
+        internal Queue<DxfBlockTableRecord> SparePictures(HashSet<string> names) =>
+            new Queue<DxfBlockTableRecord>(
+                names
+                    .Where(Database.BlockTable.Has)
+                    .OrderBy(n => n, StringComparer.Ordinal)
+                    .Select(n => Database.BlockTable[n])
+            );
 
         private static bool IsDimensionType(string type) =>
             type == "DIMENSION" || type == "ARC_DIMENSION" || type == "LARGE_RADIAL_DIMENSION";

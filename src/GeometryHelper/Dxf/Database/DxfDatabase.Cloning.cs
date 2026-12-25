@@ -629,7 +629,7 @@ namespace GeometryHelper.Dxf
             target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
             target.CopyArrays(File, fromItems, toItems);
             target.CopyConstraints(File, fromItems, toItems, own, constraints);
-            TieCopiedDimensions(entities, copies, copyOf, inBlocks, target.Copies);
+            TieCopiedDimensions(entities, copies, copyOf, inBlocks, target.Copies, owner.IsLayout);
 
             if (groups)
             {
@@ -717,13 +717,16 @@ namespace GeometryHelper.Dxf
         /// copy whose objects were none of them copied is tied to nothing. A tie into a block is kept where the INSERT in the
         /// space was copied: to the same objects of the block within a drawing, to their copies in another, the blocks brought
         /// with the copies being in <paramref name="inBlocks"/>, those an Insert merged before in <paramref name="merged"/>.
+        /// A leader copied into a space (<paramref name="intoLayout"/>) without its object is tied to nothing, as AutoCAD's
+        /// COPY leaves it; taken into a block it stays tied, as AutoCAD's BLOCK leaves it.
         /// </summary>
         private void TieCopiedDimensions(
             List<DxfEntity> entities,
             List<DxfEntity> copies,
             Dictionary<DxfItem, DxfEntity> copyOf,
             List<KeyValuePair<DxfItem, DxfItem>> inBlocks,
-            DxfFile.InsertCopies merged
+            DxfFile.InsertCopies merged,
+            bool intoLayout
         )
         {
             Dictionary<DxfItem, DxfItem> brought = null;
@@ -759,7 +762,12 @@ namespace GeometryHelper.Dxf
                     // An object left out stays the one the copy is tied to in this drawing, as AutoCAD's BLOCK leaves it, and
                     // is no object of another drawing.
                     string Map(string handle) =>
-                        Copied(handle) ?? (copy.Item.File == File ? ItemByHandle(handle.Trim())?.Handle : null);
+                        Copied(handle)
+                        ?? (
+                            copy.Item.File == File && !(intoLayout && copy is DxfLeader)
+                                ? ItemByHandle(handle.Trim())?.Handle
+                                : null
+                        );
 
                     // An object in a block is shared with the copy within the drawing; in another it is what was brought.
                     string Inside(string handle)

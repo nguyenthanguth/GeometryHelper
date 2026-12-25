@@ -212,6 +212,71 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(large < 30 * small + 250, $"10 000 erasures took {large:F0} ms, 1 000 took {small:F0} ms.");
         }
 
+        // The blocks of the dimensions set before go when an INSERT is set again; finding that nothing else names them walked
+        // the whole drawing for each: 1 000 INSERTs set again took 30 s, set first 0.4 s.
+        [Fact]
+        public void SettingDynamicBlocksWithDimensionsAgain_DoesNotWalkTheDrawingForEach()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "W" };
+            db.BlockTable.Add(block);
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(900, 0, 0));
+            block.AppendEntity(line);
+            var picture = new DxfBlockTableRecord { Name = "*D" };
+            db.BlockTable.Add(picture);
+            picture.AppendEntity(new DxfLine(new GeoPoint3(0, 20, 0), new GeoPoint3(900, 20, 0)));
+            block.AppendEntity(
+                new DxfRotatedDimension(
+                    0.0,
+                    new GeoPoint3(0, 0, 0),
+                    new GeoPoint3(900, 0, 0),
+                    new GeoPoint3(900, 20, 0),
+                    string.Empty,
+                    null
+                )
+                {
+                    DimBlock = picture,
+                }
+            );
+            DxfBlockLinearParameter width = block.AddLinearParameter(
+                "Width",
+                "",
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(900, 0, 0),
+                -90,
+                null
+            );
+            block.AddStretchAction(width, new GeoPoint2(850, -10), new GeoPoint2(950, 60), new DxfEntity[] { line });
+
+            for (int i = 0; i < 600; i++)
+            {
+                db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(i * 2000, 0, 0), block));
+            }
+
+            List<DxfBlockReference> inserts = db.ModelSpace.OfType<DxfBlockReference>().ToList();
+
+            double Set(double to)
+            {
+                var watch = Stopwatch.StartNew();
+
+                foreach (DxfBlockReference insert in inserts)
+                {
+                    insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Width").Value = to;
+                }
+
+                return watch.Elapsed.TotalMilliseconds;
+            }
+
+            double first = Set(1000);
+            double again = Set(1100);
+
+            Assert.True(again < 4 * first + 500, $"600 INSERTs set in {first:F0} ms, set again in {again:F0} ms.");
+            Assert.Equal(
+                601,
+                db.BlockTable.Count(b => b.Name.StartsWith("*D", System.StringComparison.OrdinalIgnoreCase))
+            );
+        }
+
         // What is saved after erasing in every order, more added between, is what is saved by a drawing that never held the
         // erased; lines put back stand where they stood.
         [Fact]

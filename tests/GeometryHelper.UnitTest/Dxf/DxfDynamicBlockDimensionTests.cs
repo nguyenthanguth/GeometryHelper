@@ -214,6 +214,165 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        // Array copies are dimensions too: each needs a picture of its own, drawn where it stands.
+        [Theory]
+        [InlineData(null)]
+        [InlineData(ConstraintLayer)]
+        public void AnArrayOfADimension_DrawsEachCopyWhereItStands(string layer)
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "W" };
+            db.BlockTable.Add(block);
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(900, 0, 0));
+            block.AppendEntity(line);
+            DxfRotatedDimension dimension = Dimension(db, block, 0, layer);
+            DxfBlockLinearParameter width = block.AddLinearParameter(
+                "Width",
+                "",
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(1000, 0, 0),
+                -90,
+                null
+            );
+            block.AddArrayAction(width, new DxfEntity[] { line, dimension }, 1000);
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+
+            foreach (double set in new[] { 4000.0, 3000.0, 5000.0 })
+            {
+                Set(insert, set);
+
+                List<DxfRotatedDimension> copies = insert
+                    .AnonymousBlockTableRecord.OfType<DxfRotatedDimension>()
+                    .ToList();
+                Assert.Equal((int)(set / 1000), copies.Count);
+
+                foreach (DxfRotatedDimension copy in copies)
+                {
+                    if (layer == null)
+                    {
+                        Assert.Equal(copy.XLine1Point.X, copy.DimBlock.OfType<DxfLine>().Single().StartPoint.X, 6);
+                    }
+                    else
+                    {
+                        Assert.Null(copy.DimBlock);
+                        Assert.False(copy.Visible);
+                    }
+                }
+
+                AssertEachItsOwn(db);
+            }
+        }
+
+        // An annotative dimension holds a picture for each scale, which its copy must not share either.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AnAnnotativeDimensionMovedByAValueSet_LeavesTheDefinitionsPicturesWhereTheyStand(bool shared)
+        {
+            var db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
+            DxfObjectContextCollection scales = db.ObjectContextManager.GetContextCollection("ACDB_ANNOTATIONSCALES");
+            scales.AddContext(
+                new DxfAnnotationScale
+                {
+                    Name = "1:50",
+                    PaperUnits = 1,
+                    DrawingUnits = 50,
+                }
+            );
+            scales.AddContext(
+                new DxfAnnotationScale
+                {
+                    Name = "1:100",
+                    PaperUnits = 1,
+                    DrawingUnits = 100,
+                }
+            );
+            var block = new DxfBlockTableRecord { Name = "W" };
+            db.BlockTable.Add(block);
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(900, 0, 0));
+            block.AppendEntity(line);
+            DxfRotatedDimension dimension = Dimension(db, block, 0, null);
+            dimension.MakeDimensionAnnotative((DxfAnnotationScale)scales.GetContext("1:50"));
+            var second = new DxfBlockTableRecord { Name = "*D" };
+            db.BlockTable.Add(second);
+            second.AppendEntity(new DxfLine(new GeoPoint3(0, 40, 0), new GeoPoint3(900, 40, 0)));
+            dimension.AddDimensionContext(
+                (DxfAnnotationScale)scales.GetContext("1:100"),
+                second,
+                new GeoPoint3(450, 40, 0)
+            );
+            DxfBlockLinearParameter width = block.AddLinearParameter(
+                "Width",
+                "",
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(900, 0, 0),
+                -90,
+                null
+            );
+            block.AddMoveAction(width, new DxfEntity[] { line, dimension });
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+            int blocks = 0;
+
+            double[] Starts(DxfDimension of) =>
+                of.DimensionPictures().Select(p => p.Block.OfType<DxfLine>().Single().StartPoint.X).ToArray();
+
+            foreach (double set in new[] { 1000.0, 1100.0 })
+            {
+                Set(insert, set);
+
+                DxfDimension copy = CopiedOf(insert);
+                Assert.Equal(new[] { 0.0, 0.0 }, Starts(dimension));
+                Assert.Equal(new[] { set - 900, set - 900 }, Starts(copy));
+                Assert.Empty(
+                    copy.DimensionPictures()
+                        .Select(p => p.Block.Name)
+                        .Intersect(dimension.DimensionPictures().Select(p => p.Block.Name))
+                );
+
+                // As a file written before this holds them: the copy's contexts name the definition's pictures.
+                if (shared)
+                {
+                    foreach (var scale in copy.DimensionPictures())
+                    {
+                        copy.SetContextBlock(
+                            scale.Key,
+                            dimension.DimensionPictures().Single(p => p.Key == scale.Key).Block
+                        );
+                    }
+
+                    Set(insert, set + 50);
+                    Assert.Equal(new[] { 0.0, 0.0 }, Starts(dimension));
+                    continue;
+                }
+
+                // Set again, the pictures of the copy erased go with it.
+                if (blocks > 0)
+                {
+                    Assert.Equal(blocks, Pictures(db).Count);
+                }
+
+                blocks = Pictures(db).Count;
+            }
+        }
+
+        // The dimension exploded out of an INSERT draws by the anonymous block's picture, which stays when the INSERT is set.
+        [Fact]
+        public void SetAfterExploded_TheExplodedDimensionKeepsItsPicture()
+        {
+            DxfDatabase db = Stretching(out DxfBlockReference insert);
+            Set(insert, 1000);
+            insert.ExplodeToOwnerSpace();
+            DxfDimension exploded = db.ModelSpace.OfType<DxfDimension>().Single();
+            string picture = exploded.DimBlock.Name;
+
+            Set(insert, 1100);
+
+            Assert.Equal(picture, exploded.DimBlock.Name);
+            Assert.NotEqual(picture, CopiedOf(insert).DimBlock.Name);
+        }
+
         // AutoCAD 2021 explodes a dimension of constraints to a hidden one with no block, whether a value was set or not.
         [Theory]
         [InlineData(false)]

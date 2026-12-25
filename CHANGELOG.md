@@ -23,7 +23,8 @@ exploded `Insert`; where they are equal the drawing's stands, as before. It appl
 
 **FIXED.** A LEADER tied to an object keeps its tie when it is copied with that object (`WblockCloneObjects`, `Insert`,
 `BindXref`), as a dimension does and as AutoCAD 2021 keeps it: a leader copied with the INSERT it is tied through lost
-its DIMASSOC.
+its DIMASSOC. A leader copied into a space without its object is tied to nothing, as AutoCAD 2021's COPY leaves it;
+copied into a block definition it stays tied to it.
 
 **FIXED.** `BindXref` ties a dimension tied into a block nested in the reference to the copy of the object there: such a
 tie was left naming the handles of the referenced file.
@@ -31,7 +32,8 @@ tie was left naming the handles of the referenced file.
 **FIXED.** A value set on the INSERT of a dynamic block that holds dimensions no longer makes a DXF that AutoCAD 2021
 refuses ("Invalid dimension block name."): the anonymous block's copy of a dimension named the `*D` block of the
 definition's. A dimension of the block's constraints is now copied hidden with no block, as AutoCAD writes it, and any
-other copy has a block of its own. A file written before is cured when it is saved.
+other copy has a block of its own, one of each scale where it is annotative, and an array's copy of a dimension is
+drawn where it stands: it was drawn over the first. A file written before is cured when it is saved.
 
 **FIXED.** A dynamic block with array actions draws an array's copies only once the array's parameter has been set, on its own or with a parameter a lookup or the block properties table ties it to, or holds a value other than the block's own, as AutoCAD 2021 does: a flip, a move, a visibility state or a turn set on such an INSERT drew copies AutoCAD does not.
 

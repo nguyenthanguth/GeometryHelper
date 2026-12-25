@@ -458,7 +458,9 @@ another drawing, a tie into an external reference is kept where the INSERT of th
 drops it, and follows the one kept.
 
 A LEADER tied by its DIMASSOC, as AutoCAD 2021's QLEADER and LEADER tie one, is copied in the same way: copied with the
-INSERT it is tied through, its copy is tied through the copy of that INSERT.
+INSERT it is tied through, its copy is tied through the copy of that INSERT. Copied into a space without its object, the
+leader's copy is tied to nothing, as AutoCAD's COPY leaves it; taken into a block definition it stays tied, as BLOCK
+leaves it.
 
 ## See also
 

@@ -249,7 +249,11 @@ namespace GeometryHelper.Dwg
             {
                 for (int i = 0; i < 3; i++)
                 {
-                    _data.BitLong(Whole(groups, ref at, 90));
+                    int number = Whole(groups, ref at, 90);
+
+                    // Before R2013 AutoCAD 2021 saves nought as the first number of a simple one, and does not open a drawing
+                    // that holds the 1 of R2013 there.
+                    _data.BitLong(i == 0 && !R2013Plus && name == "AcDbAssocSimplePersSubentId" ? 0 : number);
                 }
             }
 
