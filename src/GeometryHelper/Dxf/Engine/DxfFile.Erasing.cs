@@ -156,7 +156,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                VisitInside(section, (Rec record, out Rec? now) =>
+                VisitInsideNaming(section, gone, null, (Rec record, out Rec? now) =>
                 {
                     now = null;
 

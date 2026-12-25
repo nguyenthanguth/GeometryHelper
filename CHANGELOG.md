@@ -6,6 +6,16 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Saving after an erasure in a drawing that was opened no longer walks every record from the second time on: in
+an opened drawing of 100 000 lines an erasure and a save went from 38 ms to under 1 ms, and with an XRECORD on every line
+from 228 ms to 3 ms (.NET Framework 4.8). The bytes written are those of before. The index is made at the second such
+save and takes about 4 MB for 300 000 objects; records written since the file was read are still walked.
+
+**NEW.** `DxfDatabase.CloneWithConstraints(entities, block, move, true, out brought)` copies as AutoCAD 2021's WBLOCK
+command does: every variable the copied expressions read comes too, into model space as into a block, and the
+dimensions show name and expression. A line of length `d2 = d1*2 - wide` comes with `d1` and `wide`, where the other
+overload writes their values in their places.
+
 **FIXED.** A block made of constrained objects with `CloneWithConstraints`, as AutoCAD 2021's BLOCK makes one, keeps
 its expressions: every variable they read comes into the block, a user variable or a length that was not copied, where
 `d1 = wide*8` came in empty.

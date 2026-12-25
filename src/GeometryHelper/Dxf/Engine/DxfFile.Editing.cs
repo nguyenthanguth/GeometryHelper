@@ -3898,6 +3898,7 @@ namespace GeometryHelper.Dxf
             int owned = 0;
             int unlisted = 0;
             var left = new List<string>();
+            var added = new List<ulong>();
             int listed;
 
             do
@@ -3915,7 +3916,7 @@ namespace GeometryHelper.Dxf
                             continue;
                         }
 
-                        VisitInside(section, (Rec record, out Rec? now) =>
+                        VisitInsideNaming(section, gone, added, (Rec record, out Rec? now) =>
                         {
                             now = null;
 
@@ -3927,6 +3928,7 @@ namespace GeometryHelper.Dxf
                             ObjectGone(handle, record);
                             TookObject(ownedBy, handle, record);
                             gone.Add(handle);
+                            added.Add(handle);
                             owned++;
                             more = true;
                             return true;
@@ -3940,7 +3942,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (Section section in _sections)
                 {
-                    Visit(section.First, section.Last + 1, (Rec record, out Rec? now) =>
+                    VisitNaming(section.First, section.Last + 1, gone, null, (Rec record, out Rec? now) =>
                     {
                         bool changed = Unlisted(record, gone, left, ref unlisted, out now);
 
