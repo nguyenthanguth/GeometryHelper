@@ -130,6 +130,121 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Null(read.GetGridColor(4, 0, DxfGridLineType.VerticalLeft));
         }
 
+        // The lines of the data rows set, the drawing saved and opened again, and set otherwise: every data row follows.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ALineOfTheRowsSetAfterOpeningAgain_MovesEveryRow(bool weightFirst)
+        {
+            DxfTable table = Table(out DxfDatabase db);
+
+            if (weightFirst)
+            {
+                table.SetGridLineWeight(DxfLineWeight.LineWeight050, DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+            }
+            else
+            {
+                table.SetGridColor(Teal, DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+            }
+
+            DxfTable read = Again(db);
+            read.SetGridColor(Red, DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+            read.SetGridLineWeight(DxfLineWeight.LineWeight030, DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+            read.SetGridVisibility(false, DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+
+            Assert.All(new[] { 2, 3, 4 }, r =>
+            {
+                Assert.Equal(Red, read.GetGridColor(r, 0, DxfGridLineType.VerticalLeft));
+                Assert.Equal(DxfLineWeight.LineWeight030, read.GetGridLineWeight(r, 0, DxfGridLineType.VerticalLeft));
+                Assert.False(read.GetGridVisibility(r, 0, DxfGridLineType.VerticalLeft));
+            });
+        }
+
+        [Fact]
+        public void AnEdgeOfACellsOwnColour_TakesTheLineweightOfItsRows()
+        {
+            DxfTable table = Table(out DxfDatabase db);
+            table.SetGridLineWeight(DxfLineWeight.LineWeight050, DxfGridLineType.HorizontalTop, DxfRowType.DataRow);
+            table.SetGridColor(3, 0, DxfGridLineType.HorizontalTop, Red);
+
+            DxfTable read = Again(db);
+
+            Assert.Equal(Red, read.GetGridColor(3, 0, DxfGridLineType.HorizontalTop));
+            Assert.Equal(DxfLineWeight.LineWeight050, read.GetGridLineWeight(3, 0, DxfGridLineType.HorizontalTop));
+            Assert.Null(read.GetGridVisibility(3, 0, DxfGridLineType.HorizontalTop));
+        }
+
+        [Fact]
+        public void AnEdgeOfACellsOwnColour_IsHiddenWhereTheLineOfItsRowsIs()
+        {
+            DxfTable table = Table(out DxfDatabase db);
+            table.SetGridVisibility(false, DxfGridLineType.HorizontalTop, DxfRowType.DataRow);
+            table.SetGridColor(3, 0, DxfGridLineType.HorizontalTop, Red);
+
+            DxfTable read = Again(db);
+
+            Assert.False(read.GetGridVisibility(3, 0, DxfGridLineType.HorizontalTop));
+        }
+
+        // AutoCAD 2021 draws them in its own table of the same setting, and in our DWG of the table's lines alone.
+        [Fact]
+        public void TheLinesBetweenTheColumns_AreNotHiddenOnTheCells()
+        {
+            DxfTable table = Table(out DxfDatabase db);
+            table.SetGridVisibility(false, DxfGridLineType.VerticalInside, DxfRowType.DataRow);
+            DxfTable read = Again(db);
+
+            Assert.Null(read.GetGridVisibility(3, 1, DxfGridLineType.VerticalLeft));
+
+            table.SetGridColor(Teal, DxfGridLineType.VerticalInside, DxfRowType.DataRow);
+            table.SetGridVisibility(true, DxfGridLineType.VerticalInside, DxfRowType.DataRow);
+            read = Again(db);
+
+            Assert.Equal(Teal, read.GetGridColor(4, 1, DxfGridLineType.VerticalLeft));
+            Assert.Null(read.GetGridVisibility(4, 1, DxfGridLineType.VerticalLeft));
+        }
+
+        // AutoCAD 2021's own table of the same two lines draws the line between data rows teal and 0.50 wide.
+        [Fact]
+        public void TheLineBetweenTwoRows_TakesEachPropertyFromTheLineThatHasIt()
+        {
+            DxfTable table = Table(out DxfDatabase db);
+            table.SetGridColor(Teal, DxfGridLineType.HorizontalTop, DxfRowType.DataRow);
+            table.SetGridLineWeight(DxfLineWeight.LineWeight050, DxfGridLineType.HorizontalBottom, DxfRowType.DataRow);
+
+            DxfTable read = Again(db);
+
+            Assert.Equal(Teal, read.GetGridColor(3, 1, DxfGridLineType.HorizontalTop));
+            Assert.Equal(DxfLineWeight.LineWeight050, read.GetGridLineWeight(3, 1, DxfGridLineType.HorizontalTop));
+        }
+
+        [Fact]
+        public void TheColourTheStyleGivesALine_GoesWhole()
+        {
+            DxfTable table = Table(out DxfDatabase db);
+            var style = (DxfTableStyle)db.TableStyleDictionary.GetAt("Standard");
+            style.SetGridColor(Teal, DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+            table.SetGridLineWeight(DxfLineWeight.LineWeight050, DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+
+            DxfTable read = Again(db);
+
+            Assert.Equal(Teal, read.GetGridColor(4, 0, DxfGridLineType.VerticalLeft));
+        }
+
+        [Fact]
+        public void ASecondSave_AddsNothing()
+        {
+            DxfTable table = Table(out DxfDatabase db);
+            table.SetGridColor(Teal, DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+            table.SetGridColor(3, 0, DxfGridLineType.HorizontalTop, Red);
+            var first = new MemoryStream();
+            db.Save(first);
+            var second = new MemoryStream();
+            DxfDatabase.Open(new MemoryStream(first.ToArray())).Save(second);
+
+            Assert.Equal(first.ToArray(), second.ToArray());
+        }
+
         [Fact]
         public void ATableOfNoLinesOfItsOwn_IsWrittenAsBefore()
         {

@@ -1033,6 +1033,12 @@ namespace GeometryHelper.Dxf
         /// <summary>The number <see cref="Letter"/> gives a stack (<c>\S1/2;</c>), whose words are its <see cref="Letter.Stack"/>.</summary>
         internal const int Stacked = -2;
 
+        /// <summary>
+        /// The number <see cref="Letter"/> gives a tab in the words of a table's cell, which moves the pen to the next tab stop;
+        /// a tab of an MTEXT elsewhere is a letter of its font, as before.
+        /// </summary>
+        internal const int CellTab = -3;
+
         /// <summary>The words of a stack, <c>\S1/2;</c>: the numerator above, the denominator below, and the sign between them, <c>/</c> for a bar, <c>#</c> for a slash, <c>^</c> for none, nought where the stack has no sign.</summary>
         internal sealed class StackWords
         {
@@ -1450,7 +1456,7 @@ namespace GeometryHelper.Dxf
                 }
                 else if (c == '\t' && cell != null)
                 {
-                    number = '\t';
+                    number = CellTab;
                     i++;
                 }
                 else if (c == '\r')
@@ -1490,7 +1496,7 @@ namespace GeometryHelper.Dxf
                     Letter letter = letters[k];
 
                     // A tab is read for a table's cell alone; its stops are every four heights of the MTEXT.
-                    if (letter.Number == '\t')
+                    if (letter.Number == CellTab)
                     {
                         line.Tab(4.0 * height, letter.Height);
                         continue;

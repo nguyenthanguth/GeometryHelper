@@ -1068,11 +1068,16 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives every cell the table's own lines of its rows, where neither it nor the cell beside it holds one, as AutoCAD 2021
-        /// holds them: reading a DXF of the table's lines alone, it draws them on the first row of each kind only, so that a data
-        /// row further down lost them. A cell's left or right is the rows' left, right or line between the columns; its top or
-        /// bottom is the rows' top at the table's top, their bottom at its bottom, and between two rows the upper one's bottom,
-        /// else the lower one's top, a header's before either (the lines inside a kind of rows are none of a cell's). Whether a
+        /// Gives every cell the table's own lines of its rows, as AutoCAD 2021 holds them: reading a DXF of the table's lines
+        /// alone, it draws them on the first row of each kind only, so that a data row further down lost them. A cell's left or
+        /// right is the rows' left, right or line between the columns; its top or bottom is the rows' top at the table's top,
+        /// their bottom at its bottom, and between two rows the upper one's bottom, else the lower one's top, a header's before
+        /// either (the lines inside a kind of rows are none of a cell's). An edge is given the colour, the lineweight and the
+        /// showing together, each the line's own or else the style's, as the cells of AutoCAD's tables hold them: a setter of a
+        /// kind of rows moves only the edges that hold a colour and a lineweight, and a showing it can tell, so that lines
+        /// given by halves stayed as they were after the drawing was opened again. A line between the columns is given no
+        /// showing: AutoCAD 2021 draws it whatever the table says of it. What a cell, or the cell beside it, holds of its own
+        /// stays; an edge a cell holds is given the colour and lineweight it lacks, and a showing only to hide it. Whether a
         /// cell lacks one; they are given only where <paramref name="write"/> is true, in a copy of the drawing made to be
         /// saved. A table with a TABLECONTENT is left as it is.
         /// </summary>
@@ -1089,6 +1094,7 @@ namespace GeometryHelper.Dxf
             var lines = new string[3, 6][];
             var colours = new List<KeyValuePair<int, string>>[3, 6];
             var style = TableStyle as DxfTableStyle;
+            var says = new bool[3, 6];
             bool given = false;
 
             for (int rowKind = 0; rowKind < 3; rowKind++)
@@ -1113,31 +1119,72 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    // A line that says no more than that it is shown as the style shows it is what a cell draws anyway, and
-                    // AutoCAD gives it none.
                     string[] parts = lines[rowKind, line];
 
-                    if (
-                        parts != null
-                        && !(
-                            parts[0] == null
-                            && parts[1] == null
-                            && Shown(parts[2]) == (StyleLine(style, 2, line, rowKind) != 0)
-                        )
-                    )
+                    if (parts == null)
                     {
-                        given = true;
+                        continue;
                     }
-                    else
+
+                    // AutoCAD 2021 draws the lines between the columns whatever the table's own showing of them says, in its
+                    // own tables and in a DWG, so that no showing of one goes to a cell; and one the table hides is given to
+                    // none, whose colour AutoCAD draws it without.
+                    if (line == 4)
                     {
-                        lines[rowKind, line] = null;
+                        if (Shown(parts[2]) == false)
+                        {
+                            lines[rowKind, line] = null;
+                            continue;
+                        }
+
+                        parts[2] = null;
                     }
+
+                    // A line that says no more than that it is shown as the style shows it is what a cell draws anyway, and
+                    // AutoCAD gives it none.
+                    says[rowKind, line] =
+                        parts[0] != null
+                        || parts[1] != null
+                        || (parts[2] != null && Shown(parts[2]) != (StyleLine(style, 2, line, rowKind) != 0));
+                    given |= says[rowKind, line];
                 }
             }
 
             if (!given)
             {
                 return false;
+            }
+
+            // What the style gives a line, for what neither line of the table at an edge does.
+            var styled = new string[3, 6][];
+            var styledColours = new List<KeyValuePair<int, string>>[3, 6];
+
+            string[] Styled(int rowKind, int line)
+            {
+                if (styled[rowKind, line] == null)
+                {
+                    DxfRowType row =
+                        rowKind == 0 ? DxfRowType.TitleRow
+                        : rowKind == 1 ? DxfRowType.HeaderRow
+                        : DxfRowType.DataRow;
+
+                    styled[rowKind, line] = new[]
+                    {
+                        // A true colour of the style's goes whole, which its index alone would not.
+                        style != null
+                        && Item.File.TakesTrueColours
+                            ? LineText(
+                                style.GridColor((DxfGridLineType)(1 << line), row),
+                                nameof(write),
+                                out styledColours[rowKind, line]
+                            )
+                            : StyleLine(style, 0, line, rowKind).ToString(CultureInfo.InvariantCulture),
+                        StyleLine(style, 1, line, rowKind).ToString(CultureInfo.InvariantCulture),
+                        line == 4 ? null : StyleLine(style, 2, line, rowKind).ToString(CultureInfo.InvariantCulture),
+                    };
+                }
+
+                return styled[rowKind, line];
             }
 
             ICells cells = layout;
@@ -1162,17 +1209,11 @@ namespace GeometryHelper.Dxf
                 {
                     for (int edge = 0; edge < 4; edge++)
                     {
-                        // A line the cell holds, or the cell beside it, is theirs; the cells as the record gives them, so that
-                        // a line between two cells is given to both.
-                        CellView beside = Beside(cells, r, c, edge);
-
-                        if (cells.CellAt(r, c).HoldsEdge(edge) || (beside != null && beside.HoldsEdge((edge + 2) % 4)))
-                        {
-                            continue;
-                        }
-
+                        // The line of the table at the edge, and between two rows the other row's line at it too.
                         int kind = kinds[r];
                         int line;
+                        int otherKind = -1;
+                        int otherLine = 0;
 
                         if (edge == 1 || edge == 3)
                         {
@@ -1201,24 +1242,68 @@ namespace GeometryHelper.Dxf
                                 bool ofLower = kinds[lower] == 1 && kinds[upper] != 1;
                                 kind = kinds[ofLower ? lower : upper];
                                 line = ofLower ? 0 : 2;
-
-                                if (lines[kind, line] == null)
-                                {
-                                    kind = kinds[ofLower ? upper : lower];
-                                    line = ofLower ? 2 : 0;
-                                }
+                                otherKind = kinds[ofLower ? upper : lower];
+                                otherLine = ofLower ? 2 : 0;
                             }
                         }
 
-                        if (lines[kind, line] != null)
+                        // Each property is the first line's, else the other's, else the style's: AutoCAD 2021 drew a line
+                        // between data rows in the colour of their top and the lineweight of their bottom.
+                        if (otherKind >= 0 && !says[kind, line])
                         {
-                            any |= PutEdge(cells, made, r, c, edge, lines[kind, line], flagsCode, colours[kind, line]);
+                            (kind, line, otherKind, otherLine) = (otherKind, otherLine, kind, line);
+                        }
+
+                        if (!says[kind, line])
+                        {
+                            continue;
+                        }
+
+                        // A line the cell beside holds alone is its own; the cells as the record gives them, so that a line
+                        // between two cells that hold nothing is given to both.
+                        CellView own = cells.CellAt(r, c);
+                        bool held = own.HoldsEdge(edge);
+
+                        if (!held && Beside(cells, r, c, edge) is CellView beside && beside.HoldsEdge((edge + 2) % 4))
+                        {
+                            continue;
+                        }
+
+                        string[] first = lines[kind, line];
+                        string[] other = otherKind < 0 ? null : lines[otherKind, otherLine];
+                        string[] style0 = Styled(kind, line);
+                        var give = new[]
+                        {
+                            first[0] ?? other?[0] ?? style0[0],
+                            first[1] ?? other?[1] ?? style0[1],
+                            first[2] ?? other?[2] ?? style0[2],
+                        };
+                        List<KeyValuePair<int, string>> colour =
+                            first[0] != null ? colours[kind, line]
+                            : other?[0] != null ? colours[otherKind, otherLine]
+                            : styledColours[kind, line];
+
+                        if (held)
+                        {
+                            // Only what the edge does not give is added to it, its showing only to hide it: AutoCAD's cells
+                            // give none where the line is shown, and a table it wrote is saved as it was.
+                            give[0] = own.EdgeText(edge, 0) == null ? give[0] : null;
+                            give[1] = own.EdgeText(edge, 1) == null ? give[1] : null;
+                            give[2] = own.EdgeText(edge, 2) == null && Shown(give[2]) == false ? give[2] : null;
+                        }
+
+                        any |= PutEdge(cells, made, r, c, edge, give, flagsCode, colour);
+
+                        // Asked only whether one is lacking: the first says it.
+                        if (any && !write)
+                        {
+                            return true;
                         }
                     }
                 }
             }
 
-            if (any && write)
+            if (any)
             {
                 WriteCells(null, false, layout, made);
             }

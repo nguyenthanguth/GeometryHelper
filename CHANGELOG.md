@@ -17,9 +17,10 @@ as AutoCAD 2021's COPY, MIRROR and ARRAY leave it (copied alone: no tie; with on
 into a block definition it stays tied. A LEADER did so already.
 
 **FIXED.** A table's own lines of its rows (`SetGridColor` and its like for a kind of row) are drawn by AutoCAD 2021 on
-every row of the kind: saved as a DXF or a DWG, it drew them on the first such row only, and a data row further down lost
-them. The saved file gives each cell the line of its place, in a table with no TABLECONTENT (one the library
-made; AutoCAD's tables are saved as they stand); the drawing in memory is unchanged.
+every row of the kind: saved as a DXF, it drew them on the first such row only, and a data row further down lost them; as a
+DWG, it drew the top line between two rows where the bottom one stands. The saved file gives each cell the line of its
+place, its colour, lineweight and showing, in a table with no TABLECONTENT (one the library made, or one of a drawing
+before R2007); the drawing in memory is unchanged, and the cells of the saved file hold the lines as their own.
 
 **FIXED.** A table saved as R2000 or R2004 keeps the lineweight of a line a cell shows over rows that hide it: a line of
 0.50 was drawn by block.

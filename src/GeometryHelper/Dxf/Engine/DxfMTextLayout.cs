@@ -352,7 +352,7 @@ namespace GeometryHelper.Dxf
                     // its word here, and the letters are not measured; other words are broken between their letters.
                     if (breakWords && width > 0.0 && kept <= start)
                     {
-                        if (letters[start].Number == '\t' && !(line.FitWidth < width))
+                        if (letters[start].Number == DxfFonts.CellTab && !(line.FitWidth < width))
                         {
                             // A tab the paragraph begins with stands on a line of its own, its word on the next.
                             if (start > from || p - start < 2)
@@ -467,9 +467,9 @@ namespace GeometryHelper.Dxf
         internal static bool Breaks(int before, int after)
         {
             // Before a tab, never after it: a tab moves down with the word it sets.
-            if (after == '\t' || before == '\t')
+            if (after == DxfFonts.CellTab || before == DxfFonts.CellTab)
             {
-                return after == '\t';
+                return after == DxfFonts.CellTab;
             }
 
             if (after == ' ')

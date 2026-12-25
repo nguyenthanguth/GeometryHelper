@@ -237,8 +237,12 @@ a hidden line, where AutoCAD writes 1 and reads it back as drawn.
 The table's own lines of its rows (a teal left line of the data rows, say) are given to each cell in the file saved, in a
 DXF and a DWG alike, as AutoCAD holds them: from the table's lines alone it draws them on the first row of each kind only.
 Between two rows the upper one's bottom line stands, else the lower one's top, a header's line before either; the line
-inside a kind of rows is none of a cell's. A line a cell holds of its own is kept, and the drawing in memory is left as it
-was. A table that holds a TABLECONTENT, as one AutoCAD wrote does, is saved as it stands. Saving as R2000 or R2004, a cell that shows its bottom or left line over
+inside a kind of rows is none of a cell's. Each cell is given the colour, the lineweight and the showing together, the
+line's own or else the style's, so that a setter of a kind of rows still moves them after the drawing is opened again; a
+line between the columns is given no showing, since AutoCAD 2021 draws it whatever the table says. A line a cell holds of
+its own is kept, and the drawing in memory is left as it was. Opened again, the cells hold the lines as their own: a table
+style changed afterwards no longer shows through on those edges. A table that holds a TABLECONTENT, as one AutoCAD wrote
+does, is saved as it stands, and so is one given a TABLECONTENT by `SetCellState`. Saving as R2000 or R2004, a cell that shows its bottom or left line over
 rows that hide it is given the lineweight the line has (the table's for that kind of row, else the style's), since those
 versions tell of the line by its lineweight alone: a data line of 0.50 was drawn by block.
 

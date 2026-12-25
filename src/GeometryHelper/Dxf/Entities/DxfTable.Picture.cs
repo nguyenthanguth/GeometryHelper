@@ -116,14 +116,35 @@ namespace GeometryHelper.Dxf
             Dictionary<string, DxfEntity> holders = FieldHolders(picture);
             var moves = new List<KeyValuePair<DxfEntity, DxfEntity>>();
 
-            // All that can fail comes before the parts the block holds are erased. The rows their cells have no room in are
-            // raised first, and the columns too narrow for turned words widened, both asked of the sizes the table has, and the
-            // table drawn over again where one was.
+            // All that can fail comes before the parts the block holds are erased. The columns too narrow for words turned a
+            // quarter are widened first and the rows their cells have no room in raised then, asked of the columns as widened
+            // (a title that wrapped in the narrower table raised its row for nothing). Words turned by another angle ask their
+            // row and their column of the sizes the table has (AutoCAD: 32.29 at 45 degrees, not the 32.91 of the widened
+            // column). The table is drawn over again where one grew.
             List<RowAsk> asks = growRows && database.Fonts != null ? new List<RowAsk>() : null;
             List<RowAsk> widths = asks == null ? null : new List<RowAsk>();
-            List<DxfEntity> parts = Picture(holders: holders, moves: moves, asks: asks, widths: widths);
+            List<RowAsk> slanted = asks == null ? null : new List<RowAsk>();
+            List<DxfEntity> parts = Picture(
+                holders: holders,
+                moves: moves,
+                asks: asks,
+                widths: widths,
+                slanted: slanted
+            );
 
-            if (asks != null && (Grow(asks, false) | Grow(widths, true)))
+            bool wider = asks != null && Grow(widths, true);
+
+            if (wider)
+            {
+                holders = FieldHolders(picture);
+                moves.Clear();
+                asks.Clear();
+                widths.Clear();
+                slanted.Clear();
+                parts = Picture(holders: holders, moves: moves, asks: asks, widths: widths, slanted: slanted);
+            }
+
+            if (asks != null && (Grow(asks, false) | Grow(slanted, true) | wider))
             {
                 holders = FieldHolders(picture);
                 moves.Clear();
@@ -487,7 +508,8 @@ namespace GeometryHelper.Dxf
             Dictionary<string, DxfEntity> holders = null,
             List<KeyValuePair<DxfEntity, DxfEntity>> moves = null,
             List<RowAsk> asks = null,
-            List<RowAsk> widths = null
+            List<RowAsk> widths = null,
+            List<RowAsk> slanted = null
         )
         {
             Layout layout = Read();
@@ -840,7 +862,8 @@ namespace GeometryHelper.Dxf
 
                     if (wide > 0.0)
                     {
-                        widths.Add(new RowAsk(c0, c1, wide + 2.0 * hMargin));
+                        // Words turned a quarter ask their column alone.
+                        (high > 0.0 ? slanted : widths).Add(new RowAsk(c0, c1, wide + 2.0 * hMargin));
                     }
                 }
 

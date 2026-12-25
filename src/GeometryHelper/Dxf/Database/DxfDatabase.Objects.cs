@@ -45,26 +45,26 @@ namespace GeometryHelper.Dxf
         public DxfDBDictionary TableStyleDictionary => Named("ACAD_TABLESTYLE");
 
         /// <summary>
-        /// A copy of the drawing's file, to be saved, in which the cells of a table's rows that hold a line of their own hold the
-        /// table's own lines of their kind of row too (<see cref="DxfTable.CarryKindLines"/>); null where none lacks one.
+        /// A copy of <paramref name="file"/>, this drawing's file as it is to be saved, in which the cells of a table hold the
+        /// table's own lines of their rows (<see cref="DxfTable.CarryKindLines"/>); null where no table of this drawing lacks
+        /// one. Asked of this drawing, so that a save with none reads no drawing made to be saved.
         /// </summary>
         internal DxfFile WithTableLines(DxfFile file)
         {
-            IEnumerable<DxfTable> Lacking(DxfDatabase of) =>
+            IEnumerable<DxfTable> Lined(DxfDatabase of) =>
                 of
                     ._blockTable.SelectMany(b => b.AllItems())
-                    .Where(item => item.Type == "ACAD_TABLE")
-                    .Select(item => (DxfTable)DxfEntity.Of(item))
-                    .Where(table => table.CarryKindLines(false));
+                    .Where(item => item.Type == "ACAD_TABLE" && item.File.FlagsKindLines(item))
+                    .Select(item => (DxfTable)DxfEntity.Of(item));
 
-            if (!file.Supports(1012) || !Lacking(this).Any())
+            if (!file.Supports(1012) || !Lined(this).Any(table => table.CarryKindLines(false)))
             {
                 return null;
             }
 
             var copy = new DxfDatabase(file.Copy(), true);
 
-            foreach (DxfTable table in Lacking(copy).ToList())
+            foreach (DxfTable table in Lined(copy).ToList())
             {
                 table.CarryKindLines(true);
             }

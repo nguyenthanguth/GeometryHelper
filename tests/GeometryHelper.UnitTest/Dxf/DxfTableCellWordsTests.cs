@@ -186,5 +186,38 @@ namespace GeometryHelper.UnitTest.Dxf
 
             AssertRow(table, 9.0);
         }
+
+        // Tabs are laid out in a table's cell alone: an MTEXT of its own is measured as it was, this one not at all.
+        [Fact]
+        public void AnMTextOfNoTable_WithATab_IsNotMeasuredByTabStops()
+        {
+            Table(out DxfDatabase db);
+            var words = new DxfMText { TextHeight = 4.5, Width = 27.0 };
+            db.ModelSpace.AppendEntity(words);
+            words.Contents = "one\ttwo\tthree four five six";
+
+            Assert.Equal(0.0, words.ActualWidth);
+            Assert.Equal(0.0, words.ActualHeight);
+        }
+
+        // The title wraps in the 90 of the table as it was, not in the width the turned words give it.
+        [Fact]
+        public void ARowIsAskedOfTheColumnsAsTheTurnedWordsWidenThem()
+        {
+            const string Title = "alpha beta gamma delta epsilon zeta eta";
+            DxfTable table = Table();
+            table.SetTextString(0, 0, Title);
+            table.SetTextString(2, 1, Long);
+            table.SetTextRotation(2, 1, DxfRotationAngle.Degrees090);
+            table.RecomputeTableBlock();
+
+            DxfTable wide = Table();
+            wide.SetColumnWidth(1, table.ColumnWidth(1));
+            wide.SetTextString(0, 0, Title);
+            wide.RecomputeTableBlock();
+
+            Assert.True(table.ColumnWidth(1) > 60.0);
+            Assert.Equal(wide.RowHeight(0), table.RowHeight(0), 4);
+        }
     }
 }

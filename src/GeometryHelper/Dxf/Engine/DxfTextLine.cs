@@ -288,7 +288,7 @@ namespace GeometryHelper.Dxf
             StartsWithSpace = Count != 0 && StartsWithSpace;
             AllSpaces = false;
             Count++;
-            _previous = '\t';
+            _previous = DxfFonts.CellTab;
             Advance = (Math.Floor((Advance + (Tolerance.Default.EqualPoint / 1000.0)) / stop) + 1.0) * stop;
             _fitPen = Advance;
             _fitInked = false;

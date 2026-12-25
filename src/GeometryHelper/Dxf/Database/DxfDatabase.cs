@@ -249,7 +249,7 @@ namespace GeometryHelper.Dxf
             DxfFile file = Completed() ?? File;
             int version = DxfVersions.Number(File.Version);
             file = WithRoundTripData(file, version, false) ?? file;
-            file = file.Database?.WithTableLines(file) ?? file;
+            file = WithTableLines(file) ?? file;
             return WithAnonymousNames(file, version) ?? file;
         }
 
@@ -854,14 +854,14 @@ namespace GeometryHelper.Dxf
                 DxfFile same = Completed(target);
                 same = asSaved ? WithRoundTripData(same ?? File, target, false) ?? same : same;
                 DxfFile lined = same ?? File;
-                same = (asSaved ? lined.Database?.WithTableLines(lined) : null) ?? same;
+                same = (asSaved ? WithTableLines(lined) : null) ?? same;
                 return (asSaved ? WithAnonymousNames(same ?? File, target) : null) ?? same;
             }
 
             DxfFile completed = Completed(target == DxfVersions.R12 ? target : 1032, false, target);
             DxfFile input = completed ?? File;
             input = (asSaved ? WithRoundTripData(input, target, false) : null) ?? input;
-            input = (asSaved ? input.Database?.WithTableLines(input) : null) ?? input;
+            input = (asSaved ? WithTableLines(input) : null) ?? input;
             input = (asSaved && target < 1021 ? input.Database?.WithShownWeights(input) : null) ?? input;
             input = (asSaved ? WithAnonymousNames(input, target) : null) ?? input;
             string inputText =
