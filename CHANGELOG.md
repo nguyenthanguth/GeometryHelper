@@ -207,8 +207,8 @@ them (1 before).
 
 **NEW.** `SetAttributeFromBlock` and `ResetBlock` work a mirrored INSERT out as AutoCAD 2021 does, the words kept
 readable, a visibility state hides the locked ATTRIBs it hides, and a value is set on an INSERT scaled unlike along its
-axes (a length by the largest factor, as AutoCAD 2021 took it). Of an INSERT scaled by (1, -1) that holds for words
-aligned left; words centred, right, aligned, fitted or turned there still stand otherwise than in AutoCAD.
+axes (a length by the largest factor, as AutoCAD 2021 took it). The normal of an ATTRIB is still +Z on an INSERT mirrored
+in the plane, -Z on one scaled by (1, 1, -1); 182 ATTRIBs of 13 justifications on 12 INSERTs stand as AutoCAD made them.
 
 **FIXED.** `RemoveConstraintParameter` no longer moves an ATTRIB twice: one a parameter had moved by 20 stood 40 away once
 another parameter was taken out.
