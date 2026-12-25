@@ -556,9 +556,16 @@ namespace GeometryHelper.Dxf
         /// of rows (94, 95 or 96 other than 0): read from its bytes that far and no further, so that a save of tables with none
         /// reads none of their cells.
         /// </summary>
-        internal bool FlagsKindLines(DxfItem table)
+        internal bool FlagsKindLines(DxfItem table) => FlagsKindLines(OpeningOf(table));
+
+        /// <summary>
+        /// Whether a table in BLOCKS or ENTITIES flags such a line (<see cref="FlagsKindLines(DxfItem)"/>): asked of the
+        /// records, no item made of any, so that a save of a large drawing without tables takes no memory for it.
+        /// </summary>
+        internal bool HasKindLines() => AnyDrawnRecord(type => type == "ACAD_TABLE", FlagsKindLines);
+
+        private bool FlagsKindLines(Rec record)
         {
-            Rec record = OpeningOf(table);
             var walk = new GroupWalk(record);
 
             while (walk.Next(out int code, out int valueStart, out int valueEnd) && code != 171)

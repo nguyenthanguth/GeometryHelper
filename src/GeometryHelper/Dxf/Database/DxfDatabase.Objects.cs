@@ -57,7 +57,7 @@ namespace GeometryHelper.Dxf
                     .Where(item => item.Type == "ACAD_TABLE" && item.File.FlagsKindLines(item))
                     .Select(item => (DxfTable)DxfEntity.Of(item));
 
-            if (!file.Supports(1012) || !Lined(this).Any(table => table.CarryKindLines(false)))
+            if (!file.Supports(1012) || !File.HasKindLines() || !Lined(this).Any(table => table.CarryKindLines(false)))
             {
                 return null;
             }
