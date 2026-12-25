@@ -133,7 +133,9 @@ ezdxf finds it, by the extended data `AcDbDynamicBlockGUID` of its BLOCK_RECORD,
 block that stands for it (`DynamicBlockTableRecord`, `AnonymousBlockTableRecord`); it is dynamic (`IsDynamicBlock`) where its
 extension dictionary holds its evaluation graph (ACAD_ENHANCEDBLOCK), as AutoCAD 2021 read it: the Bore, PVI, Station and
 Valve blocks of its samples keep the GUID over an empty extension dictionary and are not, nor are their INSERTs, and a
-block whose GUID was taken out and its graph kept is (check D26b). Its dynamic properties
+block whose GUID was taken out and its graph kept is (check D26b). A MINSERT is no dynamic block reference, of a dynamic
+block or of the `*U` block of one: `IsDynamicBlock` is false and it has no properties, as AutoCAD 2021 gave it none.
+Its dynamic properties
 are read, not worked out: `DynamicBlockReferencePropertyCollection` gives, as AutoCAD's does, each property's
 `PropertyName`, `Value`, `PropertyTypeCode`, `UnitsType`, `ReadOnly`, `Description` and `GetAllowedValues()`, its value the one
 AutoCAD saved for the INSERT (the XRECORD of the parameter's node under AcDbBlockRepresentation, AppDataCache and

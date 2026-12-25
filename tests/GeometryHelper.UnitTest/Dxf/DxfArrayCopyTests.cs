@@ -345,6 +345,95 @@ namespace GeometryHelper.UnitTest.Dxf
             AssertTied(target, ArrayOf(target.ModelSpace));
         }
 
+        // A drawing read from a DWG may hold a block's network as one AutoCAD has still to evaluate: its status 1, the
+        // status of the network that owns it 1, and that network naming it a second time. AutoCAD 2021's audit counts an
+        // error for each copy left with status 1 that the owner does not name so.
+        [Theory]
+        [InlineData("insert")]
+        [InlineData("block")]
+        [InlineData("clone")]
+        public void ANetworkStillToBeEvaluated_IsNamedSoByTheNetworkThatOwnsItsCopy(string how)
+        {
+            DxfDatabase made = Array(false, inBlock: true);
+            made.BlockTable["STAIR"].AddUserParameter("POSTS", DxfUserParameterType.Real, "4");
+            string text = made.ToText().Replace("\r", string.Empty);
+
+            foreach (Record network in Records(text).Where(r => r.Type == "ACDBASSOCNETWORK"))
+            {
+                string status = Pairs(100, "AcDbAssocAction", 90, 2, 90, 0);
+                int at = text.IndexOf("\n  5\n" + network.Handle + "\n", StringComparison.Ordinal);
+                int head = text.IndexOf(status, at, StringComparison.Ordinal);
+                text = text.Remove(head, status.Length).Insert(head, Pairs(100, "AcDbAssocAction", 90, 2, 90, 1));
+                List<KeyValuePair<int, string>> own = network.After("AcDbAssocNetwork");
+                List<string> networks = own.Where(g => g.Key == 330).Select(g => g.Value).ToList();
+
+                // The top network names the block's a second time, as one to evaluate.
+                if (networks.Count == 1)
+                {
+                    string list = Pairs(330, networks[0], 90, 0);
+                    int tail = text.IndexOf(list, at, StringComparison.Ordinal);
+                    Assert.True(tail >= 0, "No list in the top network");
+                    text = text.Remove(tail, list.Length)
+                        .Insert(tail, Pairs(330, networks[0], 90, 1, 330, networks[0]));
+                }
+            }
+
+            DxfDatabase source = DxfDatabase.Parse(text);
+            var target = new DxfDatabase("AC1032");
+
+            if (how == "insert")
+            {
+                target.Insert(GeoTransform3.Identity, source, true);
+            }
+            else if (how == "block")
+            {
+                target.Insert("PART", source, true);
+            }
+            else
+            {
+                var reference = source.ModelSpace.OfType<DxfBlockReference>().Single();
+                source.WblockCloneObjects(new DxfEntity[] { reference }, target.ModelSpace);
+            }
+
+            AssertPending(target, 1);
+        }
+
+        // Each network still to be evaluated is named so by the network that owns it, which is to be evaluated too, and no
+        // network names one that is gone.
+        private static void AssertPending(DxfDatabase db, int expected)
+        {
+            List<Record> records = Records(db);
+            int pending = 0;
+
+            foreach (Record network in records.Where(r => r.Type == "ACDBASSOCNETWORK"))
+            {
+                List<KeyValuePair<int, string>> groups = network.After("AcDbAssocNetwork");
+                int count = int.Parse(groups[2].Value, CultureInfo.InvariantCulture);
+
+                foreach (KeyValuePair<int, string> named in groups.Skip(4 + count))
+                {
+                    Assert.Contains(named.Value, groups.Skip(3).Take(count).Select(g => g.Value));
+                    Assert.Contains(records, r => r.Handle == named.Value);
+                }
+
+                List<KeyValuePair<int, string>> action = network.After("AcDbAssocAction");
+                Record owner = records.SingleOrDefault(r => r.Handle == action[2].Value);
+
+                if (action[1].Value != "1" || owner == null)
+                {
+                    continue;
+                }
+
+                List<KeyValuePair<int, string>> list = owner.After("AcDbAssocNetwork");
+                int held = int.Parse(list[2].Value, CultureInfo.InvariantCulture);
+                Assert.Equal("1", owner.After("AcDbAssocAction")[1].Value);
+                Assert.Contains(network.Handle, list.Skip(4 + held).Select(g => g.Value));
+                pending++;
+            }
+
+            Assert.Equal(expected, pending);
+        }
+
         private static DxfBlockReference ArrayOf(DxfBlockTableRecord block) =>
             block.OfType<DxfBlockReference>().Single();
 

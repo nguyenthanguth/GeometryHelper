@@ -843,7 +843,10 @@ namespace GeometryHelper.Dxf
         /// <see cref="ConvertToStaticBlock(string)"/> makes the INSERT place a plain copy of what it draws.
         /// </remarks>
         public bool IsDynamicBlock =>
-            Dynamic(out _) is DxfBlockTableRecord dynamic && dynamic.IsDynamicBlock && ScaledAlike();
+            !(this is DxfMInsertBlock)
+            && Dynamic(out _) is DxfBlockTableRecord dynamic
+            && dynamic.IsDynamicBlock
+            && ScaledAlike();
 
         /// <summary>Whether the INSERT is scaled alike along its axes, within 1E-9 of the largest; a mirror is scaled alike.</summary>
         private bool ScaledAlike()
@@ -859,20 +862,28 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the dynamic block the INSERT places, as AutoCAD's <c>DynamicBlockTableRecord</c>: the block whose anonymous
         /// copy it places, or its own block where that is the dynamic one; the INSERT's <see cref="BlockTableRecord"/> where it
-        /// places no dynamic block, as AutoCAD gives it.
+        /// places no dynamic block, as AutoCAD gives it, and where the INSERT is a MINSERT: AutoCAD 2021 gave <c>*U1</c> for a
+        /// MINSERT of <c>*U1</c>.
         /// </summary>
-        public DxfBlockTableRecord DynamicBlockTableRecord => Dynamic(out _) ?? BlockTableRecord;
+        public DxfBlockTableRecord DynamicBlockTableRecord =>
+            (this is DxfMInsertBlock ? null : Dynamic(out _)) ?? BlockTableRecord;
 
         /// <summary>
         /// Gets the anonymous block that stands for the dynamic block the INSERT places, as AutoCAD's
         /// <c>AnonymousBlockTableRecord</c>: its own block where that is such a copy, <c>*U7</c> of the dynamic block BOLT;
-        /// null where it places the dynamic block itself, or no dynamic block.
+        /// null where it places the dynamic block itself, or no dynamic block, and of a MINSERT.
         /// </summary>
         public DxfBlockTableRecord AnonymousBlockTableRecord
         {
             get
             {
-                Dynamic(out DxfBlockTableRecord anonymous);
+                DxfBlockTableRecord anonymous = null;
+
+                if (!(this is DxfMInsertBlock))
+                {
+                    Dynamic(out anonymous);
+                }
+
                 return anonymous;
             }
         }
@@ -880,7 +891,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the dynamic properties of the INSERT, as AutoCAD's <c>DynamicBlockReferencePropertyCollection</c>: a new list on
         /// each call, each property's value the one AutoCAD saved for this INSERT, or the dynamic block's own where it saved
-        /// none, as for an INSERT of the dynamic block itself. Empty where the INSERT places no dynamic block. The value of a
+        /// none, as for an INSERT of the dynamic block itself. Empty where the INSERT places no dynamic block, and for a MINSERT, which
+        /// AutoCAD 2021 gave no properties. The value of a
         /// linear, XY, polar, point, rotation, flip, visibility, lookup, user parameter or block properties table property is set
         /// as AutoCAD sets it, where the block is one the library works out
         /// (<see cref="DxfDynamicBlockReferenceProperty.Value"/>); the others are read only.
@@ -923,7 +935,7 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// </remarks>
         public IReadOnlyList<DxfDynamicBlockReferenceProperty> DynamicBlockReferencePropertyCollection =>
-            DxfDynamicProperties.Of(this, Dynamic(out _));
+            DxfDynamicProperties.Of(this, this is DxfMInsertBlock ? null : Dynamic(out _));
 
         /// <summary>
         /// Gets the custom grips AutoCAD shows on the INSERT of a dynamic block selected, where its values put them: a new list

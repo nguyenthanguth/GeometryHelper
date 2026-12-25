@@ -631,11 +631,15 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentOutOfRangeException>(() => any.Value = 0.0);
             Assert.Equal(freeBefore, free.ToText());
 
-            // Scaled unlike along its axes, the INSERT is no dynamic block's to AutoCAD, and is not set.
+            // Scaled unlike along its axes, the INSERT is no dynamic block's to AutoCAD, and is set all the same: a distance
+            // and its increments go by the largest factor, so 200 at (2, 3, 2) is taken as 210 and draws the right edge at 70.
             insert.ScaleFactors = new GeoVector3(2, 3, 2);
-            string scaled = db.ToText();
-            Assert.Throws<InvalidOperationException>(() => Property(insert, "Width").Value = 200.0);
-            Assert.Equal(scaled, db.ToText());
+            Assert.False(insert.IsDynamicBlock);
+            Property(insert, "Width").Value = 200.0;
+            Assert.Equal(210.0, ValueOf(insert, "Width"), Close);
+            DxfLine edge = insert.BlockTableRecord.OfType<DxfLine>().First();
+            Assert.Equal(70.0, edge.StartPoint.X, Close);
+            Assert.Equal(70.0, edge.EndPoint.X, Close);
         }
 
         [Fact]

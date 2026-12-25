@@ -12,10 +12,14 @@ attribute definitions were kept; reading the DXF of a DWG with a scale context o
 but the first.
 
 **FIXED.** A dynamic block with an array and a parameter, brought by `Insert`, `WblockCloneObjects` or
-`CopyDynamicBlocks`, keeps the array: 28 INSERTs of a stair lost the property that sets it.
+`CopyDynamicBlocks`, keeps the array: 28 INSERTs of a stair lost the property that sets it. A block's network AutoCAD had still to
+evaluate, as in a stair saved as DWG, is named so by the drawing that takes it: AutoCAD 2021's audit counts no error.
+
+**CHANGED.** A MINSERT of a dynamic block, or of the anonymous block that stands for one, is no dynamic block reference,
+as to AutoCAD 2021: `IsDynamicBlock` is false, `DynamicBlockReferencePropertyCollection` empty and `ResetBlock` leaves it.
 
 **FIXED.** A move that takes all of a block is set with its flips in either order, and a move of the base point alone by a
-distance is as a stretch of the base: 21 of 21 values of a sliding door of a real drawing are set as AutoCAD 2021 sets
+distance is as a stretch of the base: 21 of 21 values of a door of a real drawing are set as AutoCAD 2021 sets
 them (1 before).
 
 **NEW.** `SetAttributeFromBlock` and `ResetBlock` work a mirrored INSERT out as AutoCAD 2021 does, the words kept

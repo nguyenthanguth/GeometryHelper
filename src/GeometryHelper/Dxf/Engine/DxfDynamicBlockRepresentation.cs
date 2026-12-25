@@ -372,7 +372,7 @@ namespace GeometryHelper.Dxf
             else if (asked is Spot)
             {
                 // The position is given where a flip holding the parameter shows it, about the base point where the flips have
-                // it: the sliding door of a real drawing, flipped, read its point 0 at its base point, not the 15 the flip had
+                // it: the door of a real drawing, flipped, read its point 0 at its base point, not the 15 the flip had
                 // taken both.
                 GeoVector3 about =
                     Mirrors(block, values, node) == null ? new GeoVector3(0.0, 0.0, 0.0) : Anchor(block, values);
@@ -647,10 +647,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Shows and hides the INSERT's ATTRIBs as a visibility state does: those whose ATTDEF of the dynamic block the
-        /// parameter governs and holds locked, as AutoCAD 2021 did; one not locked it left as it was.
-        /// </summary>
-        /// <summary>
         /// Refuses a set that leaves the visibility state as it was where the block is drawn with other entities shown than
         /// the state shows: AutoCAD 2021 applies a state only where its graph reaches it, and drew the block's own.
         /// </summary>
@@ -684,6 +680,10 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// Shows and hides the INSERT's ATTRIBs as a visibility state does: those whose ATTDEF of the dynamic block the
+        /// parameter governs and holds locked, as AutoCAD 2021 did; one not locked it left as it was.
+        /// </summary>
         private static void ShowAttributes(
             DxfBlockReference insert,
             DxfBlockTableRecord dynamic,
@@ -2852,16 +2852,6 @@ namespace GeometryHelper.Dxf
             return carried;
         }
 
-        /// <summary>
-        /// The ATTRIBs of the INSERT that follow their ATTDEF, told by its tag, as the actions take it from where the values
-        /// before put it to where the values now put it, with what each is given in the world: the change of the ATTDEF's place
-        /// in the block carried by the INSERT's placing. A move or a stretch moves it; a scale or a rotate scales or turns it
-        /// about the parameter's base point, as AutoCAD 2021 scaled and turned the ATTRIBs of the library's (plugin D30, x2); a
-        /// polar stretch turns it and moves it, or turns it only, as it does the ATTDEF (plugin D34, e5). An
-        /// ATTRIB keeps a place the user gave it and changes by the change only. An ATTDEF not locked in the block takes no ATTRIB
-        /// along, as AutoCAD 2021 left them (x1). Refused with <see cref="NotSupportedException"/> where ATTDEFs of one tag the
-        /// INSERT has an ATTRIB of change apart.
-        /// </summary>
         /// <summary>Whether a transform moves, turns or mirrors what it takes without stretching or skewing it.</summary>
         private static bool KeepsShape(GeoTransform3 transform)
         {
@@ -2875,6 +2865,16 @@ namespace GeometryHelper.Dxf
                 && Math.Abs(x.DotProduct(y)) <= slack;
         }
 
+        /// <summary>
+        /// The ATTRIBs of the INSERT that follow their ATTDEF, told by its tag, as the actions take it from where the values
+        /// before put it to where the values now put it, with what each is given in the world: the change of the ATTDEF's place
+        /// in the block carried by the INSERT's placing. A move or a stretch moves it; a scale or a rotate scales or turns it
+        /// about the parameter's base point, as AutoCAD 2021 scaled and turned the ATTRIBs of the library's (plugin D30, x2); a
+        /// polar stretch turns it and moves it, or turns it only, as it does the ATTDEF (plugin D34, e5). An
+        /// ATTRIB keeps a place the user gave it and changes by the change only. An ATTDEF not locked in the block takes no ATTRIB
+        /// along, as AutoCAD 2021 left them (x1). Refused with <see cref="NotSupportedException"/> where ATTDEFs of one tag the
+        /// INSERT has an ATTRIB of change apart.
+        /// </summary>
         private static List<KeyValuePair<DxfAttributeReference, GeoTransform3>> Followed(
             DxfBlockReference insert,
             DxfBlockTableRecord dynamic,
@@ -4240,7 +4240,7 @@ namespace GeometryHelper.Dxf
             }
 
             // With the line where the block has it, the INSERT goes by what the flip takes the base point, and what the flip
-            // leaves stays where it was: the sliding door of a real drawing, flipped.
+            // leaves stays where it was: the door of a real drawing, flipped.
             foreach (BlockAction flip in block.LineRefused)
             {
                 bool moved =
@@ -6819,7 +6819,7 @@ namespace GeometryHelper.Dxf
             /// Refused where it leaves an entity or a parameter, which AutoCAD 2021 then moved against the base point set after
             /// set, out of what the values hold, as it did an attribute definition not locked in the block and what a second
             /// action of the parameter moves; where it follows another parameter than a point, whose base point then stays behind;
-            /// or where its origin is not nought. A flip of the block may be set before or after: the sliding door of a real
+            /// or where its origin is not nought. A flip of the block may be set before or after: the door of a real
             /// drawing moved by 50 and flipped about x 7.5 stands at x 65 either way, as AutoCAD 2021 had it.
             /// </summary>
             private void MoveWhole(BlockAction action, DxfBlockTableRecord dynamic)

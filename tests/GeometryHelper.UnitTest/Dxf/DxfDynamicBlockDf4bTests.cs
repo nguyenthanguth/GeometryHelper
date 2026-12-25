@@ -331,7 +331,6 @@ namespace GeometryHelper.UnitTest.Dxf
             Carries(move, basis);
             Ties(block, move, basis);
             Carries(flip, basis);
-            Carries(flip, point);
             Ties(block, flip, basis);
             return db;
         }
@@ -419,6 +418,38 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<NotSupportedException>(() => SetValue(insert, "Width", 130.0));
         }
 
+        // AutoCAD 2021 takes no MINSERT as a dynamic block's: of a dynamic block, or of the anonymous block an INSERT set to
+        // 130 places, IsDynamicBlock was false, there was no property, DynamicBlockTableRecord was the block placed and
+        // ResetBlock changed nothing.
+        [Fact]
+        public void AMInsert_IsNoDynamicBlocks()
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db, "CELLS");
+            DxfLine line = Add(block, new DxfLine(P(0, 10), P(100, 10)));
+            DxfBlockLinearParameter width = block.AddLinearParameter("Width", null, P(0, 0), P(100, 0), -10, null);
+            block.AddStretchAction(width, new GeoPoint2(90, 0), new GeoPoint2(105, 20), new[] { line });
+            var insert = new DxfBlockReference(P(0, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+            SetValue(insert, "Width", 130.0);
+            DxfBlockTableRecord copy = insert.BlockTableRecord;
+
+            foreach (DxfBlockTableRecord placed in new[] { block, copy })
+            {
+                var cells = new DxfMInsertBlock(P(0, 100), placed, 2, 2, 400, 300);
+                db.ModelSpace.AppendEntity(cells);
+
+                Assert.False(cells.IsDynamicBlock);
+                Assert.Empty(cells.DynamicBlockReferencePropertyCollection);
+                Assert.Empty(cells.GetDynamicGrips());
+                Assert.Same(placed, cells.DynamicBlockTableRecord);
+                Assert.Null(cells.AnonymousBlockTableRecord);
+                cells.ResetBlock();
+                Assert.Same(placed, cells.BlockTableRecord);
+            }
+
+            Assert.Equal(130.0, (double)ValueOf(insert, "Width"), 9);
+        }
+
         // AutoCAD 2021 sets a dynamic property of an INSERT scaled unlike along its axes, though it does not take it as a dynamic
         // block's: a distance by the largest factor, so a width set to 260 at (2, 1, 1), (1, 3, 1) or (-2, 1, 1) draws the line
         // to 130, 86.667 or 130.
@@ -445,7 +476,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(new GeoVector3(x, y, z), insert.ScaleFactors);
         }
 
-        // A real drawing's sliding door, moved by 50 and flipped about x 7.5 in either order, stood at x 65 in AutoCAD 2021,
+        // A real drawing's door, moved by 50 and flipped about x 7.5 in either order, stood at x 65 in AutoCAD 2021,
         // and read its point where its base point is.
         [Theory]
         [InlineData(true, 0)]

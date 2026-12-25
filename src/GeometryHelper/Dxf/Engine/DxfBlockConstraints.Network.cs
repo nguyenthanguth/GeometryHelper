@@ -130,7 +130,69 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Takes a network out of the list of actions of the network that owns it.</summary>
+        /// <summary>
+        /// Names a network listed by another as one still to be evaluated, where its status says it is (not 0, as AutoCAD
+        /// 2021 left the networks of a stair in a DWG it saved): the owner is given the same status where it has 0, and
+        /// names the network a second time, past its list of actions. Left out, AutoCAD 2021's audit counted an error for
+        /// each such network of a copy.
+        /// </summary>
+        private static void Pending(DxfFile file, DxfItem top, DxfItem network)
+        {
+            int action = Start(network.Groups, "AcDbAssocAction");
+
+            if (top == null || action < 0 || action + 1 >= network.Groups.Count)
+            {
+                return;
+            }
+
+            string status = network.Groups[action + 1].Value.Trim();
+            List<KeyValuePair<int, string>> groups = Raw(top);
+            int head = Start(top.Groups, "AcDbAssocAction");
+            int list = Start(top.Groups, "AcDbAssocNetwork");
+
+            if (
+                status == "0"
+                || head < 0
+                || head + 1 >= groups.Count
+                || list < 0
+                || list + 2 >= groups.Count
+                || !int.TryParse(
+                    groups[list + 2].Value.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int count
+                )
+                || list + 3 + count >= groups.Count
+                || groups[list + 3 + count].Key != 90
+                || !int.TryParse(
+                    groups[list + 3 + count].Value.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int pending
+                )
+                || list + 4 + count + pending > groups.Count
+            )
+            {
+                return;
+            }
+
+            if (groups[head + 1].Value.Trim() == "0")
+            {
+                groups[head + 1] = new KeyValuePair<int, string>(90, status);
+            }
+
+            groups[list + 3 + count] = new KeyValuePair<int, string>(
+                90,
+                (pending + 1).ToString(CultureInfo.InvariantCulture)
+            );
+            groups.Insert(list + 4 + count + pending, new KeyValuePair<int, string>(330, network.Handle));
+            file.ReplaceTail(top, 0, groups);
+        }
+
+        /// <summary>
+        /// Takes a network out of the list of actions of the network that owns it, and out of those it still has to
+        /// evaluate.
+        /// </summary>
         private static void Unlist(DxfFile file, DxfItem network)
         {
             DxfItem owner = OwningNetwork(file, network);
@@ -166,6 +228,35 @@ namespace GeometryHelper.Dxf
                         90,
                         (count - 1).ToString(CultureInfo.InvariantCulture)
                     );
+
+                    // Those to evaluate, counted past the actions.
+                    int second = at + 2 + count;
+
+                    if (
+                        second < groups.Count
+                        && groups[second].Key == 90
+                        && int.TryParse(
+                            groups[second].Value.Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int pending
+                        )
+                    )
+                    {
+                        for (int j = second + 1; j < second + 1 + pending && j < groups.Count; j++)
+                        {
+                            if (DxfDatabase.SameHandle(groups[j].Value.Trim(), network.Handle))
+                            {
+                                groups.RemoveAt(j);
+                                groups[second] = new KeyValuePair<int, string>(
+                                    90,
+                                    (pending - 1).ToString(CultureInfo.InvariantCulture)
+                                );
+                                break;
+                            }
+                        }
+                    }
+
                     file.ReplaceTail(owner, 0, groups);
                     return;
                 }
@@ -204,6 +295,7 @@ namespace GeometryHelper.Dxf
             groups[at + 2] = new KeyValuePair<int, string>(330, owner);
             groups[at + 4] = new KeyValuePair<int, string>(90, index.ToString(CultureInfo.InvariantCulture));
             file.ReplaceTail(network, 0, groups);
+            Pending(file, file.ObjectItem(owner), network);
             int release = DxfVersions.Number(file.Version);
 
             foreach (DxfItem item in Tree(file, network))
@@ -757,6 +849,7 @@ namespace GeometryHelper.Dxf
             }
 
             file.ReplaceTail(network, 0, own);
+            Pending(file, top, network);
         }
 
         /// <summary>The last dependency of the chain of dependencies on an object a dependency is in, followed by the next of each (330 of its slot 10).</summary>
