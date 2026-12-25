@@ -695,9 +695,11 @@ namespace GeometryHelper.Dxf
                     b.Group(1021, Real(point.Y));
                 }
 
-                b.Group(73, Int(held.Count));
+                // An entity listed with no point of its own, a solid the frame crosses, moves whole.
+                List<KeyValuePair<DxfEntity, List<int>>> pointed = held.FindAll(h => h.Value.Count > 0);
+                b.Group(73, Int(pointed.Count));
 
-                foreach (KeyValuePair<DxfEntity, List<int>> entity in held)
+                foreach (KeyValuePair<DxfEntity, List<int>> entity in pointed)
                 {
                     b.Group(331, entity.Key.Handle);
                     b.Group(74, Int(entity.Value.Count));

@@ -48,6 +48,33 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void TheTargetAndTheTwist_AreSetOnANewViewAndOnOneOfAFile()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ViewTable.Add(
+                new DxfViewTableRecord
+                {
+                    Name = "Turned",
+                    Target = new GeoPoint3(100, 200, 0),
+                    ViewTwist = Math.PI / 6,
+                }
+            );
+            DxfDatabase read = DxfDatabase.Parse(db.ToText());
+            DxfViewTableRecord view = read.ViewTable["Turned"];
+
+            Assert.Equal(new GeoPoint3(100, 200, 0), view.Target);
+            Assert.Equal(30.0, view.ViewTwist * 180.0 / Math.PI, 9);
+
+            view.Target = new GeoPoint3(1, 2, 3);
+            view.ViewTwist = -Math.PI / 2;
+            DxfViewTableRecord again = DxfDatabase.Parse(read.ToText()).ViewTable["Turned"];
+
+            Assert.Equal(new GeoPoint3(1, 2, 3), again.Target);
+            Assert.Equal(-90.0, again.ViewTwist * 180.0 / Math.PI, 9);
+            Assert.Throws<ArgumentException>(() => view.ViewTwist = double.NaN);
+        }
+
+        [Fact]
         public void AViewOfAFile_IsChangedGivenASnapshotRenamedAndErased_ItsExtensionDictionaryWithIt()
         {
             DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);

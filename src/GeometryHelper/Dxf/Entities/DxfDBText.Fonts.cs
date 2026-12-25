@@ -91,7 +91,11 @@ namespace GeometryHelper.Dxf
         private protected bool HasFonts => DrawingFonts != null;
 
         /// <summary>The font resolver of the drawing holding this text (or the drawing it was copied from).</summary>
-        private DxfFonts DrawingFonts => (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
+        private DxfFonts DrawingFonts =>
+            _measuredIn?.Fonts ?? (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
+
+        // The drawing a text in no file is measured in while it is placed for it, its style with it.
+        private DxfDatabase _measuredIn;
 
         /// <summary>
         /// The box the text's words fill as <see cref="GeometryHelper.Dxf.DxfDBText.GeometricExtents"/> gives it, measured in the
@@ -136,7 +140,8 @@ namespace GeometryHelper.Dxf
             out DxfFont font,
             out DxfFonts.Big big,
             out bool verticalStyle,
-            string text = null
+            string text = null,
+            bool turned = false
         )
         {
             font = null;
@@ -144,12 +149,15 @@ namespace GeometryHelper.Dxf
             verticalStyle = false;
             DxfFonts fonts = DrawingFonts;
 
-            if (fonts == null || IsMirroredInX || IsMirroredInY || (IsAttribute && Embedded))
+            if (fonts == null || (!turned && (IsMirroredInX || IsMirroredInY)) || (IsAttribute && Embedded))
             {
                 return null;
             }
 
-            DxfTextStyleTableRecord style = TextStyle;
+            DxfTextStyleTableRecord style =
+                _measuredIn != null && _measuredIn.TextStyleTable.Has(TextStyleName)
+                    ? _measuredIn.TextStyleTable[TextStyleName]
+                    : TextStyle;
             verticalStyle = style != null && style.IsVertical;
             font = fonts.FontOf(style, out big, allowVertical: true);
             string raw = big?.Font != null ? GetString(1) ?? string.Empty : string.Empty;
@@ -194,13 +202,19 @@ namespace GeometryHelper.Dxf
                 out DxfFont font,
                 out DxfFonts.Big big,
                 out bool verticalStyle,
-                text
+                text,
+                turned: true
             );
 
-            if (words == null)
+            // Written backwards or upside down, the words are drawn mirrored about the first point, so that the offset from
+            // the second point is the other way along the baseline, or across it; in a vertical style, not measured.
+            if (words == null || (verticalStyle && (IsMirroredInX || IsMirroredInY)))
             {
                 return;
             }
+
+            double alongSign = IsMirroredInX ? -1.0 : 1.0;
+            double upSign = IsMirroredInY ? -1.0 : 1.0;
 
             _realigning = true;
 
@@ -231,7 +245,9 @@ namespace GeometryHelper.Dxf
                     second.X,
                     second.Y,
                     BitConverter.DoubleToInt64Bits(height) == BitConverter.DoubleToInt64Bits(Height) ? words : null,
-                    verticalStyle
+                    verticalStyle,
+                    alongSign,
+                    upSign
                 );
 
                 if (placed != null)
@@ -268,7 +284,9 @@ namespace GeometryHelper.Dxf
                         context.Value(ContextText.AlignedX, second.X),
                         context.Value(ContextText.AlignedY, second.Y),
                         null,
-                        verticalStyle
+                        verticalStyle,
+                        alongSign,
+                        upSign
                     );
 
                     if (placed != null && context.Has(ContextText.X) && context.Has(ContextText.Y))
@@ -280,6 +298,21 @@ namespace GeometryHelper.Dxf
             finally
             {
                 _realigning = false;
+            }
+        }
+
+        /// <summary><see cref="Realign"/> for a text in no file, measured in the fonts and the style of a drawing.</summary>
+        private protected void MeasureIn(DxfDatabase database)
+        {
+            _measuredIn = database;
+
+            try
+            {
+                Realign(true);
+            }
+            finally
+            {
+                _measuredIn = null;
             }
         }
 
@@ -306,6 +339,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Whether the drawing's fonts measure the text's words, as <see cref="GeometricExtents"/> measures them.</summary>
         internal bool IsMeasured => Words(Height, WidthFactor, out _, out _, out _) != null;
+
+        // As IsMeasured, of a text written backwards or upside down too, which Realign places and a mirror turns over.
+        private bool IsPlaceable => Words(Height, WidthFactor, out _, out _, out _, turned: true) != null;
 
         /// <summary>
         /// The move, or the turn and move, that a mirror gives the text where it keeps it readable, as a flip of AutoCAD 2021
@@ -435,9 +471,12 @@ namespace GeometryHelper.Dxf
         /// middle of its words again and its first, which AutoCAD leaves where the mirror takes it, is given back in
         /// <paramref name="first"/>; across its baseline it is turned over like the others. An annotative text turns each of
         /// its contexts over so, by the words at that context's height (<see cref="TurnedContexts"/>), and its record as the
-        /// default context. Null where the words are not measured (<see cref="IsMeasured"/>), as with no fonts, except for the
-        /// turn across the upright of a text held by its two ends or its middle, which needs none; a text written backwards or
-        /// upside down, or of several lines; and one of 72 of 3, 4 or 5 with a 73 not nought, which AutoCAD reads with no
+        /// default context. A text written backwards or upside down keeps its flags and is turned over so too, about its ink as
+        /// it is drawn, mirrored about its first point: "Wpg 17" of Arial written backwards at (4, -6), turned 10 degrees,
+        /// mirrored about x = 40 stands at (102.30, -10.64), on the normal (0, 0, 1). Null where the words are not measured
+        /// (<see cref="IsMeasured"/>), as with no fonts, except for the turn across the upright of a text held by its two ends
+        /// or its middle, which needs none; a text of several lines, or written backwards or upside down in a vertical style;
+        /// and one of 72 of 3, 4 or 5 with a 73 not nought, which AutoCAD reads with no
         /// vertical mode.
         /// </summary>
         /// <param name="mirror">The mirror.</param>
@@ -475,8 +514,8 @@ namespace GeometryHelper.Dxf
             );
         }
 
-        /// <summary>Whether a mirror may turn the text over: it is not written backwards or upside down, nor an attribute of several lines.</summary>
-        private bool Turnable => !IsMirroredInX && !IsMirroredInY && !(IsAttribute && Embedded);
+        /// <summary>Whether a mirror may turn the text over: it is not an attribute of several lines.</summary>
+        private bool Turnable => !(IsAttribute && Embedded);
 
         /// <summary>
         /// The turn-over a mirror gives each context of an annotative text, as <see cref="TurnedOver"/> gives the record's: the
@@ -600,12 +639,15 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            // Written backwards or upside down, the words stand mirrored about their first point: their ink is that much the
+            // other way along the baseline, or across it.
             DxfTextLine words = Words(
                 height,
                 WidthFactor,
                 out DxfFont font,
                 out DxfFonts.Big big,
-                out bool verticalStyle
+                out bool verticalStyle,
+                turned: true
             );
 
             if (words != null && font is DxfTrueTypeFont)
@@ -613,7 +655,7 @@ namespace GeometryHelper.Dxf
                 words = DxfFonts.Text(font, big, TextString.Trim(' '), height, WidthFactor);
             }
 
-            if (words == null || !words.HasInk)
+            if (words == null || !words.HasInk || (verticalStyle && (IsMirroredInX || IsMirroredInY)))
             {
                 return null;
             }
@@ -621,6 +663,7 @@ namespace GeometryHelper.Dxf
             if (upright)
             {
                 double shift = verticalStyle ? 0.0 : (words.InkLeft + words.InkRight) / 2.0;
+                shift = IsMirroredInX ? -shift : shift;
                 return GeoTransform3.Mirror(new GeoPlane3(position.Add(along.Multiply(shift)), along));
             }
 
@@ -634,6 +677,7 @@ namespace GeometryHelper.Dxf
             double across = words.Box(out _, out _, out double bottom, out double top)
                 ? (bottom + top) / 2.0
                 : height / 2.0;
+            across = IsMirroredInY ? -across : across;
             return GeoTransform3.Mirror(new GeoPlane3(position.Add(up.Multiply(across)), up));
         }
 
@@ -668,7 +712,9 @@ namespace GeometryHelper.Dxf
             double x,
             double y,
             DxfTextLine measured = null,
-            bool verticalStyle = false
+            bool verticalStyle = false,
+            double alongSign = 1.0,
+            double upSign = 1.0
         )
         {
             if (
@@ -721,6 +767,8 @@ namespace GeometryHelper.Dxf
                     : 0.0;
             }
 
+            across *= alongSign;
+            up *= upSign;
             double radians = degrees * (Math.PI / 180.0);
             double cos = Math.Cos(radians);
             double sin = Math.Sin(radians);

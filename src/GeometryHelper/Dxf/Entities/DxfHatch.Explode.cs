@@ -234,11 +234,12 @@ namespace GeometryHelper.Dxf
             int most = new DxfReadOptions().MaxPlacedEntities;
             var sets = new List<Stretches>();
             count = 0;
+            Slits slits = open ? null : new Slits(loops);
 
             foreach (double[] definition in definitions)
             {
                 var stretches = new Stretches(definition);
-                stretches.Cut(loops, open, most - count);
+                stretches.Cut(loops, open, slits, most - count);
                 count += stretches.Dashes();
 
                 if (count > most)
@@ -538,6 +539,137 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The slits of the loops: two straight edges of one loop that lie on one another, as where a loop runs into the area
+        /// and back. A pattern line that crosses one is cut there, as AutoCAD 2021 cuts it: a square 30 by 20 with a slit up
+        /// its middle from (15, 2) to the top gets two lines at the height 8, and one at the height 2, where the slit ends.
+        /// Found when first asked for, where two crossings of a line meet.
+        /// </summary>
+        private sealed class Slits
+        {
+            private readonly List<List<PatternCurve>> _loops;
+            private List<(PatternCurve One, PatternCurve Other)> _found;
+
+            internal Slits(List<List<PatternCurve>> loops) => _loops = loops;
+
+            /// <summary>Whether a point lies on two edges of a slit, and not at an end of both.</summary>
+            internal bool Crossed(GeoPoint2 p)
+            {
+                double tolerance = Tolerance.Default.EqualPoint;
+
+                foreach ((PatternCurve one, PatternCurve other) in _found ?? (_found = Find(tolerance)))
+                {
+                    bool on = Off(one, p) <= tolerance && Off(other, p) <= tolerance;
+
+                    if (on && (Inside(one, p, tolerance) || Inside(other, p, tolerance)))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private static bool Inside(PatternCurve edge, GeoPoint2 p, double tolerance) =>
+                p.DistanceTo(edge.Start) > tolerance && p.DistanceTo(edge.End) > tolerance;
+
+            // How far a point stands from a straight edge.
+            private static double Off(PatternCurve edge, GeoPoint2 p)
+            {
+                double dx = edge.End.X - edge.Start.X;
+                double dy = edge.End.Y - edge.Start.Y;
+                double t = ((p.X - edge.Start.X) * dx + (p.Y - edge.Start.Y) * dy) / (dx * dx + dy * dy);
+                t = Math.Max(0.0, Math.Min(1.0, t));
+                return p.DistanceTo(new GeoPoint2(edge.Start.X + t * dx, edge.Start.Y + t * dy));
+            }
+
+            private List<(PatternCurve, PatternCurve)> Find(double tolerance)
+            {
+                var found = new List<(PatternCurve, PatternCurve)>();
+
+                foreach (List<PatternCurve> loop in _loops)
+                {
+                    List<PatternCurve> edges = loop.FindAll(c =>
+                        !c.IsConic && !c.IsSpline && c.Start.DistanceTo(c.End) > tolerance
+                    );
+
+                    // Swept along the axis the edges overlap less on.
+                    bool alongY = Overlapping(edges, true, tolerance) < Overlapping(edges, false, tolerance);
+                    edges.Sort((a, b) => Least(a, alongY).CompareTo(Least(b, alongY)));
+
+                    for (int i = 0; i < edges.Count; i++)
+                    {
+                        double end = Most(edges[i], alongY) + tolerance;
+
+                        for (int j = i + 1; j < edges.Count && Least(edges[j], alongY) <= end; j++)
+                        {
+                            if (OnOneAnother(edges[i], edges[j], tolerance))
+                            {
+                                found.Add((edges[i], edges[j]));
+                            }
+                        }
+                    }
+                }
+
+                return found;
+            }
+
+            private static double Least(PatternCurve c, bool y) =>
+                y ? Math.Min(c.Start.Y, c.End.Y) : Math.Min(c.Start.X, c.End.X);
+
+            private static double Most(PatternCurve c, bool y) =>
+                y ? Math.Max(c.Start.Y, c.End.Y) : Math.Max(c.Start.X, c.End.X);
+
+            // How many pairs of edges a sweep along an axis would compare.
+            private static long Overlapping(List<PatternCurve> edges, bool y, double tolerance)
+            {
+                var starts = new double[edges.Count];
+
+                for (int i = 0; i < edges.Count; i++)
+                {
+                    starts[i] = Least(edges[i], y);
+                }
+
+                Array.Sort(starts);
+                long pairs = 0;
+
+                foreach (PatternCurve edge in edges)
+                {
+                    int after = Array.BinarySearch(starts, Most(edge, y) + tolerance);
+                    after = after < 0 ? ~after : after + 1;
+                    pairs += Math.Max(0, after - Array.BinarySearch(starts, Least(edge, y)) - 1);
+                }
+
+                return pairs;
+            }
+
+            // Whether the shorter of two edges lies along the longer, and they share more than a point.
+            private static bool OnOneAnother(PatternCurve a, PatternCurve b, double tolerance)
+            {
+                if (b.Start.DistanceTo(b.End) > a.Start.DistanceTo(a.End))
+                {
+                    (a, b) = (b, a);
+                }
+
+                double length = a.Start.DistanceTo(a.End);
+                double dx = (a.End.X - a.Start.X) / length;
+                double dy = (a.End.Y - a.Start.Y) / length;
+
+                double Ahead(GeoPoint2 p) => (p.X - a.Start.X) * dx + (p.Y - a.Start.Y) * dy;
+
+                double Aside(GeoPoint2 p) => Math.Abs((p.Y - a.Start.Y) * dx - (p.X - a.Start.X) * dy);
+
+                if (Aside(b.Start) > tolerance || Aside(b.End) > tolerance)
+                {
+                    return false;
+                }
+
+                double from = Math.Min(Ahead(b.Start), Ahead(b.End));
+                double to = Math.Max(Ahead(b.Start), Ahead(b.End));
+                return Math.Min(to, length) - Math.Max(from, 0.0) > tolerance;
+            }
+        }
+
+        /// <summary>
         /// The lines of one pattern line cut by the loops: the stretches of each that lie inside them, by the index of the line
         /// from the base point, and the dashes laid along them from the line's own base point.
         /// </summary>
@@ -595,15 +727,15 @@ namespace GeometryHelper.Dxf
             /// Cuts the lines by the loops: each piece of a curve crosses the lines whose index lies in [the least of the indices at
             /// its two ends, the greatest), whichever way it runs, so that a line through the point two pieces share crosses one of
             /// them; the crossings of each line, by their distance along it from its base point, paired off from the first, two
-            /// that meet joined within one loop, not from one loop into another; the parts of each stretch counted, one that gives
-            /// none not kept. Where a loop is flagged not closed
+            /// that meet joined within one loop, not from one loop into another nor across a slit; the parts of each stretch
+            /// counted, one that gives none not kept. Where a loop is flagged not closed
             /// and a line has an odd count of crossings, the middle one is left out, as AutoCAD 2021 draws it, and a line through the
             /// end of an edge crosses it as <see cref="CrossLoose"/> says.
             /// </summary>
             /// <exception cref="InvalidOperationException">Thrown, before they are worked out, when the crossings would be more than
             /// 32 000 000, which holds them to half a gigabyte, or a line's index is past 2^52, where the next index is no other
             /// number; or when the parts counted pass the bound given.</exception>
-            internal void Cut(List<List<PatternCurve>> loops, bool open, long most)
+            internal void Cut(List<List<PatternCurve>> loops, bool open, Slits slits, long most)
             {
                 // Lines on one another, a pattern line whose offset runs along it, are no lines apart: nothing to cut.
                 if (!(Math.Abs(_apart) > 1E-12))
@@ -616,7 +748,7 @@ namespace GeometryHelper.Dxf
                 double crossings = 0.0;
                 double tolerance = Tolerance.Default.EqualPoint;
 
-                // The straight edges that run along a line, by the line's index: what of the line lies along one is no stretch.
+                // The straight edges that run along a line, by the line's index: nothing of the line is drawn along one.
                 var edgesOn = new Dictionary<long, List<double[]>>();
 
                 for (int l = 0; l < loops.Count; l++)
@@ -711,6 +843,11 @@ namespace GeometryHelper.Dxf
                         : p.Key.CompareTo(q.Key)
                 );
 
+                foreach (List<double[]> edges in edgesOn.Values)
+                {
+                    Join(edges, tolerance);
+                }
+
                 for (int i = 0; i < found.Count; )
                 {
                     int j = i;
@@ -747,7 +884,12 @@ namespace GeometryHelper.Dxf
                         // edge or a point they share, AutoCAD 2021 draws two, and draws none of no length.
                         long entered = found[c].Key & (LoopsApart - 1);
 
-                        if (last >= first && found[c].Value - _to[last] <= tolerance && entered == ended)
+                        if (
+                            last >= first
+                            && found[c].Value - _to[last] <= tolerance
+                            && entered == ended
+                            && (slits == null || !slits.Crossed(At(line, found[c].Value)))
+                        )
                         {
                             _to[last] = found[next].Value;
                             ended = found[next].Key & (LoopsApart - 1);
@@ -765,22 +907,23 @@ namespace GeometryHelper.Dxf
 
                     if (lying != null && lying.TryGetValue(line, out List<double[]> taken))
                     {
-                        TakeOut(taken, first);
+                        TakeOut(taken, first, Met);
+                    }
+
+                    // The whole of an edge along the line: the top of a hole, which the crossings, counted from the bottom of
+                    // an edge to short of its top, run over, and the slit of a loop that runs back on itself.
+                    if (edgesOn.TryGetValue(line, out List<double[]> along))
+                    {
+                        TakeOut(along, first, tolerance);
                     }
 
                     // The parts of the line's stretches counted, a stretch that gives none, shorter than the gaps it falls in,
-                    // or that lies along a straight edge of a loop, not kept: those kept give a part at least, so that past the
-                    // bound no more are kept.
+                    // not kept: those kept give a part at least, so that past the bound no more are kept.
                     int keep = first;
-                    edgesOn.TryGetValue(line, out List<double[]> edgesAlong);
 
                     for (int t = first; t < _from.Count; t++)
                     {
-                        long count =
-                            edgesAlong != null
-                            && edgesAlong.Exists(e => _from[t] >= e[0] - tolerance && _to[t] <= e[1] + tolerance)
-                                ? 0
-                                : Count(_from[t], _to[t], most - _parts);
+                        long count = Count(_from[t], _to[t], most - _parts);
 
                         if (count > 0)
                         {
@@ -807,6 +950,10 @@ namespace GeometryHelper.Dxf
                     i = j;
                 }
             }
+
+            // The point of the line of an index so far along it from its base point.
+            private GeoPoint2 At(long k, double along) =>
+                new GeoPoint2(_bx + k * _ox + _dx * along, _by + k * _oy + _dy * along);
 
             /// <summary>How far along the line of an index a point of it lies, from the line's base point.</summary>
             private double AlongLine(GeoPoint2 p, long k) =>
@@ -883,22 +1030,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (List<double[]> edges in lying.Values)
                 {
-                    edges.Sort((p, q) => p[0] != q[0] ? p[0].CompareTo(q[0]) : p[1].CompareTo(q[1]));
-                    int kept = 0;
-
-                    for (int e = 1; e < edges.Count; e++)
-                    {
-                        if (edges[e][0] <= edges[kept][1] + Met)
-                        {
-                            edges[kept][1] = Math.Max(edges[kept][1], edges[e][1]);
-                        }
-                        else
-                        {
-                            edges[++kept] = edges[e];
-                        }
-                    }
-
-                    edges.RemoveRange(kept + 1, edges.Count - kept - 1);
+                    Join(edges, Met);
                 }
 
                 ends.Sort();
@@ -946,8 +1078,32 @@ namespace GeometryHelper.Dxf
                 return lying;
             }
 
-            /// <summary>Takes what lies along an edge out of the stretches from an index on, those of one line.</summary>
-            private void TakeOut(List<double[]> taken, int first)
+            /// <summary>The edges along one line in order, those within a gap of one another joined.</summary>
+            private static void Join(List<double[]> edges, double gap)
+            {
+                edges.Sort((p, q) => p[0] != q[0] ? p[0].CompareTo(q[0]) : p[1].CompareTo(q[1]));
+                int kept = 0;
+
+                for (int e = 1; e < edges.Count; e++)
+                {
+                    if (edges[e][0] <= edges[kept][1] + gap)
+                    {
+                        edges[kept][1] = Math.Max(edges[kept][1], edges[e][1]);
+                    }
+                    else
+                    {
+                        edges[++kept] = edges[e];
+                    }
+                }
+
+                edges.RemoveRange(kept + 1, edges.Count - kept - 1);
+            }
+
+            /// <summary>
+            /// Takes what lies along an edge out of the stretches from an index on, those of one line; what is left of a
+            /// stretch no longer than <paramref name="least"/> goes with it.
+            /// </summary>
+            private void TakeOut(List<double[]> taken, int first, double least)
             {
                 long line = _lines.Count > first ? _lines[first] : 0;
                 var left = new List<double[]>();
@@ -977,7 +1133,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (double[] part in left)
                 {
-                    if (part[1] - part[0] > Met)
+                    if (part[1] - part[0] > least)
                     {
                         _lines.Add(line);
                         _from.Add(part[0]);

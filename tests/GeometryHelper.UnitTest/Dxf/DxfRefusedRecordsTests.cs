@@ -181,6 +181,24 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        // The group 70 of a BLOCK_RECORD is the insertion units, not the flags of a symbol: 16 (hectometres) does not make
+        // grid|ARROW a block of an external reference, and AutoCAD discards the DXF ("Invalid symbol table record name").
+        [Theory]
+        [InlineData(DxfUnits.Millimeters)]
+        [InlineData(DxfUnits.Hectometers)]
+        [InlineData(DxfUnits.Astronomical)]
+        public void ABlockRecordOfABar_IsRenamedWhateverItsInsertionUnits(DxfUnits units)
+        {
+            DxfDatabase made = DxfDatabase.Parse(Drawing());
+            made.BlockTable["Qblock"].Units = units;
+            DxfDatabase db = DxfDatabase.Parse(Renamed(made.ToText().Replace("\r\n", "\n"), "Qblock", "grid|ARROW"));
+
+            foreach (DxfDatabase read in new[] { Saved(db), SavedDwg(db) })
+            {
+                Assert.Equal("grid_ARROW", read.ModelSpace.OfType<DxfBlockReference>().Single().Name);
+            }
+        }
+
         // What only the drawing in the memory holds goes into the DWG of a drawing put right as into any other.
         [Fact]
         public void ADrawingPutRightForADwg_KeepsItsCurrentTrueColour()

@@ -379,8 +379,8 @@ namespace GeometryHelper.Dxf
                 double size = Num(Value(41), 0.18) * (scale > 0.0 ? scale : 1.0);
 
                 // AutoCAD 2021 draws no arrow on a first segment shorter than two arrows: with an arrow of 2.5, one of 5
-                // has it, one of 4.9 none.
-                if (size > 0.0 && vertices[0].DistanceTo(vertices[1]) >= size + size - tolerance)
+                // has it, one of 4.9999 none. What a sum rounds off is allowed for, not the tolerance of a point.
+                if (size > 0.0 && vertices[0].DistanceTo(vertices[1]) >= size + size - 1E-6)
                 {
                     GeoVector3 away = DxfOcsTransform.Normalized(vertices[1].GetVectorTo(vertices[0]));
                     string arrowHandle = Value(341);

@@ -6,6 +6,48 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `SetAttributeFromBlock` of a mirrored INSERT carries the normal as AutoCAD 2021 does: +Z still on an INSERT
+scaled by (-1, 1, 1) or (1, -1, 1), -Z on one scaled by (1, 1, -1). It made the ATTRIB's normal -Z on a new attribute of
+an INSERT mirrored in the plane, with angles of +Z, so that the words read mirrored; an attribute not on an INSERT yet and
+turned over from top to bottom is measured in the fonts of its definition's drawing. 182 ATTRIBs of 13 justifications on 12
+INSERTs are now as AutoCAD made them (95 of 130 differed).
+
+**FIXED.** `Explode` and the lines of a HATCH: nothing is drawn along an edge of a loop, the top of a hole and the slit of
+a loop that runs back on itself too, and a pattern line that crosses a slit is cut there, as AutoCAD 2021 does.
+
+**FIXED.** The state an undo list keeps of a drawing holds the RGB of `$CECOLOR`, of which a DXF holds the index alone:
+rgb(10,20,30) changed to rgb(1,2,3) and undone came back as index 168.
+
+**FIXED.** A block record with a `|` in its name is renamed on saving whatever its insertion units: one of units 16 to 24
+kept it, and AutoCAD 2021 discarded the DXF.
+
+**FIXED.** A LEADER has no arrow on a first segment of 4.999 to 4.9999 with arrows of 2.5, as AutoCAD 2021 draws none.
+
+**FIXED.** A TEXT written backwards or upside down under a mirrored INSERT and under `TransformBy` of a mirror is turned
+over as AutoCAD 2021 turns it: its flags kept, on the normal +Z, placed by its ink as it is drawn; its first point is
+worked out from its second as AutoCAD works it out. It was mirrored as it stood, on the normal -Z. Of 588 texts written
+all four ways in 10 justifications under 3 mirrored INSERTs and 3 MIRRORs, AutoCAD and the library differ on 28, all held
+by their middle under MIRROR, the unmirrored ones among them: AutoCAD's MIRROR works the first point out again, the
+library keeps it where the mirror takes it; the second point, height and angle agree.
+
+**FIXED.** `DxfMText.BackgroundFillColor` takes BYBLOCK and BYLAYER, written as 63 of 0 and 256 as AutoCAD 2021 writes
+them; it threw.
+
+**NEW.** `DxfViewTableRecord.Target` and `ViewTwist` can be set.
+
+**FIXED.** A copy into a drawing of R2000 of one whose true colours are converted on the way keeps the material of each
+entity, as a copy that converts nothing does.
+
+**FIXED.** An action given a class of one's own as a parameter to carry is refused by the class's name, not as null.
+
+**FIXED.** `AddStretchAction` takes a 3DSOLID its frame crosses though the middle of the solid's box stands outside, and
+the solid moves whole, as AutoCAD 2021 moves it: a box from x = 80 to 95 and a frame from x = 90. It was refused as
+having no point in the frame.
+
+**FIXED.** The extents of an INSERT of a deep nest of blocks that holds more bodies than 2 000 000
+(`DxfReadOptions.MaxPlacedEntities`) are refused at once, as an INSERT that places nothing: 4 million regions were boxed
+one by one.
+
 **NEW.** The actions of a dynamic block made in code carry parameters with their entities, as a selection set of
 AutoCAD's Block Editor that holds them does (chained parameters): overloads of `AddMoveAction`, `AddStretchAction`,
 `AddRotateAction`, `AddScaleAction` and `AddFlipAction` take them as `IDxfBlockParameter`. A level mark whose stem moves
@@ -164,8 +206,7 @@ them (1 before).
 
 **NEW.** `SetAttributeFromBlock` and `ResetBlock` work a mirrored INSERT out as AutoCAD 2021 does, the words kept
 readable, a visibility state hides the locked ATTRIBs it hides, and a value is set on an INSERT scaled unlike along its
-axes (a length by the largest factor, as AutoCAD 2021 took it). Of an INSERT scaled by (1, -1) that holds for words
-aligned left; words centred, right, aligned, fitted or turned there still stand otherwise than in AutoCAD.
+axes (a length by the largest factor, as AutoCAD 2021 took it).
 
 **FIXED.** `RemoveConstraintParameter` no longer moves an ATTRIB twice: one a parameter had moved by 20 stood 40 away once
 another parameter was taken out.

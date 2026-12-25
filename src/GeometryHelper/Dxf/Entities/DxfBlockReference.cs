@@ -1113,6 +1113,14 @@ namespace GeometryHelper.Dxf
 
                 DxfBlockTableRecord block = TryBlockToExplode(Item.File);
 
+                // A nest of more bodies than the bound places nothing, whatever else it holds.
+                if (block != null && block.HoldsBodies() && PassesTheBound(false))
+                {
+                    throw new InvalidOperationException(
+                        "The INSERT of " + Name + " places nothing: more than the bound of entities."
+                    );
+                }
+
                 if (block != null && block.HoldsBodies() && TryBaseExtents(out GeoAabb3 withBodies))
                 {
                     return withBodies;
@@ -1140,6 +1148,13 @@ namespace GeometryHelper.Dxf
         {
             double[] box = null;
 
+            // Told before anything is placed: a nest past the bound has no extents, the shapes it might give included.
+            if (PassesTheBound(false))
+            {
+                extents = default;
+                return false;
+            }
+
             try
             {
                 GrowBox(ref box, base.GeometricExtents);
@@ -1161,17 +1176,82 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
+        // Whether the walk GrowByBodies takes would visit more entities than DxfReadOptions.MaxPlacedEntities, counted by
+        // block and not by placement, so that a nest of 2^40 is told at once. A block met inside itself is not entered again,
+        // and a count past the bound is not carried further.
+        private bool PassesTheBound(bool firstCell)
+        {
+            DxfBlockTableRecord top = TryBlockToExplode(Item.File);
+
+            if (top == null || top.IsLayout || top.IsFromExternalReference || !top.HoldsBodies())
+            {
+                return false;
+            }
+
+            long most = new DxfReadOptions().MaxPlacedEntities;
+            var counted = new Dictionary<DxfBlockTableRecord, long>();
+            var open = new HashSet<DxfBlockTableRecord> { top };
+            var pending = new Stack<(DxfBlockTableRecord Block, List<DxfBlockReference> Inserts)>();
+            pending.Push((top, null));
+
+            while (pending.Count > 0)
+            {
+                (DxfBlockTableRecord block, List<DxfBlockReference> inserts) = pending.Pop();
+
+                if (inserts == null)
+                {
+                    inserts = block.OfType<DxfBlockReference>().ToList();
+                    pending.Push((block, inserts));
+
+                    foreach (DxfBlockReference nested in inserts)
+                    {
+                        DxfBlockTableRecord inner = nested.TryBlockToExplode(nested.Item.File);
+
+                        if (inner != null && !inner.IsLayout && inner.HoldsBodies() && open.Add(inner))
+                        {
+                            pending.Push((inner, null));
+                        }
+                    }
+
+                    continue;
+                }
+
+                long total = block.Count();
+
+                foreach (DxfBlockReference nested in inserts)
+                {
+                    DxfBlockTableRecord inner = nested.TryBlockToExplode(nested.Item.File);
+
+                    if (inner != null && counted.TryGetValue(inner, out long cost))
+                    {
+                        total += cost * nested.CornerShifts(false).Count();
+                    }
+
+                    total = Math.Min(total, most + 1);
+                }
+
+                counted[block] = total;
+            }
+
+            return counted[top] * CornerShifts(firstCell).Count() > most;
+        }
+
         // Grows a box by the ACIS bodies the INSERT places, moved by a transformation where one is given, of its first cell or of
         // every cell, and through the INSERTs inside, on a stack of their own; a block that inserts itself is not entered again.
         // The cells of a MINSERT differ by a move, so that those at its corners bound them all. A shape placed under an uneven
-        // scale is no body's.
-        private void GrowByBodies(ref double[] box, GeoTransform3 transform, bool firstCell)
+        // scale is no body's. False, the box as it was, where the nest passes the bound of entities placed.
+        private bool GrowByBodies(ref double[] box, GeoTransform3 transform, bool firstCell)
         {
             DxfBlockTableRecord block = TryBlockToExplode(Item.File);
 
             if (block == null || block.IsLayout || block.IsFromExternalReference || !block.HoldsBodies())
             {
-                return;
+                return true;
+            }
+
+            if (PassesTheBound(firstCell))
+            {
+                return false;
             }
 
             var pending = new Stack<(DxfBlockReference Insert, GeoTransform3 Placing, int Depth)>();
@@ -1217,6 +1297,8 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+
+            return true;
         }
 
         /// <summary>
@@ -1286,7 +1368,11 @@ namespace GeometryHelper.Dxf
                 GrowBox(ref box, part);
             }
 
-            GrowByBodies(ref box, null, false);
+            if (!GrowByBodies(ref box, null, false))
+            {
+                extents = default;
+                return false;
+            }
 
             if (sawPoint && (!DxfDBPoint.IsModeOneInvisible(pdmode) || points.HasDefpoints))
             {
@@ -1322,9 +1408,8 @@ namespace GeometryHelper.Dxf
             double[] box = null;
             var walk = new Walk(Name, BlockToExplode(Item.File).Name);
             Measure(this, transform, walk, firstCell, pdmode, pdsize, ref box);
-            GrowByBodies(ref box, transform, firstCell);
 
-            if (box == null)
+            if (!GrowByBodies(ref box, transform, firstCell) || box == null)
             {
                 throw new InvalidOperationException(
                     "The INSERT of " + Name + " places no shape the library reads to give it extents."

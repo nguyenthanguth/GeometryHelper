@@ -268,7 +268,13 @@ namespace GeometryHelper.Dxf
                     DxfBlockRotationParameter p => (p.Block, p.Node, p.Name, new[] { p.BasePoint }),
                     DxfBlockXYParameter p => (p.Block, p.Node, p.XName, new[] { p.BasePoint, p.EndPoint }),
                     DxfBlockPolarParameter p => (p.Block, p.Node, p.DistanceName, new[] { p.BasePoint, p.EndPoint }),
-                    _ => throw new ArgumentNullException(nameof(carried), "A parameter to carry is null."),
+                    null => throw new ArgumentNullException(nameof(carried), "A parameter to carry is null."),
+                    _ => throw new ArgumentException(
+                        "A "
+                            + parameter.GetType().Name
+                            + " is no parameter of a block the library gives: an action carries a linear, point, XY, polar, rotation or flip parameter.",
+                        nameof(carried)
+                    ),
                 };
                 Own(block, label);
 

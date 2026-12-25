@@ -171,7 +171,10 @@ namespace GeometryHelper.UnitTest.Dxf
                 insert.BlockTransform
             );
             insert.AttributeCollection.AppendAttribute(attribute);
-            Assert.Equal(-1.0, attribute.Normal.Z, 9);
+
+            // AutoCAD's -ATTSYNC and INSERT give +Z; an ATTRIB of normal -Z comes from a .NET TransformBy or an older file.
+            attribute.Normal = new GeoVector3(0, 0, -1);
+            attribute.Position = new GeoPoint3(1404, attribute.Position.Y, 0);
 
             if (raised)
             {

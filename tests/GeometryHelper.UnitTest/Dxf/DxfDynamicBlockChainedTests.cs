@@ -39,6 +39,29 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        private sealed class OfMyOwn : IDxfBlockParameter
+        {
+            public string Handle => "1A";
+        }
+
+        [Fact]
+        public void AParameterOfAClassOfTheCallers_IsNotCalledNull()
+        {
+            var made = new Made();
+            var moved = new DxfEntity[] { made.Line(0, 0, 10, 0) };
+            DxfBlockPointParameter at = made.Block.AddPointParameter("At", null, P(20, 10));
+
+            var own = Assert.Throws<System.ArgumentException>(() =>
+                made.Block.AddMoveAction(at, moved, new IDxfBlockParameter[] { new OfMyOwn() })
+            );
+            var none = Assert.Throws<System.ArgumentNullException>(() =>
+                made.Block.AddMoveAction(at, moved, new IDxfBlockParameter[] { null })
+            );
+
+            Assert.Contains("OfMyOwn", own.Message);
+            Assert.Contains("is null", none.Message);
+        }
+
         private static DxfBlockReference Set(DxfBlockReference insert, string name, object value)
         {
             insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == name).Value = value;

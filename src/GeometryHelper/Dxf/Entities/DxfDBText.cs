@@ -2364,7 +2364,7 @@ namespace GeometryHelper.Dxf
             if (ends)
             {
                 // With no fonts to work the height or width factor out anew, the two points stay as the mirror carries them.
-                if (IsMeasured)
+                if (IsPlaceable)
                 {
                     double along = first.X + ((second.X - first.X) / scale);
                     double up = first.Y + ((second.Y - first.Y) / scale);

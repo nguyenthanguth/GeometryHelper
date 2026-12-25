@@ -2558,7 +2558,14 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                if (inside.Count == 0)
+                // A solid the frame crosses moves whole though the middle of its box stands outside: it is listed with no
+                // point, as AutoCAD 2021 moved a solid a stretch lists whole.
+                bool crossed =
+                    inside.Count == 0
+                    && entity is DxfUnknownEntity
+                    && Crosses(entity.GeometricExtents, low, high, slack, polygon);
+
+                if (inside.Count == 0 && !crossed)
                 {
                     throw new ArgumentException(
                         "The entity "
@@ -2654,6 +2661,35 @@ namespace GeometryHelper.Dxf
                 angle,
                 carried
             );
+        }
+
+        // Whether a stretch frame, a rectangle or a crossing polygon, meets the box of a body in x and y.
+        private static bool Crosses(GeoAabb3 box, GeoPoint2 low, GeoPoint2 high, double slack, GeoPolygon2 polygon)
+        {
+            if (
+                box.Max.X < low.X - slack
+                || box.Min.X > high.X + slack
+                || box.Max.Y < low.Y - slack
+                || box.Min.Y > high.Y + slack
+            )
+            {
+                return false;
+            }
+
+            return polygon == null
+                || polygon.CollidesWith(
+                    new GeoPolygon2(
+                        new[]
+                        {
+                            new GeoPoint2(box.Min.X, box.Min.Y),
+                            new GeoPoint2(box.Max.X, box.Min.Y),
+                            new GeoPoint2(box.Max.X, box.Max.Y),
+                            new GeoPoint2(box.Min.X, box.Max.Y),
+                        },
+                        Tolerance.Default
+                    ),
+                    Tolerance.Default
+                );
         }
 
         /// <summary>Whether a normal lies along z, within the vector tolerance of <see cref="Tolerance.Default"/>: the entity lies flat in the block.</summary>

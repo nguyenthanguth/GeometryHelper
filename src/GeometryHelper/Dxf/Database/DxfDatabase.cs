@@ -404,21 +404,43 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// What the drawing keeps of its DWG without reading it, as it stands: a step of an undo list holds it beside the
-        /// bytes of <see cref="SaveState"/>, and gives it back to the drawing read from them after
-        /// <see cref="CarryUnread"/>, so that what an edit took is back with an undo. It is never changed in place.
+        /// What the drawing holds and the bytes of <see cref="SaveState"/> do not, as it stands: what it keeps of its DWG
+        /// without reading it, and the RGB of <c>$CECOLOR</c>, of which a DXF holds the index alone. A step of an undo list
+        /// holds it beside those bytes, and gives it back to the drawing read from them after <see cref="CarryUnread"/>, so
+        /// that what an edit took is back with an undo. It is never changed in place.
         /// </summary>
         internal object UnreadState
         {
-            get =>
-                File.FromDwg && File.Supports(1015) && !File.Supports(1018)
-                    ? new OfDwg(File.RawObjects)
-                    : (object)File.RawObjects;
+            get
+            {
+                object unread =
+                    File.FromDwg && File.Supports(1015) && !File.Supports(1018)
+                        ? new OfDwg(File.RawObjects)
+                        : (object)File.RawObjects;
+                return File.CurrentTrueColor == null ? unread : new OfColor(File.CurrentTrueColor, unread);
+            }
             set
             {
-                File.FromDwg |= value is OfDwg;
-                File.RawObjects = value is OfDwg of ? of.Raw : (List<Dwg.DwgRawObject>)value;
+                var colored = value as OfColor;
+                File.CurrentTrueColor = colored?.Color;
+                object unread = colored == null ? value : colored.Unread;
+                File.FromDwg |= unread is OfDwg;
+                File.RawObjects = unread is OfDwg of ? of.Raw : (List<Dwg.DwgRawObject>)unread;
             }
+        }
+
+        // The state of a drawing whose current colour is a true colour.
+        private sealed class OfColor
+        {
+            internal OfColor(DxfColor color, object unread)
+            {
+                Color = color;
+                Unread = unread;
+            }
+
+            internal DxfColor Color { get; }
+
+            internal object Unread { get; }
         }
 
         // The state of a drawing of R2000 opened from a DWG, which its bytes do not say it was.
@@ -622,8 +644,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gives this drawing, read from a state <see cref="SaveState"/> wrote of <paramref name="from"/>, what that drawing holds
-        /// of the DWG it was opened from and its DXF does not: the objects kept as the file holds them and the handles of those
-        /// not read. No edit changes either, so they are shared, not copied.
+        /// and its DXF does not: the objects kept as the DWG it was opened from holds them and the handles of those not read,
+        /// which no edit changes, so they are shared, not copied; and the RGB of <c>$CECOLOR</c>.
         /// </summary>
         /// <param name="from">The drawing the state is of.</param>
         internal void CarryUnread(DxfDatabase from)
@@ -633,6 +655,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(from));
             }
 
+            File.CurrentTrueColor = from.File.CurrentTrueColor;
             File.FromDwg = from.File.FromDwg;
             File.RawObjects = from.File.RawObjects;
             File.BrokenObjects = from.File.BrokenObjects;
@@ -791,7 +814,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfFile InVersion(string version)
         {
-            DxfFile converted = Converted(version, out _, out byte[] raw, out int length, out _, false);
+            DxfFile converted = Converted(version, out _, out byte[] raw, out int length, out _, false, true);
             return converted ?? (raw != null ? DxfFile.OpenText(raw, length) : File);
         }
 
@@ -808,7 +831,8 @@ namespace GeometryHelper.Dxf
             out byte[] raw,
             out int length,
             out bool filterSkipped,
-            bool asSaved = true
+            bool asSaved = true,
+            bool keepMaterials = false
         )
         {
             raw = null;
@@ -891,7 +915,8 @@ namespace GeometryHelper.Dxf
                 FontSearchPath,
                 out int bytesLength,
                 out string text,
-                out bool whole
+                out bool whole,
+                keepMaterials
             );
             said = told.AsReadOnly();
             GeometryHelperLog.Info(

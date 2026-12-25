@@ -107,6 +107,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
         [Theory]
         [InlineData(4.9, 1)]
+        // Short of two arrows by a ten-thousandth: AutoCAD 2021 drew none at 4.999, 4.9995 and 4.9999.
+        [InlineData(4.999, 1)]
+        [InlineData(4.9999, 1)]
         [InlineData(5.0, 2)]
         [InlineData(10.0, 2)]
         public void AnArrowIsDrawn_OnAFirstSegmentOfTwoArrowsOrMore(double first, int kinds)

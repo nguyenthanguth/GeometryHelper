@@ -135,6 +135,8 @@ namespace GeometryHelper.Dxf
         private GeoPoint2 _center = GeoPoint2.Origin;
         private double _height = 1.0;
         private double _width = 1.0;
+        private GeoPoint3 _target = GeoPoint3.Origin;
+        private double _twist;
         private bool _paper;
         private bool _ucsAssociated;
         private GeoPoint3 _ucsOrigin = GeoPoint3.Origin;
@@ -221,16 +223,62 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets the target of the view (groups 12, 22, 32), as AutoCAD's <c>Target</c>, in world coordinates; the origin where the record gives none.</summary>
-        public GeoPoint3 Target =>
-            Item == null ? GeoPoint3.Origin : new GeoPoint3(Real(12, 0.0), Real(22, 0.0), Real(32, 0.0));
+        /// <summary>Gets or sets the target of the view (groups 12, 22, 32), as AutoCAD's <c>Target</c>, in world coordinates; the origin where the record gives none.</summary>
+        /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public GeoPoint3 Target
+        {
+            get => Item == null ? _target : new GeoPoint3(Real(12, 0.0), Real(22, 0.0), Real(32, 0.0));
+            set
+            {
+                if (!value.IsValid)
+                {
+                    throw new ArgumentException(
+                        "A point has to be of finite numbers: " + value + " is not.",
+                        nameof(value)
+                    );
+                }
+
+                if (Item == null)
+                {
+                    _target = value;
+                }
+                else if (!(Same(value.X, Target.X) && Same(value.Y, Target.Y) && Same(value.Z, Target.Z)))
+                {
+                    SetTriple(12, value.X, value.Y, value.Z);
+                }
+            }
+        }
 
         /// <summary>Gets the direction the view looks from towards its target (groups 11, 21, 31), as AutoCAD's <c>ViewDirection</c>; Z where the record gives none.</summary>
         public GeoVector3 ViewDirection =>
             Item == null ? GeoVector3.ZAxis : new GeoVector3(Real(11, 0.0), Real(21, 0.0), Real(31, 1.0));
 
-        /// <summary>Gets the twist of the view about its direction (group 50), as AutoCAD's <c>ViewTwist</c>, in radians.</summary>
-        public double ViewTwist => Item == null ? 0.0 : Real(50, 0.0) * Math.PI / 180.0;
+        /// <summary>
+        /// Gets or sets the twist of the view about its direction (group 50), as AutoCAD's <c>ViewTwist</c>, in radians.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when the angle set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public double ViewTwist
+        {
+            get => Item == null ? _twist : Real(50, 0.0) * Math.PI / 180.0;
+            set
+            {
+                if (!Guard.IsFinite(value))
+                {
+                    throw new ArgumentException("A view's twist is a finite number of radians.", nameof(value));
+                }
+
+                if (Item == null)
+                {
+                    _twist = value;
+                }
+                else if (!Same(value, ViewTwist))
+                {
+                    SetValues(new KeyValuePair<int, string>(50, Numbers.Exact(value * 180.0 / Math.PI + 0.0)));
+                }
+            }
+        }
 
         /// <summary>
         /// Gets or sets whether a user coordinate system is associated with the view (group 72), as AutoCAD's
@@ -782,13 +830,13 @@ namespace GeometryHelper.Dxf
                 b.Group(11, "0.0");
                 b.Group(21, "0.0");
                 b.Group(31, "1.0");
-                b.Group(12, "0.0");
-                b.Group(22, "0.0");
-                b.Group(32, "0.0");
+                b.Group(12, Written(_target.X));
+                b.Group(22, Written(_target.Y));
+                b.Group(32, Written(_target.Z));
                 b.Group(42, "50.0");
                 b.Group(43, "0.0");
                 b.Group(44, "0.0");
-                b.Group(50, "0.0");
+                b.Group(50, Written(_twist * 180.0 / Math.PI));
                 b.Group(71, "0");
 
                 if (since2000)
@@ -1000,6 +1048,9 @@ namespace GeometryHelper.Dxf
                 new KeyValuePair<int, string>(code + 10, Numbers.Exact(y + 0.0)),
                 new KeyValuePair<int, string>(code + 20, Numbers.Exact(z + 0.0))
             );
+
+        // A number of a new view, nought as AutoCAD 2021 writes it.
+        private static string Written(double value) => Math.Abs(value) > 0.0 ? Numbers.Exact(value) : "0.0";
 
         private static void WriteTriple(DxfFile.Builder b, int code, double x, double y, double z)
         {

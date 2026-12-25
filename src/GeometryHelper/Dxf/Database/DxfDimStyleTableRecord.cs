@@ -606,7 +606,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the colour of the background of the text where <see cref="Dimtfill"/> is 2 (the record's second group 70, the first being its flags), as AutoCAD's <c>Dimtfillclr</c>; BYBLOCK where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the colour set is a true colour.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour set is a true colour: group 70 holds an index alone, and
+        /// AutoCAD 2021 itself writes a DIMTFILLCLR of (12, 34, 56) as 158 in a DXF of R2007 and later, the colour lost.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased, or its file is older than R2007.</exception>
         public DxfColor Dimtfillclr
         {

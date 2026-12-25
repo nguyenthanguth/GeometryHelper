@@ -333,10 +333,12 @@ namespace GeometryHelper.Dxf
             }
 
             // What an external reference brought is XR|NAME, and flagged so (16); AutoCAD refuses a record of a | that
-            // is not, a layer's too.
+            // is not, a layer's too. The 70 of a block record is its insertion units, not flags, and AutoCAD refuses a |
+            // in every one.
             int bar = name.IndexOf('|');
             bool dependent =
-                bar > 0
+                table != "BLOCK_RECORD"
+                && bar > 0
                 && bar < name.Length - 1
                 && int.TryParse(Record(record).Text(70), out int flags)
                 && (flags & 16) != 0;

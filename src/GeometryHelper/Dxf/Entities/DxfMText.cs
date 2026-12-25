@@ -1379,10 +1379,11 @@ namespace GeometryHelper.Dxf
         /// Gets or sets the colour of the background (group 63, and 421 for red, green and blue, 431 for its book's name), as
         /// AutoCAD's <c>BackgroundFillColor</c>; null where the record gives none.
         /// </summary>
-        /// <value>Set, a colour of the index or a true colour: the index written, and the red, green and blue of a true colour
-        /// with it, as <see cref="DxfEntity.Color"/> writes them; null takes them out, but for the index 256, BYLAYER, kept while
+        /// <value>Set, a colour of the index, a true colour, BYBLOCK (the index 0) or BYLAYER (256): the index written, and the
+        /// red, green and blue of a true colour with it, as <see cref="DxfEntity.Color"/> writes them; AutoCAD 2021 takes each and
+        /// writes 63 as 0 for BYBLOCK and 256 for BYLAYER. Null takes them out, but for the index 256, BYLAYER, kept while
         /// the background is on. A colour set turns <see cref="BackgroundFill"/> on with it, as AutoCAD 2021 turns it on.</value>
-        /// <exception cref="ArgumentException">Thrown when the colour set is by layer, by block or of no index or true colour.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour set is of no index or true colour, BYBLOCK or BYLAYER.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
         public DxfColor BackgroundFillColor
         {
@@ -1420,10 +1421,10 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                if (!value.IsByAci && !value.IsByColor)
+                if (!value.IsByAci && !value.IsByColor && !value.IsByBlock && !value.IsByLayer)
                 {
                     throw new ArgumentException(
-                        "A background is of a colour of the index or a true colour: "
+                        "A background is of a colour of the index, a true colour, BYBLOCK or BYLAYER: "
                             + value.ColorMethod
                             + " is neither.",
                         nameof(value)

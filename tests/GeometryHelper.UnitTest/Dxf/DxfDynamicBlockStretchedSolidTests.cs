@@ -12,17 +12,17 @@ namespace GeometryHelper.UnitTest.Dxf
     /// </summary>
     public class DxfDynamicBlockStretchedSolidTests
     {
-        private static DxfDatabase Drawing()
+        private static DxfDatabase Drawing(double from = 92, double to = 98)
         {
             var db = new DxfDatabase("AC1032");
             var block = new DxfBlockTableRecord { Name = "Plate" };
             db.BlockTable.Add(block);
             var corners = new[]
             {
-                new GeoPoint3(92, 5, 0),
-                new GeoPoint3(98, 5, 0),
-                new GeoPoint3(98, 15, 0),
-                new GeoPoint3(92, 15, 0),
+                new GeoPoint3(from, 5, 0),
+                new GeoPoint3(to, 5, 0),
+                new GeoPoint3(to, 15, 0),
+                new GeoPoint3(from, 15, 0),
             };
             block.AppendEntity(
                 DxfUnknownEntity.CreateRegion(
@@ -80,6 +80,29 @@ namespace GeometryHelper.UnitTest.Dxf
                         .Value,
                 9
             );
+        }
+
+        [Theory]
+        // The middle of the box of each stands at x = 87.5 and 80.5, outside the frame from x = 90, which crosses it.
+        [InlineData(80, 95)]
+        [InlineData(70, 91)]
+        public void AStretchMovesASolidTheFrameCrosses_ThoughItsMiddleStandsOutside(double from, double to)
+        {
+            DxfDatabase db = Drawing(from, to);
+            DxfBlockReference insert = db.ModelSpace.OfType<DxfBlockReference>().Single();
+
+            insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Width").Value = 150.0;
+
+            DxfUnknownEntity solid = insert.BlockTableRecord.OfType<DxfUnknownEntity>().Single();
+            Assert.Equal(from + 50, solid.GeometricExtents.Min.X, 9);
+            Assert.Equal(to + 50, solid.GeometricExtents.Max.X, 9);
+        }
+
+        [Fact]
+        public void ASolidTheFrameDoesNotReachIsRefused()
+        {
+            var error = Assert.Throws<ArgumentException>(() => Drawing(60, 70));
+            Assert.Contains("no point in the stretch frame", error.Message);
         }
 
         [Fact]

@@ -96,6 +96,53 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(100, insert.GeometricExtents.Max.X, 5);
         }
 
+        // Block B0 holds a region and a line, each block after it two INSERTs of the one before: 2^levels regions.
+        private static DxfBlockReference Nest(DxfDatabase db, int levels)
+        {
+            var block = new DxfBlockTableRecord { Name = "B0" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(Region(db));
+
+            for (int i = 1; i <= levels; i++)
+            {
+                var outer = new DxfBlockTableRecord { Name = "B" + i };
+                db.BlockTable.Add(outer);
+                outer.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+                outer.AppendEntity(new DxfBlockReference(new GeoPoint3(30, 0, 0), block));
+                block = outer;
+            }
+
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+            return insert;
+        }
+
+        [Fact]
+        public void ADeepNestUnderTheBound_HasTheBoxOfAllItsBodies()
+        {
+            GeoAabb3 box = Nest(new DxfDatabase("AC1032"), 8).GeometricExtents;
+
+            Assert.Equal(0, box.Min.X, 5);
+            Assert.Equal(250, box.Max.X, 5);
+        }
+
+        [Fact]
+        public void ANestPastTheBoundOfPlacedEntities_HasNoExtents_AndIsAnsweredAtOnce()
+        {
+            // 2^22 regions, past the 2 000 000 of DxfReadOptions.MaxPlacedEntities: the INSERT places nothing.
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(500, 0, 0), new GeoPoint3(600, 10, 0)));
+            DxfBlockReference insert = Nest(db, 22);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            Assert.Throws<System.InvalidOperationException>(() => insert.GeometricExtents);
+            db.UpdateExt(true);
+
+            Assert.Equal(500, db.Extmin.X, 5);
+            Assert.Equal(600, db.Extmax.X, 5);
+            Assert.InRange(watch.Elapsed.TotalSeconds, 0.0, 60.0);
+        }
+
         [Fact]
         public void AMInsert_GivesTheBoxOfItsFirstCell_ScaledUnevenlyToo_AndTheDrawingThatOfEveryCell()
         {

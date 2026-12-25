@@ -121,6 +121,10 @@ namespace GeometryHelper.Dxf
         // for it (the colours of a detail or section view style, which a DWG of R2000 holds as indexes and its DXF not at all).
         private readonly bool _forDwg;
 
+        // Converted for a copy into an older drawing: the material of an entity stays with it, as a copy that converts nothing
+        // keeps it.
+        private bool _keepMaterials;
+
         private DxfVersionConverter(int target, bool forDwg)
         {
             _target = target;
@@ -168,6 +172,7 @@ namespace GeometryHelper.Dxf
         /// <param name="whole">Whether the bytes are the file as it is saved: opening them as a file would change none, as it would one with
         /// a face of a polyface mesh whose marker AcDbVertex stands before its AcDbFaceRecord, and as it would refuse one with no
         /// ENTITIES section; false for R12, whose text is broken and read again first.</param>
+        /// <param name="keepMaterials">Whether an entity keeps its material, as in a copy that converts nothing.</param>
         /// <returns>The bytes, in an array that may be longer than the file; null where the text is given in <paramref name="kept"/>.</returns>
         /// <exception cref="NotSupportedException">Thrown when the file is older than R2000, or names no version.</exception>
         /// <exception cref="FormatException">Thrown when the text is not groups of a code and a value.</exception>
@@ -178,8 +183,11 @@ namespace GeometryHelper.Dxf
             string fontSearchPath,
             out int length,
             out string kept,
-            out bool whole
-        ) => Prepare(text, target, said, fontSearchPath, false).WriteBytes(out length, out kept, out whole);
+            out bool whole,
+            bool keepMaterials = false
+        ) =>
+            Prepare(text, target, said, fontSearchPath, false, keepMaterials)
+                .WriteBytes(out length, out kept, out whole);
 
         /// <summary>
         /// Converts a <see cref="DxfFile"/> to <paramref name="target"/> for the DWG writer and feeds each resulting
@@ -214,10 +222,11 @@ namespace GeometryHelper.Dxf
             int target,
             IList<string> said,
             string fontSearchPath,
-            bool forDwg
+            bool forDwg,
+            bool keepMaterials = false
         )
         {
-            var converter = new DxfVersionConverter(target, forDwg);
+            var converter = new DxfVersionConverter(target, forDwg) { _keepMaterials = keepMaterials };
 
             if (!string.IsNullOrWhiteSpace(fontSearchPath))
             {

@@ -239,6 +239,8 @@ namespace GeometryHelper.Dxf
                             )
                         );
 
+                        drop &= !(_keepMaterials && group.Code == 347 && subclass == "AcDbEntity");
+
                         // Of a table, the version of its data is the 280 first in it: a later one says the title is left out.
                         drop &= !(group.Code == 280 && subclass == "AcDbTable" && groups[i - 1].Code != 100);
 
