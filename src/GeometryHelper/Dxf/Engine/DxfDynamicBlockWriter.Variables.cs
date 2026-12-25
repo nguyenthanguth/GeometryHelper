@@ -533,16 +533,19 @@ namespace GeometryHelper.Dxf
                     moved = true;
 
                     // An angle, unlike a length or a radius, may be nought: AutoCAD 2021 took an angular parameter and a
-                    // dimensional angle to it, the second line onto the first.
-                    bool turn =
-                        constraints?.Angular(old.Name) == true
-                        || parameters.Exists(p =>
-                            ConstraintType(p.Value) == DxfConstraintParameterType.Angular
-                            && sheet.VariableOf(p.Value) is DxfItem of
-                            && DxfDatabase.SameHandle(of.Handle, now.Item.Handle)
-                        );
+                    // dimensional angle to it, the second line onto the first. A dimensional angle may be below nought too, -30
+                    // the same lines as 330; an angular parameter's was not measured there.
+                    bool ofParameter = parameters.Exists(p =>
+                        ConstraintType(p.Value) == DxfConstraintParameterType.Angular
+                        && sheet.VariableOf(p.Value) is DxfItem of
+                        && DxfDatabase.SameHandle(of.Handle, now.Item.Handle)
+                    );
+                    bool turn = ofParameter || constraints?.Angular(old.Name) == true;
 
-                    if (!(value > Tolerance.Default.EqualPoint) && !(turn && value >= 0.0))
+                    if (
+                        !(value > Tolerance.Default.EqualPoint)
+                        && !(turn && (value >= 0.0 || !ofParameter && value < 0.0))
+                    )
                     {
                         throw new ArgumentOutOfRangeException(
                             "expression",

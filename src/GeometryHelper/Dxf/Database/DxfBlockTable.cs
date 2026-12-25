@@ -1819,14 +1819,14 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when a name or the expression is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the block has no such dimensional constraint, the new name is no
         /// identifier or is taken, or the expression names no variable of the block or itself.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when a length would not be above nought, or an angle is below
-        /// it.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when a length would not be above nought.</exception>
         /// <exception cref="NotSupportedException">Thrown when the constraints cannot be met at the value, or do not say which
         /// geometry moves. Nothing is written then.</exception>
         /// <remarks>
-        /// An angle of 0 lays the second arm on the first, and 400 degrees is 40, as AutoCAD 2021 takes them; it takes -30
-        /// too, which the library refuses. An angle one of whose lines a free line is held parallel or square to, so that
-        /// AutoCAD 2021 turned both, is refused.
+        /// An angle of 0 lays the second arm on the first, 400 degrees is 40, and -30 is 330, as AutoCAD 2021 takes them: a
+        /// line at 36.87 degrees to a level one, picked second, set to -30 goes to 30 degrees below it. An angle one of whose
+        /// lines a free line is held parallel or square to, so that AutoCAD 2021 turned both, is refused, and so are two
+        /// arms level or upright by a point of each where only the arm picked first could turn.
         /// </remarks>
         public void SetDimensionalConstraint(string name, string newName, string description, string expression)
         {

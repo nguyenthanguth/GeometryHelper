@@ -494,9 +494,21 @@ namespace GeometryHelper.Dxf
                 x[shape.At + 2] = q[0];
                 x[shape.At + 3] = q[1];
 
+                // Its direction runs from the first to the second, and is of length one where AutoCAD 2021 wrote it so, as (1, 0)
+                // for two points level 100 apart.
+                double[] way = Minus(q, p);
+
+                double[] own = { _start[shape.At + 2] - _start[shape.At], _start[shape.At + 3] - _start[shape.At + 1] };
+
+                if (Math.Abs(Norm(own) - 1.0) <= 1E-9)
+                {
+                    double length = Norm(way);
+                    way = new[] { way[0] / length, way[1] / length };
+                }
+
                 if (
                     !Put(patched[shape.Group.Handle], shape.DataAt, 0, p)
-                    || !Put(patched[shape.Group.Handle], shape.DataAt, 1, Minus(q, p))
+                    || !Put(patched[shape.Group.Handle], shape.DataAt, 1, way)
                 )
                 {
                     return false;

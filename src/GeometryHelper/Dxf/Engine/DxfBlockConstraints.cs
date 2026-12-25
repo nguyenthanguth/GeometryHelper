@@ -1220,6 +1220,9 @@ namespace GeometryHelper.Dxf
             return solution.Unknowns.SequenceEqual(_start) ? null : solution;
         }
 
+        /// <summary>The solution that leaves every unknown where the network has it.</summary>
+        internal Solution AsDrawn() => new Solution(this, _start.ToArray());
+
         /// <summary>
         /// The unknowns with the ends of lines a Coincident joins at one place, and every line a Horizontal or a Vertical
         /// holds exactly so, what met one of its ends kept with it. Newton's method stops within its tolerance, 2E-10 off on
@@ -1998,12 +2001,13 @@ namespace GeometryHelper.Dxf
 
             if (solved == null && undecided)
             {
-                throw new NotSupportedException(
-                    "The constraints of the block "
-                        + _block
-                        + " do not say which arm of an angle turns at these values, and AutoCAD 2021 follows no rule the library knows there: fix one of them."
-                );
+                throw new NotSupportedException(Undecided());
             }
+
+            string Undecided() =>
+                "The constraints of the block "
+                + _block
+                + " do not say which arm of an angle turns at these values, and AutoCAD 2021 follows no rule the library knows there: fix one of them.";
 
             bool Straight(Rule rule, bool second)
             {
@@ -2131,6 +2135,31 @@ namespace GeometryHelper.Dxf
                             + " cannot be met at these values without moving geometry they leave free other than as AutoCAD 2021 moved it (each parameter's base point kept, the rest held, radii and the ends of arcs first): the library does not set them."
                         : "The constraints of the block " + _block + " cannot be met at these values."
                 );
+            }
+
+            // Two arms level or upright by a point of each: where only the arm that should stand turned, as the least movement
+            // turns it, AutoCAD 2021 had turned the other about its own end.
+            if (turned.Exists(t => AcrossArms(t.Rule) && !SameWay(t.Rule, t.Second) && SameWay(t.Rule, !t.Second)))
+            {
+                throw new NotSupportedException(Undecided());
+            }
+
+            bool AcrossArms(Rule angle)
+            {
+                Node Arm(int i) => angle.Class == "Ac3PointAngleConstraint" ? angle.Links[i + 1].Owner : angle.Links[i];
+                return _rules.Exists(r =>
+                    (r.Class == "AcHorizontalConstraint" || r.Class == "AcVerticalConstraint")
+                    && r.Links.Count == 2
+                    && r.Links.Exists(n => n.Owner == Arm(0))
+                    && r.Links.Exists(n => n.Owner == Arm(1))
+                );
+            }
+
+            bool SameWay(Rule rule, bool second)
+            {
+                double[] was = Way(rule, second, start);
+                double[] now = Way(rule, second, solved);
+                return Math.Abs(Sine(now, was)) <= 1E-7 && Dot(now, was) > 0.0;
             }
 
             // What follows a line, or a point it is level with, across the way between them is carried whole, its place along that

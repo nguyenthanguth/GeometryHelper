@@ -318,7 +318,9 @@ description or expression beside them, keeping its first point where nothing els
 left. An angle of two lines turns the second about where they cross: (60, 30) picked second, level first line,
 and 90 stands it up at (0, 67.082). Where other constraints say which way the second line runs and not the first (level,
 upright or fixed, level by two points, parallel or square to a fixed line), the first turns. An angle of 0 lays the second
-line on the first; one below nought is refused. A distance from a point to a line, or between two lines, keeps what was
+line on the first, and -30 is the lines of 330, as AutoCAD 2021 takes it. Two arms level
+or upright by a point of each, as a horizontal from the start of one to the end of the other, are refused where the turn
+would have to move that pair. A distance from a point to a line, or between two lines, keeps what was
 picked first: a point 40 above a level line picked second, set to 80, sends the line 40 down. A LINE that nothing holds and
 that hangs from a corner which moves goes with it whole, as the line of (30, 30) from the corner of a rectangle does when
 its width is set from 100 to 150. `RemoveDimensionalConstraint` takes a constraint out with its dimension and leaves the

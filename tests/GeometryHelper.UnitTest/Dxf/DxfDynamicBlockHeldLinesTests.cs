@@ -14,7 +14,7 @@ namespace GeometryHelper.UnitTest.Dxf
     /// What stands and what goes with it where a dimensional constraint is set and other constraints hold the lines. The
     /// blocks of <c>Dxf\Data\Constraints\arms.dxf.gz</c> and <c>free.dxf.gz</c> AutoCAD 2021 made headless of our own
     /// lines, one a case: an angle ang1 with arms held upright, fixed, parallel, perpendicular, level by two points, equal
-    /// or collinear, and a distance d1 along a rectangle or a line with lines free at a corner of it. The answers are those
+    /// or collinear (<c>across.dxf.gz</c>: level by a point of each arm), and a distance d1 along a rectangle or a line with lines free at a corner of it. The answers are those
     /// AutoCAD gave where -PARAMETERS set the value.
     /// </summary>
     public class DxfDynamicBlockHeldLinesTests
@@ -101,6 +101,20 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(before, db.ToText());
         }
 
+        [Fact]
+        public void AnAngleWhoseArmsAreLevelByAPointOfEach_IsRefused_AndNothingWritten()
+        {
+            // AutoCAD 2021 keeps the line picked first and turns the level one about its far end, which stays level with the
+            // start of the first: (100, 0) stays and (0, 0) goes to (8.04, 39.28). The library turned the first.
+            DxfDatabase db = Fixture("across");
+            string before = db.ToText();
+
+            Assert.Throws<NotSupportedException>(() =>
+                db.BlockTable["X1"].SetDimensionalConstraint("ang1", "ang1", null, "60")
+            );
+            Assert.Equal(before, db.ToText());
+        }
+
         [Theory]
         [MemberData(nameof(Corners))]
         public void ADistanceSet_TakesTheFreeLinesAtItsCornerAsAutoCadTookThem(
@@ -151,6 +165,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("lines")]
         [InlineData("dimensional")]
         [InlineData("angles")]
+        [InlineData("across")]
         public void SolveConstraintsOfAnUneditedBlock_WritesNothing(string fixture)
         {
             DxfDatabase db = Fixture(fixture);
@@ -174,7 +189,10 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("180", "L -80 -60 0 0; L 0 0 80 60")]
         [InlineData("360", "L 0 0 80 60; L 0 0 80 60")]
         [InlineData("400", "L 0 0 99.850812 -5.460342; L 0 0 80 60")]
-        public void AnAngleOfNoughtOrMore_IsTakenAsAutoCadTakesIt(string value, string expected)
+        [InlineData("-30", "L 0 0 39.282032 91.961524; L 0 0 80 60")]
+        [InlineData("-90", "L -60 80 0 0; L 0 0 80 60")]
+        [InlineData("-200", "L -54.654201 -83.743169 0 0; L 0 0 80 60")]
+        public void AnAngleOfAnyValue_IsTakenAsAutoCadTakesIt(string value, string expected)
         {
             DxfDatabase db = Fixture("arms");
             DxfBlockTableRecord block = db.BlockTable["A0"];
@@ -185,16 +203,18 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnAngleBelowNought_IsRefused_AndNothingWritten()
+        public void AnAngleSetBelowNought_IsSolvedAndSetAgain()
         {
-            // AutoCAD 2021 takes -30 and turns the second arm to 66.87 degrees.
             DxfDatabase db = Fixture("arms");
-            string before = db.ToText();
+            DxfBlockTableRecord block = db.BlockTable["A0"];
+            block.SetDimensionalConstraint("ang1", "ang1", null, "-30");
+            string set = db.ToText();
 
-            Assert.ThrowsAny<ArgumentException>(() =>
-                db.BlockTable["A0"].SetDimensionalConstraint("ang1", "ang1", null, "-30")
-            );
-            Assert.Equal(before, db.ToText());
+            block.SolveConstraints();
+
+            Assert.Equal(set, db.ToText());
+            block.SetDimensionalConstraint("ang1", "ang1", null, "60");
+            Same("L 0 0 91.961524 -39.282032; L 0 0 80 60", block);
         }
 
         [Fact]
@@ -222,6 +242,42 @@ namespace GeometryHelper.UnitTest.Dxf
             string before = db.ToText();
 
             Assert.Throws<NotSupportedException>(() => block.SolveConstraints());
+            Assert.Equal(before, db.ToText());
+        }
+
+        [Theory]
+        [InlineData(0.1)]
+        [InlineData(0.0)]
+        public void SolveConstraintsAfterAConstrainedSegmentIsBulged_IsRefused_AndNothingWritten(double off)
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "Bulged" };
+            db.BlockTable.Add(block);
+            var plate = new DxfPolyline { Closed = true };
+            double[] corners = { 0, 0, 1002.7, 0, 1002.7, 50.3, 0, 50.3 };
+
+            for (int i = 0; i < 4; i++)
+            {
+                plate.AddVertexAt(i, new GeoPoint2(corners[2 * i] + off, corners[2 * i + 1] + off), 0, 0, 0);
+            }
+
+            block.AppendEntity(plate);
+
+            for (int i = 0; i < 4; i++)
+            {
+                block.AddGeometricConstraint(
+                    i % 2 == 0 ? DxfGeometricConstraintType.Horizontal : DxfGeometricConstraintType.Vertical,
+                    DxfConstraintReference.Segment(plate, i)
+                );
+            }
+
+            // The segment's ends are where they were: the constraints' network written again says nothing new.
+            plate.SetBulgeAt(0, 0.3);
+            string before = db.ToText();
+
+            var refused = Assert.Throws<NotSupportedException>(() => block.SolveConstraints());
+
+            Assert.Contains("was changed after it was constrained", refused.Message);
             Assert.Equal(before, db.ToText());
         }
 

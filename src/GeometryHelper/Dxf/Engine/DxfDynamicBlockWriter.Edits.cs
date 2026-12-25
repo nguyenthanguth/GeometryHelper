@@ -37,6 +37,10 @@ namespace GeometryHelper.Dxf
                 DxfBlockConstraints now = DxfBlockConstraints.Of(block);
                 DxfBlockConstraints.Solution settled = now.Settle();
 
+                // Refuses geometry that is not as its constraints hold it, as a segment given a bulge, which the network written
+                // again does not say.
+                (settled ?? now.AsDrawn()).Write(own, null);
+
                 // Nothing was edited: the network written again says what it said, within rounding, and nothing is left to
                 // move. The records are left as they were, to the last digit.
                 if ((settled == null || settled.Stays()) && unsaid())
@@ -47,7 +51,6 @@ namespace GeometryHelper.Dxf
 
                 if (settled != null)
                 {
-                    settled.Write(own, null);
                     settled.Write(own, own);
                     now.Restate(own, none);
                     now = DxfBlockConstraints.Of(block);
