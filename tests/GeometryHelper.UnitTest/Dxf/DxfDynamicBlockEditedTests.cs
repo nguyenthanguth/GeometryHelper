@@ -135,6 +135,31 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void SolvingABlockOfManyUnconstrainedLines_CostsWhatTheConstrainedEntitiesCost()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Rectangle(db, out DxfPolyline rectangle);
+            var last = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0));
+
+            for (int i = 0; i < 200_000; i++)
+            {
+                last = new DxfLine(new GeoPoint3(0, 100 + i, 0), new GeoPoint3(10, 100 + i, 0));
+                block.AppendEntity(last);
+            }
+
+            rectangle.SetPointAt(1, new GeoPoint2(120, 0));
+            rectangle.SetPointAt(2, new GeoPoint2(120, 50));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            block.SolveConstraints();
+
+            // Keeping every entity of the block, so that a refusal writes nothing, took 770 ms.
+            Assert.InRange(watch.ElapsedMilliseconds, 0, 400);
+            Assert.Equal(100.0, rectangle.GetPoint2dAt(1).X - rectangle.GetPoint2dAt(0).X, 9);
+            Assert.Equal(10.0, last.EndPoint.X);
+        }
+
+        [Fact]
         public void ABlockOfNoConstraint_IsLeftAsItIs()
         {
             var db = new DxfDatabase("AC1032");

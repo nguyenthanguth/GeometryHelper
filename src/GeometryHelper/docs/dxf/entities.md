@@ -358,7 +358,7 @@ written to R2000, and from there to R2018, have the area and perimeter AutoCAD 2
 
 ### The wires of a solid
 
-The library gives no shapes for a 3DSOLID, a BODY or a surface, but `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives
+The library gives no shapes for a 3DSOLID, a BODY or a surface; their `GeometricExtents`, and a REGION's, is the box of their faces, which `UpdateExt` counts for those of the space itself (a body inside an INSERT is still not measured). A face on a spline counts by its control points, so that the box of a spline sweep, a loft or a helix sweep may differ from AutoCAD's: by some hundredths of a millimetre on most, by 5 on 158 for one loft through three circles. And `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives
 the wires AutoCAD 2021 draws them (and a REGION) by in its 2D Wireframe style, as curves in the coordinates of the entity's
 owner:
 

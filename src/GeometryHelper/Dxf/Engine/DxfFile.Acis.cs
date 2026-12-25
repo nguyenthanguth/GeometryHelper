@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 using System.Threading;
 using GeometryHelper.Dwg;
 
@@ -659,18 +658,21 @@ namespace GeometryHelper.Dxf
             record.Group(2, "ASM_Data");
             record.Group(280, "15");
             record.Group(94, sab.Length.ToString(CultureInfo.InvariantCulture));
-            var hex = new StringBuilder(254);
+            // The digits by hand: a string made for each byte took three quarters of the time of a body moved.
+            const string Digits = "0123456789ABCDEF";
+            var hex = new char[254];
 
             for (int at = 0; at < sab.Length; at += 127)
             {
-                hex.Clear();
+                int length = 0;
 
                 for (int i = at; i < Math.Min(at + 127, sab.Length); i++)
                 {
-                    hex.Append(sab[i].ToString("X2", CultureInfo.InvariantCulture));
+                    hex[length++] = Digits[sab[i] >> 4];
+                    hex[length++] = Digits[sab[i] & 15];
                 }
 
-                record.Group(310, hex.ToString());
+                record.Group(310, new string(hex, 0, length));
             }
 
             return record.Done("ACDSRECORD");

@@ -32,6 +32,56 @@ of it (a drawing read from a DXF without one): the DBCOLOR is made in `ACAD_COLO
 
 **NEW.** `DxfTable.RecomputeTableBlock` raises the rows whose words do not fit, as AutoCAD 2021 does when it closes a table, where the drawing's fonts measure them: words wrapped in the cell's width less its margins, several lines, MTEXT paragraphs, turned words, merged blocks and block cells. In a metric Standard of margins 1.5 a row of 9 with eight words in a column of 30 becomes 52.57. A row set higher stays. The words measured for the rows are kept, so that a redraw lays out only those that are new: a table of 200 rows by 20 columns redraws as fast as before, the first time about 50 ms slower; without fonts nothing changes.
 
+**FIXED.** `Insert` and `WblockCloneObjects` of a drawing of R2010 or later into one of R2000 to R2007 no longer write a
+DXF AutoCAD 2021 discards: a HATCH of spline edges in a block kept the fit counts of the newer version, and locks of
+attribute definitions were kept; reading the DXF of a DWG with a scale context of a HATCH of several loops dropped all
+but the first.
+
+**FIXED.** A dynamic block with an array and a parameter, brought by `Insert`, `WblockCloneObjects` or
+`CopyDynamicBlocks`, keeps the array: 28 INSERTs of a stair lost the property that sets it. A block's network AutoCAD had still to
+evaluate, as in a stair saved as DWG, is named so by the drawing that takes it: AutoCAD 2021's audit counts no error.
+
+**CHANGED.** A MINSERT of a dynamic block, or of the anonymous block that stands for one, is no dynamic block reference,
+as to AutoCAD 2021: `IsDynamicBlock` is false, `DynamicBlockReferencePropertyCollection` empty and `ResetBlock` leaves it.
+
+**FIXED.** A move that takes all of a block is set with its flips in either order, and a move of the base point alone by a
+distance is as a stretch of the base: 21 of 21 values of a door of a real drawing are set as AutoCAD 2021 sets
+them (1 before).
+
+**NEW.** `SetAttributeFromBlock` and `ResetBlock` work a mirrored INSERT out as AutoCAD 2021 does, the words kept
+readable, a visibility state hides the locked ATTRIBs it hides, and a value is set on an INSERT scaled unlike along its
+axes (a length by the largest factor, as AutoCAD 2021 took it).
+
+**FIXED.** `RemoveConstraintParameter` no longer moves an ATTRIB twice: one a parameter had moved by 20 stood 40 away once
+another parameter was taken out.
+
+**FIXED.** `SolveConstraints` costs what the constrained entities cost, not what the block holds: one edit in a block of
+300 000 lines took 0.84 s and takes 0.05 s (.NET Framework 4.8).
+
+**CHANGED.** `DwgWriter` leaves out the anonymous blocks nothing places, as AutoCAD 2021 does on saving a DWG; a DXF keeps
+them.
+
+**CHANGED.** A dynamic block with a flip and a move or a stretch of the same entities is set while only one of the two is,
+and one whose stretch holds the base point of a flip line alone while nothing moves it: such blocks were refused whole.
+
+**CHANGED.** The DIMSTYLE table's own list (71 and its 340s) is kept as AutoCAD 2021 keeps it: a new style first, a style of a kind of dimension (`GH$0`) not listed where `GH` is there, which goes first instead; a new drawing lists its current style alone (ISO-25), where it listed none and counted two, so that the text of `new DxfDatabase(version)` differs by that.
+
+**FIXED.** A DWG header's ISOLINES is read before a variable of the drawing's objects, which may be stale once AutoCAD has saved the drawing.
+
+**CHANGED.** Moving a 3DSOLID, BODY or surface of R2013 and later is about twice as fast: 5 000 boxes with a hole in them take 1.0 s where they took 2.1 s on .NET Framework 4.8.
+
+**CHANGED.** `DxfHatch.Area` of a HATCH with a loop flagged `NotClosed`, a loose line beside its closed loops too, throws `InvalidOperationException`, as AutoCAD 2021 gives such a HATCH no area; it gave a number (250 for a square of 400 with an open chain inside it).
+
+**FIXED.** A 3DSOLID copied within its drawing (`Clone` and `AppendEntity`, `WblockCloneObjects`) named the original's history (its 350): the copy now names none, as one copied into another drawing does.
+
+**NEW.** `GeometricExtents` of a REGION, a 3DSOLID, a BODY or a surface gives the box of its faces, where it threw, so `UpdateExt` counts those of the space, as AutoCAD does; a body inside an INSERT is still not measured. Boxes, spheres, cylinders, cones, tori, extrusions, revolutions and solids cut or joined come as AutoCAD's; a spline sweep, a loft or a helix sweep may differ by some hundredths of a millimetre, one loft through three circles by 5 on 158.
+
+**FIXED.** A DWG of a drawing of R12 whose justified TEXT gives its second point for its first too (a centred `Hello` 5 high at 50,20) keeps the text where AutoCAD 2021 shows it on opening the DXF, its first point at 40.8333,20 where txt.shx measures it, not at 50,20. The fonts are looked for on the drawing's `FontSearchPath`.
+
+**FIXED.** A drawing with a record of a name AutoCAD 2021 refuses (a layer `A<B`, a linetype `A;B`, a `|` outside an external reference), a layer `*W` with no record, a table of handle 0 or a handle given twice was saved as it was, and AutoCAD discarded the DXF or audited the DWG. Both are now saved with the name's refused characters as underscores, what names it renamed with it (a layout's plot view too), the layer's record put in and new handles given. A name that differs from another record's by a space at an end alone (`AB ` beside `AB`) is left as it is, and logged. An application name ending in a no-break space keeps it: the DXF saved named an application its table did not have.
+
+**FIXED.** A dictionary entry of a DWG of the handle 0, such as the layer state AutoCAD 2021 keeps empty for an external reference (S-03 of AutoCAD's sample drawings), is not read: a DXF saved of the drawing held it, one audit error in AutoCAD (eNullObjectId).
+
 **FIXED.** A table copied through a scaled or mirrored INSERT (the path of NCOPY) comes as AutoCAD 2021 leaves it: the columns by the X scale, the rows and text heights by the Y scale, the margins unchanged.
 
 **FIXED.** A table of a DXF read and saved as a DWG keeps the linetype of a cell's line whose colour or showing its groups give: it was lost, the line drawn by block.

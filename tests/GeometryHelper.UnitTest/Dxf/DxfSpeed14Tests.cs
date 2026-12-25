@@ -40,26 +40,26 @@ namespace GeometryHelper.UnitTest.Dxf
         // And when a save began to give the cells the table's own lines of their rows, as AutoCAD 2021 holds them: the same.
         private static readonly string[] RunsLines =
         {
-            "AC1032 seed 1 DB4A7C5227A954919D8CBF52",
-            "AC1032 seed 2 900F68C065940EA1F982A0EA",
-            "AC1032 seed 3 706BEB7F6F2CB3AE1BC7C370",
-            "AC1032 seed 4 29C86E497BC644A279F87A5D",
-            "AC1027 seed 1 1B76CE07220569EA570913E9",
-            "AC1027 seed 2 3789B02997539279A93AAB69",
-            "AC1027 seed 3 BBD33A40484847016B64D8EA",
-            "AC1027 seed 4 64C87A997CC57715BDAB6112",
-            "AC1021 seed 1 B56BD4CAE18CD59AB2314156",
-            "AC1021 seed 2 0A86C5741A9BA47DBF91FD26",
-            "AC1021 seed 3 67CB79AFCAE77FC06C8F979A",
-            "AC1021 seed 4 E1FFA706EF0F4AB6BF1B05C3",
-            "AC1018 seed 1 B16F1843562E02C39DC8D20C",
-            "AC1018 seed 2 02F8876BE780BD96D2012DA9",
-            "AC1018 seed 3 E018F9F2E53292140B3515A8",
-            "AC1018 seed 4 DB6A276744AAF0961B57B2B2",
-            "AC1015 seed 1 26BDBF1B84ABE14694AF3F13",
-            "AC1015 seed 2 9F0252713340F4312D53EE44",
-            "AC1015 seed 3 AFEDE9D6E30A21A6D1B9A6A5",
-            "AC1015 seed 4 3F71B743199CE62B398D26AA",
+            "AC1032 seed 1 4DA609C528A42F34031280EC",
+            "AC1032 seed 2 FAC43B73F959B766644F3D7C",
+            "AC1032 seed 3 986E358E08D11E1504C2128E",
+            "AC1032 seed 4 F7394E70BEBCC55553F17B0D",
+            "AC1027 seed 1 0D41AF23A83CD9A9057B2405",
+            "AC1027 seed 2 7DBD96DCB4D7E90776891722",
+            "AC1027 seed 3 9C5A47CA85A43BC82CECF633",
+            "AC1027 seed 4 E68CCFB79F24062A8FAEA7E1",
+            "AC1021 seed 1 AD5D60E7CDF9984DF14147E9",
+            "AC1021 seed 2 4A0AF5FF40AFD1CF3E76DA08",
+            "AC1021 seed 3 6ACAEE5CBC7391034544C7BA",
+            "AC1021 seed 4 490D006406C722A1C555B3A6",
+            "AC1018 seed 1 C494158D6EA91EAF3DB7E2F8",
+            "AC1018 seed 2 D5244761121FD0794DA88A27",
+            "AC1018 seed 3 3F5B7C27E6098E4EB5A14D2D",
+            "AC1018 seed 4 8F6C37434BD86A13B6296546",
+            "AC1015 seed 1 B8ADC78FCC257B7F2431B8C0",
+            "AC1015 seed 2 27C43B07A3BC415EEAF4CF0C",
+            "AC1015 seed 3 F6FB142C0ED46B6D6F595865",
+            "AC1015 seed 4 BA38C26DC657151817896165",
         };
 
         [Fact]
@@ -304,7 +304,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void EveryCellOfATableOfBlockCells_MadeATextCell_SavesToTheBytesItDidBefore()
         {
-            Assert.Equal("B5C2DA29E6DDE3F598EEE7EB", DxfSpeed14Scenarios.BlockCellsMadeText());
+            Assert.Equal("4892E3BD7335F3460088A6B0", DxfSpeed14Scenarios.BlockCellsMadeText());
         }
 
         [Fact]

@@ -259,7 +259,7 @@ namespace GeometryHelper.Dwg
             Need(database, nameof(database));
             string named = Check(version);
             ProgressSteps steps = ProgressSteps.Of(progress);
-            DwgDrawing drawing = DrawingOf(Upgraded(database, named).File, named, steps);
+            DwgDrawing drawing = DrawingOf(Upgraded(database, named).ForDwg().File, named, steps);
             return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
         }
 
@@ -281,12 +281,38 @@ namespace GeometryHelper.Dwg
                 LogConversion(named, told);
                 converted.File.CurrentTrueColor = database.File.CurrentTrueColor;
                 converted.File.DwgIsolines = database.File.DwgIsolines;
+                PlaceTexts(converted, database.FontSearchPath);
                 return converted;
             }
             catch (Exception refused) when (refused is NotSupportedException || refused is OverflowException)
             {
                 GeometryHelperLog.Info("DwgWriter: the drawing of R12 is written as it is: " + refused.Message);
                 return database;
+            }
+        }
+
+        // A DXF of R12 may give a justified text its second point for its first too, which AutoCAD 2021 works out on opening a
+        // DXF and takes as it stands from a DWG: the text is placed about its second point where the fonts measure it.
+        private static void PlaceTexts(DxfDatabase database, string fonts)
+        {
+            database.FontSearchPath = fonts;
+
+            foreach (DxfBlockTableRecord block in database.BlockTable)
+            {
+                foreach (DxfEntity entity in block)
+                {
+                    if (entity is DxfDBText text)
+                    {
+                        text.RealignWherePointsMeet();
+                    }
+                    else if (entity is DxfBlockReference insert)
+                    {
+                        foreach (DxfAttributeReference attribute in insert.AttributeCollection)
+                        {
+                            attribute.RealignWherePointsMeet();
+                        }
+                    }
+                }
             }
         }
 
@@ -353,6 +379,7 @@ namespace GeometryHelper.Dwg
             DwgDrawing drawing = RecordsOf(held.Database?.WithAnonymousNames(held, target) ?? held, named, steps);
             drawing.MergeKeptNetworks(file.RawObjects, DxfVersions.Number(named));
             drawing.AddRawObjects(file.RawObjects);
+            drawing.DropUnusedAnonymousBlocks(NamedBlocks(file));
 
             // What was broken in the DWG the drawing was read from is not in it, and so is left out of this one; so are the
             // groups of 2D constraints an erasure took out of it.
@@ -380,6 +407,30 @@ namespace GeometryHelper.Dwg
             }
             drawing.ChangedTables = file.ChangedTables.Select(item => item.Handle);
             return drawing;
+        }
+
+        // The handles of the block records of the drawing itself whose names are not anonymous ones.
+        private static HashSet<ulong> NamedBlocks(DxfFile file)
+        {
+            var handles = new HashSet<ulong>();
+
+            foreach (DxfBlockTableRecord block in file.Database?.BlockTable ?? Enumerable.Empty<DxfBlockTableRecord>())
+            {
+                if (
+                    !block.Name.StartsWith("*", StringComparison.Ordinal)
+                    && ulong.TryParse(
+                        block.Handle,
+                        NumberStyles.HexNumber,
+                        CultureInfo.InvariantCulture,
+                        out ulong handle
+                    )
+                )
+                {
+                    handles.Add(handle);
+                }
+            }
+
+            return handles;
         }
 
         private static DwgDrawing RecordsOf(DxfFile file, string named, ProgressSteps steps)

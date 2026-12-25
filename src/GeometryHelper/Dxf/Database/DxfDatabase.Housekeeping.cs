@@ -154,7 +154,14 @@ namespace GeometryHelper.Dxf
         /// <returns>Those of them nothing uses, in their order.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the objects are null.</exception>
         /// <exception cref="ArgumentException">Thrown when an object is null, erased or not of this drawing.</exception>
-        public IReadOnlyList<DxfDBObject> Purge(IReadOnlyList<DxfDBObject> ids)
+        public IReadOnlyList<DxfDBObject> Purge(IReadOnlyList<DxfDBObject> ids) => Purge(ids, false);
+
+        /// <summary>
+        /// <see cref="Purge(IReadOnlyList{DxfDBObject})"/>, the dimension style Standard given back too where nothing uses it and
+        /// <paramref name="standardDimStyleGoes"/> is true, as AutoCAD's -PURGE command takes it: so that a caller that does
+        /// what the command does reads the drawing once, not again for Standard.
+        /// </summary>
+        internal IReadOnlyList<DxfDBObject> Purge(IReadOnlyList<DxfDBObject> ids, bool standardDimStyleGoes)
         {
             if (ids == null)
             {
@@ -173,7 +180,11 @@ namespace GeometryHelper.Dxf
                     (value is DxfLayerTableRecord || value is DxfLinetypeTableRecord || value is DxfBlockTableRecord)
                     && uses.IsPointedAt(value.Handle);
 
-                if (!pointed && !KeptByAutoCad(value, root) && References(value, uses) == 0)
+                bool kept =
+                    KeptByAutoCad(value, root)
+                    && !(standardDimStyleGoes && value is DxfDimStyleTableRecord style && !style.IsDependent);
+
+                if (!pointed && !kept && References(value, uses) == 0)
                 {
                     free.Add(value);
                 }
@@ -185,7 +196,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Works the extents of model space and paper space out anew, as AutoCAD's <c>UpdateExt</c>: <c>$EXTMIN</c> and
         /// <c>$EXTMAX</c> the box of the <see cref="DxfEntity.GeometricExtents"/> of every entity of model space, <c>$PEXTMIN</c>
-        /// and <c>$PEXTMAX</c> that of paper space, so that they shrink as well as grow; an entity with no extents, a REGION,
+        /// and <c>$PEXTMAX</c> that of paper space, so that they shrink as well as grow; an entity with no extents,
         /// a LINE of no length or a POINT when <c>$PDMODE</c> is 1 (outside layer Defpoints), passed over, a POINT with a
         /// positive <c>$PDSIZE</c> (including inside an INSERT or dimension block) boxed by its symbol
         /// (<see cref="DxfDBPoint.GeometricExtents"/>), and a text counted as the point it stands at, there being no fonts here.
@@ -412,7 +423,7 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Whether AutoCAD keeps an object whatever refers to it, as <see cref="Purge"/> says.</summary>
+        /// <summary>Whether AutoCAD keeps an object whatever refers to it, as <see cref="Purge(IReadOnlyList{DxfDBObject})"/> says.</summary>
         private bool KeptByAutoCad(DxfDBObject value, string root)
         {
             switch (value)
@@ -448,7 +459,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Whether an object of the OBJECTS section is one AutoCAD never purges, as <see cref="Purge"/> says: a variable of a
+        /// Whether an object of the OBJECTS section is one AutoCAD never purges, as <see cref="Purge(IReadOnlyList{DxfDBObject})"/> says: a variable of a
         /// dictionary of variables (DICTIONARYVAR), the variables of images and of wipeouts, every visual style, the materials
         /// Global, ByLayer and ByBlock, the multileader style and the table style Standard, and the plot style Normal.
         /// </summary>

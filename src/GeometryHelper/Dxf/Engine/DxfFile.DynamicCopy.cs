@@ -280,7 +280,7 @@ namespace GeometryHelper.Dxf
 
                 DxfItem held = NetworkHeld(origin, origin.ObjectItem(xdictionary));
 
-                if (held != null && DxfBlockConstraints.HoldsConstraintsOnly(origin, held))
+                if (held != null && DxfBlockConstraints.GoesWithBlock(origin, held))
                 {
                     entries = entries.Append(DxfConstraintSheet.Entry).ToArray();
                 }
@@ -299,11 +299,6 @@ namespace GeometryHelper.Dxf
                     if (held != null && !Supports(1024))
                     {
                         KeepVertexIds(here);
-                    }
-
-                    if (!Supports(1021))
-                    {
-                        KeepAttributeLocks(here);
                     }
                 }
             }
@@ -397,33 +392,6 @@ namespace GeometryHelper.Dxf
                         b.Group(310, bytes);
                     }
                 });
-            }
-        }
-
-        // A drawing older than R2007 has no group for the lock of an attribute definition: AutoCAD 2021 keeps it in the
-        // extended data of AcDbAttr, without which its actions no longer move the attribute as they did.
-        private void KeepAttributeLocks(DxfBlockTableRecord block)
-        {
-            foreach (DxfAttributeDefinition definition in block.OfType<DxfAttributeDefinition>().ToList())
-            {
-                if (
-                    !definition.LockPositionInBlock
-                    || definition.GetXDataForApplication(DxfVersionConverter.AttributeXDataApp) != null
-                )
-                {
-                    continue;
-                }
-
-                EnsureApplication(DxfVersionConverter.AttributeXDataApp);
-                definition.WriteXData(
-                    new[]
-                    {
-                        new DxfTypedValue(1001, DxfVersionConverter.AttributeXDataApp),
-                        new DxfTypedValue(1070, "0"),
-                        new DxfTypedValue(1070, "1"),
-                    },
-                    false
-                );
             }
         }
 

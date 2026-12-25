@@ -85,6 +85,7 @@ namespace GeometryHelper.Dxf
         // Whether a record of the file as it was read lacks a handle or a subclass marker, and the names of table records its
         // records give: what a save of a file of R13 or later looks at (LacksForAutoCad).
         private bool _walkedBare;
+        private bool _walkedClash;
         private bool _walkedBareViewport;
         private HashSet<(string Table, string Name)> _walkedNames;
         private HashSet<(string Table, string Name)> _walkedSuspects;

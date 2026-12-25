@@ -448,8 +448,18 @@ namespace GeometryHelper.Dxf
 
             List<KeyValuePair<int, string>> groups = Pairs(tail);
 
-            if (TakeOut(groups, at + 2, listed => handles.Any(h => DxfDatabase.SameHandle(h, listed))))
+            bool Named(string listed) => handles.Any(h => DxfDatabase.SameHandle(h, listed));
+
+            if (TakeOut(groups, at + 2, Named))
             {
+                // Past the actions, those still to evaluate, a count and pointers again.
+                int second = at + 3 + int.Parse(groups[at + 2].Value, CultureInfo.InvariantCulture);
+
+                if (second < groups.Count && groups[second].Key == 90)
+                {
+                    TakeOut(groups, second, Named);
+                }
+
                 ReplaceTail(network, 0, groups);
             }
         }

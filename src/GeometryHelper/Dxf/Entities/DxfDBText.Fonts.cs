@@ -283,6 +283,27 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// <see cref="Realign"/> for a justified text whose first point is its second, as a DXF of R12 may give it; one aligned
+        /// left on its baseline, aligned or fitted, or whose points are apart, is left as it is.
+        /// </summary>
+        internal void RealignWherePointsMeet()
+        {
+            int horizontal = TextInt(72, 0);
+
+            if (
+                horizontal != 3
+                && horizontal != 5
+                && (horizontal != 0 || TextInt(VerticalCode, 0) != 0)
+                && TextPoint(10) is GeoPoint3 first
+                && TextPoint(11) is GeoPoint3 second
+                && first.DistanceTo(second) <= Tolerance.Default.EqualPoint
+            )
+            {
+                Realign();
+            }
+        }
+
         /// <summary>Whether the drawing's fonts measure the text's words, as <see cref="GeometricExtents"/> measures them.</summary>
         internal bool IsMeasured => Words(Height, WidthFactor, out _, out _, out _) != null;
 

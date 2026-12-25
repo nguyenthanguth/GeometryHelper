@@ -615,13 +615,21 @@ namespace GeometryHelper.Dxf
         /// each within the other, as one loop given twice, count the later within the earlier, as the even-odd rule counts them:
         /// a square 10 by 10 given twice fills nothing, and the same round an island given twice fills 100.
         /// </remarks>
-        /// <exception cref="InvalidOperationException">Thrown when a loop has an edge that is no shape, as <see cref="GetLoopAt"/> says.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when a loop is flagged <see cref="DxfHatchLoopTypes.NotClosed"/>,
+        /// as AutoCAD 2021 gives such a HATCH no area, or has an edge that is no shape, as <see cref="GetLoopAt"/> says.</exception>
         public double Area
         {
             get
             {
                 Snapshot snapshot = Measured(Snap());
                 List<List<KeyValuePair<int, string>>> loops = snapshot.Loops;
+
+                if (loops.Exists(l => (Whole(l[0].Value, 0) & (int)DxfHatchLoopTypes.NotClosed) != 0))
+                {
+                    throw new InvalidOperationException(
+                        "The HATCH has a loop that is not closed, so it has no area, as AutoCAD gives it none."
+                    );
+                }
                 DxfHatchStyle style = HatchStyle;
                 double tolerance = Tolerance.Default.EqualPoint;
                 double area = 0.0;

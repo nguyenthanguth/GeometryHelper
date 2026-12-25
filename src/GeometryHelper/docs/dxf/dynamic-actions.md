@@ -127,6 +127,12 @@ too (one the flip leaves is worked out: AutoCAD 2021 scaled a door's tag at (40,
 one a flip would turn over (a reflection line not square to its baseline); and two flips of one entity whose lines are
 at any other angle. A flip that holds a parameter, other than a flip parameter, whose Chain actions is on is refused too, when the block is written or a value is set, as AutoCAD 2021's shape then depends on the order the values are set in. A flip of another writer that does not hold an action it flips is worked out under the same rule,
 and refused otherwise, as AutoCAD 2021 stretched such a panel from where its last flip left it (checks v20b and v21).
+Where the other action is a move or a stretch, the refusal comes only with both set: the flip alone, or the move alone,
+is one result in either order and is set, and a value that would have the two at once is refused (27 sets of a washing
+machine of a real drawing, and 52 of 56 of a sink, are set so). A stretch that holds the base point of a flip
+parameter's line alone, which would turn the line, is likewise refused only where a value would move it. Such a block
+drawn with other entities shown than its visibility state shows takes values only with the state set, as AutoCAD 2021
+applies a state only where its graph reaches it.
 A rotate or a
 scale and a stretch or a move of one entity are refused the same way,
 either given second, and an INSERT of a block of such an entity from another writer is not set: AutoCAD 2021 worked such an

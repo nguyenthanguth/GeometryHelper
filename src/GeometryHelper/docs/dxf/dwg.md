@@ -1063,6 +1063,13 @@ drawing opens with `AUDIT` 0, and AutoCAD's DXF of it has all 2 646 fields and 2
 objects of the dynamic block of each of the nine sheets as the DXF of the original, group for group, and the ATTDEF,
 CIRCLE and INSERT of the block's anonymous copies and their object context data as many as in the original.
 
+An anonymous block (its name starting with `*`, not a layout's) that nothing places is left out of a DWG, as AutoCAD
+2021 leaves it out of one it saves, and kept in a DXF: a `*U`, `*D`, `*T`, `*E`, `*A` or `*X` block with no INSERT,
+dimension, table or multileader of it, one only an erased INSERT placed, and a dynamic block's copy no INSERT places.
+One placed by an INSERT of a block that is itself left out stays, as AutoCAD kept it. A block pointed at by an XRECORD or
+by extended data alone stays too, where AutoCAD drops it, and so does a dynamic block's definition. The drawing in memory
+is not changed.
+
 The 72 graphs of the sample drawings that are written have 1 492 objects, and AutoCAD's DXF of the DWG holds each as the
 DXF of the original does, group for group; 15 stretch actions list their entities in another order, AutoCAD's own. The
 drawings open with `AUDIT` as the originals do (113 with 0 errors, 7 with the 24, 24, 2, 2, 32, 32 and 10 of their

@@ -27,7 +27,7 @@ namespace GeometryHelper.Dxf
                 throw new NotSupportedException(was.Refusal);
             }
 
-            var own = block.ToDictionary(e => e.Handle, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, DxfEntity> own = was.Tied(block);
             var none = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             Action undo = was.Keep(own.Values, out Func<bool> unsaid);
 

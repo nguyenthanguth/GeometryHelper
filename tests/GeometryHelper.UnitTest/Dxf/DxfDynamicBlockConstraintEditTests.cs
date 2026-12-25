@@ -365,6 +365,35 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void A_parameter_removed_leaves_the_attributes_moved_by_a_parameter_where_they_stand()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Rectangle(db);
+            var definition = new DxfAttributeDefinition
+            {
+                Position = new GeoPoint3(10, 10, 0),
+                Height = 5,
+                Tag = "T",
+                TextString = "v",
+                LockPositionInBlock = true,
+            };
+            block.AppendEntity(definition);
+            DxfBlockPointParameter point = block.AddPointParameter("Tag", null, new GeoPoint3(10, 10, 0));
+            block.AddMoveAction(point, new DxfEntity[] { definition });
+            DxfBlockReference insert = Insert(db, "R");
+            var attribute = new DxfAttributeReference();
+            attribute.SetAttributeFromBlock(definition, insert.BlockTransform);
+            insert.AttributeCollection.AppendAttribute(attribute);
+            Property(insert, "Tag X").Value = 30.0;
+            Assert.Equal(30.0, attribute.Position.X, 9);
+
+            block.RemoveConstraintParameter(Parameter(block, "Height"));
+
+            Assert.Equal(30.0, (double)Property(insert, "Tag X").Value, 9);
+            Assert.Equal(30.0, attribute.Position.X, 9);
+        }
+
+        [Fact]
         public void A_geometric_constraint_taken_out_frees_its_side()
         {
             var db = new DxfDatabase("AC1032");

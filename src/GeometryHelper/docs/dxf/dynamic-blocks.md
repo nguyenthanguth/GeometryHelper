@@ -133,7 +133,9 @@ ezdxf finds it, by the extended data `AcDbDynamicBlockGUID` of its BLOCK_RECORD,
 block that stands for it (`DynamicBlockTableRecord`, `AnonymousBlockTableRecord`); it is dynamic (`IsDynamicBlock`) where its
 extension dictionary holds its evaluation graph (ACAD_ENHANCEDBLOCK), as AutoCAD 2021 read it: the Bore, PVI, Station and
 Valve blocks of its samples keep the GUID over an empty extension dictionary and are not, nor are their INSERTs, and a
-block whose GUID was taken out and its graph kept is (check D26b). Its dynamic properties
+block whose GUID was taken out and its graph kept is (check D26b). A MINSERT is no dynamic block reference, of a dynamic
+block or of the `*U` block of one: `IsDynamicBlock` is false and it has no properties, as AutoCAD 2021 gave it none.
+Its dynamic properties
 are read, not worked out: `DynamicBlockReferencePropertyCollection` gives, as AutoCAD's does, each property's
 `PropertyName`, `Value`, `PropertyTypeCode`, `UnitsType`, `ReadOnly`, `Description` and `GetAllowedValues()`, its value the one
 AutoCAD saved for the INSERT (the XRECORD of the parameter's node under AcDbBlockRepresentation, AppDataCache and
@@ -248,8 +250,10 @@ INSERT scaled by 2 is twice the block's: 300 set on it moves the right edge to x
 parameters and actions this section writes is worked out: a property of a block holding another parameter or action (a
 constraint, a block properties table), or an action that moves other parameters in a way
 refused below, or scales or turns about another point than its parameter's base point, is refused with
-`NotSupportedException`, and an INSERT scaled unlike along its axes with `InvalidOperationException`, as
-AutoCAD takes it as no dynamic block's; nothing is written then. A value is a number, a whole number taken as the distance
+`NotSupportedException`; nothing is written then. An INSERT scaled unlike along its axes is no dynamic block's to
+`IsDynamicBlock`, as to AutoCAD, and yet takes sets, as AutoCAD 2021 took them at the scales (2, 1, 1), (1, 3, 1) and
+(2, 3, 1): a length by the largest factor, so a width of 130 set at (2, 1, 1) draws 65 in the block. A grip, an Origin
+and a turn that would skew an ATTRIB are refused on one. A value is a number, a whole number taken as the distance
 it is, and a distance of nought or less after the value set is refused. Setting Width takes under a millisecond, and on
 each of 1 000 INSERTs of a drawing under half a second, or about 4 seconds in a block held by 2D constraints; setting it
 again on each takes a third of a second, 3 to 4 seconds with constraints. 4 000 INSERTs without constraints take under

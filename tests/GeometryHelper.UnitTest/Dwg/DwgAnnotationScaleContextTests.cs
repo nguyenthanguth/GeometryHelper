@@ -1152,6 +1152,59 @@ namespace GeometryHelper.UnitTest.Dwg
             );
         }
 
+        // A hatch of several loops holds a type and a flag for each at every scale: the DWG reader once read the first alone, and
+        // AutoCAD discarded the DXF saved of the drawing ("Premature end of object").
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void TheContextOfAHatchOfThreeLoops_KeepsEveryLoopThroughDwg(string version)
+        {
+            DxfDatabase db = NewDrawingWithScales(out DxfAnnotationScale scale1, out _);
+            var hatch = new DxfHatch();
+            hatch.SetHatchPattern(DxfHatchPatternType.UserDefined, "_USER");
+            hatch.PatternSpace = 5.0;
+
+            foreach (double x in new[] { 0.0, 200.0, 400.0 })
+            {
+                hatch.AppendLoop(
+                    DxfHatchLoopTypes.External,
+                    new[] { new GeoPoint2(x, 0), new GeoPoint2(x + 100, 0), new GeoPoint2(x + 100, 80) },
+                    null
+                );
+            }
+
+            db.ModelSpace.AppendEntity(hatch);
+            string contexts =
+                "  0\nACDB_HATCHSCALECONTEXTDATA_CLASS\n  5\nF404\n"
+                + "102\n{ACAD_REACTORS\n330\nF403\n102\n}\n330\nF403\n"
+                + "100\nAcDbObjectContextData\n 70\n4\n290\n1\n"
+                + "100\nAcDbAnnotScaleObjectContextData\n340\n"
+                + scale1.Handle
+                + "\n100\nAcDbHatchObjectContextData\n 78\n0\n 40\n1\n 10\n0\n 20\n0\n 30\n0\n"
+                + " 90\n3\n 90\n5\n290\n1\n 90\n20\n290\n1\n 90\n20\n290\n1\n";
+            string dxf = AppendContextObjects(
+                db.ToText().Replace("\r\n", "\n"),
+                hatch.Handle,
+                "F401",
+                "F402",
+                "F403",
+                new[] { "*A1" },
+                new[] { "F404" },
+                contexts
+            );
+
+            byte[] dwg = DwgWriter.ToDwg(dxf, version, out IDictionary<string, int> leftOut);
+            Assert.Empty(leftOut);
+
+            byte[] outDxf = DwgReader.ToDxf(dwg);
+            AssertAllContextRecordsMatch(dxf, outDxf, Tol);
+            DwgAnswerKey.Record rec = Assert.Single(DwgAnswerKey.Parse(outDxf), r =>
+                r.Type == "ACDB_HATCHSCALECONTEXTDATA_CLASS"
+            );
+            Assert.Equal(4, rec.Groups.Count(g => g.Key == 90));
+            Assert.Equal(3, rec.Groups.Count(g => g.Key == 290 && g.Value.Trim() == "1") - 1);
+        }
+
         [Theory]
         [InlineData("AC1024")]
         [InlineData("AC1032")]

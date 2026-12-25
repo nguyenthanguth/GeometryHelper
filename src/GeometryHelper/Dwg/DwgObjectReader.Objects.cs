@@ -1133,9 +1133,17 @@ namespace GeometryHelper.Dwg
 
             _object.Add(40, _data.BitDouble());
             _object.AddPoint(10, _data.Point3());
-            _object.Add(90, _data.BitLong());
-            _object.Add(90, _data.BitLong());
-            _object.Add(290, _data.Bit() ? 1 : 0);
+
+            // The loops of the hatch at this scale, each its type and a flag: a hatch of 25 loops has 25, and AutoCAD discards a
+            // DXF that names more loops than it holds.
+            int loops = Count(_data.BitLong(), 3);
+            _object.Add(90, loops);
+
+            for (int i = 0; i < loops; i++)
+            {
+                _object.Add(90, _data.BitLong());
+                _object.Add(290, _data.Bit() ? 1 : 0);
+            }
         }
 
         private void ReadHatchViewObjectContextData()

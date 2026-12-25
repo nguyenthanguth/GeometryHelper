@@ -502,7 +502,7 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
   palette refuses them; its .NET setter sets them, and so does the library (check df4b).
 
   A block whose entities another program changed keeps the values AutoCAD saved. `ConvertToStaticBlock` copies what the
-  INSERT draws as it stands; `ResetBlock` is not there. `db.Insert` of another drawing and `WblockCloneObjects` keep a
+  INSERT draws as it stands; `ResetBlock` puts its values back to the block's own. `db.Insert` of another drawing and `WblockCloneObjects` keep a
   dynamic block dynamic, as AutoCAD's own insert does, in a drawing of R2000 or later.
 - It resolves no external reference: `AttachXref` writes the block that names the drawing, and reading that drawing into it
   is AutoCAD's work when it opens this one, so an INSERT of it places nothing here and `XrefStatus` is never `Unloaded`.
