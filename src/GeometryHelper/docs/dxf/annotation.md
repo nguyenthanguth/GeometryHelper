@@ -16,7 +16,7 @@ does (the lines (60, 0) to (80, 0) and (80, 0) to (70, 20) with `External | NotC
 and takes the hatch out of their reactors, as AutoCAD's does. A loop is spliced into the bytes of the record, so that three
 thousand islands appended one at a time take half a second. `Area` is exact on arcs, ellipses and splines, the islands taken
 off as `HatchStyle` says: a square 30 by 20 round a circle of radius 5 fills 521.46, and a loop given twice counts as the
-even-odd rule counts it, a square given twice filling nothing. `GetPlane()` is the plane of its normal at its elevation and
+even-odd rule counts it, a square given twice filling nothing; a HATCH with a loop that is not closed has no area, as in AutoCAD, and `Area` throws. `GetPlane()` is the plane of its normal at its elevation and
 `GeometricExtents` the box of its loops.
 
 ### Patterns

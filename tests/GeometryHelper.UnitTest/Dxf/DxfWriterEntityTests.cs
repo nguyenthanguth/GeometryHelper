@@ -27,7 +27,8 @@ namespace GeometryHelper.UnitTest.Dxf
             // linetypes of read entities were added: the digits of a number can differ between the runtimes, so each has its own.
             // The hashes moved once since, when an arc in space came to keep its start angle from nought up to a full turn and
             // the chords of its curved edges moved in their last digits (G1l), and once when DxfWriter's default *Active
-            // VPORT group 72 (circle zoom) aligned with AutoCAD 2021's 1000 via DxfViewportTableRecord.DefaultActiveGroups.
+            // VPORT group 72 (circle zoom) aligned with AutoCAD 2021's 1000 via DxfViewportTableRecord.DefaultActiveGroups, and once
+            // when the DIMSTYLE table's head came to list its one style (340), as AutoCAD 2021's templates do.
             string text = DxfReaderRoundTripTests.OneOfEach().ToString();
             bool framework = RuntimeInformation.FrameworkDescription.StartsWith(
                 ".NET Framework",
@@ -42,11 +43,11 @@ namespace GeometryHelper.UnitTest.Dxf
                 );
                 Assert.Equal(
                     framework
-                        ? "10d98b230f99d353e2ca4587e119649f0a1a29aac1522b6df6593220c304d3f8"
-                        : "92de8415f05c64e09290ab09d9ef3f8cb3904edbb3043bd177e12bb20bed0f0a",
+                        ? "e168758a9c2f1bfe7fd63c038bf228adfa41b92a53a2faf2026f043277eb2c28"
+                        : "a849b63c38f8c46039c097b1c0bf9e8a7be172ac8627c1178b48010d697d9c4f",
                     hash
                 );
-                Assert.Equal(framework ? 39285 : 39254, text.Length);
+                Assert.Equal(framework ? 39292 : 39261, text.Length);
             }
         }
 

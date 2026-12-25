@@ -323,7 +323,7 @@ namespace GeometryHelper.UnitTest.Dxf
             string handle = made.Handle;
 
             Assert.Contains(
-                "100\nAcDbDimStyleTable\n 71\n2\n340\n27\n340\n" + handle + "\n",
+                "100\nAcDbDimStyleTable\n 71\n2\n340\n" + handle + "\n340\n27\n",
                 saved,
                 StringComparison.Ordinal
             );

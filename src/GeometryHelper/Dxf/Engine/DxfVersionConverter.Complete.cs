@@ -489,6 +489,7 @@ namespace GeometryHelper.Dxf
                 NumberHandles(header, true);
                 _next = Math.Max(_next, firstFree == 0 ? 0 : firstFree - 1);
                 ShiftSkeleton();
+                Unclash();
 
                 // The handles of the records there are stay theirs: a record converted keeps its own.
                 string skeletonModel = TableRecord("BLOCK_RECORD", "*Model_Space");
@@ -559,6 +560,60 @@ namespace GeometryHelper.Dxf
                 }
 
                 return true;
+            }
+
+            // AutoCAD 2021 discards a file that gives a handle twice, or a table the handle 0: the later record of a handle,
+            // and such a table, are given new ones, and what names the handle names the record that had it first. The records
+            // of a table of handle 0 name their new owner.
+            private void Unclash()
+            {
+                var held = new HashSet<ulong>();
+                string table = null;
+
+                foreach (Record record in _from._sections.Where(s => s.Name != "HEADER").SelectMany(s => s.Records))
+                {
+                    int code = HandleCode(record);
+                    int at = record.Groups.FindIndex(g => g.Code == code);
+
+                    if (record.Type == "ENDTAB")
+                    {
+                        table = null;
+                    }
+
+                    if (
+                        at >= 0
+                        && at < DataStart(record)
+                        && Hex(record.Groups[at].Value, out ulong handle)
+                        && (handle == 0 ? record.Type == "TABLE" : !held.Add(handle))
+                    )
+                    {
+                        string given = New();
+                        record.Groups[at] = new Group(code, given);
+                        table = record.Type == "TABLE" && handle == 0 ? given : table;
+                        _changed = true;
+                    }
+
+                    // The owner of a record of a table is its head; a reactor, between the 102 groups, is not it.
+                    if (table != null && record.Type != "TABLE")
+                    {
+                        bool listed = false;
+
+                        for (int i = 1; i < DataStart(record); i++)
+                        {
+                            Group group = record.Groups[i];
+
+                            if (group.Code == 102)
+                            {
+                                listed = group.Value.StartsWith("{", StringComparison.Ordinal);
+                            }
+                            else if (group.Code == 330 && !listed)
+                            {
+                                record.Groups[i] = new Group(330, table);
+                                break;
+                            }
+                        }
+                    }
+                }
             }
 
             // The links to what the drawing no longer holds taken out: an extension dictionary, and the data (ACDSDATA) kept of

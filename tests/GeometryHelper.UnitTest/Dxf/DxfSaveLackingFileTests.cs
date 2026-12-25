@@ -815,8 +815,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("Standard", First(Section(records, "ENTITIES").Single(r => r[0].Value == type), 7));
         }
 
-        // A name with a record is the file's own, as AutoCAD's own drawings name what came of a reference since bound or
-        // lost: a complete drawing with one is saved as it stands.
+        // A name with a | and a record flagged as of an external reference (16) is the file's own: a complete drawing with
+        // one is saved as it stands. AutoCAD 2021 discards the DXF of one not flagged so (DxfRefusedRecordsTests).
         [Theory]
         [InlineData("LTYPE", "Continuous", "XR|DASHED", 6)]
         [InlineData("LAYER", "0", "XR|WALL", 8)]
@@ -829,6 +829,7 @@ namespace GeometryHelper.UnitTest.Dxf
             List<Pair> copy = row.Select(p => new Pair { Code = p.Code, Value = p.Value }).ToList();
             copy.Find(p => p.Code == 2).Value = name;
             copy.Find(p => p.Code == 5).Value = "F01";
+            copy.Find(p => p.Code == 70).Value = "16";
             records.Insert(records.IndexOf(row) + 1, copy);
             List<Pair> entity = records.First(r => r[0].Value == "CIRCLE");
 

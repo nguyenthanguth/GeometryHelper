@@ -1027,12 +1027,9 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            if (dropped.Count == 0)
-            {
-                return;
-            }
-
-            // Drop dangling entries from any DICTIONARY that pointed to a graph or network left out above.
+            // Drop dangling entries from any DICTIONARY: those that pointed to a graph or network left out above, and those
+            // of the handle 0, as the empty entry AutoCAD keeps for a layer state of an xref: a DXF that held one is an
+            // audit error in AutoCAD (eNullObjectId). An entry of an object missing or not read is for Audit to tell.
             foreach (DwgObject one in _objects)
             {
                 if (!one.Decoded || one.Name != "DICTIONARY" || one.Body.Count == 0)
@@ -1046,7 +1043,7 @@ namespace GeometryHelper.Dwg
                         one.Body[i].Code == 3
                         && (one.Body[i + 1].Code == 350 || one.Body[i + 1].Code == 360)
                         && one.Body[i + 1].Value is ulong target
-                        && dropped.Contains(target)
+                        && (target == 0 || dropped.Contains(target))
                     )
                     {
                         DwgRawObject kept = Find(target)?.Raw;

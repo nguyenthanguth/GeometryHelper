@@ -249,7 +249,8 @@ namespace GeometryHelper.Dwg
                         continue;
                     }
 
-                    string name = group.Value.Trim();
+                    // A no-break space at an end is part of the name, as AutoCAD keeps it.
+                    string name = group.Value.Trim(' ', '\t', '\r', '\n');
 
                     if (
                         name.Length > 0
@@ -2755,6 +2756,11 @@ namespace GeometryHelper.Dwg
             // and one read of a DWG is kept beside the text.
             if (name == "ISOLINES" && _drawing.Header(name) == null)
             {
+                if (_drawing.Isolines is int read)
+                {
+                    return read;
+                }
+
                 DwgRecord variable = _drawing.Find(Entry("AcDbVariableDictionary", name));
 
                 foreach (KeyValuePair<int, string> group in variable?.Body ?? new List<KeyValuePair<int, string>>())
@@ -2763,11 +2769,6 @@ namespace GeometryHelper.Dwg
                     {
                         return DwgRecord.Int(group.Value);
                     }
-                }
-
-                if (_drawing.Isolines is int read)
-                {
-                    return read;
                 }
             }
 
