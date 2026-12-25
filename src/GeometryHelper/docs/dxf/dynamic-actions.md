@@ -345,14 +345,22 @@ linear parameter a scale follows, and the rotate or the scale then works about w
 point parameter together with all the point's own moves move takes the point along: a window's bubble goes with its width
 and is then moved from there. AutoCAD 2021 set the blocks of this kind from its samples and from real drawings the same.
 
-Where AutoCAD's drawing follows the order of the sets, the value is refused by name: a flip set or set back while a
-rotation that turns its reflection line is off the block's own (set the flip first, or set the rotation back), and a
-rotation or a scale off the block's own about a point that another rotation or scale, or a move of a point it takes along,
-has moved. Once AutoCAD or the library has saved an INSERT in which such a move moved the base point of a scale, a later
-set may be refused as if a grip had moved that base point; reset the INSERT in AutoCAD first.
+A rotate or a scale runs the move of a point parameter it takes along only where the point chains its actions (281 of 1)
+and the block's evaluation graph leads from the rotate or the scale to the point, as AutoCAD's Block Editor writes it: what
+the move moves and the rotate does not hold then goes where the point is shown, turned. A point that chains nothing leaves
+its move where it was until the point is set.
+
+Where AutoCAD's drawing follows the order of the sets, the value is refused by name: a rotation or a scale off the
+block's own while a point it takes along is moved, where the point's move holds an entity the rotate or the scale does
+not and the point does not chain it; a flip set or set back while a rotation that turns its reflection line is off the
+block's own (set the flip first, or set the rotation back), and a rotation or a scale off the block's own about a point
+that another rotation or scale, or a move of a point it takes along, has moved. Once AutoCAD or the library has saved an
+INSERT in which such a move moved the base point of a scale, a later set may be refused as if a grip had moved that base
+point; reset the INSERT in AutoCAD first.
 
 An angle in steps with no minimum counts them from the block's own angle, as AutoCAD 2021 took 2 radians to 2.0954 for an
-own angle of 0.001 and steps of 15 degrees.
+own angle of 0.001 and steps of 15 degrees. With no maximum either, the steps are those of the turn from nought to 2 pi
+and the nearest is taken round the circle: of an own 33 degrees and steps of 100, AutoCAD took 0 to 333.
 
 A move may also carry a flip parameter, its reflection line going with the move, as in the door of AutoCAD's sample
 palettes: the line moves with the Width, and the flip mirrors about it where it stands. A flip that holds the move carrying
@@ -370,8 +378,8 @@ NotSupportedException: grips and `Origin` of an INSERT that stands so; such a fl
 or of a base point parameter with a point of its own (1012 not nought); and one about a line that moves which leaves an
 entity of the block, as AutoCAD drew that entity where the INSERT's earlier sets had put it.
 
-`ResetBlock` leaves the INSERT and its ATTRIBs where they stand. AutoCAD's own put the locked ATTRIB of a flipped door off by
-the flip's shift, HELD from x 1740 to 2490, which the library does not copy.
+`ResetBlock` leaves the INSERT where it stands and puts its locked ATTRIBs at their definitions' places from there, as
+AutoCAD 2021 does: the locked ATTRIB of a flipped door is then off by the flip's shift, HELD from x 1740 to 2490.
 
 ## Alignment and base point parameters
 

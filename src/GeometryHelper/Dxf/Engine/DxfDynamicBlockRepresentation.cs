@@ -363,9 +363,9 @@ namespace GeometryHelper.Dxf
             else if (asked is Spot)
             {
                 // The position is given where a flip holding the parameter shows it.
-                Show(block, values, asked, false);
+                Show(block, values, asked);
                 values[node][part] = Number(value) / scale;
-                Show(block, values, asked, true);
+                Unshow(block, values, asked);
             }
             else if (asked is Turning turning)
             {
@@ -1586,12 +1586,13 @@ namespace GeometryHelper.Dxf
         /// holds locked and an action works on, as <see cref="DxfAttributeReference.SetAttributeFromBlock(GeoTransform3)"/>
         /// does, their words kept.
         /// </summary>
-        private static void AttributesFromDefinitions(
+        internal static void AttributesFromDefinitions(
             DxfBlockReference insert,
             DxfBlockTableRecord dynamic,
-            Block block
+            object worked = null
         )
         {
+            var block = (Block)worked;
             var bound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (DxfEntity entity in dynamic)
@@ -1599,11 +1600,14 @@ namespace GeometryHelper.Dxf
                 if (
                     entity is DxfAttributeDefinition definition
                     && definition.LockPositionInBlock
-                    && block.Actions.Exists(a =>
-                        Holds(a, entity.Handle)
-                        || (
-                            a.Kind == ActionKind.PolarStretch
-                            && a.Turned.Exists(h => DxfDatabase.SameHandle(h, entity.Handle))
+                    && (
+                        block == null
+                        || block.Actions.Exists(a =>
+                            Holds(a, entity.Handle)
+                            || (
+                                a.Kind == ActionKind.PolarStretch
+                                && a.Turned.Exists(h => DxfDatabase.SameHandle(h, entity.Handle))
+                            )
                         )
                     )
                 )
@@ -1927,7 +1931,7 @@ namespace GeometryHelper.Dxf
                 {
                     values[parameter.Id][0] += anchor.X;
                     values[parameter.Id][1] += anchor.Y;
-                    Show(block, values, parameter, true);
+                    Unshow(block, values, parameter);
                 }
             }
 
@@ -2630,13 +2634,21 @@ namespace GeometryHelper.Dxf
         /// the moves of the actions carrying it, each as <see cref="Change"/> gives it. A parameter carried keeps its distance,
         /// and its own actions do not follow its being carried (it does not chain them).
         /// </summary>
-        private static Dictionary<string, double[]> Carried(Block block, Dictionary<string, double[]> values)
+        private static Dictionary<string, double[]> Carried(
+            Block block,
+            Dictionary<string, double[]> values,
+            string only = null
+        )
         {
             var carried = new Dictionary<string, double[]>(StringComparer.Ordinal);
 
             foreach (BlockAction action in block.Actions)
             {
-                if (action.Carried.Count == 0 || (action.Kind != ActionKind.Move && action.Kind != ActionKind.Stretch))
+                if (
+                    action.Carried.Count == 0
+                    || (action.Kind != ActionKind.Move && action.Kind != ActionKind.Stretch)
+                    || (only != null && !action.Carried.Contains(only))
+                )
                 {
                     continue;
                 }
@@ -4153,8 +4165,10 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The move of the point a move follows as the rotates that take its parameter along show it: AutoCAD 2021 moved the
-        /// symbol of its Elevation sample to where the turned Position showed, its attributes upright.
+        /// The move of the point a move follows where a rotate or a scale takes its parameter along and the parameter chains
+        /// its actions (see <see cref="BlockAction.Fires"/>): the turn then runs the move, which goes from the block's own point
+        /// to where the turned one shows, as AutoCAD 2021 moved the symbol of its Elevation sample, its attributes upright. A
+        /// point that does not chain them leaves the move as its value gives it (see <see cref="Block.KeepsTurns"/>).
         /// </summary>
         private static double[] Along(
             Block block,
@@ -4164,12 +4178,9 @@ namespace GeometryHelper.Dxf
         )
         {
             Param parameter = block.Parameters.Find(p => p.Id == action.Parameter);
-            // A rotate or a scale that works on all the move moves turns them itself, after the move.
             GeoTransform3 turned =
                 action.Kind == ActionKind.Move && parameter is Spot
-                    ? Turns(block, values, parameter.Id, turn =>
-                        !action.Entities.TrueForAll(h => turn.Entities.Contains(h, StringComparer.OrdinalIgnoreCase))
-                    )
+                    ? Turns(block, values, parameter.Id, turn => turn.Fires.Contains(parameter.Id))
                     : null;
 
             if (turned == null)
@@ -4228,15 +4239,15 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A position in the block's coordinates as a flip holding the parameter shows it, or back: an INSERT shows, and takes,
+        /// A position in the block's coordinates as a flip or a turn holding the parameter shows it: an INSERT shows, and takes,
         /// the position of a point parameter a flip holds where the flip mirrors it, while the block's actions work from where
         /// it is unflipped.
         /// </summary>
-        private static void Show(Block block, Dictionary<string, double[]> values, Param spot, bool back)
+        private static void Show(Block block, Dictionary<string, double[]> values, Param spot)
         {
             GeoTransform3 mirrored = Mirrors(block, values, spot.Id);
 
-            if (mirrored == null || (back && !mirrored.TryGetInverse(out mirrored, Tolerance.Default)))
+            if (mirrored == null)
             {
                 return;
             }
@@ -4245,6 +4256,63 @@ namespace GeometryHelper.Dxf
             GeoPoint3 at = mirrored.Transform(new GeoPoint3(now[0], now[1], spot.Base.Z));
             now[0] = at.X;
             now[1] = at.Y;
+        }
+
+        /// <summary>
+        /// Back from where a position is shown (see <see cref="Show"/>) to where the block's actions work from. What shows it
+        /// may itself go by the position, as where the point's move takes along the parameter a scale that takes the point
+        /// along works about: a bubble 0.2025 from that base point, scaled by 1.5, read 0.4465 for 0.4802. It goes by it in a
+        /// straight line, so the position that shows as given is solved for.
+        /// </summary>
+        private static void Unshow(Block block, Dictionary<string, double[]> values, Param spot)
+        {
+            double[] now = values[spot.Id];
+            double x = now[0],
+                y = now[1];
+            GeoTransform3 mirrored = Mirrors(block, values, spot.Id);
+
+            if (mirrored == null || !mirrored.TryGetInverse(out GeoTransform3 back, Tolerance.Default))
+            {
+                return;
+            }
+
+            GeoPoint3 at = back.Transform(new GeoPoint3(x, y, spot.Base.Z));
+            now[0] = at.X;
+            now[1] = at.Y;
+
+            // How far from the given position the values of a point unshown are shown.
+            GeoVector3 Off(double px, double py)
+            {
+                now[0] = px;
+                now[1] = py;
+                GeoTransform3 by = Mirrors(block, values, spot.Id);
+                GeoPoint3 shown = new GeoPoint3(px, py, spot.Base.Z);
+                shown = by?.Transform(shown) ?? shown;
+                return new GeoVector3(shown.X - x, shown.Y - y, 0.0);
+            }
+
+            GeoVector3 off = Off(at.X, at.Y);
+
+            if (Still(off))
+            {
+                return;
+            }
+
+            GeoVector3 u = Off(at.X + 1.0, at.Y) - off,
+                v = Off(at.X, at.Y + 1.0) - off;
+            double det = u.X * v.Y - u.Y * v.X;
+
+            if (Math.Abs(det) <= Tolerance.Default.EqualVector)
+            {
+                throw new NotSupportedException(
+                    "The block "
+                        + block.Name
+                        + " is set so that where a point parameter is shown does not tell where it stands, what turns it going by it: the library does not work it out. Reset the INSERT."
+                );
+            }
+
+            now[0] = at.X - (off.X * v.Y - off.Y * v.X) / det;
+            now[1] = at.Y - (u.X * off.Y - u.Y * off.X) / det;
         }
 
         /// <summary>
@@ -4348,7 +4416,10 @@ namespace GeometryHelper.Dxf
             GeoPoint3 pivot = action.Pivot(parameter);
 
             // The base point of a parameter a move carries goes with it, and the pivot with the base point.
-            if (action.Independent == null && Carried(block, values).TryGetValue(parameter.Id, out double[] shift))
+            if (
+                action.Independent == null
+                && Carried(block, values, parameter.Id).TryGetValue(parameter.Id, out double[] shift)
+            )
             {
                 pivot = new GeoPoint3(pivot.X + shift[0], pivot.Y + shift[1], pivot.Z);
             }
@@ -5334,6 +5405,13 @@ namespace GeometryHelper.Dxf
             internal bool Tied(BlockAction stretch, Param point) =>
                 Ties.Exists(t => t.Contains(point) && t.Exists(p => p.Id == stretch.Parameter));
 
+            /// <summary>Whether values have a turn off the block's own and the point of a move away from the block's own.</summary>
+            private bool Stuck(Dictionary<string, double[]> values, BlockAction move, Param turn)
+            {
+                double[] by = Change(this, move, values);
+                return !Dimensional.Same(values[turn.Id][0], turn.Own[0]) && !Still(new GeoVector3(by[0], by[1], 0.0));
+            }
+
             /// <summary>
             /// Refuses a flip set or set back while a rotate that takes its reflection line along has turned: AutoCAD 2021 then
             /// gave a shape that depends on which of the two was set first (Elevation and Callout Bubble samples), which the
@@ -5345,9 +5423,41 @@ namespace GeometryHelper.Dxf
                 string name
             )
             {
-                foreach (BlockAction turn in Actions.FindAll(a => a.Kind == ActionKind.Rotate))
+                foreach (BlockAction turn in Actions)
                 {
+                    if (turn.Kind != ActionKind.Rotate && turn.Kind != ActionKind.Scale)
+                    {
+                        continue;
+                    }
+
+                    // A move of a point taken along that does not chain is run by a set of the point alone: what it moves and
+                    // the turn does not hold stays where the point stood then.
                     Param angle = Parameters.Find(p => p.Id == turn.Parameter);
+
+                    if (
+                        Actions.Exists(move =>
+                            move.Kind == ActionKind.Move
+                            && turn.Carried.Contains(move.Parameter)
+                            && !turn.Fires.Contains(move.Parameter)
+                            && Parameters.Find(p => p.Id == move.Parameter) is Spot
+                            && !move.Entities.TrueForAll(h =>
+                                turn.Entities.Contains(h, StringComparer.OrdinalIgnoreCase)
+                            )
+                            && (Stuck(before, move, angle) || Stuck(values, move, angle))
+                        )
+                    )
+                    {
+                        throw new NotSupportedException(
+                            "A rotation or a scale of the block "
+                                + name
+                                + " is off the block's own while a point it takes along is moved, whose move holds an entity the rotation or scale does not, and AutoCAD 2021 then gives a shape that depends on the order of the sets: the library does not work it out. Set one of the two back first, or reset the INSERT."
+                        );
+                    }
+
+                    if (turn.Kind != ActionKind.Rotate)
+                    {
+                        continue;
+                    }
 
                     if (
                         (
@@ -5906,7 +6016,7 @@ namespace GeometryHelper.Dxf
 
                         if (
                             (action.Kind == ActionKind.Rotate || action.Kind == ActionKind.Scale)
-                            && block.TurnsAlong(action, carried, file)
+                            && block.TurnsAlong(action, carried, file, graph.Item)
                         )
                         {
                             continue;
@@ -6309,7 +6419,7 @@ namespace GeometryHelper.Dxf
             /// whose angle it leaves, as AutoCAD 2021 scaled the grip of its Arrows sample with Length. A parameter that
             /// chains its actions is not.
             /// </summary>
-            private bool TurnsAlong(BlockAction turn, Param carried, DxfFile file)
+            private bool TurnsAlong(BlockAction turn, Param carried, DxfFile file, DxfItem graph)
             {
                 if (carried == null || carried.Id == turn.Parameter || (carried.Chains && !(carried is Spot)))
                 {
@@ -6332,6 +6442,38 @@ namespace GeometryHelper.Dxf
 
                 bool Turned(string handle) =>
                     file.ObjectItem(handle) != null || turn.Entities.Contains(handle, StringComparer.OrdinalIgnoreCase);
+
+                // A point that chains its actions, the graph leading from the turn to it, has its moves run by the turn: on an
+                // entity the turn holds too, AutoCAD 2021 then drew by the sets before. A move that itself takes what a turn
+                // of a point works about would be run by what it runs.
+                if (
+                    carried is Spot
+                    && carried.Chains
+                    && DxfDynamicProperties.EdgesInto(graph, carried.Id).Exists(e => e.Id == turn.Id)
+                )
+                {
+                    List<BlockAction> pointed = Actions.FindAll(a =>
+                        (a.Kind == ActionKind.Rotate || a.Kind == ActionKind.Scale)
+                        && a.Carried.Exists(id => Parameters.Find(p => p.Id == id) is Spot)
+                    );
+
+                    if (
+                        Actions.Exists(a =>
+                            a.Parameter == carried.Id
+                            && (
+                                a.Entities.Exists(h =>
+                                    file.ObjectItem(h) == null
+                                    && turn.Entities.Contains(h, StringComparer.OrdinalIgnoreCase)
+                                ) || pointed.Exists(t => a.Carried.Contains(t.Parameter) || a.Pivots.Contains(t.Id))
+                            )
+                        )
+                    )
+                    {
+                        return false;
+                    }
+
+                    turn.Fires.Add(carried.Id);
+                }
 
                 return Actions.TrueForAll(a =>
                     a.Parameter != carried.Id
@@ -7339,11 +7481,39 @@ namespace GeometryHelper.Dxf
                     double steps = (value - from) / _increment;
                     double below = from + Math.Floor(steps) * _increment;
                     double above = below + _increment;
+
+                    // With no maximum either, the steps are those of the turn from nought to 2 pi, and the nearest is taken
+                    // round the circle: of an own 33 degrees and steps of 100, AutoCAD took 0 to 333, and of an own 100
+                    // and steps of 50, 354 to 350 and 355.2 to 0.
+                    bool round = (_flags & 3) == 0;
+
+                    if (round)
+                    {
+                        double first = own - Math.Floor((own + slack) / _increment) * _increment;
+                        double last = first + Math.Floor((Turn - first + slack) / _increment) * _increment;
+
+                        if (value < first)
+                        {
+                            below = last - Turn;
+                            above = first;
+                        }
+                        else if (value >= last)
+                        {
+                            below = last;
+                            above = first + Turn;
+                        }
+                    }
+
                     double gap = (value - below) - (above - value);
                     taken =
                         gap < -slack ? below
                         : gap > slack ? above
                         : Tie(below, above, value);
+
+                    if (round)
+                    {
+                        return Normal(taken);
+                    }
                 }
 
                 return Normal(Math.Min(Math.Max(taken, low), high));
@@ -7974,6 +8144,9 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The node ids of the parameters a move carries (the 91s its 70 counts), in their order; none for the others.</summary>
             internal List<string> Carried { get; } = new List<string>();
+
+            /// <summary>The points a rotate or a scale takes along whose moves it runs (see <see cref="Block"/>'s <c>TurnsAlong</c>).</summary>
+            internal HashSet<string> Fires { get; } = new HashSet<string>(StringComparer.Ordinal);
 
             /// <summary>
             /// The point a scale or a rotate of an independent base point works about, 1011 and 1012 together, as AutoCAD 2021
