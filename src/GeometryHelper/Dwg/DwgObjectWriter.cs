@@ -198,6 +198,7 @@ namespace GeometryHelper.Dwg
                         )
                     )
                     || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
+                    || (type == "ACDBASSOCGEOMDEPENDENCY" && R2013Plus && !EdgeNameIsKnown(record))
                     || (IsSurface(type) && (!HasAcisData(record) || !SurfaceDataIsWritable(record)))
                     ? -1
                     : number;

@@ -1067,6 +1067,319 @@ namespace GeometryHelper.Dxf
             return any;
         }
 
+        /// <summary>
+        /// Gives every cell the table's own lines of its rows, as AutoCAD 2021 holds them: reading a DXF of the table's lines
+        /// alone, it draws them on the first row of each kind only, so that a data row further down lost them. A cell's left or
+        /// right is the rows' left, right or line between the columns; its top or bottom is the rows' top at the table's top,
+        /// their bottom at its bottom, and between two rows the upper one's bottom, else the lower one's top, a header's before
+        /// either (the lines inside a kind of rows are none of a cell's). An edge is given the colour, the lineweight and the
+        /// showing together, each the line's own or else the style's, as the cells of AutoCAD's tables hold them: a setter of a
+        /// kind of rows moves only the edges that hold a colour and a lineweight, and a showing it can tell, so that lines
+        /// given by halves stayed as they were after the drawing was opened again. A line between the columns is given no
+        /// showing: AutoCAD 2021 draws it whatever the table says of it. What a cell, or the cell beside it, holds of its own
+        /// stays; an edge a cell holds is given the colour and lineweight it lacks, and a showing only to hide it. Whether a
+        /// cell lacks one; they are given only where <paramref name="write"/> is true, in a copy of the drawing made to be
+        /// saved. A table with a TABLECONTENT is left as it is.
+        /// </summary>
+        internal bool CarryKindLines(bool write)
+        {
+            // A table that holds a TABLECONTENT, as every one AutoCAD wrote does, keeps what it draws there, and lines given to
+            // its cells could hide what AutoCAD shows: its DWG's table of vertical lines hidden by its kinds of row shows them.
+            if (ContentItem() != null)
+            {
+                return false;
+            }
+
+            Layout layout = write ? ReadToEdit() : Read();
+            var lines = new string[3, 6][];
+            var colours = new List<KeyValuePair<int, string>>[3, 6];
+            var style = TableStyle as DxfTableStyle;
+            var says = new bool[3, 6];
+            bool given = false;
+
+            for (int rowKind = 0; rowKind < 3; rowKind++)
+            {
+                // The top (0), bottom (2), left (3), between the columns (4) and right (5) lines: the colour, lineweight and
+                // showing of each.
+                foreach (int line in new[] { 0, 2, 3, 4, 5 })
+                {
+                    for (int part = 0; part < 3; part++)
+                    {
+                        int rank = (part + 1) * 100 + rowKind * 6 + line;
+
+                        if (OwnText(layout, rank) is string text)
+                        {
+                            lines[rowKind, line] = lines[rowKind, line] ?? new string[3];
+                            lines[rowKind, line][part] = text;
+
+                            if (part == 0)
+                            {
+                                colours[rowKind, line] = OwnColour(layout, rank);
+                            }
+                        }
+                    }
+
+                    string[] parts = lines[rowKind, line];
+
+                    if (parts == null)
+                    {
+                        continue;
+                    }
+
+                    // AutoCAD 2021 draws the lines between the columns whatever the table's own showing of them says, in its
+                    // own tables and in a DWG, so that no showing of one goes to a cell; and one the table hides is given to
+                    // none, whose colour AutoCAD draws it without.
+                    if (line == 4)
+                    {
+                        if (Shown(parts[2]) == false)
+                        {
+                            lines[rowKind, line] = null;
+                            continue;
+                        }
+
+                        parts[2] = null;
+                    }
+
+                    // A line that says no more than that it is shown as the style shows it is what a cell draws anyway, and
+                    // AutoCAD gives it none.
+                    says[rowKind, line] =
+                        parts[0] != null
+                        || parts[1] != null
+                        || (parts[2] != null && Shown(parts[2]) != (StyleLine(style, 2, line, rowKind) != 0));
+                    given |= says[rowKind, line];
+                }
+            }
+
+            if (!given)
+            {
+                return false;
+            }
+
+            // What the style gives a line, for what neither line of the table at an edge does.
+            var styled = new string[3, 6][];
+            var styledColours = new List<KeyValuePair<int, string>>[3, 6];
+
+            string[] Styled(int rowKind, int line)
+            {
+                if (styled[rowKind, line] == null)
+                {
+                    DxfRowType row =
+                        rowKind == 0 ? DxfRowType.TitleRow
+                        : rowKind == 1 ? DxfRowType.HeaderRow
+                        : DxfRowType.DataRow;
+
+                    styled[rowKind, line] = new[]
+                    {
+                        // A true colour of the style's goes whole, which its index alone would not.
+                        style != null
+                        && Item.File.TakesTrueColours
+                            ? LineText(
+                                style.GridColor((DxfGridLineType)(1 << line), row),
+                                nameof(write),
+                                out styledColours[rowKind, line]
+                            )
+                            : StyleLine(style, 0, line, rowKind).ToString(CultureInfo.InvariantCulture),
+                        StyleLine(style, 1, line, rowKind).ToString(CultureInfo.InvariantCulture),
+                        line == 4 ? null : StyleLine(style, 2, line, rowKind).ToString(CultureInfo.InvariantCulture),
+                    };
+                }
+
+                return styled[rowKind, line];
+            }
+
+            ICells cells = layout;
+            int columns = cells.Columns;
+            int flagsCode = Item.File.Supports(1021) ? 91 : 177;
+            var made = new Dictionary<int, List<KeyValuePair<int, string>>>();
+            bool any = false;
+            var kinds = new int[cells.Rows];
+
+            for (int r = 0; r < kinds.Length; r++)
+            {
+                DxfRowType type = RowType(r);
+                kinds[r] =
+                    type == DxfRowType.TitleRow ? 0
+                    : type == DxfRowType.HeaderRow ? 1
+                    : 2;
+            }
+
+            for (int r = 0; r < cells.Rows && (long)(r + 1) * columns <= cells.Count; r++)
+            {
+                for (int c = 0; c < columns; c++)
+                {
+                    for (int edge = 0; edge < 4; edge++)
+                    {
+                        // The line of the table at the edge, and between two rows the other row's line at it too.
+                        int kind = kinds[r];
+                        int line;
+                        int otherKind = -1;
+                        int otherLine = 0;
+
+                        if (edge == 1 || edge == 3)
+                        {
+                            line =
+                                edge == 3 ? (c == 0 ? 3 : 4)
+                                : c == columns - 1 ? 5
+                                : 4;
+                        }
+                        else
+                        {
+                            // The rows above and below the line, one of them missing at the table's top and bottom.
+                            int upper = edge == 0 ? r - 1 : r;
+                            int lower = upper + 1;
+
+                            if (upper < 0)
+                            {
+                                line = 0;
+                            }
+                            else if (lower >= cells.Rows)
+                            {
+                                line = 2;
+                            }
+                            else
+                            {
+                                // The upper row's bottom line, else the lower one's top; the lower first under a header.
+                                bool ofLower = kinds[lower] == 1 && kinds[upper] != 1;
+                                kind = kinds[ofLower ? lower : upper];
+                                line = ofLower ? 0 : 2;
+                                otherKind = kinds[ofLower ? upper : lower];
+                                otherLine = ofLower ? 2 : 0;
+                            }
+                        }
+
+                        // Each property is the first line's, else the other's, else the style's: AutoCAD 2021 drew a line
+                        // between data rows in the colour of their top and the lineweight of their bottom.
+                        if (otherKind >= 0 && !says[kind, line])
+                        {
+                            (kind, line, otherKind, otherLine) = (otherKind, otherLine, kind, line);
+                        }
+
+                        if (!says[kind, line])
+                        {
+                            continue;
+                        }
+
+                        // A line the cell beside holds alone is its own; the cells as the record gives them, so that a line
+                        // between two cells that hold nothing is given to both.
+                        CellView own = cells.CellAt(r, c);
+                        bool held = own.HoldsEdge(edge);
+
+                        if (!held && Beside(cells, r, c, edge) is CellView beside && beside.HoldsEdge((edge + 2) % 4))
+                        {
+                            continue;
+                        }
+
+                        string[] first = lines[kind, line];
+                        string[] other = otherKind < 0 ? null : lines[otherKind, otherLine];
+                        string[] style0 = Styled(kind, line);
+                        var give = new[]
+                        {
+                            first[0] ?? other?[0] ?? style0[0],
+                            first[1] ?? other?[1] ?? style0[1],
+                            first[2] ?? other?[2] ?? style0[2],
+                        };
+                        List<KeyValuePair<int, string>> colour =
+                            first[0] != null ? colours[kind, line]
+                            : other?[0] != null ? colours[otherKind, otherLine]
+                            : styledColours[kind, line];
+
+                        if (held)
+                        {
+                            // Only what the edge does not give is added to it, its showing only to hide it: AutoCAD's cells
+                            // give none where the line is shown, and a table it wrote is saved as it was.
+                            give[0] = own.EdgeText(edge, 0) == null ? give[0] : null;
+                            give[1] = own.EdgeText(edge, 1) == null ? give[1] : null;
+                            give[2] = own.EdgeText(edge, 2) == null && Shown(give[2]) == false ? give[2] : null;
+                        }
+
+                        any |= PutEdge(cells, made, r, c, edge, give, flagsCode, colour);
+
+                        // Asked only whether one is lacking: the first says it.
+                        if (any && !write)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            if (any)
+            {
+                WriteCells(null, false, layout, made);
+            }
+
+            return any;
+        }
+
+        /// <summary>
+        /// Gives each cell that shows its bottom or left line, and gives it no lineweight, the lineweight the line has: the
+        /// table's own for its kind of row, else the style's. A drawing before R2007 tells of such a line by its lineweight
+        /// alone, which the conversion then gives by block, so that a line of a style 0.50 wide was drawn by block in R2000.
+        /// Whether a cell lacks one; they are given only where <paramref name="write"/> is true, in a copy of the drawing
+        /// made to be saved.
+        /// </summary>
+        internal bool CarryShownWeights(bool write)
+        {
+            Layout layout = write ? ReadToEdit() : Read();
+            ICells cells = layout;
+            int columns = cells.Columns;
+            var made = new Dictionary<int, List<KeyValuePair<int, string>>>();
+            var style = TableStyle as DxfTableStyle;
+            bool any = false;
+            int KindOf(int row) =>
+                RowType(row) == DxfRowType.TitleRow ? 0
+                : RowType(row) == DxfRowType.HeaderRow ? 1
+                : 2;
+
+            for (int r = 0; r < cells.Rows && (long)(r + 1) * columns <= cells.Count; r++)
+            {
+                for (int c = 0; c < columns; c++)
+                {
+                    for (int edge = 2; edge < 4; edge++)
+                    {
+                        CellView cell = Now(cells, made, r, c);
+
+                        if (
+                            !cell.HoldsEdge(edge)
+                            || cell.EdgeText(edge, 1) != null
+                            || Shown(cell.EdgeText(edge, 2)) != true
+                        )
+                        {
+                            continue;
+                        }
+
+                        // The line of the table this edge is: of the rows' own bottom or the lines between them, of the
+                        // first column's left or the lines between the columns.
+                        int kind = KindOf(r);
+                        int line =
+                            edge == 2 ? (r == cells.Rows - 1 || KindOf(r + 1) != kind ? 2 : 1)
+                            : c == 0 ? 3
+                            : 4;
+                        string weight = OwnText(layout, 200 + kind * 6 + line)
+                            ?? (
+                                style == null
+                                    ? null
+                                    : StyleLine(style, 1, line, kind).ToString(CultureInfo.InvariantCulture)
+                            );
+
+                        if (Weight(weight) is DxfLineWeight found && found != DxfLineWeight.ByBlock)
+                        {
+                            var texts = new string[3];
+                            texts[1] = weight;
+                            any |= PutEdge(cells, made, r, c, edge, texts, Item.File.Supports(1021) ? 91 : 177);
+                        }
+                    }
+                }
+            }
+
+            if (any && write)
+            {
+                WriteCells(null, false, layout, made);
+            }
+
+            return any;
+        }
+
         /// <summary>A cell as it stands in the edit: its groups changed so far, else the record's.</summary>
         private static CellView Now(
             ICells cells,

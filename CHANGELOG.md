@@ -6,6 +6,32 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A DWG of R2013 or later leaves out a dependency on geometry that names its edge by a class it has no number for,
+where it wrote it as the number of another class, which names another edge.
+
+**CHANGED.** `CloneWithConstraints` with `withParameters` (AutoCAD's WBLOCK) drops the ties of a dimension or LEADER into an
+external reference when it copies into another drawing, as AutoCAD 2021's WBLOCK does; a paste and an INSERT keep them.
+
+**CHANGED.** A dimension copied into a model or paper space without the objects it is tied to is no longer tied to them,
+as AutoCAD 2021's COPY, MIRROR and ARRAY leave it (copied alone: no tie; with one of its two lines: that point alone);
+into a block definition it stays tied. A LEADER did so already.
+
+**FIXED.** A table's own lines of its rows (`SetGridColor` and its like for a kind of row) are drawn by AutoCAD 2021 on
+every row of the kind: saved as a DXF, it drew them on the first such row only, and a data row further down lost them; as a
+DWG, it drew the top line between two rows where the bottom one stands. The saved file gives each cell the line of its
+place, its colour, lineweight and showing, in a table with no TABLECONTENT (one the library made, or one of a drawing
+before R2007); the drawing in memory is unchanged, and the cells of the saved file hold the lines as their own.
+
+**FIXED.** A table saved as R2000 or R2004 keeps the lineweight of a line a cell shows over rows that hide it: a line of
+0.50 was drawn by block.
+
+**FIXED.** A colour of a book on an entity keeps its name in a DWG of R2004 or later whose drawing holds no DBCOLOR object
+of it (a drawing read from a DXF without one): the DBCOLOR is made in `ACAD_COLOR`.
+
+**FIXED.** `DxfTable.RecomputeTableBlock` raises rows for words it did not measure before, as AutoCAD 2021 does: at a text style's width factor or oblique angle (eight words at factor 0.8 raise a row of 9 to 37.57, at 15 degrees to 52.57), with `\H`, `\W`, `\f` and `\F` codes, stacks, tabs, and long words broken between their letters after any code. Words turned a quarter widen their column to hold their lines, and words turned otherwise widen it too. MTEXT outside a table is measured as before.
+
+**NEW.** `DxfTable.RecomputeTableBlock` raises the rows whose words do not fit, as AutoCAD 2021 does when it closes a table, where the drawing's fonts measure them: words wrapped in the cell's width less its margins, several lines, MTEXT paragraphs, turned words, merged blocks and block cells. In a metric Standard of margins 1.5 a row of 9 with eight words in a column of 30 becomes 52.57. A row set higher stays. The words measured for the rows are kept, so that a redraw lays out only those that are new: a table of 200 rows by 20 columns redraws as fast as before, the first time about 50 ms slower; without fonts nothing changes.
+
 **FIXED.** `Insert` and `WblockCloneObjects` of a drawing of R2010 or later into one of R2000 to R2007 no longer write a
 DXF AutoCAD 2021 discards: a HATCH of spline edges in a block kept the fit counts of the newer version, and locks of
 attribute definitions were kept; reading the DXF of a DWG with a scale context of a HATCH of several loops dropped all
@@ -55,8 +81,6 @@ and one whose stretch holds the base point of a flip line alone while nothing mo
 **FIXED.** A drawing with a record of a name AutoCAD 2021 refuses (a layer `A<B`, a linetype `A;B`, a `|` outside an external reference), a layer `*W` with no record, a table of handle 0 or a handle given twice was saved as it was, and AutoCAD discarded the DXF or audited the DWG. Both are now saved with the name's refused characters as underscores, what names it renamed with it (a layout's plot view too), the layer's record put in and new handles given. A name that differs from another record's by a space at an end alone (`AB ` beside `AB`) is left as it is, and logged. An application name ending in a no-break space keeps it: the DXF saved named an application its table did not have.
 
 **FIXED.** A dictionary entry of a DWG of the handle 0, such as the layer state AutoCAD 2021 keeps empty for an external reference (S-03 of AutoCAD's sample drawings), is not read: a DXF saved of the drawing held it, one audit error in AutoCAD (eNullObjectId).
-
-**NEW.** `DxfTable.RecomputeTableBlock` raises the rows whose words do not fit, as AutoCAD 2021 does when it closes a table, where the drawing's fonts measure them: words wrapped in the cell's width less its margins, several lines, MTEXT paragraphs, turned words, merged blocks and block cells. In a metric Standard of margins 1.5 a row of 9 with eight words in a column of 30 becomes 52.57. A row set higher stays. Not measured, the row left as it is: text of a style of width factor other than 1 or of an oblique angle, words with a tab, a font of their own (`\f`) or a height that changes in the middle (`\H`). Words turned a quarter widen no column, as AutoCAD's do. The words measured for the rows are kept, so that a redraw lays out only those that are new: a table of 200 rows by 20 columns redraws as fast as before, the first time about 50 ms slower; without fonts nothing changes.
 
 **FIXED.** A table copied through a scaled or mirrored INSERT (the path of NCOPY) comes as AutoCAD 2021 leaves it: the columns by the X scale, the rows and text heights by the Y scale, the margins unchanged.
 

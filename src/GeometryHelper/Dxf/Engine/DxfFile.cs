@@ -552,6 +552,34 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Whether the head of an ACAD_TABLE, its groups before the first cell (171), flags a line of the table's own for a kind
+        /// of rows (94, 95 or 96 other than 0): read from its bytes that far and no further, so that a save of tables with none
+        /// reads none of their cells.
+        /// </summary>
+        internal bool FlagsKindLines(DxfItem table) => FlagsKindLines(OpeningOf(table));
+
+        /// <summary>
+        /// Whether a table in BLOCKS or ENTITIES flags such a line (<see cref="FlagsKindLines(DxfItem)"/>): asked of the
+        /// records, no item made of any, so that a save of a large drawing without tables takes no memory for it.
+        /// </summary>
+        internal bool HasKindLines() => AnyDrawnRecord(type => type == "ACAD_TABLE", FlagsKindLines);
+
+        private bool FlagsKindLines(Rec record)
+        {
+            var walk = new GroupWalk(record);
+
+            while (walk.Next(out int code, out int valueStart, out int valueEnd) && code != 171)
+            {
+                if ((code == 94 || code == 95 || code == 96) && Text(record, valueStart, valueEnd).Trim() != "0")
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Walks the groups of a record after its group 0, comments left out: for each, the code and the bytes of the value,
         /// a carriage return at the end of its line taken off.
         /// </summary>
