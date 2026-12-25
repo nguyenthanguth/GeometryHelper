@@ -2086,7 +2086,10 @@ namespace GeometryHelper.Dxf
             int dimStyles = Iso25Current ? 2 : 1;
             Table(file, "DIMSTYLE", DimStyleTable, dimStyles);
             file.Str(100, "AcDbDimStyleTable");
-            file.Int(71, dimStyles);
+            // The table's own list, 71 and its count of 340s, holds the drawing's one style, as AutoCAD 2021's acad.dwt lists
+            // Standard and its acadiso.dwt ISO-25 and not Standard.
+            file.Int(71, 1);
+            file.Hex(340, Iso25Current ? Iso25DimStyle : StandardDimStyle);
             DimStyle(file, StandardDimStyle, "Standard");
 
             if (Iso25Current)

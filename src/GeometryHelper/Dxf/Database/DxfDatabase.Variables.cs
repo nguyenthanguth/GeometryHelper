@@ -248,13 +248,22 @@ namespace GeometryHelper.Dxf
             set => SetVariableFlag("HPINHERIT", value, HpInherit);
         }
 
-        /// <summary>Gets or sets how many lines a curved face of a body is drawn with (ISOLINES), as AutoCAD's <c>Isolines</c>: 0 to 2047; 8 where the drawing gives none, as AutoCAD 2021 opens a DXF (no DXF it writes holds the variable; a DWG does).</summary>
+        /// <summary>Gets or sets how many lines a curved face of a body is drawn with (ISOLINES), as AutoCAD's <c>Isolines</c>: 0 to 2047; a DWG's header first, else the drawing's variable, 8 where it gives none, as AutoCAD 2021 opens a DXF (no DXF it writes holds the variable; a DWG does).</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not from 0 to 2047.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file with no variables of the OBJECTS section to hold it.</exception>
         public int Isolines
         {
             get => Whole("ISOLINES", 8);
-            set => SetWhole("ISOLINES", value, Isolines, 0, 2047);
+            set
+            {
+                SetWhole("ISOLINES", value, Isolines, 0, 2047);
+
+                // The DWG's header, read before the variable, says what was set too.
+                if (File.DwgIsolines != null)
+                {
+                    File.DwgIsolines = value;
+                }
+            }
         }
 
         /// <summary>Gets or sets how smooth shaded bodies are drawn (FACETRES), as AutoCAD's <c>Facetres</c>: 0.01 to 10; 0.5 where the drawing gives none.</summary>
@@ -389,11 +398,17 @@ namespace GeometryHelper.Dxf
                 return header[0].Value;
             }
 
+            // ISOLINES of a DWG's header is what AutoCAD goes by, over a variable of its objects the header has passed.
+            if (name == "ISOLINES" && File.DwgIsolines is int read)
+            {
+                return read.ToString(CultureInfo.InvariantCulture);
+            }
+
             DxfDBObject variable = Variables(false)?.Contains(name) == true ? Variables(false).GetAt(name) : null;
 
             if (variable == null || variable.Item.Type != "DICTIONARYVAR")
             {
-                return name == "ISOLINES" ? File.DwgIsolines?.ToString(CultureInfo.InvariantCulture) : null;
+                return null;
             }
 
             foreach (DxfTypedValue group in File.ObjectGroupsOf(variable.Item))

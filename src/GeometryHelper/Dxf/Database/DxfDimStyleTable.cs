@@ -77,6 +77,39 @@ namespace GeometryHelper.Dxf
             ListHandles(file, new[] { handle }, listed);
 
         /// <summary>
+        /// Lists a new style in the head as AutoCAD 2021 does: first of the list; but a style of a kind of dimension,
+        /// <c>GH$0</c>, whose <c>GH</c> the table has, is not listed, and <c>GH</c> goes first instead.
+        /// </summary>
+        internal static void ListNew(DxfFile file, string name, string handle)
+        {
+            int length = name.Length;
+
+            if (length > 2 && name[length - 2] == '$' && char.IsDigit(name[length - 1]))
+            {
+                string parent = name.Substring(0, length - 2);
+
+                foreach (DxfItem item in file.TableItems("DIMSTYLE"))
+                {
+                    if (
+                        !item.IsRemoved
+                        && string.Equals(
+                            DxfReader.NameOf(file.ValueOf(item, 2) ?? string.Empty),
+                            parent,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                    {
+                        handle = file.HandleOf(item);
+                        ListHandle(file, handle, false);
+                        break;
+                    }
+                }
+            }
+
+            ListHandle(file, handle, true);
+        }
+
+        /// <summary>
         /// <see cref="ListHandle"/> for many handles, the head read and written once: 2 000 styles listed one at a time took
         /// 0.33 s. A null handle is passed over.
         /// </summary>
@@ -99,12 +132,8 @@ namespace GeometryHelper.Dxf
 
             if (listed)
             {
+                // At the front of the list, as AutoCAD 2021's -DIMSTYLE Save puts a new style.
                 int last = count;
-
-                for (int i = count + 1; i < groups.List.Count && groups.List[i].Key == 340; i++)
-                {
-                    last = i;
-                }
 
                 foreach (string handle in handles)
                 {
