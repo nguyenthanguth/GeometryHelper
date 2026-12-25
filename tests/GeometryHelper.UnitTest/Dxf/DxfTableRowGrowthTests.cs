@@ -156,6 +156,30 @@ namespace GeometryHelper.UnitTest.Dxf
             AssertRows(table, 11.0, 9.0, 28.0, 9.0);
         }
 
+        // AutoCAD 2021 keeps a block fitted to its cell in the format of the content (flag 0x100), and gave a row holding one
+        // of 10 by 25 the height 28 where a DWG had lost it.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ABlockCellFittedOrNot_StaysSoInADwg(bool fitted)
+        {
+            DxfTable table = Table(out DxfDatabase db);
+            var block = new DxfBlockTableRecord { Name = "MARK" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(GeoPoint3.Origin, new GeoPoint3(10.0, 25.0, 0.0)));
+            table.SetBlockTableRecord(2, 1, block, fitted);
+            table.RecomputeTableBlock();
+
+            using (var stream = new MemoryStream())
+            {
+                GeometryHelper.Dwg.DwgWriter.Write(db, stream, "AC1032");
+                stream.Position = 0;
+                DxfDatabase read = GeometryHelper.Dwg.DwgReader.Open(stream);
+
+                Assert.Equal(fitted, read.ModelSpace.OfType<DxfTable>().Single().IsAutoScale(2, 1));
+            }
+        }
+
         [Fact]
         public void TheWordsAreDrawnWithTheRowsRaised()
         {
@@ -181,6 +205,49 @@ namespace GeometryHelper.UnitTest.Dxf
             table.RecomputeTableBlockKeepingRows();
             // The title grew as the table was added, as AutoCAD lays out a table it makes.
             AssertRows(table, 11.0, 9.0, 9.0, 9.0);
+        }
+
+        // The words measured for one redraw are kept for the next: each change of what they are measured with asks them anew.
+        [Theory]
+        [InlineData("words")]
+        [InlineData("column")]
+        [InlineData("height")]
+        [InlineData("font")]
+        public void ATableDrawnBefore_AsksWhatItsWordsAskNow(string changed)
+        {
+            void Change(DxfTable t, DxfDatabase d)
+            {
+                switch (changed)
+                {
+                    case "words":
+                        t.SetTextString(2, 1, Long + " " + Long);
+                        break;
+                    case "column":
+                        t.SetColumnWidth(1, 20.0);
+                        break;
+                    case "height":
+                        t.SetTextHeight(2, 1, 9.0);
+                        break;
+                    default:
+                        d.TextStyleTable["Standard"].FileName = "cour.ttf";
+                        break;
+                }
+            }
+
+            DxfTable drawn = Table(out DxfDatabase db);
+            drawn.SetTextString(2, 1, Long);
+            drawn.RecomputeTableBlock();
+            double before = drawn.RowHeight(2);
+            Change(drawn, db);
+            drawn.RecomputeTableBlock();
+
+            DxfTable fresh = Table(out DxfDatabase other);
+            fresh.SetTextString(2, 1, Long);
+            Change(fresh, other);
+            fresh.RecomputeTableBlock();
+
+            Assert.True(fresh.RowHeight(2) > before);
+            Assert.Equal(fresh.RowHeight(2), drawn.RowHeight(2), 6);
         }
 
         [Fact]

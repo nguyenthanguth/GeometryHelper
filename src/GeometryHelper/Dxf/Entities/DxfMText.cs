@@ -766,14 +766,33 @@ namespace GeometryHelper.Dxf
             return layout != null;
         }
 
-        private DxfMTextLayout Layout(bool stacks = false, bool strikes = false)
+        private DxfMTextLayout Layout(bool stacks = false, bool strikes = false) =>
+            TryLayingFont(out DxfFont font, out DxfFonts.Big big)
+                ? DxfMTextLayout.Of(
+                    font,
+                    big,
+                    Written,
+                    TextHeight,
+                    Width,
+                    LineSpacingFactor,
+                    LineSpacingStyle == DxfLineSpacingStyle.Exactly,
+                    stacks,
+                    strikes
+                )
+                : null;
+
+        /// <summary>The font, and the big font beside it, the words are laid out in; false where they are not laid out.</summary>
+        internal bool TryLayingFont(out DxfFont font, out DxfFonts.Big big)
         {
+            font = null;
+            big = null;
+
             // A copy in no drawing is laid out in the fonts of the drawing it was copied from, as a table's words are when it is exploded.
             DxfFonts fonts = MeasuredIn?.Fonts ?? (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
 
             if (fonts == null)
             {
-                return null;
+                return false;
             }
 
             DxfTextStyleTableRecord style = TextStyle;
@@ -785,23 +804,11 @@ namespace GeometryHelper.Dxf
 
             if (style == null || !Same(style.XScale, 1.0) || style.ObliquingAngle != 0.0 || !OneColumn())
             {
-                return null;
+                return false;
             }
 
-            DxfFont font = fonts.FontOf(style, out DxfFonts.Big big);
-            return font == null
-                ? null
-                : DxfMTextLayout.Of(
-                    font,
-                    big,
-                    Written,
-                    TextHeight,
-                    Width,
-                    LineSpacingFactor,
-                    LineSpacingStyle == DxfLineSpacingStyle.Exactly,
-                    stacks,
-                    strikes
-                );
+            font = fonts.FontOf(style, out big);
+            return font != null;
         }
 
         /// <summary>

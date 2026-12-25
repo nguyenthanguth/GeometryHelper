@@ -24,6 +24,13 @@ namespace GeometryHelper.Dxf
             internal double Need { get; }
         }
 
+        // The words of each cell as they were last laid out for the rows, by row * columns + column, so that a redraw lays out
+        // those alone that are new, or in another font, height or width: 4 000 cells laid out again took 50 ms of a redraw.
+        private Dictionary<
+            int,
+            ((DxfFont, DxfFonts.Big, string, double, double) Of, double Wide, double High)
+        > _laidWords;
+
         /// <summary>
         /// Draws the table anew as <see cref="RecomputeTableBlock()"/> does with every row left as high as it is, however its
         /// cells fill it: the picture of a table a block copies, which must stand where the table does.
@@ -33,7 +40,14 @@ namespace GeometryHelper.Dxf
         // The height the words of a cell need, the margins left out: wrapped as the picture wraps them and turned in their
         // cell, the box they fill then, a word too long for the cell broken between its letters; zero where the drawing's
         // fonts do not measure them. A quarter turn wraps them in the cell's height, and asks nothing of the row.
-        private static double WordsHeight(DxfMText mtext, double spin)
+        private double WordsHeight(
+            int cell,
+            string words,
+            DxfMText mtext,
+            double spin,
+            string styleName,
+            Dictionary<string, (DxfFont Font, DxfFonts.Big Big)> fonts
+        )
         {
             DxfRotationAngle quarters = Quarters(spin);
 
@@ -42,16 +56,43 @@ namespace GeometryHelper.Dxf
                 return 0.0;
             }
 
-            if (!mtext.TryLaidSize(out double wide, out double high))
+            // The font of a text style is found once a drawing of the table, not once a cell.
+            if (!fonts.TryGetValue(styleName, out (DxfFont Font, DxfFonts.Big Big) laying))
+            {
+                mtext.TryLayingFont(out laying.Font, out laying.Big);
+                fonts.Add(styleName, laying);
+            }
+
+            if (laying.Font == null)
             {
                 return 0.0;
             }
 
-            // Words wider than their room hold one too long for it, broken between its letters and measured again.
-            if (wide > mtext.Width + Tolerance.Default.EqualPoint && Broken(mtext) is DxfMText broken)
+            var of = (laying.Font, laying.Big, words, mtext.TextHeight, mtext.Width);
+            _laidWords = _laidWords
+                ?? new Dictionary<
+                    int,
+                    ((DxfFont, DxfFonts.Big, string, double, double) Of, double Wide, double High)
+                >();
+
+            if (!_laidWords.TryGetValue(cell, out var laid) || !laid.Of.Equals(of))
             {
-                broken.TryLaidSize(out wide, out high);
+                if (!mtext.TryLaidSize(out double measured, out double tall))
+                {
+                    return 0.0;
+                }
+
+                // Words wider than their room hold one too long for it, broken between its letters and measured again.
+                if (measured > mtext.Width + Tolerance.Default.EqualPoint && Broken(mtext) is DxfMText broken)
+                {
+                    broken.TryLaidSize(out measured, out tall);
+                }
+
+                _laidWords[cell] = laid = (of, measured, tall);
             }
+
+            double wide = laid.Wide;
+            double high = laid.High;
 
             double sine = Math.Abs(Math.Sin(spin));
 

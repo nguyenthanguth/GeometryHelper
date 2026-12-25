@@ -83,8 +83,9 @@ grows to hold its words, as AutoCAD 2021 raises it when it closes a table: where
 `RecomputeTableBlock` wraps each cell's words in the cell less its margins and raises the row to their height and twice the
 margin above and below (in a metric Standard of margins 1.5, a row of 9 with eight words in a column of 30 becomes 52.57),
 for several lines, turned words, merged cells and block cells alike. A row set higher than its words stays. Without fonts, and
-for a style of width factor other than 1 or of an oblique angle, or words whose height changes in the middle (`\H`), rows keep
-their heights. Columns are not widened. The block of a table is placed at the table's point,
+for a style of width factor other than 1 or of an oblique angle, or words with a tab, a font of their own (`\f`) or a height that
+changes in the middle (`\H`), rows keep their heights. Columns are not widened, also where AutoCAD widens one for words turned
+a quarter. The block of a table is placed at the table's point,
 its entities turned along the table's direction, as `TransformBy` carries them. The block of a block cell is placed by its
 extents (the box its entities fill, an attribute definition among them by the words the cell shows for it where the drawing's
 fonts measure them and none where it is invisible or its words empty, from its base point), not by its insertion point: the

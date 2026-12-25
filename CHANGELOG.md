@@ -6,7 +6,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**NEW.** `DxfTable.RecomputeTableBlock` raises the rows whose words do not fit, as AutoCAD 2021 does when it closes a table, where the drawing's fonts measure them: words wrapped in the cell's width less its margins, several lines, MTEXT paragraphs, turned words, merged blocks and block cells. In a metric Standard of margins 1.5 a row of 9 with eight words in a column of 30 becomes 52.57. A row set higher stays. Text of a style of width factor other than 1 or of an oblique angle, and words whose height changes in the middle (`\H`), are not measured. A table of 200 rows by 20 columns redraws 50 to 65 ms slower (about 120 to 170 ms) where fonts are given; without fonts nothing changes.
+**NEW.** `DxfTable.RecomputeTableBlock` raises the rows whose words do not fit, as AutoCAD 2021 does when it closes a table, where the drawing's fonts measure them: words wrapped in the cell's width less its margins, several lines, MTEXT paragraphs, turned words, merged blocks and block cells. In a metric Standard of margins 1.5 a row of 9 with eight words in a column of 30 becomes 52.57. A row set higher stays. Not measured, the row left as it is: text of a style of width factor other than 1 or of an oblique angle, words with a tab, a font of their own (`\f`) or a height that changes in the middle (`\H`). Words turned a quarter widen no column, as AutoCAD's do. The words measured for the rows are kept, so that a redraw lays out only those that are new: a table of 200 rows by 20 columns redraws as fast as before, the first time about 50 ms slower; without fonts nothing changes.
 
 **FIXED.** A table copied through a scaled or mirrored INSERT (the path of NCOPY) comes as AutoCAD 2021 leaves it: the columns by the X scale, the rows and text heights by the Y scale, the margins unchanged.
 
@@ -15,6 +15,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 **FIXED.** A table of an AutoCAD DWG scaled by `TransformBy` keeps its cell margins where AutoCAD reads them (`Borders.Vertical.Margin` read 0.18 for 1.08 before).
 
 **FIXED.** A table mirrored twice holds no flow direction of its own, as AutoCAD 2021 leaves it.
+
+**FIXED.** A block fitted to its cell (`SetAutoScale`) stays fitted in a DWG, and a DWG read gives it as fitted: it was written and read as not fitted, so that AutoCAD 2021 drew a block of 10 by 25 at its own size and raised its row to 28.
 
 **FIXED.** True colours of the cells of a table not yet in a drawing are refused by a drawing of R2000 (AC1015), as an entity's are; they were taken and written where AutoCAD reads none.
 

@@ -280,6 +280,7 @@ namespace GeometryHelper.Dxf
             _layout = null;
             _pending.Clear();
             _styleFlags = null;
+            _laidWords = null;
 
             if (!madeInCode)
             {
@@ -564,6 +565,7 @@ namespace GeometryHelper.Dxf
             var margins = new CellMarginRules(this, formats, styled, formatKinds, columns);
             bool up = FlowDirection == DxfFlowDirection.BottomToTop;
             var fills = new List<DxfEntity>();
+            var laying = new Dictionary<string, (DxfFont Font, DxfFonts.Big Big)>(StringComparer.Ordinal);
             var texts = new List<DxfEntity>();
 
             for (int k = 0; k < count; k++)
@@ -790,7 +792,12 @@ namespace GeometryHelper.Dxf
                 // "Hg" 2 high turned a quarter in a cell of top left alignment has its box's left and top at the margins.
                 mtext.MeasuredIn = database;
 
-                if (asks != null && words.Length > 0 && WordsHeight(mtext, spin) is double needed && needed > 0.0)
+                if (
+                    asks != null
+                    && words.Length > 0
+                    && WordsHeight(k, words, mtext, spin, styleName, laying) is double needed
+                    && needed > 0.0
+                )
                 {
                     asks.Add(new RowAsk(r0, r1, needed + 2.0 * vMargin));
                 }

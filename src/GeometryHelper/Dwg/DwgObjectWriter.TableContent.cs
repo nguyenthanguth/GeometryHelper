@@ -587,7 +587,7 @@ namespace GeometryHelper.Dwg
             int type = table.Int(171, 1);
             int edges = table.Int(172);
             table.Int(173);
-            table.Int(174);
+            bool fitted = table.Int(174) != 0;
             int across = table.Int(175, 1);
             int down = table.Int(176, 1);
 
@@ -710,6 +710,22 @@ namespace GeometryHelper.Dwg
 
             if (type == 2 && block != 0)
             {
+                // A block fitted to its cell, as AutoCAD 2021 keeps it: overridden, and flagged.
+                if (fitted)
+                {
+                    format = format
+                        ?? new DwgContentFormat
+                        {
+                            DataType = value.Type,
+                            Rotation = rotation,
+                            Scale = scale,
+                            Alignment = 1,
+                            Height = 0.18,
+                        };
+                    format.Overrides |= DwgContentFormat.AutoScale | 8;
+                    format.Flags |= DwgContentFormat.AutoScale;
+                }
+
                 var held = new DwgCellContent
                 {
                     Type = 4,
@@ -1709,6 +1725,15 @@ namespace GeometryHelper.Dwg
                 }
 
                 DwgCellContent was = kept.Contents[i];
+
+                // A block fitted to its cell since the content was made, or no longer fitted.
+                if (
+                    now.Type == 4
+                    && (((was.Format?.Flags ?? 0) ^ (now.Format?.Flags ?? 0)) & DwgContentFormat.AutoScale) != 0
+                )
+                {
+                    return false;
+                }
 
                 // A field of the content is its own, not the one the groups name.
                 if (now.Type != 1 ? now.Type == 4 && was.Handle != now.Handle : !SameValue(kept, was.Value, now.Value))
