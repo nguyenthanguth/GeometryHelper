@@ -3884,6 +3884,7 @@ namespace GeometryHelper.Dxf
         {
             Cleanings++;
             HashSet<ulong> gone = _removed;
+            _asked = null;
             LetGoOfRemoved(gone);
 
             // The data of the bodies removed, which no record owns; in any order, each its own record taken out.
@@ -3898,6 +3899,7 @@ namespace GeometryHelper.Dxf
             int owned = 0;
             int unlisted = 0;
             var left = new List<string>();
+            var added = new List<ulong>();
             int listed;
 
             do
@@ -3915,7 +3917,7 @@ namespace GeometryHelper.Dxf
                             continue;
                         }
 
-                        VisitInside(section, (Rec record, out Rec? now) =>
+                        VisitInsideNaming(section, gone, added, (Rec record, out Rec? now) =>
                         {
                             now = null;
 
@@ -3927,6 +3929,7 @@ namespace GeometryHelper.Dxf
                             ObjectGone(handle, record);
                             TookObject(ownedBy, handle, record);
                             gone.Add(handle);
+                            added.Add(handle);
                             owned++;
                             more = true;
                             return true;
@@ -3940,7 +3943,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (Section section in _sections)
                 {
-                    Visit(section.First, section.Last + 1, (Rec record, out Rec? now) =>
+                    VisitNaming(section.First, section.Last + 1, gone, null, (Rec record, out Rec? now) =>
                     {
                         bool changed = Unlisted(record, gone, left, ref unlisted, out now);
 
@@ -3955,6 +3958,7 @@ namespace GeometryHelper.Dxf
             } while (gone.Count > listed);
 
             _cleaned = gone.Count;
+            _asked = null;
 
             if (owned > 0 || unlisted > 0)
             {

@@ -18,6 +18,9 @@ namespace GeometryHelper.Dxf
         /// <summary>The handle of the block whose copies <see cref="CopyTransform"/> moves: those of the blocks brought stay.</summary>
         internal string MovedBlock { get; set; }
 
+        /// <summary>Set while entities are copied with every variable their expressions read, as AutoCAD's WBLOCK command copies.</summary>
+        internal bool CopyParameters { get; set; }
+
         /// <summary>Whether this drawing can be given a group of 2D constraints.</summary>
         private bool HoldsConstraints => Supports(1015) && HoldsObjects && UsesHandles();
 
@@ -463,8 +466,11 @@ namespace GeometryHelper.Dxf
             var variables = listed.Select(h => VariableOf(read, h)).Where(v => v != null).ToList();
             var byHandle = variables.ToDictionary(v => v.Handle, StringComparer.OrdinalIgnoreCase);
 
-            // A block definition made of constrained entities, as BLOCK makes one, takes all its expressions read.
-            bool made = source.Definition && !(ReferenceEquals(origin, this) && source.Source == source.Target);
+            // A block definition made of constrained entities, as BLOCK makes one, takes all its expressions read; so does
+            // any copy asked for with its parameters, as AutoCAD's WBLOCK command makes one.
+            bool made =
+                (source.Definition || CopyParameters)
+                && !(ReferenceEquals(origin, this) && source.Source == source.Target);
 
             // Of a network brought whole, or read through, the variables a group of it drives: the others are the user's.
             foreach (string handle in source.Whole || made ? listed : new List<string>())

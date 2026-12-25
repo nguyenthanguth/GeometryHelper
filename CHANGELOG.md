@@ -6,6 +6,16 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Saving after an erasure in a drawing that was opened no longer walks every record from the second time on: in
+an opened drawing of 100 000 lines an erasure and a save went from 38 ms to under 1 ms, and with an XRECORD on every line
+from 228 ms to 3 ms (.NET Framework 4.8). The bytes written are those of before. The index is made at the second such
+save and takes about 4 MB for 300 000 objects; records written since the file was read are still walked.
+
+**NEW.** `DxfDatabase.CloneWithConstraints(entities, block, move, true, out brought)` copies as AutoCAD 2021's WBLOCK
+command does: every variable the copied expressions read comes too, into model space as into a block, and the
+dimensions show name and expression. A line of length `d2 = d1*2 - wide` comes with `d1` and `wide`, where the other
+overload writes their values in their places.
+
 **NEW.** The colours of a table's cells and lines and of its style's kinds of row may be true colours and colours of books, in a drawing of R2004 or later: `SetContentColor`, `SetBackgroundColor`, `SetGridColor` and `SetGridProperty` of `DxfTable` and `SetColor`, `SetBackgroundColor` and `SetGridColor` of `DxfTableStyle` took an index alone and refused the rest, and the getters gave the index nearest a true colour read. `RecomputeTableBlock` draws them as AutoCAD 2021 does, where it drew the nearest index. A true colour set in an older drawing throws `InvalidOperationException`, as an entity's does, where it threw `ArgumentException`.
 
 **FIXED.** `RecomputeTableBlock` draws the line between two kinds of row in the colour and lineweight of the upper one's bottom where the table style gives the top of the lower one by block, as AutoCAD 2021 does: a header's bottom set red on the style of a table in a drawing was not drawn. A table saved with such a line takes its true colour, not the index alone.

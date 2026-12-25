@@ -918,6 +918,68 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(new[] { "d1=50.0000", "d2=d1/2+7" }, Texts(to));
         }
 
+        // As AutoCAD 2021's WBLOCK command copies: Wide, which d2 = d1/2+Wide reads, comes into the model space of the new
+        // drawing and not Unused, and each dimension shows name and expression.
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void CopyingWithItsParameters_BringsTheVariablesItsExpressionsRead(string version, bool dwg)
+        {
+            Fixture f = Drawing();
+            ReadingAlso(f, "Wide", "7");
+            Unread(f, "Unused", "3");
+            var to = new DxfDatabase(version);
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, to.ModelSpace, null, true, out _);
+            DxfDatabase read = Reopened(to, dwg, version);
+
+            Assert.Equal(new[] { "Wide:7", "d1:50", "d2:d1/2+Wide" }, Read(read, read.ModelSpace).Variables);
+            Assert.Equal(new[] { "d1=50.0000", "d2=d1/2+Wide" }, Texts(read));
+        }
+
+        // d1 = d2*2 of the first line alone: d2 comes though its line stays behind.
+        [Fact]
+        public void CopyingWithItsParameters_BringsALengthItReadsThoughItsLineStays()
+        {
+            Fixture f = Reading("d2*2", "25");
+            var to = new DxfDatabase("AC1032");
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First }, to.ModelSpace, null, true, out _);
+
+            Assert.Equal(new[] { "d1:d2*2", "d2:25" }, Read(to, to.ModelSpace).Variables);
+            Assert.Equal(new[] { "d1=d2*2" }, Texts(to));
+        }
+
+        // WBLOCK of a block by name: its entities go into model space, the variables with them, names and expressions shown.
+        [Fact]
+        public void CopyingTheEntitiesOfABlockWithItsParameters_ShowsNamesAndExpressionsInModelSpace()
+        {
+            Fixture f = Drawing();
+            f.Db.Dimzin = 0;
+            ReadingAlso(f, "Wide", "7");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
+            var to = new DxfDatabase("AC1032") { Dimzin = 0 };
+
+            f.Db.CloneWithConstraints(block.ToList().ToArray(), to.ModelSpace, null, true, out _);
+
+            Assert.Equal(new[] { "Wide:7", "d1:50", "d2:d1/2+Wide" }, Read(to, to.ModelSpace).Variables);
+            Assert.Equal(new[] { "d1=50.0000", "d2=d1/2+Wide" }, Texts(to));
+        }
+
+        // Without asking for them the values stand in their places, as AutoCAD 2021's .NET WblockCloneObjects writes them.
+        [Fact]
+        public void CopyingWithoutAskingForParameters_PutsTheValuesInTheirPlaces()
+        {
+            Fixture f = Drawing();
+            ReadingAlso(f, "Wide", "7");
+            var to = new DxfDatabase("AC1032");
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, to.ModelSpace, null, false, out _);
+
+            Assert.Equal(new[] { "d1:50", "d2:d1/2+7" }, Read(to, to.ModelSpace).Variables);
+        }
+
         // A copy within the block reads what the block holds: Wide is not brought a second time, and the text stays.
         [Fact]
         public void ACopyWithinTheBlockMade_ReadsTheVariablesItHolds()
