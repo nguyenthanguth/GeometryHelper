@@ -230,7 +230,8 @@ namespace GeometryHelper.Dwg
                 // From R2013 the class of the way an edge is named is a flag and a number of a short.
                 _data.Bit(false);
                 _data.BitShort(
-                    name == "AcDbAssocEdgePersSubentId" ? 3
+                    name == "AcDbAssocSimplePersSubentId" ? 2
+                    : name == "AcDbAssocEdgePersSubentId" ? 3
                     : name == "AcDbAssocAsmBasedEntityPersSubentId" ? 5
                     : 1
                 );
@@ -240,7 +241,11 @@ namespace GeometryHelper.Dwg
                 T(name);
             }
 
-            if (name == "AcDbAssocEdgePersSubentId" || name == "AcDbAssocAsmBasedEntityPersSubentId")
+            if (
+                name == "AcDbAssocSimplePersSubentId"
+                || name == "AcDbAssocEdgePersSubentId"
+                || name == "AcDbAssocAsmBasedEntityPersSubentId"
+            )
             {
                 for (int i = 0; i < 3; i++)
                 {
@@ -416,6 +421,15 @@ namespace GeometryHelper.Dwg
         {
             switch (kind)
             {
+                case "AcHelpParameter":
+                    _data.BitDouble(Real(groups, ref at, 40));
+                    _data.Bit(Whole(groups, ref at, 290) != 0);
+                    break;
+                case "AcConstrainedPoint":
+                    H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+                    _data.BitLong(Whole(groups, ref at, 90));
+                    _data.Point3(Point(groups, ref at, 10));
+                    break;
                 case "AcConstrainedImplicitPoint":
                     H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
                     _data.BitLong(Whole(groups, ref at, 90));

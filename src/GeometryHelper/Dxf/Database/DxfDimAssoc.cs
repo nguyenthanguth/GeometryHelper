@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -469,9 +470,8 @@ namespace GeometryHelper.Dxf
 
         private DxfOsnapPointRef BoundOne(Func<string, string, string> copy, DxfOsnapPointRef last)
         {
-            string first = XrefHandles.Count == 1 ? copy(ObjectHandle, XrefHandles[0]) : null;
-            string second =
-                IntersectionXrefHandles.Count == 1 ? copy(IntersectionObjectHandle, IntersectionXrefHandles[0]) : null;
+            string[] first = Copies(ObjectHandle, XrefHandles);
+            string[] second = Copies(IntersectionObjectHandle, IntersectionXrefHandles);
 
             if (first == null && second == null && ReferenceEquals(last, LastPointReference))
             {
@@ -481,23 +481,46 @@ namespace GeometryHelper.Dxf
             return new DxfOsnapPointRef(
                 PointIndex,
                 OsnapType,
-                first ?? ObjectHandle,
+                first == null ? ObjectHandle : first[first.Length - 1],
                 SubentType,
                 GsMarker,
                 NearParameter,
                 Point,
-                second ?? IntersectionObjectHandle,
+                second == null ? IntersectionObjectHandle : second[second.Length - 1],
                 IntersectionSubentType,
                 IntersectionGsMarker,
                 last,
                 ViewportHandle,
                 first == null ? XrefHandles : null,
                 second == null ? IntersectionXrefHandles : null,
-                first == null ? PathHandles : new List<string>(PathHandles) { ObjectHandle },
+                first == null ? PathHandles : Way(PathHandles, ObjectHandle, first),
                 second == null
                     ? IntersectionPathHandles
-                    : new List<string>(IntersectionPathHandles) { IntersectionObjectHandle }
+                    : Way(IntersectionPathHandles, IntersectionObjectHandle, second)
             );
+
+            // The copies of the nested INSERTs and the object named in a reference seen through an INSERT; null unless all came.
+            string[] Copies(string insert, IReadOnlyList<string> xrefs)
+            {
+                var made = new string[xrefs.Count];
+
+                for (int i = 0; i < made.Length; i++)
+                {
+                    if ((made[i] = copy(insert, xrefs[i])) == null)
+                    {
+                        return null;
+                    }
+                }
+
+                return made.Length == 0 ? null : made;
+            }
+
+            // The way to the object in the bound block: the INSERT of the reference, then the nested INSERTs.
+            static IReadOnlyList<string> Way(IReadOnlyList<string> steps, string insert, string[] made) =>
+                new List<string>(steps) { insert }
+                    .Concat(made.Take(made.Length - 1))
+                    .ToList()
+                    .AsReadOnly();
         }
 
         private DxfOsnapPointRef MappedOne(

@@ -196,7 +196,9 @@ BLOCKPROPERTIESTABLEGRIP) and the proxy node of the graph (ACDB_DYNAMICBLOCKPROX
 of the block: the networks (ACDBASSOCNETWORK), the variables (ACDBASSOCVARIABLE), the dependencies (ACDBASSOCDEPENDENCY,
 ACDBASSOCGEOMDEPENDENCY, ACDBASSOCVALUEDEPENDENCY) with their bodies (ASSOCDIMDEPENDENCYBODY, BLOCKPARAMDEPENDENCYBODY) and
 the groups of 2D constraints (ACDBASSOC2DCONSTRAINTGROUP, with the 22 classes of node of the samples and the three more of a group of two concentric curves and an ellipse: points, lines, arcs, ellipses,
-circles and the constraints between them). No source gives their layouts; each was read from AutoCAD 2021's own DWG bytes
+circles and the constraints between them; and the two a constraint on an ellipse, an elliptical arc or a text adds, the
+helper parameter (`AcHelpParameter`: the parameter on the curve and a flag) and the constrained point
+(`AcConstrainedPoint`: its dependency, a number and the point)). No source gives their layouts; each was read from AutoCAD 2021's own DWG bytes
 against its DXF of the same drawing. All 18 graphs are read from a DWG of AutoCAD 2010, which is how the samples are saved:
 the 1 789 objects of these types equal AutoCAD's DXF group for group, but for the order of what a group owns (the actions of
 a group come in the file in an order of its own, no order of their handles, which the reader gives; AutoCAD's DXF lists them in
@@ -204,7 +206,8 @@ a third order that turns the file's into another each time a drawing is saved an
 file is the order of its R2010 file and the DXF of that the order of the R2018 file; and the nodes by their identifier, as the
 reader gives them). A DWG that AutoCAD 2018 saves of the same drawings holds the actions (the networks, variables and groups) of
 version 2, which carry four numbers more, and names the way a dependency leans on an edge by a flag and a number of a short
-(1 for `AcDbAssocSingleEdgePersSubentId`, 3 for `AcDbAssocEdgePersSubentId`) where the DWG of AutoCAD 2010 gives the class
+(1 for `AcDbAssocSingleEdgePersSubentId`, 2 for `AcDbAssocSimplePersSubentId`, which names the axis of an ellipse and holds
+three numbers, 3 for `AcDbAssocEdgePersSubentId`) where the DWG of AutoCAD 2010 gives the class
 as a text; both are read. The constraint group of version 2 is another layout, and is read and written too: past the plane,
 the actions it owns and the next identifier it holds two numbers and a flag (0 in every sample), the table of the classes of
 its nodes (their count and their names, in the order of the first identifier that names each), the count of the nodes, a

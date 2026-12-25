@@ -451,8 +451,14 @@ stays the one the copy is tied to within a drawing (copied with 2A of the lines 
 the DIMASSOC keeps with the copies. A point tied into a block or an external reference is kept where the INSERT on the way
 there is copied: to the same object of the block within a drawing, to its copy in another. It is left out where the dimension
 is copied without that INSERT, and where the other drawing has a block of the name already (AutoCAD 2021 leaves there a
-reference to nothing). `BindXref` ties a dimension tied to an object in the model space of the reference to its copy in the
-block, and AutoCAD opens the file with the dimension following the INSERT.
+reference to nothing). `BindXref` ties a dimension tied to an object of the reference, in its model space or in a block
+nested there, to the copy of that object, through the INSERT and the copies of the nested INSERTs, and AutoCAD opens the
+file with the dimension following the INSERT (AutoCAD's own bound file loses the tie when opened again). Copied into
+another drawing, a tie into an external reference is kept where the INSERT of the reference comes; AutoCAD 2021's WBLOCK
+drops it, and follows the one kept.
+
+A LEADER tied by its DIMASSOC, as AutoCAD 2021's QLEADER and LEADER tie one, is copied in the same way: copied with the
+INSERT it is tied through, its copy is tied through the copy of that INSERT.
 
 ## See also
 

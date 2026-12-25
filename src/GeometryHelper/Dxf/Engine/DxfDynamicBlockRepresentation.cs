@@ -2968,6 +2968,8 @@ namespace GeometryHelper.Dxf
 
             if (own)
             {
+                HashSet<string> pictures = DxfFile.PicturesOf(anonymous);
+
                 foreach (DxfEntity entity in new List<DxfEntity>(anonymous))
                 {
                     entity.Erase();
@@ -2975,6 +2977,7 @@ namespace GeometryHelper.Dxf
 
                 // A copy of a network the anonymous block held names the entities just erased.
                 DxfBlockConstraints.Release(anonymous);
+                file.EraseUnnamedPictures(pictures);
             }
             else
             {
@@ -3008,6 +3011,9 @@ namespace GeometryHelper.Dxf
                 copyOf[sources[i].Handle] = copies[i];
             }
 
+            // Before anything moves a copy: an action moves the picture of the dimension it moves.
+            DxfFile.SettlePictures(dynamic, anonymous);
+
             // The constraints are solved first and the actions worked on what they give, as AutoCAD 2021 gave its Window sample
             // the same lines for DoorWidth 1200 set before Flip Window and after it (plugin D27).
             solution?.Write(Own(dynamic), copyOf);
@@ -3039,6 +3045,7 @@ namespace GeometryHelper.Dxf
 
             FollowBoundaries(block, state, sources, copyOf, dynamic.Name);
             Copy(block, values, copyOf, database, anonymous);
+            DxfFile.SettlePictures(dynamic, anonymous);
             GeoVector3 anchor = Anchor(block, values);
 
             if (!Still(anchor))

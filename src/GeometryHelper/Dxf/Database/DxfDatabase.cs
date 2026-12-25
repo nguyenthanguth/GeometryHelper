@@ -69,6 +69,9 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>A file opened to be saved, read as it stands: nothing of an older form is taken over into it.</summary>
+        internal static DxfDatabase AsWritten(DxfFile file) => new DxfDatabase(file, true);
+
         /// <summary>
         /// Makes a new drawing with nothing in it, of a version, as AutoCAD's <c>new Database(true, true)</c> makes one of its
         /// own: the drawing <see cref="DxfWriter"/> writes with no shape, in millimetres, with model space and paper space, two

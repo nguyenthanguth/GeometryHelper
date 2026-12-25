@@ -6,6 +6,33 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** 2D constraints on ellipses, elliptical arcs, texts and multiline texts are read from a DWG and written to
+one: the nodes AutoCAD 2021 adds for them (a helper parameter and a constrained point) and the dependency on the axis of
+an ellipse (`AcDbAssocSimplePersSubentId`). A group that held them was left out of what a DWG gave, and a DXF's was left
+out of the DWG whole; the axis dependency was dropped on reading and written wrong, which AutoCAD's AUDIT reported.
+
+**FIXED.** Erasing entities added since a drawing was opened or made no longer seeks each among all of them: the last
+10 000 of 100 000 lines appended in code took 2.7 s to erase.
+
+**CHANGED.** A user variable brought into a drawing that has one of its name keeps its value: where the two values
+differ it comes under a name of its own (`Wide` as `Wide1`), and what it brings reads that, as AutoCAD 2021 brings an
+exploded `Insert`; where they are equal the drawing's stands, as before. It applies to `Insert` of a whole drawing and to
+`CloneWithConstraints` with parameters.
+
+**FIXED.** Of two blocks of one handle in a damaged drawing, one of them erased, the other is found by the handle.
+
+**FIXED.** A LEADER tied to an object keeps its tie when it is copied with that object (`WblockCloneObjects`, `Insert`,
+`BindXref`), as a dimension does and as AutoCAD 2021 keeps it: a leader copied with the INSERT it is tied through lost
+its DIMASSOC.
+
+**FIXED.** `BindXref` ties a dimension tied into a block nested in the reference to the copy of the object there: such a
+tie was left naming the handles of the referenced file.
+
+**FIXED.** A value set on the INSERT of a dynamic block that holds dimensions no longer makes a DXF that AutoCAD 2021
+refuses ("Invalid dimension block name."): the anonymous block's copy of a dimension named the `*D` block of the
+definition's. A dimension of the block's constraints is now copied hidden with no block, as AutoCAD writes it, and any
+other copy has a block of its own. A file written before is cured when it is saved.
+
 **FIXED.** Saving after an erasure in a drawing that was opened no longer walks every record from the second time on: in
 an opened drawing of 100 000 lines an erasure and a save went from 38 ms to under 1 ms, and with an XRECORD on every line
 from 228 ms to 3 ms (.NET Framework 4.8). The bytes written are those of before. The index is made at the second such

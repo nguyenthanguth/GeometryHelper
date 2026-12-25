@@ -439,6 +439,31 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(5, Kept(text, back, "F200", "F201", "F202", "F203", "F204"));
         }
 
+        // AutoCAD 2021 names the major axis of an ellipse under a constraint by a fourth class, with three numbers: the reader
+        // dropped such a dependency and the writer wrote one as the first class, which AutoCAD's AUDIT reports.
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1024")]
+        public void ADependencyOnTheAxisOfAnEllipse_IsKeptWithItsNumbers(string version)
+        {
+            string text = Drawing(Edges, out _)
+                .Replace(
+                    Lines("1=AcDbAssocEdgePersSubentId|90=0|90=18|90=19"),
+                    Lines("1=AcDbAssocSimplePersSubentId|90=1|90=6|90=-90")
+                );
+            Assert.Contains("AcDbAssocSimplePersSubentId", text, StringComparison.Ordinal);
+
+            DwgDrawing drawing = DwgDrawing.Parse(text, null);
+            byte[] back = DwgReader.ToDxf(DwgFileWriter.Write(drawing, version, out DwgFileWriter _));
+            DwgAnswerKey.Record read = DwgAnswerKey.Parse(back).Single(r => Handle(r) == "F202");
+
+            Assert.Contains(
+                "1=AcDbAssocSimplePersSubentId|90=1|90=6|90=-90|290=0",
+                string.Join("|", read.Groups.Select(g => g.Key + "=" + g.Value.Trim())),
+                StringComparison.Ordinal
+            );
+        }
+
         [Fact]
         public void ADependencyOnAnEdgeAndAGroupOfTheSecondVersion_AreKeptInADwgOfR2013_AsAutoCADHoldsThemThere()
         {
@@ -528,6 +553,42 @@ namespace GeometryHelper.UnitTest.Dwg
 
             Assert.DoesNotContain(leftOut.Keys, Dynamic);
             Assert.Equal(4, Kept(text, DwgReader.ToDxf(dwg), "F300", "F301", "F302", "F303"));
+        }
+
+        // The nodes AutoCAD 2021 adds for a constraint on an ellipse, an elliptical arc or a text: a helper parameter (the
+        // parameter on the curve and a flag) and a constrained point (its dependency, a number and the point). A group that
+        // holds either was left out of what a DWG gave, and a DXF's group left out of the DWG whole.
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1024")]
+        public void TheNodesOfAConstraintOnAnEllipseOrAText_AreWrittenToADwgAndReadBack(string version)
+        {
+            string text = Drawing(Group2, out _)
+                .Replace(Lines("90=8|90=0|90=0|290=0|90=5"), Lines("90=8|90=0|90=0|290=0|90=7"))
+                .Replace(
+                    Lines("1=AcFixedConstraint|90=5"),
+                    Lines("1=AcFixedConstraint|90=5|1=AcConstrainedPoint|90=6|1=AcHelpParameter|90=7")
+                )
+                .Replace(
+                    Lines("90=5|90=1|90=1|70=0|90=0|290=0|290=1"),
+                    Lines(
+                        "90=5|90=1|90=1|70=0|90=0|290=0|290=1"
+                            + "|90=6|90=1|90=1|70=0|330=F303|90=0|10=1.5|20=2.5|30=0.0"
+                            + "|90=7|90=1|90=1|70=4|40=3.141592653589793|290=1"
+                    )
+                );
+            Assert.Contains("AcHelpParameter", text, StringComparison.Ordinal);
+
+            DwgDrawing drawing = DwgDrawing.Parse(text, null);
+            byte[] dwg = DwgFileWriter.Write(drawing, version, out DwgFileWriter writer);
+            DwgAnswerKey.Record group = DwgAnswerKey.Parse(DwgReader.ToDxf(dwg)).Single(r => Handle(r) == "F301");
+
+            Assert.DoesNotContain(writer.LeftOut.Keys, Dynamic);
+            string read = string.Join("|", group.Groups.Select(g => g.Key + "=" + g.Value.Trim()));
+            Assert.Matches(@"\|40=3\.14159265358979\d*\|290=1", read);
+            Assert.Contains("|90=0|10=1.5|20=2.5|30=0.0", read, StringComparison.Ordinal);
+            Assert.Contains("1=AcConstrainedPoint", read, StringComparison.Ordinal);
+            Assert.Contains("1=AcHelpParameter", read, StringComparison.Ordinal);
         }
 
         [Fact]

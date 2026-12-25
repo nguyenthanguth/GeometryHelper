@@ -119,6 +119,12 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>
+            /// Whether the piece was taken out of the list it stood in (<see cref="DxfFile.TakeOut(List{Piece}, Piece)"/>): it holds no records
+            /// and no entity reaches it, and it stands in the list until the next sweep.
+            /// </summary>
+            internal bool Gone;
+
+            /// <summary>
             /// The records, as they stand: the cells a table has had written since its record was last read (<see cref="Defer"/>)
             /// are put into it first, once, so that whoever reads the records reads those. Set, the records are those given and
             /// nothing is pending.
@@ -2692,9 +2698,14 @@ namespace GeometryHelper.Dxf
 
             if (item.First < 0)
             {
-                if (item.Home.Remove(item.Piece) && _usage != null)
+                if (!item.Piece.Gone)
                 {
-                    UsageGone(item.Piece.Records);
+                    if (_usage != null)
+                    {
+                        UsageGone(item.Piece.Records);
+                    }
+
+                    TakeOut(item.Home, item.Piece);
                 }
             }
             else
@@ -2711,6 +2722,37 @@ namespace GeometryHelper.Dxf
             space.Removed();
             EntityEdited(item);
             return true;
+        }
+
+        // How many pieces of a list are gone and not yet swept out of it.
+        private Dictionary<List<Piece>, int> _gone;
+
+        /// <summary>
+        /// Takes a piece out of the list it stands in without looking for it: it is emptied where it stands, and the list is
+        /// swept once half of it or more is gone. Erasing the last 10 000 of 100 000 entities added one by one, each sought in
+        /// the list and closed up behind, took 2.7 s.
+        /// </summary>
+        private void TakeOut(List<Piece> home, Piece piece)
+        {
+            piece.Records = new List<Rec>();
+            piece.Gone = true;
+
+            if (_gone == null)
+            {
+                _gone = new Dictionary<List<Piece>, int>();
+            }
+
+            _gone.TryGetValue(home, out int gone);
+
+            if (++gone * 2 >= home.Count)
+            {
+                home.RemoveAll(one => one.Gone);
+                _gone.Remove(home);
+            }
+            else
+            {
+                _gone[home] = gone;
+            }
         }
 
         /// <summary>The handle of a record put out: never given again, and what points at it seen to on saving.</summary>

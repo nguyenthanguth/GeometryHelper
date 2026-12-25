@@ -39,6 +39,8 @@ namespace GeometryHelper.Dxf
             "AcAngleConstraint",
             "Ac3PointAngleConstraint",
             "AcRadiusDiameterConstraint",
+            "AcConstrainedPoint",
+            "AcHelpParameter",
         };
 
         /// <summary>Whether <paramref name="kind"/> is the class of a node the library knows the groups of.</summary>
@@ -67,6 +69,15 @@ namespace GeometryHelper.Dxf
 
             switch (kind)
             {
+                case "AcHelpParameter":
+                    // The parameter of a point on a curve, as of the two ends of an ellipse's axes, and a flag.
+                    codes.AddRange(new[] { 40, 290 });
+                    break;
+                case "AcConstrainedPoint":
+                    // The point of a TEXT or an MTEXT: its dependency and where it stands.
+                    codes.AddRange(new[] { 330, 90 });
+                    AddPoint(10);
+                    break;
                 case "AcConstrainedImplicitPoint":
                     codes.AddRange(new[] { 330, 90, 280, 90, 90 });
                     break;

@@ -202,8 +202,8 @@ namespace GeometryHelper.Dxf
         /// network. A variable whose name the drawing has is named after it with the first number free (<c>d1</c> becomes
         /// <c>d4</c> beside d1, d2 and d3), and expressions follow. A reference to a variable not copied is kept within a
         /// drawing; in another, its value stands in its place (d2 = d1*2 - 7 of d1*2 - Wide), the expression left empty where
-        /// nothing but numbers remains, but for a drawing inserted whole, which brings its user variables, one of the name the
-        /// drawing has standing for it. <paramref name="from"/> are the
+        /// nothing but numbers remains, but for a drawing inserted whole, which brings its user variables, one of the name and
+        /// value the drawing has standing for it and one of another value named anew. <paramref name="from"/> are the
         /// entities copied, the first <paramref name="given"/> those given and the rest those of the blocks brought, and
         /// <paramref name="to"/> their copies.
         /// </summary>
@@ -546,10 +546,15 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                // A user variable of a drawing inserted stands for the one of its name.
+                // A user variable of a drawing inserted stands for the one of its name and value; one of another value
+                // comes under a name of its own, as AutoCAD 2021 brings it (Wide=7 into a drawing with Wide=100 is
+                // Wide1, one of 50*2 is taken for the 100).
                 CopiedVariable same = variable.Dimensional
                     ? null
-                    : there.Find(v => string.Equals(v.Name, variable.Name, StringComparison.OrdinalIgnoreCase));
+                    : there.Find(v =>
+                        string.Equals(v.Name, variable.Name, StringComparison.OrdinalIgnoreCase)
+                        && SameNumber(NumberOf(read, variable.Item), NumberOf(this, v.Item))
+                    );
 
                 if (same != null)
                 {
@@ -1127,6 +1132,12 @@ namespace GeometryHelper.Dxf
         }
 
         // The value of a variable: it stands after the name and the three texts beside it.
+        // Whether two variables hold one value, as two written of one computation do.
+        private static bool SameNumber(double? first, double? second) =>
+            first is double a && second is double b
+                ? Math.Abs(a - b) <= 1e-9 * Math.Max(1.0, Math.Abs(b))
+                : first.HasValue == second.HasValue;
+
         private static double? NumberOf(DxfFile file, DxfItem variable)
         {
             List<DxfTypedValue> tail = file.TailOf(variable, 0);
@@ -1285,7 +1296,7 @@ namespace GeometryHelper.Dxf
 
         // A copy within the drawing is drawn by the block of what it was copied from, and is given one of its own, as
         // AutoCAD 2021 gives every dimension copied.
-        private void OwnPicture(DxfDimension dimension)
+        private static void OwnPicture(DxfDimension dimension)
         {
             DxfBlockTableRecord picture = dimension.DimBlock;
 
@@ -1295,7 +1306,7 @@ namespace GeometryHelper.Dxf
             }
 
             var own = new DxfBlockTableRecord { Name = "*D" };
-            Database.BlockTable.Add(own);
+            dimension.Item.File.Database.BlockTable.Add(own);
 
             foreach (DxfEntity drawn in picture.ToList())
             {
@@ -1303,6 +1314,121 @@ namespace GeometryHelper.Dxf
             }
 
             dimension.DimBlock = own;
+        }
+
+        /// <summary>
+        /// Gives each dimension of a dynamic block's anonymous block a picture no other dimension names, or none, as AutoCAD
+        /// 2021 writes them: a dimension of the block's constraints (on <c>*ADSK_CONSTRAINTS</c>) names no block and is hidden,
+        /// any other has a block of its own. AutoCAD renames the blocks it names itself as it reads a DXF, and refuses one of
+        /// a constraint whose block another dimension took ("Invalid dimension block name.").
+        /// </summary>
+        internal static void SettlePictures(DxfBlockTableRecord dynamic, DxfBlockTableRecord anonymous)
+        {
+            var taken = PicturesOf(dynamic);
+
+            foreach (DxfDimension dimension in anonymous.OfType<DxfDimension>().ToList())
+            {
+                string named = dimension.PictureName;
+
+                if (named.Length == 0 || IsOfConstraints(dimension))
+                {
+                    // AutoCAD keeps these hidden in its own anonymous copies (Parking's six read as hidden, plugin D26b).
+                    dimension.DropPicture();
+                    dimension.Visible = false;
+                }
+                else if (!taken.Add(named))
+                {
+                    OwnPicture(dimension);
+                    taken.Add(dimension.PictureName);
+                }
+            }
+        }
+
+        /// <summary>The names of the blocks that draw the dimensions of a block.</summary>
+        internal static HashSet<string> PicturesOf(DxfBlockTableRecord block) =>
+            new HashSet<string>(
+                block.OfType<DxfDimension>().Select(d => d.PictureName).Where(n => n.Length > 0),
+                StringComparer.OrdinalIgnoreCase
+            );
+
+        /// <summary>Erases those of the dimension blocks named that no DIMENSION of the file names any more.</summary>
+        internal void EraseUnnamedPictures(HashSet<string> pictures)
+        {
+            if (pictures.Count == 0)
+            {
+                return;
+            }
+
+            Flush();
+
+            foreach (Rec record in RecordsOfType(IsEntitySection, IsDimensionType))
+            {
+                pictures.Remove(DxfReader.NameOf(Record(record).Text(2) ?? string.Empty));
+            }
+
+            foreach (string name in pictures.OrderBy(n => n, StringComparer.Ordinal))
+            {
+                if (name.StartsWith("*D", StringComparison.OrdinalIgnoreCase) && Database.BlockTable.Has(name))
+                {
+                    Database.BlockTable[name].Erase();
+                }
+            }
+        }
+
+        private static bool IsDimensionType(string type) =>
+            type == "DIMENSION" || type == "ARC_DIMENSION" || type == "LARGE_RADIAL_DIMENSION";
+
+        /// <summary>Whether a dimension is one of dynamic constraints, on AutoCAD's hidden layer for them.</summary>
+        internal static bool IsOfConstraints(DxfDimension dimension) =>
+            string.Equals(dimension.Layer, "*ADSK_CONSTRAINTS", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Takes the name of the picture out of each dimension of constraints in an anonymous block of the drawing that shares
+        /// it with another dimension, or out of one exploded into a space, as a file written before
+        /// <see cref="SettlePictures"/> holds them; whether any was.
+        /// </summary>
+        internal bool DropSharedConstraintPictures()
+        {
+            var named = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            Flush();
+
+            foreach (Rec record in RecordsOfType(IsEntitySection, IsDimensionType))
+            {
+                string name = DxfReader.NameOf(Record(record).Text(2) ?? string.Empty);
+                named.TryGetValue(name, out int times);
+                named[name] = times + 1;
+            }
+
+            if (named.All(n => n.Key.Length == 0 || n.Value < 2))
+            {
+                return false;
+            }
+
+            bool dropped = false;
+            DxfDatabase database = Database ?? DxfDatabase.AsWritten(this);
+
+            foreach (DxfBlockTableRecord block in database.BlockTable.ToList())
+            {
+                if (!block.IsLayout && !block.Name.StartsWith("*U", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                foreach (DxfDimension dimension in block.OfType<DxfDimension>().ToList())
+                {
+                    string name = dimension.PictureName;
+
+                    if (name.Length > 0 && named[name] > 1 && IsOfConstraints(dimension))
+                    {
+                        dimension.DropPicture();
+                        dimension.Visible = false;
+                        named[name]--;
+                        dropped = true;
+                    }
+                }
+            }
+
+            return dropped;
         }
 
         private static bool IsValueAlone(string text, string name) =>
