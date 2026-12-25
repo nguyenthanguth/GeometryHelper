@@ -6,7 +6,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** A dynamic block with array actions draws an array's copies only once the array's parameter has been set or holds a value other than the block's own, as AutoCAD 2021 does: a flip, a move, a visibility state or a turn set on such an INSERT drew copies AutoCAD does not.
+**FIXED.** A dynamic block with array actions draws an array's copies only once the array's parameter has been set, on its own or with a parameter a lookup or the block properties table ties it to, or holds a value other than the block's own, as AutoCAD 2021 does: a flip, a move, a visibility state or a turn set on such an INSERT drew copies AutoCAD does not.
 
 **FIXED.** An angle of a polar or a rotation parameter in steps with a maximum only, with a minimum above the block's own angle or with bounds running across nought (-300 to -60) is taken as AutoCAD 2021 takes it. An angle that is a whole number of steps from the own angle only as a number, the steps not dividing a turn, is refused by name, AutoCAD's choice there being its rounding.
 

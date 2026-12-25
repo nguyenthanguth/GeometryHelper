@@ -502,7 +502,7 @@ namespace GeometryHelper.Dxf
                     - Standing(block, before, values)
                     + (flipped?.Transform(carriedBase) ?? carriedBase)
             );
-            Write(insert, dynamic, block, values, state, labels, users, solution, false, set);
+            Write(insert, dynamic, block, values, state, labels, users, solution, false, node);
 
             foreach (KeyValuePair<DxfAttributeReference, GeoTransform3> attribute in follow)
             {
@@ -1523,18 +1523,7 @@ namespace GeometryHelper.Dxf
 
                 Work(blocks[0], values[0], users[0]);
                 DxfBlockConstraints.Solution solution = Solve(blocks[0], values[0], users[0], dynamic);
-                Write(
-                    inserts[0],
-                    dynamic,
-                    blocks[0],
-                    values[0],
-                    states[0],
-                    labels[0],
-                    users[0],
-                    solution,
-                    true,
-                    new string[0]
-                );
+                Write(inserts[0], dynamic, blocks[0], values[0], states[0], labels[0], users[0], solution, true, null);
                 DxfBlockTableRecord fresh = inserts[0].AnonymousBlockTableRecord;
                 made.Add(fresh.Name);
 
@@ -2359,14 +2348,15 @@ namespace GeometryHelper.Dxf
         /// The parameters whose arrays the INSERT draws. AutoCAD 2021 draws the copies only once the array's own parameter has
         /// been set: a LINE arrayed 5 apart along a distance of 10 stays one after a flip, a move or a visibility state, even a
         /// flip or a rotate that takes the parameter along, and is two once the distance is set, to 10 too (check dyn4). Its
-        /// history (ACAD_ENHANCEDBLOCKHISTORY) tells: a record of the parameter or of a grip of it, of a lookup that looks it up
-        /// or of the block properties table that sets it; a parameter that stands elsewhere than the block's own counts too.
+        /// history (ACAD_ENHANCEDBLOCKHISTORY) tells: a record of the parameter or of a grip of it, or of a table that ties it to
+        /// other parameters, a lookup or the block properties table, or of one of those: of a lookup of Side and Mid and one of
+        /// Mid and Run, a Side set draws the copies along Run. A parameter that stands elsewhere than the block's own counts too.
         /// </summary>
         private static HashSet<string> Arrayed(
             DxfBlockReference insert,
             Block block,
             Dictionary<string, double[]> values,
-            IEnumerable<string> set
+            string set
         )
         {
             var arrayed = new HashSet<string>(StringComparer.Ordinal);
@@ -2376,7 +2366,7 @@ namespace GeometryHelper.Dxf
                 return arrayed;
             }
 
-            var nodes = new HashSet<string>(set, StringComparer.Ordinal);
+            var nodes = new HashSet<string>(StringComparer.Ordinal) { set ?? string.Empty };
 
             foreach (DxfTypedValue group in History(insert)?.Data ?? new DxfTypedValue[0])
             {
@@ -2389,16 +2379,43 @@ namespace GeometryHelper.Dxf
             foreach (Param parameter in block.Parameters)
             {
                 if (
-                    nodes.Contains(parameter.Id)
-                    || nodes.Contains(parameter.BaseGrip ?? string.Empty)
+                    nodes.Contains(parameter.BaseGrip ?? string.Empty)
                     || nodes.Contains(parameter.EndGrip ?? string.Empty)
                     || parameter.CornerGrips.Any(g => g != null && nodes.Contains(g))
-                    || block.Lookups.Exists(l => nodes.Contains(l.Id) && l.Table.Inputs.Contains(parameter.Id))
-                    || (
-                        block.Sheet != null
-                        && nodes.Contains(block.Sheet.Id)
-                        && block.Sheet.Nodes.Contains(parameter.Id)
-                    )
+                )
+                {
+                    nodes.Add(parameter.Id);
+                }
+            }
+
+            // What one table looks up or sets, and another with it, is set together.
+            var tables = block
+                .Lookups.Select(l => (l.Id, Nodes: l.Table.Inputs))
+                .Concat(
+                    block.Sheet == null
+                        ? new (string, IEnumerable<string>)[0]
+                        : new[] { (block.Sheet.Id, block.Sheet.Nodes) }
+                )
+                .ToList();
+
+            for (int before = 0; before < nodes.Count; )
+            {
+                before = nodes.Count;
+
+                foreach ((string id, IEnumerable<string> tied) in tables)
+                {
+                    if (nodes.Contains(id) || tied.Any(nodes.Contains))
+                    {
+                        nodes.Add(id);
+                        nodes.UnionWith(tied);
+                    }
+                }
+            }
+
+            foreach (Param parameter in block.Parameters)
+            {
+                if (
+                    nodes.Contains(parameter.Id)
                     || !parameter.Own.Zip(values[parameter.Id], Dimensional.Same).All(same => same)
                 )
                 {
@@ -3005,8 +3022,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Makes the INSERT place the block worked out at the values given: its anonymous block filled anew where no other INSERT
         /// places it, else a new one (always a new one where asked, as <see cref="UpdateAnonymous"/> asks), the solution of its
-        /// constraints written into it where there is one; then its representation data and cache written. The nodes of what is
-        /// set, which the history keeps only after this, count for its arrays (see <see cref="Arrayed"/>).
+        /// constraints written into it where there is one; then its representation data and cache written. The node set, which
+        /// the history keeps only after this, counts for its arrays (see <see cref="Arrayed"/>); null where none is.
         /// </summary>
         private static void Write(
             DxfBlockReference insert,
@@ -3018,7 +3035,7 @@ namespace GeometryHelper.Dxf
             Dictionary<string, object> users,
             DxfBlockConstraints.Solution solution,
             bool fresh,
-            IEnumerable<string> set
+            string set
         )
         {
             DxfFile file = insert.Item.File;
@@ -7610,7 +7627,8 @@ namespace GeometryHelper.Dxf
                 double low = least ? _minimum : 0.0;
                 double high = most ? _maximum : Turn;
 
-                if (high < low - slack)
+                // Twice for bounds written more than a turn apart, a maximum of -215 degrees below a minimum of 195.
+                while (high < low - slack)
                 {
                     high += Turn;
                 }

@@ -251,8 +251,9 @@ lies; each count is the distance over its spacing, rounded down, as AutoCAD's sa
 columns of 25 in 100.59, five rows of 20 in 104.30) and as AutoCAD 2021 drew the blocks above (four posts at 250, one at
 119; one column of three rows at 40 by 70, two bolts at 60 by 30). An XY array of a count of nought copies nothing, as
 AutoCAD drew the one circle of its sample at 80 by 5. A set draws the copies of an array only once its own parameter has
-been set, on its own or through a grip, a lookup or a block table, or holds a value other than the block's own, as
-AutoCAD 2021 draws them: a flip, a move, a visibility state or a turn draws none, a Run set even to the block's own
+been set, on its own, through a grip, or with a parameter that a lookup or the block properties table ties it to (of a
+lookup of Side and Mid and one of Mid and Run, a Side set draws the copies along Run), or holds a value other than the
+block's own, as AutoCAD 2021 draws them: a flip, a move, a visibility state or a turn draws none, a Run set even to the block's own
 distance draws them, each array goes by its own parameter, and a reset leaves none. The entity itself is the first copy; the others follow the block's
 entities cell by cell, row by row, each cell's in the order the array was given them, and one array's after another's, as
 AutoCAD 2021 drew them (check D30): the seat and the back of a chair arrayed every 600 come as seat 0, back 0, seat 600,

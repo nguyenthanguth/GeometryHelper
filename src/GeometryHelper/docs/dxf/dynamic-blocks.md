@@ -108,6 +108,9 @@ loop of lines and arcs whose points are those of the LINEs, ARCs and polylines i
 object's is; any other loop of a reshaped boundary (a circle moved without the HATCH, one picked inside its objects, or
 one whose objects no longer meet) refuses the value by name, the drawing untouched. A HATCH the visibility state hides
 is left as it is. AutoCAD may also start a loop at another of its corners, which draws the same; the library keeps its own.
+A loop whose objects no action reshapes is kept as the block's definition holds it, also where the definition's loop no
+longer agrees with them; AutoCAD 2021 may make such a loop anew (the HATCH of a closet of a real drawing came out 0.0014
+by 0.006 of the drawing's units otherwise).
 
 ## Drawings saved before R2010
 
