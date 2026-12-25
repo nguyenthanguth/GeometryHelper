@@ -86,6 +86,12 @@ namespace GeometryHelper.Dxf
         // Whether the table's style leaves the title and the header out, kept as the margins are.
         private FlagsRead _styleFlags;
 
+        // The table of a drawing this one in no file was copied from, whose style gives it what a scaling makes its own.
+        private DxfTable _copiedFrom;
+
+        // Set while GetTransformedCopy moves the copy, which leaves its margins as they are.
+        private bool _marginsKept;
+
         // Whether the rows AutoCAD 2021 merges when it loads the file have been merged, at the table's first edit (MergeAsLoaded).
         private bool _mergedAsLoaded;
 
@@ -563,14 +569,22 @@ namespace GeometryHelper.Dxf
         /// <param name="col">The column, from nought.</param>
         /// <returns>The colour, or null.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        public DxfColor ContentColor(int row, int col) => Colour(Cell(row, col).Override(64, 0x08));
+        public DxfColor ContentColor(int row, int col)
+        {
+            CellView cell = Cell(row, col);
+            return ColourFrom(cell.Override(64, 0x08), cell.WithColour(64));
+        }
 
         /// <summary>Gets the colour of a cell's background, as AutoCAD's <c>BackgroundColor</c>: the cell's own (63, of the index); null where it has none.</summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>
         /// <returns>The colour, or null.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        public DxfColor BackgroundColor(int row, int col) => Colour(Cell(row, col).Override(63, 0x04));
+        public DxfColor BackgroundColor(int row, int col)
+        {
+            CellView cell = Cell(row, col);
+            return ColourFrom(cell.Override(63, 0x04), cell.WithColour(63));
+        }
 
         /// <summary>
         /// Gets whether a cell's background is left unfilled, as AutoCAD's <c>IsBackgroundColorNone</c>: the cell's own 283, 1
@@ -1157,10 +1171,13 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <remarks>
         /// A scale alike in every direction scales what the table holds of its own sizes: the heights of its rows, the widths of
-        /// its columns, its cell margins, and the text heights and block scales it and its cells override; and each cell that
-        /// has no text height of its own is given the height of its kind of row, the table's own or its table style's, scaled,
-        /// as AutoCAD keeps it. A table of rows 10, 8 and 8 high scaled by 2 has rows 20, 16 and 16 high, and, of AutoCAD's
-        /// Standard of millimetres, the cells of its title 12 high and the others 9. A mirror leaves the table readable, as AutoCAD 2021's
+        /// its columns, its cell margins and those of its cells, and the text heights and block scales it and its cells override;
+        /// and each cell that has no text height of its own is given the height of its kind of row, the table's own or its table
+        /// style's, scaled, as AutoCAD keeps it. A table that has no margins or no heights of its kinds of rows of its own takes
+        /// those of its style, scaled, as its own, as AutoCAD 2021's <c>SCALE</c> and <c>TransformBy</c> leave it: a table of
+        /// rows 10, 8 and 8 high scaled by 2 has rows 20, 16 and 16 high, and, of AutoCAD's Standard of millimetres, margins of
+        /// 3 for 1.5, the cells of its title 12 high and the others 9. <see cref="DxfEntity.GetTransformedCopy(GeoTransform3)"/>
+        /// leaves the margins as they were, as AutoCAD 2021's does. A mirror leaves the table readable, as AutoCAD 2021's
         /// <c>TransformBy</c> leaves it: its normal the mirror's image of the normal, not turned round, its direction the image
         /// of its direction reversed, and its point the image of the far end of its top edge, so that it fills the box the
         /// mirror makes of it, its first column still first along its direction. The table at (300, -100, 0), 70 wide, mirrored
@@ -1256,12 +1273,19 @@ namespace GeometryHelper.Dxf
 
             DxfDimGroups g = Own();
 
-            // The sizes first, each in its place, before a point is written where the record had none.
+            // The sizes first, each in its place, before a point is written where the record had none. The margins are read
+            // before: those of the style are not of the record.
             if (scaled)
             {
+                double[] margins = _marginsKept ? null : EffectiveMargins();
                 var layout = new Layout(g);
-                ScaleSizes(layout, scale);
-                ScaleStyleHeights(layout, scale);
+                ScaleSizes(layout, scale, !_marginsKept);
+                OwnScaledSizes(layout, ScaleStyleHeights(layout, scale), margins, scale);
+
+                if (!_marginsKept)
+                {
+                    ScaleContentMargins(scale, margins);
+                }
             }
 
             if (flipFlow)
@@ -1333,12 +1357,116 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>A copy moved by <see cref="DxfEntity.GetTransformedCopy(GeoTransform3)"/> keeps its margins, as AutoCAD 2021's does.</summary>
+        private protected override void MoveCopy(GeoTransform3 transform)
+        {
+            _marginsKept = true;
+
+            try
+            {
+                TransformBy(transform);
+            }
+            finally
+            {
+                _marginsKept = false;
+            }
+        }
+
+        /// <summary>A copy in no file remembers the table of a drawing it came from, for the looks its style gives it.</summary>
+        private protected override void Copied(DxfEntity original)
+        {
+            var source = (DxfTable)original;
+            _copiedFrom = source.IsResident ? source : source._copiedFrom;
+        }
+
+        /// <summary>The table whose style gives this one its looks: itself in a drawing, else the one it was copied from; null where neither is in a drawing.</summary>
+        private DxfTable Styled =>
+            IsResident ? this
+            : _copiedFrom != null && _copiedFrom.IsResident && !_copiedFrom.IsErased ? _copiedFrom
+            : null;
+
+        /// <summary>
+        /// The margins of the table, left and right and above and below: its own, else those its style gives; NaN for one of its
+        /// style where there is no drawing to read it from.
+        /// </summary>
+        private double[] EffectiveMargins()
+        {
+            double[] margins = { TableReal(40, double.NaN), TableReal(41, double.NaN) };
+            DxfTable styled = Styled;
+
+            for (int i = 0; i < 2; i++)
+            {
+                if (!(margins[i] >= 0.0))
+                {
+                    margins[i] = styled == null ? double.NaN : styled.StyleMargins()[i];
+                }
+            }
+
+            return margins;
+        }
+
+        /// <summary>
+        /// Gives the head of a scaled table the margins (40, 41, the bits 8 and 16 of 93) and the text heights of its kinds of
+        /// rows (140, the bits from 20 on) it has none of there, scaled, after its flags, where AutoCAD 2021 writes and reads
+        /// them: its <c>SCALE</c> of a table of a style of margins 1.5 by 2 left it with <c>93 7340056</c>, <c>40 3.0</c>,
+        /// <c>41 3.0</c> and three 140. One the table holds after its last cell, which AutoCAD does not read there, is given
+        /// to the head too.
+        /// </summary>
+        private void OwnScaledSizes(Layout layout, double[] heights, double[] margins, double scale)
+        {
+            DxfDimGroups g = layout.Groups;
+            int headTo = layout.CellStart.Count > 0 ? layout.CellStart[0] : layout.CellsEnd;
+            var wanted = new List<KeyValuePair<int, int>>();
+            var values = new List<double>();
+
+            for (int i = 0; margins != null && i < 2; i++)
+            {
+                if (!double.IsNaN(margins[i]))
+                {
+                    wanted.Add(new KeyValuePair<int, int>(40 + i, 3 + i));
+                    values.Add(margins[i] * scale);
+                }
+            }
+
+            foreach (int rowKind in KindsInFile)
+            {
+                if (heights != null && !double.IsNaN(heights[rowKind]))
+                {
+                    wanted.Add(new KeyValuePair<int, int>(140, RowLooks[140] + rowKind));
+                    values.Add(heights[rowKind]);
+                }
+            }
+
+            // Each a code and its rank in the head, which is its bit of 93 too.
+            for (int i = 0; i < wanted.Count; i++)
+            {
+                int code = wanted[i].Key;
+                int rank = wanted[i].Value;
+                int[] held = HeadRanks(g, headTo, out int from, out int to);
+
+                if (Array.IndexOf(held, rank) >= 0)
+                {
+                    continue;
+                }
+
+                g.Insert(
+                    PlaceOf(g, held, from, to, code, rank),
+                    new KeyValuePair<int, string>(code, AsReal(values[i]))
+                );
+                headTo++;
+                var head = new DxfDimGroups.Range(g.Sub.From, headTo);
+                bool had = g.Find(93, head) >= 0;
+                g.Set(93, (g.Whole(93, head, 0) | (1 << rank)).ToString(CultureInfo.InvariantCulture), head, Order);
+                headTo += had ? 0 : 1;
+            }
+        }
+
         /// <summary>
         /// Scales the sizes the table holds of its own, each in its place: its rows' heights (141) and columns' widths (142); each
-        /// cell's text height (140) and block scale (144) outside its value; and its cell margins (40, 41) and text heights (140)
-        /// after its last cell, or in its head after its flags, where AutoCAD 2021 writes them.
+        /// cell's text height (140) and block scale (144) outside its value; and its cell margins (40, 41), where asked, and text
+        /// heights (140) after its last cell, or in its head after its flags, where AutoCAD 2021 writes them.
         /// </summary>
-        private static void ScaleSizes(Layout layout, double scale)
+        private static void ScaleSizes(Layout layout, double scale, bool margins)
         {
             List<KeyValuePair<int, string>> list = layout.Groups.List;
             var places = new List<int>(layout.RowAt);
@@ -1376,7 +1504,7 @@ namespace GeometryHelper.Dxf
             {
                 int code = list[i].Key;
 
-                if (code == 40 || code == 41 || code == 140)
+                if (code == 140 || (margins && (code == 40 || code == 41)))
                 {
                     places.Add(i);
                 }
@@ -1386,7 +1514,7 @@ namespace GeometryHelper.Dxf
             {
                 int code = list[i].Key;
 
-                if (code == 40 || code == 41 || code == 140)
+                if (code == 140 || (margins && (code == 40 || code == 41)))
                 {
                     places.Add(i);
                 }
@@ -1410,14 +1538,18 @@ namespace GeometryHelper.Dxf
         /// title's, the header's, the data's), scaled with it, else its table style's scaled. The style is the one the table names (342), else the drawing's Standard, else
         /// AutoCAD's own Standard, which it makes where the drawing has none: the data and the header 4.5 and the title 6 in a
         /// drawing of millimetres (<c>$MEASUREMENT</c> 1), 0.18 and 0.25 in one of inches, as 43 drawings AutoCAD 2021 saved give
-        /// it. The heights are not written as the table's own: AutoCAD 2021 read those of a scaled table as 0.18 in every cell.
-        /// A table in no drawing has no style to read.
+        /// it. <see cref="OwnScaledSizes"/> makes them the table's own too, in its head: AutoCAD 2021 read those written after
+        /// the last cell of a scaled table as 0.18 in every cell.
+        /// A table in no drawing has its style read by the table it was copied from; one copied from none has no style to read.
+        /// Gives the three heights, scaled, NaN for one there is none of; null where there is no drawing to read them from.
         /// </summary>
-        private void ScaleStyleHeights(Layout layout, double scale)
+        private double[] ScaleStyleHeights(Layout layout, double scale)
         {
-            if (!IsResident)
+            DxfTable styled = Styled;
+
+            if (styled == null)
             {
-                return;
+                return null;
             }
 
             double[] style = null;
@@ -1429,7 +1561,7 @@ namespace GeometryHelper.Dxf
 
                 if (double.IsNaN(heights[rowKind]))
                 {
-                    style = style ?? StyleTextHeights();
+                    style = style ?? styled.StyleTextHeights();
                     heights[rowKind] = style[rowKind] * scale;
                 }
             }
@@ -1458,6 +1590,8 @@ namespace GeometryHelper.Dxf
                     cell.SetOverride(140, AsReal(height), flagsCode);
                 }
             }
+
+            return heights;
         }
 
         /// <summary>
@@ -2048,11 +2182,6 @@ namespace GeometryHelper.Dxf
 
         private static double Real(DxfDimGroups groups, int at) =>
             Numbers.TryRead(groups.List[at].Value, out double value) && Guard.IsFinite(value) ? value : 0.0;
-
-        private static DxfColor Colour(string text) =>
-            int.TryParse(text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int index)
-                ? DxfColor.OfIndex(index)
-                : null;
 
         private static void CheckIndex(int index, int count, string parameter, string what)
         {

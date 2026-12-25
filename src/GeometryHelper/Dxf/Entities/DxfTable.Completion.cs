@@ -642,7 +642,7 @@ namespace GeometryHelper.Dxf
             var wanted = new string[rows * columns][][];
 
             // What the style gives the line between rows of two kinds, read once for each pair of kinds.
-            var between = new Dictionary<int, string[]>();
+            var between = new Dictionary<int, (string[] Texts, List<KeyValuePair<int, string>> Colour)>();
 
             // A cell that sets no line of its own, beside none that does, and not at the top of a row of another kind, reads none.
             var sets = new bool[rows * columns];
@@ -692,24 +692,27 @@ namespace GeometryHelper.Dxf
                             EdgeOverride(layout, r, c, edge, 2),
                         };
 
+                        List<KeyValuePair<int, string>> styled = null;
+
                         if (edge == 0 && r > 0 && style != null && kinds[r] != kinds[r - 1])
                         {
                             int pair = (int)kinds[r - 1] * 8 + (int)kinds[r];
 
-                            if (!between.TryGetValue(pair, out string[] given))
+                            if (!between.TryGetValue(pair, out var given))
                             {
-                                given = LineBetweenKinds(style, kinds[r - 1], kinds[r]);
+                                given.Texts = LineBetweenKinds(style, kinds[r - 1], kinds[r], out given.Colour);
                                 between[pair] = given;
                             }
 
-                            texts[0] = texts[0] ?? given[0];
-                            texts[1] = texts[1] ?? given[1];
-                            texts[2] = texts[2] ?? given[2];
+                            styled = texts[0] == null ? given.Colour : null;
+                            texts[0] = texts[0] ?? given.Texts[0];
+                            texts[1] = texts[1] ?? given.Texts[1];
+                            texts[2] = texts[2] ?? given.Texts[2];
                         }
 
                         edges[edge] = IsDefaultLine(texts) ? null : texts;
                         List<KeyValuePair<int, string>> colour =
-                            edges[edge] == null ? null : EdgeColour(layout, r, c, edge);
+                            edges[edge] == null ? null : styled ?? EdgeColour(layout, r, c, edge);
 
                         if (colour != null)
                         {
@@ -795,19 +798,27 @@ namespace GeometryHelper.Dxf
         /// The properties AutoCAD 2021 takes from the style for a line between the rows of two kinds where the cell below leaves
         /// them as its default (colour by block, lineweight by block, drawn): those of the bottom of the kind above where they
         /// are not. Each as the text of the colour, lineweight or showing (0) it gives; null for one the style leaves alone.
+        /// The groups of a true colour go with it in <paramref name="with"/>, in a drawing that takes them.
         /// </summary>
-        private static string[] LineBetweenKinds(DxfTableStyle style, DxfRowType above, DxfRowType below)
+        private string[] LineBetweenKinds(
+            DxfTableStyle style,
+            DxfRowType above,
+            DxfRowType below,
+            out List<KeyValuePair<int, string>> with
+        )
         {
             var given = new string[3];
+            DxfColor bottom = style.GridColor(DxfGridLineType.HorizontalBottom, above);
+            with = null;
 
-            if (
-                style.GridColor(DxfGridLineType.HorizontalTop, below).ColorIndex == 0
-                && style.GridColor(DxfGridLineType.HorizontalBottom, above).ColorIndex != 0
-            )
+            if (style.GridColor(DxfGridLineType.HorizontalTop, below).ColorIndex == 0 && bottom.ColorIndex != 0)
             {
-                given[0] = style
-                    .GridColor(DxfGridLineType.HorizontalBottom, above)
-                    .ColorIndex.ToString(CultureInfo.InvariantCulture);
+                given[0] = bottom.ColorIndex.ToString(CultureInfo.InvariantCulture);
+
+                if (bottom.IsByColor && Item.File.TakesTrueColours)
+                {
+                    ColourTexts(bottom, EdgeCodes[0][0], true, nameof(style), out with);
+                }
             }
 
             DxfLineWeight lower = style.GridLineWeight(DxfGridLineType.HorizontalTop, below);

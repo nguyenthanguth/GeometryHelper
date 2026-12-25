@@ -147,7 +147,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentOutOfRangeException>(() => style.SetTextHeight(0.0, DxfRowType.DataRow));
             Assert.Throws<ArgumentOutOfRangeException>(() => style.SetTextHeight(2.5, DxfRowType.UnknownRow));
             Assert.Throws<ArgumentOutOfRangeException>(() => style.TextHeight(DxfRowType.UnknownRow));
-            Assert.Throws<ArgumentException>(() => style.SetColor(DxfColor.FromRgb(255, 128, 0), DxfRowType.DataRow));
+            Assert.Throws<ArgumentException>(() =>
+                style.SetColor(DxfColor.FromColorIndex(DxfColorMethod.None, 0), DxfRowType.DataRow)
+            );
             Assert.Throws<ArgumentOutOfRangeException>(() => style.HorizontalCellMargin = -1.0);
             var resident = (DxfTableStyle)Metric().TableStyleDictionary["Standard"];
             Assert.Throws<ArgumentException>(() => resident.SetTextStyle("GH_NONE", DxfRowType.DataRow));

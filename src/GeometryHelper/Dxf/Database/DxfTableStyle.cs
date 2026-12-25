@@ -134,6 +134,7 @@ namespace GeometryHelper.Dxf
             {
                 Guard.NonNegative(value, nameof(value), "A cell's margin has to be a finite number of nought or more.");
                 Change(m => m.SetHead(40, DxfTable.AsReal(value)));
+                SetMapMargin(1, DxfTable.AsReal(value));
             }
         }
 
@@ -147,6 +148,7 @@ namespace GeometryHelper.Dxf
             {
                 Guard.NonNegative(value, nameof(value), "A cell's margin has to be a finite number of nought or more.");
                 Change(m => m.SetHead(41, DxfTable.AsReal(value)));
+                SetMapMargin(0, DxfTable.AsReal(value));
             }
         }
 
@@ -262,45 +264,34 @@ namespace GeometryHelper.Dxf
         /// <param name="rowType">The kind: one of the three.</param>
         /// <returns>The colour.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the kind is not one of the three.</exception>
-        public DxfColor Color(DxfRowType rowType) =>
-            DxfColor.OfIndex(Whole(Peek().Cell(Kind(rowType, nameof(rowType)), 62), 0));
+        public DxfColor Color(DxfRowType rowType) => ColourOf(Kind(rowType, nameof(rowType)), 62, 0);
 
         /// <summary>Sets the colour of the text of kinds of row, as AutoCAD's <c>SetColor(color, rowTypes)</c>.</summary>
-        /// <param name="color">The colour: of the index, by layer or by block.</param>
+        /// <param name="color">The colour: of the index, by layer, by block or a true colour, which may be one of a book.</param>
         /// <param name="rowTypes">The kinds, one or more of the three.</param>
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the colour is a true colour or none.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour is none.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the kinds are none or hold a flag none of the three has.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
         public void SetColor(DxfColor color, DxfRowType rowTypes) =>
-            SetCells(rowTypes, 62, IndexOf(color, nameof(color)));
+            SetColour(Kinds(rowTypes, nameof(rowTypes)), 62, color, nameof(color), false);
 
         /// <summary>Gets the colour the cells of a kind of row are filled with (group 63), as AutoCAD's <c>BackgroundColor(rowType)</c>; 7 where the record gives none.</summary>
         /// <param name="rowType">The kind: one of the three.</param>
         /// <returns>The colour.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the kind is not one of the three.</exception>
-        public DxfColor BackgroundColor(DxfRowType rowType) =>
-            DxfColor.OfIndex(Whole(Peek().Cell(Kind(rowType, nameof(rowType)), 63), 7));
+        public DxfColor BackgroundColor(DxfRowType rowType) => ColourOf(Kind(rowType, nameof(rowType)), 63, 7);
 
         /// <summary>Sets the colour the cells of kinds of row are filled with and turns the fill on, as AutoCAD's <c>SetBackgroundColor(color, rowTypes)</c>.</summary>
-        /// <param name="color">The colour: of the index, by layer or by block.</param>
+        /// <param name="color">The colour: of the index, by layer, by block or a true colour, which may be one of a book.</param>
         /// <param name="rowTypes">The kinds, one or more of the three.</param>
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the colour is a true colour or none.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour is none.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the kinds are none or hold a flag none of the three has.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
         public void SetBackgroundColor(DxfColor color, DxfRowType rowTypes)
         {
-            string index = IndexOf(color, nameof(color));
-            int[] kinds = Kinds(rowTypes, nameof(rowTypes));
-            Change(m =>
-            {
-                foreach (int kind in kinds)
-                {
-                    m.SetCell(kind, 63, index);
-                    m.SetCell(kind, 283, "1");
-                }
-            });
+            SetColour(Kinds(rowTypes, nameof(rowTypes)), 63, color, nameof(color), true);
         }
 
         /// <summary>Gets whether the cells of a kind of row are left unfilled (group 283 of 0), as AutoCAD's <c>IsBackgroundColorNone(rowType)</c>; true where the record gives none.</summary>
@@ -372,20 +363,21 @@ namespace GeometryHelper.Dxf
         /// <returns>The colour.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the line is not one of the six, or the kind not one of the three.</exception>
         public DxfColor GridColor(DxfGridLineType gridLineType, DxfRowType rowType) =>
-            DxfColor.OfIndex(
-                Whole(Peek().Cell(Kind(rowType, nameof(rowType)), 64 + Line(gridLineType, nameof(gridLineType))), 0)
-            );
+            ColourOf(Kind(rowType, nameof(rowType)), 64 + Line(gridLineType, nameof(gridLineType)), 0);
 
         /// <summary>Sets the colour of lines of kinds of row, as AutoCAD's <c>SetGridColor(color, borders, rowTypes)</c>.</summary>
-        /// <param name="color">The colour: of the index, by layer or by block.</param>
+        /// <param name="color">The colour: of the index, by layer, by block or a true colour, which may be one of a book.</param>
         /// <param name="borders">The lines, one or more of the six.</param>
         /// <param name="rowTypes">The kinds, one or more of the three.</param>
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the colour is a true colour or none.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour is none.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the lines or the kinds are none or hold a flag none of their own has.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
-        public void SetGridColor(DxfColor color, DxfGridLineType borders, DxfRowType rowTypes) =>
-            SetLines(borders, rowTypes, 64, IndexOf(color, nameof(color)));
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
+        public void SetGridColor(DxfColor color, DxfGridLineType borders, DxfRowType rowTypes)
+        {
+            string text = ColourTexts(color, 64, nameof(color), out var with);
+            SetLines(borders, rowTypes, 64, text, with);
+        }
 
         /// <summary>
         /// Gets what kind of value, and in which unit, the cells of a kind of row hold (groups 90 and 91), as AutoCAD's
@@ -553,9 +545,16 @@ namespace GeometryHelper.Dxf
                     m.SetCell(kind, code, value);
                 }
             });
+            SetMapCells(kinds, code);
         }
 
-        private void SetLines(DxfGridLineType borders, DxfRowType rowTypes, int first, string value)
+        private void SetLines(
+            DxfGridLineType borders,
+            DxfRowType rowTypes,
+            int first,
+            string value,
+            List<KeyValuePair<int, string>> colour = null
+        )
         {
             int lines = (int)borders;
 
@@ -577,11 +576,19 @@ namespace GeometryHelper.Dxf
                     {
                         if ((lines & (1 << line)) != 0)
                         {
-                            m.SetCell(kind, first + line, value);
+                            if (first == 64)
+                            {
+                                m.SetColour(kind, first + line, value, DxfTable.ColourFor(colour, first + line));
+                            }
+                            else
+                            {
+                                m.SetCell(kind, first + line, value);
+                            }
                         }
                     }
                 }
             });
+            SetMapLines(kinds, lines);
         }
 
         /// <summary>The place of the first group after the style's subclass marker among the record's groups, outside the groups of the applications.</summary>
@@ -668,26 +675,46 @@ namespace GeometryHelper.Dxf
             );
         }
 
-        private static string IndexOf(DxfColor color, string parameter)
+        /// <summary>A colour of a kind of row, the true one where the record gives it; the index given where it names none.</summary>
+        private DxfColor ColourOf(int kind, int code, int otherwise)
         {
-            if (color == null)
-            {
-                throw new ArgumentNullException(parameter);
-            }
+            Model model = Peek();
+            return DxfTable.ColourFrom(
+                Whole(model.Cell(kind, code), otherwise).ToString(CultureInfo.InvariantCulture),
+                model.WithColour(kind, code)
+            );
+        }
 
-            switch (color.ColorMethod)
+        private string ColourTexts(
+            DxfColor color,
+            int code,
+            string parameter,
+            out List<KeyValuePair<int, string>> with
+        ) =>
+            DxfTable.ColourTexts(
+                color,
+                code,
+                Item == null || !IsResident || Item.File.TakesTrueColours,
+                parameter,
+                out with
+            );
+
+        private void SetColour(int[] kinds, int code, DxfColor color, string parameter, bool fill)
+        {
+            string text = ColourTexts(color, code, parameter, out var with);
+            Change(m =>
             {
-                case DxfColorMethod.ByAci:
-                case DxfColorMethod.ByLayer:
-                case DxfColorMethod.ByBlock:
-                case DxfColorMethod.Foreground:
-                    return color.ColorIndex.ToString(CultureInfo.InvariantCulture);
-                default:
-                    throw new ArgumentException(
-                        "A table style writes a colour of AutoCAD's index: " + color + " is not one.",
-                        parameter
-                    );
-            }
+                foreach (int kind in kinds)
+                {
+                    m.SetColour(kind, code, text, with);
+
+                    if (fill)
+                    {
+                        m.SetCell(kind, 283, "1");
+                    }
+                }
+            });
+            SetMapCells(kinds, code);
         }
 
         private static int Whole(string text, int otherwise) =>
@@ -785,7 +812,11 @@ namespace GeometryHelper.Dxf
                     }
                     else if (
                         model._rest.Count == 0
-                        && (Array.IndexOf(CellCodes, group.Key) >= 0 || IsLineCode(group.Key))
+                        && (
+                            Array.IndexOf(CellCodes, group.Key) >= 0
+                            || IsLineCode(group.Key)
+                            || DxfTable.IsColourGroup(group.Key)
+                        )
                     )
                     {
                         model._cells[cell].Add(group);
@@ -806,6 +837,22 @@ namespace GeometryHelper.Dxf
             internal void SetHead(int code, string value) => Put(_head, code, value);
 
             internal void SetCell(int kind, int code, string value) => Put(_cells[kind], code, value);
+
+            /// <summary>Writes a colour of a kind's cell, the true colour and the name of the one it had taken out.</summary>
+            internal void SetColour(int kind, int code, string index, List<KeyValuePair<int, string>> with)
+            {
+                _cells[kind].RemoveAll(group => group.Key == code + 358 || group.Key == code + 368);
+                SetCell(kind, code, index);
+                _cells[kind].AddRange(with ?? new List<KeyValuePair<int, string>>());
+            }
+
+            /// <summary>The true colour and the name of a colour of a kind's cell; null for none.</summary>
+            internal List<KeyValuePair<int, string>> WithColour(int kind, int code)
+            {
+                List<KeyValuePair<int, string>> with = _cells[kind]
+                    .FindAll(group => group.Key == code + 358 || group.Key == code + 368);
+                return with.Count == 0 ? null : with;
+            }
 
             /// <summary>
             /// The groups as AutoCAD writes them: from R2007 on its version (280 0); its description, flow, flags, margins and
@@ -858,7 +905,9 @@ namespace GeometryHelper.Dxf
                     );
                     groups.Add(new KeyValuePair<int, string>(170, Cell(kind, 170) ?? (kind == 0 ? "2" : "5")));
                     groups.Add(new KeyValuePair<int, string>(62, Cell(kind, 62) ?? "0"));
+                    groups.AddRange(WithColour(kind, 62) ?? new List<KeyValuePair<int, string>>());
                     groups.Add(new KeyValuePair<int, string>(63, Cell(kind, 63) ?? "7"));
+                    groups.AddRange(WithColour(kind, 63) ?? new List<KeyValuePair<int, string>>());
                     groups.Add(new KeyValuePair<int, string>(283, Cell(kind, 283) ?? "0"));
 
                     if (valued)
@@ -873,6 +922,7 @@ namespace GeometryHelper.Dxf
                         groups.Add(new KeyValuePair<int, string>(274 + line, Cell(kind, 274 + line) ?? "-2"));
                         groups.Add(new KeyValuePair<int, string>(284 + line, Cell(kind, 284 + line) ?? "1"));
                         groups.Add(new KeyValuePair<int, string>(64 + line, Cell(kind, 64 + line) ?? "0"));
+                        groups.AddRange(WithColour(kind, 64 + line) ?? new List<KeyValuePair<int, string>>());
                     }
                 }
 
