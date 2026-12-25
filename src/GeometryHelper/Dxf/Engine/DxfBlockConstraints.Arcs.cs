@@ -32,8 +32,8 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                Node at = Based(rule, bases, out Node named) ? named : rule.Links[0];
-                Node to = at == rule.Links[0] ? rule.Links[1] : rule.Links[0];
+                Node at = Based(rule, bases, out Node named) ? named : rule.Ends[0];
+                Node to = at == rule.Ends[0] ? rule.Ends[1] : rule.Ends[0];
 
                 if (
                     arcs.Find(arc =>

@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them. An angle turns its second line about where the two cross, or its first where other constraints say which way the second runs, as AutoCAD 2021 turns it; an angle of 0 is taken, and -30 is 330. Two arms level or upright by a point of each are refused by name where the library could only turn the arm AutoCAD 2021 keeps.
+
+**NEW.** A distance from a point to a line, or between two lines (`DIMCONSTRAINT` Aligned's Point & line and 2Lines), is set, solved and converted: the block was refused by name. What was picked first stays, so a point 40 above a level line picked second, set to 80, sends the line 40 down, as AutoCAD 2021 sends it.
+
+**CHANGED.** A LINE that no constraint holds and that hangs from a corner which a new value moves goes with it whole, as AutoCAD 2021 moves it; such a block was refused.
+
+**FIXED.** `SolveConstraints` leaves a block that was not edited as it was: it rewrote numbers by rounding (0.8320502943378436 as 0.8320502943378437), and the direction of the line kept between two points level or upright is written of length one where AutoCAD 2021 wrote it so. A solution that would shrink a circle or an arc to nothing is refused by name, where `ArgumentOutOfRangeException` came out of the middle of the writing. A straight segment of a polyline given a bulge after it was constrained is refused by name, where the call said nothing on most blocks.
+
 **FIXED.** Saving after an erasure in a drawing that was opened no longer walks every record from the second time on: in
 an opened drawing of 100 000 lines an erasure and a save went from 38 ms to under 1 ms, and with an XRECORD on every line
 from 228 ms to 3 ms (.NET Framework 4.8). The bytes written are those of before. The index is made at the second such
@@ -52,8 +60,6 @@ copied within a drawing has a picture of its own: a change of the one showed in 
 **FIXED.** A block looked up by its handle after others were added or erased no longer reads the whole block table
 again: 16 000 blocks added, each looked up, took 12 s and take under a second, and OpenCAD2D's COPY of 2 000 path arrays took
 19 s and takes 10 s.
-
-**NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances between two points, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them. An angle turns its second line about where the two cross, or its first where the second is held level, upright or fixed, as AutoCAD 2021 turns it.
 
 **NEW.** An angular constraint parameter takes a value set, in radians: a list, a range or steps. AutoCAD 2021 lists and snaps to it.
 

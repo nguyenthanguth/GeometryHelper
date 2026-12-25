@@ -1791,7 +1791,8 @@ namespace GeometryHelper.Dxf
         /// Solves the block's constraints again after its entities were edited, as the Block Editor does: the geometry that no
         /// longer meets them is moved the least it can, the constraint network is written as the geometry stands then, and the
         /// constraint parameters and their grips go where the geometry is. A block of no constraint is left as it is, and
-        /// INSERTs placed before keep what they show until a property of theirs is set.
+        /// INSERTs placed before keep what they show until a property of theirs is set. A block that was not edited is written
+        /// as it was, to the last digit.
         /// </summary>
         /// <exception cref="NotSupportedException">Thrown when the constraints cannot be met, or hold what the library does not
         /// work out. Nothing is written then: the edit stays, the constraints as they were.</exception>
@@ -1805,9 +1806,11 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Changes a dimensional constraint of the block that is no constraint parameter, as DIMCONSTRAINT made it: its name,
         /// description and value or expression, as AutoCAD's Parameters Manager does. The geometry is moved as the constraints
-        /// say, the block's constraint parameters with it: a distance keeps its first point, an angle its first line, the second
-        /// turned about where they cross, or the second line where that one is held level, upright or fixed and the first is
-        /// not. Its DIMENSION keeps the points it was drawn at, the caller's to draw again.
+        /// say, the block's constraint parameters with it: a distance keeps its first point, or the line picked first where it is
+        /// from a point to a line or between two lines; an angle keeps its first line and turns the second about where they
+        /// cross, or the first where other constraints say which way the second runs and not the first. A LINE that nothing
+        /// holds and that hangs from a corner which moves goes with it whole. Its DIMENSION keeps the points it was drawn at,
+        /// the caller's to draw again.
         /// </summary>
         /// <param name="name">The constraint's name, as <c>d1</c>.</param>
         /// <param name="newName">Its name from now on.</param>
@@ -1817,8 +1820,14 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the block has no such dimensional constraint, the new name is no
         /// identifier or is taken, or the expression names no variable of the block or itself.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a length would not be above nought.</exception>
-        /// <exception cref="NotSupportedException">Thrown when the constraints cannot be met at the value. Nothing is written
-        /// then.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the constraints cannot be met at the value, or do not say which
+        /// geometry moves. Nothing is written then.</exception>
+        /// <remarks>
+        /// An angle of 0 lays the second arm on the first, 400 degrees is 40, and -30 is 330, as AutoCAD 2021 takes them: a
+        /// line at 36.87 degrees to a level one, picked second, set to -30 goes to 30 degrees below it. An angle one of whose
+        /// lines a free line is held parallel or square to, so that AutoCAD 2021 turned both, is refused, and so are two
+        /// arms level or upright by a point of each where only the arm picked first could turn.
+        /// </remarks>
         public void SetDimensionalConstraint(string name, string newName, string description, string expression)
         {
             if (name == null)
@@ -1854,7 +1863,8 @@ namespace GeometryHelper.Dxf
         /// Makes a constraint parameter of a dimensional constraint of the block, as AutoCAD's BCPARAMETER Convert does: the
         /// parameter takes the constraint's name, description and value or expression, and the DIMENSION that drew it goes.
         /// The geometry stays. INSERTs then have a property of the name. A horizontal, vertical or aligned constraint between
-        /// two points, an angle, a radius and a diameter are converted.
+        /// two points, one from a point to a line or between two lines, which becomes an aligned parameter square to the line,
+        /// an angle, a radius and a diameter are converted.
         /// </summary>
         /// <param name="name">The constraint's name, as <c>d1</c>.</param>
         /// <param name="grips">The grips the parameter is shown with: 0, 1 or 2.</param>
@@ -1863,8 +1873,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the block has no such dimensional constraint, or has a parameter or an
         /// action of its name.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the grips are not 0, 1 or 2.</exception>
-        /// <exception cref="NotSupportedException">Thrown for a constraint of another kind, as a distance from a line. Nothing
-        /// is written then.</exception>
+        /// <exception cref="NotSupportedException">Thrown for a constraint of another kind, or one the library cannot read.
+        /// Nothing is written then.</exception>
         public DxfBlockConstraintParameter ConvertDimensionalConstraint(string name, int grips = 1)
         {
             if (name == null)
