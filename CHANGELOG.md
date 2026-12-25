@@ -16,6 +16,16 @@ command does: every variable the copied expressions read comes too, into model s
 dimensions show name and expression. A line of length `d2 = d1*2 - wide` comes with `d1` and `wide`, where the other
 overload writes their values in their places.
 
+**FIXED.** `ResetBlock` puts each ATTRIB locked in the block back at its definition's place, as AutoCAD 2021's ResetBlock does: one a stretch had taken 5 along stayed there beside the reset drawing. The ATTRIBs of a mirrored INSERT stay.
+
+**FIXED.** A point parameter's value was read wrong, and later values of the INSERT refused as if a grip had moved a base point, where the point's own move takes along what shows it.
+
+**NEW.** Dynamic blocks whose rotate or scale takes a parameter along are set, as AutoCAD 2021 sets them: a rotate a linear, a point or a flip parameter, a scale a rotation or a point parameter, a move the rotation parameter or the scaled parameter whose base point the rotate or scale works about, and a point parameter together with all its own moves move; and a rotate that takes an array along turns its copies. So are AutoCAD's samples Arrows, Elevation, Callout Bubble and Section Callout. Where the drawing would follow the order of the sets the value is refused by name.
+
+**FIXED.** An angle of a polar or a rotation parameter in steps with no minimum counts them from the block's own angle, as AutoCAD 2021 does: they were counted from nought. With no maximum either it takes the nearest step round the circle, 0 to 333 of an own 33 and steps of 100.
+
+**FIXED.** An attribute definition of a drawing older than R2010 saved as R2007 or later is written with its lock, and as R2010 or later with its version too, and a dimension with its version from R2010: the first `280 0` was missing.
+
 **FIXED.** A block made of constrained objects with `CloneWithConstraints`, as AutoCAD 2021's BLOCK makes one, keeps
 its expressions: every variable they read comes into the block, a user variable or a length that was not copied, where
 `d1 = wide*8` came in empty.
