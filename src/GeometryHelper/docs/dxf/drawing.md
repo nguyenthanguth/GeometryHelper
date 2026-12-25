@@ -494,7 +494,8 @@ listed and the applications of their extended data registered. A block GH_PANEL 
 a Width of 100 with an INSERT of it set to 200 comes as GH_PANEL, dynamic, with an INSERT that reads Width 200, can be set
 again, and stretches as the one it was copied from. A dynamic block of a name this drawing has is this drawing's own, as any
 block of the name is: the INSERTs copied stand for it where it is dynamic, and are static copies otherwise. A drawing older
-than R2010 (AC1024), into which the library writes no dynamic block, takes them all static. Copying what makes them
+than R2000 (AC1015), which holds no objects, takes them all static; one of R2000 to R2007 keeps them dynamic, as AutoCAD
+2021 does. Copying what makes them
 dynamic takes about a tenth of a millisecond for each INSERT that keeps values of its own: a drawing of 1 000 INSERTs of
 GH_PANEL, 500 of them set, takes 30 milliseconds more to insert under .NET 10 and 65 more under .NET Framework 4.8. A
 drawing of 10 000 blocks nested one inside the next is inserted in about a second, and 3 000 dimensions each drawn by a

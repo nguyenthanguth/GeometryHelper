@@ -40,8 +40,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal List<KeyValuePair<DxfItem, DxfItem>> BroughtEntities { get; set; }
 
-        /// <summary>Whether this drawing keeps a dynamic block copied into it dynamic: one of R2010 (AC1024) or later, with objects and handles.</summary>
-        internal bool KeepsDynamicBlocks => Supports(1024) && HoldsObjects && UsesHandles();
+        /// <summary>
+        /// Whether this drawing keeps a dynamic block copied into it dynamic: one of R2000 (AC1015) or later, with objects and
+        /// handles. AutoCAD 2021 keeps a dynamic block brought into a drawing older than R2010 dynamic, and saves it there under
+        /// an anonymous name with its true name beside it.
+        /// </summary>
+        internal bool KeepsDynamicBlocks => Supports(1015) && HoldsObjects && UsesHandles();
 
         /// <summary>
         /// The dynamic block of the other drawing an INSERT of it places through an anonymous block standing for it, the 1005 of
@@ -119,7 +123,7 @@ namespace GeometryHelper.Dxf
         /// an entity copied, the block copied or this drawing's own of the name, a record of a table of the same name, else
         /// null (0). A dynamic block of a name this drawing has is this drawing's own: what stands for it stands for this
         /// drawing's where that is dynamic, else comes static. The classes of the objects are listed and the applications of
-        /// their extended data registered. Nothing in a drawing older than R2010, in which the library writes no dynamic block,
+        /// their extended data registered. Nothing in a drawing older than R2000, which holds no objects for it,
         /// nor where the other drawing has none.
         /// </summary>
         internal void CopyDynamicBlocks(DxfFile origin, InsertCopies copies)

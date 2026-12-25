@@ -277,8 +277,8 @@ it places comes with it, or the one its anonymous block stands for where it plac
 by the pointer of the INSERT's representation; then what makes them dynamic, as `db.Insert` copies it. An INSERT of
 GH_PANEL set to a Width of 200, copied alone into a new drawing, brings `*U1` and GH_PANEL, reads Width 200 and is set again
 as the one it was copied from. A drawing that has a block of the name keeps its own, as for any block: the copies stand for
-it where it is dynamic, and are static otherwise; and a drawing older than R2010 takes a static copy of the INSERT's block
-alone, as before. Within `db.Insert` the drawing's blocks are merged first, so it brings nothing more. Copied one by one,
+it where it is dynamic, and are static otherwise; and a drawing older than R2000 takes a static copy of the
+INSERT's block alone. Within `db.Insert` the drawing's blocks are merged first, so it brings nothing more. Copied one by one,
 4 000 INSERTs of GH_PANEL of which 2 000 are set take about 0.6 seconds under .NET 10 and 1.1 under .NET Framework 4.8.
 
 An associative array copied into another drawing, by `WblockCloneObjects`, `db.Insert` or `db.BindXref`, stays one, as
@@ -492,8 +492,8 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
   palette refuses them; its .NET setter sets them, and so does the library (check df4b).
 
   A block whose entities another program changed keeps the values AutoCAD saved. `ConvertToStaticBlock` copies what the
-  INSERT draws as it stands; `ResetBlock` is not there. `db.Insert` of another drawing keeps a dynamic block dynamic, as
-  AutoCAD's own insert does, but `WblockCloneObjects` of an INSERT alone brings its block as a static copy.
+  INSERT draws as it stands; `ResetBlock` is not there. `db.Insert` of another drawing and `WblockCloneObjects` keep a
+  dynamic block dynamic, as AutoCAD's own insert does, in a drawing of R2000 or later.
 - It resolves no external reference: `AttachXref` writes the block that names the drawing, and reading that drawing into it
   is AutoCAD's work when it opens this one, so an INSERT of it places nothing here and `XrefStatus` is never `Unloaded`.
 - It does not explode every entity AutoCAD explodes. `Explode()` refuses with `NotSupportedException` a HATCH filled solid

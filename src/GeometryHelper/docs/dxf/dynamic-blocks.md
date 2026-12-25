@@ -119,7 +119,9 @@ empty name, one starting with `*`, and a block without its evaluation graph are 
 before R2010 writes the anonymous name and the true name again. A block with 2D constraints or constraint parameters
 ([tables and constraints](dynamic-tables.md)) stays dynamic in each of these versions: a length of 100 set to 150 in
 AutoCAD 2021 on a DWG of R2000 or R2004 saved here draws what it draws on AutoCAD's own R2000 file. Inserting or cloning a
-dynamic block into a drawing older than R2010 still gives a copy that is not dynamic.
+dynamic block into a drawing of R2000, R2004 or R2007 keeps it dynamic, as AutoCAD 2021 does: a plate of a Width of 100
+brought into a drawing of R2000 by `Insert` is saved as DXF or DWG, opens there with no audit error and is set to 270.
+A drawing older than R2000, which holds no objects, takes a copy that is not dynamic.
 
 ## Reading the properties of an INSERT
 

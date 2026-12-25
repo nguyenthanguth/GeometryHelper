@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A dynamic block with array actions draws an array's copies only once the array's parameter has been set or holds a value other than the block's own, as AutoCAD 2021 does: a flip, a move, a visibility state or a turn set on such an INSERT drew copies AutoCAD does not.
+
+**FIXED.** An angle of a polar or a rotation parameter in steps with a maximum only, with a minimum above the block's own angle or with bounds running across nought (-300 to -60) is taken as AutoCAD 2021 takes it. An angle that is a whole number of steps from the own angle only as a number, the steps not dividing a turn, is refused by name, AutoCAD's choice there being its rounding.
+
+**CHANGED.** A dynamic block brought by INSERT, `Insert` or `WblockCloneObjects` into a drawing of R2000, R2004 or R2007 stays dynamic, as AutoCAD 2021 keeps it, where it came as a static copy. A drawing older than R2000 takes a static copy as before.
+
 **FIXED.** `ResetBlock` puts each ATTRIB locked in the block back at its definition's place, as AutoCAD 2021's ResetBlock does: one a stretch had taken 5 along stayed there beside the reset drawing. The ATTRIBs of a mirrored INSERT stay.
 
 **FIXED.** A point parameter's value was read wrong, and later values of the INSERT refused as if a grip had moved a base point, where the point's own move takes along what shows it.

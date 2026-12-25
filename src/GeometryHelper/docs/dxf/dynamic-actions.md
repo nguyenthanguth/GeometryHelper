@@ -250,7 +250,10 @@ from the base point towards the end point, of an XY parameter in columns along x
 lies; each count is the distance over its spacing, rounded down, as AutoCAD's save of ACadSharp's XY sample shows (four
 columns of 25 in 100.59, five rows of 20 in 104.30) and as AutoCAD 2021 drew the blocks above (four posts at 250, one at
 119; one column of three rows at 40 by 70, two bolts at 60 by 30). An XY array of a count of nought copies nothing, as
-AutoCAD drew the one circle of its sample at 80 by 5. The entity itself is the first copy; the others follow the block's
+AutoCAD drew the one circle of its sample at 80 by 5. A set draws the copies of an array only once its own parameter has
+been set, on its own or through a grip, a lookup or a block table, or holds a value other than the block's own, as
+AutoCAD 2021 draws them: a flip, a move, a visibility state or a turn draws none, a Run set even to the block's own
+distance draws them, each array goes by its own parameter, and a reset leaves none. The entity itself is the first copy; the others follow the block's
 entities cell by cell, row by row, each cell's in the order the array was given them, and one array's after another's, as
 AutoCAD 2021 drew them (check D30): the seat and the back of a chair arrayed every 600 come as seat 0, back 0, seat 600,
 back 600 and on, where the library drew every seat and then every back. The copies keep the entity's tag and are
@@ -360,7 +363,15 @@ point; reset the INSERT in AutoCAD first.
 
 An angle in steps with no minimum counts them from the block's own angle, as AutoCAD 2021 took 2 radians to 2.0954 for an
 own angle of 0.001 and steps of 15 degrees. With no maximum either, the steps are those of the turn from nought to 2 pi
-and the nearest is taken round the circle: of an own 33 degrees and steps of 100, AutoCAD took 0 to 333.
+and the nearest is taken round the circle: of an own 33 degrees and steps of 100, AutoCAD took 0 to 333. With a maximum
+and no minimum the arc ends at the maximum and starts at nought, or a turn lower where the block's own angle is
+outside it. With both, the value goes to the nearest step on the arc from the minimum round to the maximum, -300 to -60
+among them. Where the angle asked is a whole number of the steps from the block's own angle as a number and not round
+the circle, and the steps do not divide a turn, AutoCAD 2021 keeps some such angles and steps others by its rounding:
+the library refuses the value by name.
+
+With bounds and no steps, an angle goes to the nearer bound round the circle; where the block's own angle is below the
+minimum, both bounds given, the arc starts at the own angle.
 
 A move may also carry a flip parameter, its reflection line going with the move, as in the door of AutoCAD's sample
 palettes: the line moves with the Width, and the flip mirrors about it where it stands. A flip that holds the move carrying
