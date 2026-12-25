@@ -1116,11 +1116,24 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Whether what a copy takes of this drawing has what came with R2004: a true colour, colour book or transparency of
         /// an entity (420, 430, 440), of a table's cells or of a multiline style, or a gradient fill (450 of 1). Read without
-        /// making an item of any record.
+        /// making an item of any record. Kept while the file is not changed: a copy of one line out of 100,000 asked anew took
+        /// 21 ms each time.
         /// </summary>
-        internal bool HoldsColoursOfR2004() =>
-            RecordsOfType(IsEntitySection, t => true).Any(HasColourOfR2004)
-            || RecordsOfType(n => n == "OBJECTS", t => t == "MLINESTYLE").Any(r => HasGroupCode(r, 420));
+        internal bool HoldsColoursOfR2004()
+        {
+            if (_holdsColoursOfR2004 is KeyValuePair<int, bool> kept && kept.Key == EditCount)
+            {
+                return kept.Value;
+            }
+
+            bool holds =
+                RecordsOfType(IsEntitySection, t => true).Any(HasColourOfR2004)
+                || RecordsOfType(n => n == "OBJECTS", t => t == "MLINESTYLE").Any(r => HasGroupCode(r, 420));
+            _holdsColoursOfR2004 = new KeyValuePair<int, bool>(EditCount, holds);
+            return holds;
+        }
+
+        private KeyValuePair<int, bool>? _holdsColoursOfR2004;
 
         /// <summary>
         /// Whether a TEXT, ATTRIB or ATTDEF justified about a second point (not fitted or aligned) gives one point for both, as

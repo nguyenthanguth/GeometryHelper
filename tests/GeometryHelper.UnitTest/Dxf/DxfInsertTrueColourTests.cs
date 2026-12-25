@@ -141,5 +141,58 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(target.LayerTable["RED"].Color.IsByAci);
             Assert.Empty(target.CopyWarnings);
         }
+
+        // A DXF of R2004 as other programs write one: its two lines of no handle, or both of one handle.
+        private static DxfDatabase Handles(string handle)
+        {
+            string Line(string colour, string x) =>
+                "0\nLINE\n"
+                + handle
+                + "100\nAcDbEntity\n8\n0\n420\n"
+                + colour
+                + "\n100\nAcDbLine\n10\n"
+                + x
+                + "\n20\n0\n30\n0\n11\n"
+                + x
+                + "\n21\n10\n31\n0\n";
+
+            return DxfDatabase.Parse(
+                "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1018\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n"
+                    + Line("16744448", "1")
+                    + Line("255", "2")
+                    + "0\nENDSEC\n0\nEOF\n"
+            );
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("5\n1F\n")]
+        public void OfASourceWithNoHandles_OrOneHandleTwice_TheEntityGivenIsTheOneCopied(string handle)
+        {
+            DxfDatabase source = Handles(handle);
+            DxfLine second = source.ModelSpace.OfType<DxfLine>().Last();
+            var target = new DxfDatabase("AC1015");
+
+            source.WblockCloneObjects(new[] { second }, target.ModelSpace);
+
+            DxfLine copy = target.ModelSpace.OfType<DxfLine>().Single();
+            Assert.Equal(2.0, copy.StartPoint.X, 9);
+            Assert.Equal(5, copy.ColorIndex);
+        }
+
+        [Fact]
+        public void AColourSetBetweenTwoCopies_IsSeenByTheSecond()
+        {
+            var source = new DxfDatabase("AC1032");
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0));
+            source.ModelSpace.AppendEntity(line);
+            var target = new DxfDatabase("AC1015");
+            source.WblockCloneObjects(new[] { line }, target.ModelSpace);
+
+            line.Color = DxfColor.FromRgb(255, 128, 0);
+            source.WblockCloneObjects(new[] { line }, target.ModelSpace);
+
+            Assert.Equal(30, target.ModelSpace.OfType<DxfLine>().Last().ColorIndex);
+        }
     }
 }

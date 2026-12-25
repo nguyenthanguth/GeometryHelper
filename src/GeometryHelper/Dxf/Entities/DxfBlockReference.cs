@@ -1149,7 +1149,7 @@ namespace GeometryHelper.Dxf
                 // Bodies, which the placed shapes do not have, may be all the block holds.
             }
 
-            GrowByBodies(ref box);
+            GrowByBodies(ref box, null, false);
 
             if (box == null)
             {
@@ -1161,9 +1161,11 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        // Grows a box by the ACIS bodies the INSERT places, cell by cell and through the INSERTs inside, on a stack of their own;
-        // a block that inserts itself is not entered again. None of the shapes placed is a body's.
-        private void GrowByBodies(ref double[] box)
+        // Grows a box by the ACIS bodies the INSERT places, moved by a transformation where one is given, of its first cell or of
+        // every cell, and through the INSERTs inside, on a stack of their own; a block that inserts itself is not entered again.
+        // The cells of a MINSERT differ by a move, so that those at its corners bound them all. A shape placed under an uneven
+        // scale is no body's.
+        private void GrowByBodies(ref double[] box, GeoTransform3 transform, bool firstCell)
         {
             DxfBlockTableRecord block = TryBlockToExplode(Item.File);
 
@@ -1174,7 +1176,7 @@ namespace GeometryHelper.Dxf
 
             var pending = new Stack<(DxfBlockReference Insert, GeoTransform3 Placing, int Depth)>();
             var path = new List<DxfBlockTableRecord>();
-            pending.Push((this, null, 0));
+            pending.Push((this, transform, 0));
 
             while (pending.Count > 0)
             {
@@ -1190,7 +1192,7 @@ namespace GeometryHelper.Dxf
                 path.Add(placed);
                 GeoTransform3 own = insert.BlockTransform;
 
-                foreach (GeoVector3 shift in insert.CellShifts(false))
+                foreach (GeoVector3 shift in insert.CornerShifts(firstCell && depth == 0))
                 {
                     GeoTransform3 cell =
                         shift.X == 0.0 && shift.Y == 0.0 && shift.Z == 0.0
@@ -1284,7 +1286,7 @@ namespace GeometryHelper.Dxf
                 GrowBox(ref box, part);
             }
 
-            GrowByBodies(ref box);
+            GrowByBodies(ref box, null, false);
 
             if (sawPoint && (!DxfDBPoint.IsModeOneInvisible(pdmode) || points.HasDefpoints))
             {
@@ -1320,6 +1322,7 @@ namespace GeometryHelper.Dxf
             double[] box = null;
             var walk = new Walk(Name, BlockToExplode(Item.File).Name);
             Measure(this, transform, walk, firstCell, pdmode, pdsize, ref box);
+            GrowByBodies(ref box, transform, firstCell);
 
             if (box == null)
             {
@@ -2449,6 +2452,9 @@ namespace GeometryHelper.Dxf
         {
             yield return GeoVector3.Zero;
         }
+
+        /// <summary>The shifts of the cells that bound all of them: those of <see cref="CellShifts"/>, of a MINSERT its corners.</summary>
+        private protected virtual IEnumerable<GeoVector3> CornerShifts(bool firstCell) => CellShifts(firstCell);
 
         /// <summary>The millimetres in a unit of <c>$INSUNITS</c>, as the reader takes them; nought for none, or a number the DXF reference does not list.</summary>
         private static double Millimetres(int units)

@@ -26,7 +26,7 @@ at -52.33, where it stood at -22.33).
 
 **FIXED.** When a dynamic block's definition is edited, the anonymous block of an INSERT of it scaled unevenly, as one nested in another block, is worked out anew; it was left as it was.
 
-**CHANGED.** `DxfHatch.Explode` gives a line for each loop it passes through where two loops share an edge or a point, as AutoCAD 2021's EXPLODE does (two squares side by side under ANSI31: 70 LINEs where it gave 53), and no LINE of no length where an inner loop runs along an outer edge (it gave 8 and 14 of them in two of the cases measured).
+**CHANGED.** `DxfHatch.Explode` gives a line for each loop it passes through where two loops share an edge or a point, as AutoCAD 2021's EXPLODE does (two squares side by side under ANSI31: 70 LINEs where it gave 53), and no LINE of no length where an inner loop runs along an outer edge (it gave 8 and 14 of them in two of the cases measured). A line that lies along the edges of squares in a row is left out, as AutoCAD leaves it out, where the joined line was kept; and more lines count towards the 2 000 000 an EXPLODE makes at most (1 001 squares in a row under lines 0.005 apart are refused).
 
 **FIXED.** A TEXT held by its middle exploded out of a mirrored INSERT stood with its first point where the mirror took it, its width off; it now stands about its second point, as AutoCAD 2021's EXPLODE places it (`Hello` 10 high mirrored to -80: at -98.33, not -61.67).
 
@@ -42,7 +42,8 @@ at -52.33, where it stood at -22.33).
 
 **FIXED.** `GeometricExtents` and `UpdateExt` count the REGIONs, 3DSOLIDs, BODYs and surfaces inside an INSERT, where the
 INSERT puts them, as AutoCAD 2021 does: an INSERT of a block of bodies alone threw `InvalidOperationException`, and one
-with other entities gave their box alone.
+with other entities gave their box alone. A MINSERT gives the box of its first cell so, and the drawing's extents take
+in every cell.
 
 **FIXED.** A drawing of R2000 takes a true colour and a transparency of a layer in one viewport
 (`GetViewportOverrides(viewport).Color` and `.Transparency`), as AutoCAD 2021 keeps them in its DXF of 2000; both threw
@@ -52,6 +53,10 @@ with other entities gave their box alone.
 DWG) threw `ArgumentException`. The drawing is taken as it is saved as R2000, a colour as the nearest of the index (FF8000
 is 30), as AutoCAD 2021 writes it in a DXF of 2000; gradients become the fill of the data they keep, transparency is left
 out, and `CopyWarnings` says so.
+
+**FIXED.** A drawing saved as R2000 or R12 (`Save(path, "AC1015")`), or copied into one, keeps the colour of an entity
+whose file gives its true colour (420) with no index (62), as some programs write one: the nearest of the index, as
+AutoCAD 2021 writes it (30 for FF8000). The entity came out BYLAYER.
 
 **FIXED.** A DWG of R2013 or later leaves out a dependency on geometry that names its edge by a class it has no number for,
 where it wrote it as the number of another class, which names another edge.

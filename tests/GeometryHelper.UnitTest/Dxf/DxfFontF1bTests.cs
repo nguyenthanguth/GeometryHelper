@@ -1323,15 +1323,17 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentException>(() => block.AddFlipAction(hand, new DxfEntity[] { definition }));
         }
 
+        // AutoCAD 2021 on these two blocks with its txt.shx: the ATTRIB comes out at (20, 25) not turned, and turned -0.4.
         [Theory]
-        [InlineData(0.0, 45.0, 50.0, 45.0, 0.0)]
-        [InlineData(45.0, 0.0, 45.0, 50.0, 0.4)]
-        public void AFlipThatWouldTurnAnAttributeDefinition_IsRefusedWhenGiven_NothingWritten(
+        [InlineData(0.0, 45.0, 50.0, 45.0, 0.0, 0.0)]
+        [InlineData(45.0, 0.0, 45.0, 50.0, 0.4, -0.4)]
+        public void AFlipThatTurnsAnAttributeDefinition_IsTaken_AndTurnsItAsAutoCadDoes(
             double x1,
             double y1,
             double x2,
             double y2,
-            double rotation
+            double rotation,
+            double turned
         )
         {
             InFolder(folder =>
@@ -1352,10 +1354,25 @@ namespace GeometryHelper.UnitTest.Dxf
                     new GeoPoint3(x1, y1, 0),
                     new GeoPoint3(x2, y2, 0)
                 );
-                string before = db.ToText();
+                block.AddFlipAction(hand, new DxfEntity[] { definition });
+                var insert = new DxfBlockReference(P(0, 0), block);
+                db.ModelSpace.AppendEntity(insert);
+                DxfDynamicBlockReferenceProperty side = insert.DynamicBlockReferencePropertyCollection.Single(p =>
+                    p.PropertyName == "Hand"
+                );
 
-                Assert.Throws<NotSupportedException>(() => block.AddFlipAction(hand, new DxfEntity[] { definition }));
-                Assert.Equal(before, db.ToText());
+                side.Value = (short)1;
+
+                DxfAttributeDefinition moved = insert.BlockTableRecord.OfType<DxfAttributeDefinition>().Single();
+                Is(turned, Math.IEEERemainder(moved.Rotation, 2 * Math.PI));
+
+                if (rotation == 0.0)
+                {
+                    Is(P(20, 25), moved.Position);
+                }
+
+                side.Value = (short)0;
+                Is(P(20, 60), insert.BlockTableRecord.OfType<DxfAttributeDefinition>().Single().Position);
             });
         }
 

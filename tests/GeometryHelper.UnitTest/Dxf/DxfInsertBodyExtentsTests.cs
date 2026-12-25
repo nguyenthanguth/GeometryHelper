@@ -95,5 +95,33 @@ namespace GeometryHelper.UnitTest.Dxf
             block.OfType<DxfUnknownEntity>().Single().Erase();
             Assert.Equal(100, insert.GeometricExtents.Max.X, 5);
         }
+
+        [Fact]
+        public void AMInsert_GivesTheBoxOfItsFirstCell_ScaledUnevenlyToo_AndTheDrawingThatOfEveryCell()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "S" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(Region(db));
+            var grid = new DxfMInsertBlock(new GeoPoint3(100, 0, 0), block, 3, 2, 50, 90)
+            {
+                ScaleFactors = new GeoVector3(1, 3, 1),
+                Rotation = System.Math.PI / 6,
+            };
+            db.ModelSpace.AppendEntity(grid);
+
+            GeoAabb3 first = grid.GeometricExtents;
+            db.UpdateExt(true);
+
+            // AutoCAD 2021: GeometricExtents of the MINSERT, then $EXTMIN and $EXTMAX after ZOOM Extents.
+            Assert.Equal(70.0, first.Min.X, 5);
+            Assert.Equal(0.0, first.Min.Y, 5);
+            Assert.Equal(108.660254, first.Max.X, 5);
+            Assert.Equal(56.961524, first.Max.Y, 5);
+            Assert.Equal(25.0, db.Extmin.X, 5);
+            Assert.Equal(0.0, db.Extmin.Y, 5);
+            Assert.Equal(195.262794, db.Extmax.X, 5);
+            Assert.Equal(184.903811, db.Extmax.Y, 5);
+        }
     }
 }
