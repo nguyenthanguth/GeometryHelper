@@ -555,12 +555,17 @@ namespace GeometryHelper.Dxf
         /// Keeps the records of the network and of some entities as they stand now; the action returned puts back those
         /// changed since, so that a change refused half way writes nothing.
         /// </summary>
-        internal Action Keep(IEnumerable<DxfEntity> entities)
+        /// <param name="entities">The entities kept with the network.</param>
+        /// <param name="unsaid">Says whether each record holds now what it held here, a real number within rounding
+        /// (<see cref="Rounding"/>) of what it was: whether a network written again from the geometry says nothing new.</param>
+        internal Action Keep(IEnumerable<DxfEntity> entities, out Func<bool> unsaid)
         {
             var kept = Tree(_file, _network)
                 .Concat(entities.Select(e => e.Item))
                 .Select(item => new KeyValuePair<DxfItem, List<KeyValuePair<int, string>>>(item, Raw(item)))
                 .ToList();
+
+            unsaid = () => kept.All(pair => Same(pair.Value, Raw(pair.Key)));
 
             return () =>
             {
@@ -575,6 +580,48 @@ namespace GeometryHelper.Dxf
                 }
             };
         }
+
+        private static bool Same(List<KeyValuePair<int, string>> was, List<KeyValuePair<int, string>> now)
+        {
+            if (was.Count != now.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < was.Count; i++)
+            {
+                int code = was[i].Key;
+                bool real =
+                    (code >= 10 && code <= 59)
+                    || (code >= 110 && code <= 149)
+                    || (code >= 210 && code <= 239)
+                    || (code >= 460 && code <= 469)
+                    || (code >= 1010 && code <= 1059);
+
+                if (
+                    code != now[i].Key
+                    || was[i].Value != now[i].Value
+                        && !(
+                            real
+                            && Numbers.TryRead(was[i].Value, out double one)
+                            && Numbers.TryRead(now[i].Value, out double other)
+                            && Rounding(one, other)
+                        )
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Whether two numbers of a network differ by rounding only: by 1E-10 or less, or by 1E-12 of the greater, as a
+        /// direction read as 0.8320502943378436 and written again as 0.8320502943378437.
+        /// </summary>
+        private static bool Rounding(double one, double other) =>
+            Math.Abs(one - other) <= 1E-10 + 1E-12 * Math.Max(Math.Abs(one), Math.Abs(other));
 
         /// <summary>
         /// Gives the copy of the network the next index of an action of the network that owns it, that network's count of
@@ -1059,10 +1106,10 @@ namespace GeometryHelper.Dxf
 
             if (rule.Class == "AcDistanceConstraint")
             {
-                double[] p = Point(rule.Links[0], x);
-                double[] q = Point(rule.Links[1], x);
-                double[] p0 = Point(rule.Links[0], start);
-                double[] q0 = Point(rule.Links[1], start);
+                double[] p = Point(rule.Ends[0], x);
+                double[] q = Point(rule.Ends[1], x);
+                double[] p0 = Point(rule.Ends[0], start);
+                double[] q0 = Point(rule.Ends[1], start);
                 GeoPoint3 first;
                 GeoPoint3 second;
                 GeoPoint3 line;
@@ -1087,6 +1134,14 @@ namespace GeometryHelper.Dxf
                 bool turned = Far(first, p0) + Far(second, q0) > Far(first, q0) + Far(second, p0);
                 double[] one = turned ? q : p;
                 double[] two = turned ? p : q;
+
+                if (ToLine(rule))
+                {
+                    double[][] shown = Shown(rule, new[] { first.X, first.Y }, new[] { second.X, second.Y }, start, x);
+                    one = shown[0];
+                    two = shown[1];
+                }
+
                 double dx = two[0] - second.X,
                     dy = two[1] - second.Y;
 

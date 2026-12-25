@@ -29,13 +29,21 @@ namespace GeometryHelper.Dxf
 
             var own = block.ToDictionary(e => e.Handle, StringComparer.OrdinalIgnoreCase);
             var none = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-            Action undo = was.Keep(own.Values);
+            Action undo = was.Keep(own.Values, out Func<bool> unsaid);
 
             try
             {
                 was.Restate(own, none);
                 DxfBlockConstraints now = DxfBlockConstraints.Of(block);
                 DxfBlockConstraints.Solution settled = now.Settle();
+
+                // Nothing was edited: the network written again says what it said, within rounding, and nothing is left to
+                // move. The records are left as they were, to the last digit.
+                if ((settled == null || settled.Stays()) && unsaid())
+                {
+                    undo();
+                    return;
+                }
 
                 if (settled != null)
                 {
@@ -154,6 +162,11 @@ namespace GeometryHelper.Dxf
                         );
                     measure = Between(block, sheet, type, tied, DefinedAt(drawn, 10));
                     break;
+                // Of a point and a line, or of two lines, which AutoCAD writes as measured straight.
+                case "AcDistanceConstraint" when along == null:
+                    type = DxfConstraintParameterType.Aligned;
+                    measure = SquareTo(block, sheet, tied, DefinedAt(drawn, 13), DefinedAt(drawn, 10));
+                    break;
                 case "AcRadiusDiameterConstraint":
                     bool diametric = dimension is DxfDiametricDimension;
                     type = diametric ? DxfConstraintParameterType.Diametric : DxfConstraintParameterType.Radial;
@@ -252,6 +265,53 @@ namespace GeometryHelper.Dxf
                 : type == DxfConstraintParameterType.Vertical ? -Math.Sign(dy) * (line.X - measure.Base.X)
                 : (dx * (line.Y - measure.Base.Y) - dy * (line.X - measure.Base.X)) / Math.Sqrt(dx * dx + dy * dy);
             return Measured(block, type, on, offset);
+        }
+
+        // A distance's measure from a point to a line, or between two lines: its two points in the order the constraint ties
+        // them, a point of its own or the foot of the other on the line, of two lines the DIMENSION's first point (13) put on
+        // the first and its foot on the second.
+        private static Measure SquareTo(
+            DxfBlockTableRecord block,
+            DxfConstraintSheet sheet,
+            IReadOnlyList<DxfConstraintSheet.Node> tied,
+            GeoPoint3 defined,
+            GeoPoint3 line
+        )
+        {
+            Spot[] on = tied.Select(node => Resolve(block, sheet.Reference(node), "name")).ToArray();
+            GeoPoint2 Foot(GeoPoint2 point, Spot onto)
+            {
+                double ux = onto.To.X - onto.At.X,
+                    uy = onto.To.Y - onto.At.Y;
+                double along = ((point.X - onto.At.X) * ux + (point.Y - onto.At.Y) * uy) / (ux * ux + uy * uy);
+                return new GeoPoint2(onto.At.X + ux * along, onto.At.Y + uy * along);
+            }
+
+            GeoPoint2 first =
+                on[0].IsPoint ? on[0].At
+                : on[1].IsPoint ? Foot(on[1].At, on[0])
+                : Foot(new GeoPoint2(defined.X, defined.Y), on[0]);
+            GeoPoint2 second = on[1].IsPoint ? on[1].At : Foot(first, on[1]);
+            var from = new GeoPoint3(first.X, first.Y, 0.0);
+            var to = new GeoPoint3(second.X, second.Y, 0.0);
+            double value = from.DistanceTo(to);
+
+            if (!(value > Tolerance.Default.EqualPoint))
+            {
+                throw new NotSupportedException(
+                    "The points of a constraint parameter are apart, and those of this distance to a line are not."
+                );
+            }
+
+            return new Measure
+            {
+                On = on,
+                Base = from,
+                End = to,
+                Value = value,
+                Way = from.GetVectorTo(to),
+                Label = ((to.X - from.X) * (line.Y - from.Y) - (to.Y - from.Y) * (line.X - from.X)) / value,
+            };
         }
 
         // A radius' or a diameter's measure from its circle and the point of it the dimension's leader stands at.

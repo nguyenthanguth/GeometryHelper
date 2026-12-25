@@ -6,7 +6,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances between two points, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them. An angle turns its second line about where the two cross, or its first where the second is held level, upright or fixed, as AutoCAD 2021 turns it.
+**NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them. An angle turns its second line about where the two cross, or its first where other constraints say which way the second runs, as AutoCAD 2021 turns it; an angle of 0 is taken.
+
+**NEW.** A distance from a point to a line, or between two lines (`DIMCONSTRAINT` Aligned's Point & line and 2Lines), is set, solved and converted: the block was refused by name. What was picked first stays, so a point 40 above a level line picked second, set to 80, sends the line 40 down, as AutoCAD 2021 sends it.
+
+**CHANGED.** A LINE that no constraint holds and that hangs from a corner which a new value moves goes with it whole, as AutoCAD 2021 moves it; such a block was refused.
+
+**FIXED.** `SolveConstraints` leaves a block that was not edited as it was: it rewrote numbers by rounding (0.8320502943378436 as 0.8320502943378437). A solution that would shrink a circle or an arc to nothing is refused by name, where `ArgumentOutOfRangeException` came out of the middle of the writing.
 
 **NEW.** An angular constraint parameter takes a value set, in radians: a list, a range or steps. AutoCAD 2021 lists and snaps to it.
 

@@ -311,17 +311,24 @@ but one with a value set is refused. A lookup table takes no user parameter: Aut
 
 After an edit of the block's geometry or constraints, `SolveConstraints` solves them again and places the parameters on
 what they are on. The parameters hold their values: a side stretched against a Width of 100 is put back to 100, and a
-shape moved as a whole stays where it was put. `SetDimensionalConstraint` changes a dimensional constraint's name,
+shape moved as a whole stays where it was put. A block that was not edited is written as it was, to the last digit, and one
+that cannot be solved (constraints met only by a circle shrunk to nothing, say) is refused and written not at all. `SetDimensionalConstraint` changes a dimensional constraint's name,
 description or expression beside them, keeping its first point where nothing else holds the geometry, as AutoCAD 2021's
 `-PARAMETERS` keeps it: a distance of 100 picked from (0, 0) set to 150 moves the right side, one picked from (100, 0) the
 left. An angle of two lines turns the second about where they cross: (60, 30) picked second, level first line,
-and 90 stands it up at (0, 67.082). Where the second line is held level, upright or fixed and the first is not, the
-first turns. `RemoveDimensionalConstraint` takes a constraint out with its dimension and leaves the geometry.
+and 90 stands it up at (0, 67.082). Where other constraints say which way the second line runs and not the first (level,
+upright or fixed, level by two points, parallel or square to a fixed line), the first turns. An angle of 0 lays the second
+line on the first; one below nought is refused. A distance from a point to a line, or between two lines, keeps what was
+picked first: a point 40 above a level line picked second, set to 80, sends the line 40 down. A LINE that nothing holds and
+that hangs from a corner which moves goes with it whole, as the line of (30, 30) from the corner of a rectangle does when
+its width is set from 100 to 150. `RemoveDimensionalConstraint` takes a constraint out with its dimension and leaves the
+geometry.
 
 `ConvertDimensionalConstraint` makes a dimensional constraint a constraint parameter, as `BCPARAMETER`'s Convert does:
 the name, the expression and the description are kept and the dimension goes. A distance between two points becomes a
 horizontal, vertical or aligned parameter, a radius a radial one, a diameter a diametric one, and an angle of two lines or
-of three points an angular one. A distance from a point to a line, or between two lines, is refused by name.
+of three points an angular one. A distance from a point to a line, or between two lines, becomes an aligned parameter
+square to the line.
 
 ```csharp
 {

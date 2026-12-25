@@ -532,12 +532,15 @@ namespace GeometryHelper.Dxf
                 {
                     moved = true;
 
-                    // An angle, unlike a length or a radius, may be nought: AutoCAD 2021 took an angular parameter to it.
-                    bool turn = parameters.Exists(p =>
-                        ConstraintType(p.Value) == DxfConstraintParameterType.Angular
-                        && sheet.VariableOf(p.Value) is DxfItem of
-                        && DxfDatabase.SameHandle(of.Handle, now.Item.Handle)
-                    );
+                    // An angle, unlike a length or a radius, may be nought: AutoCAD 2021 took an angular parameter and a
+                    // dimensional angle to it, the second line onto the first.
+                    bool turn =
+                        constraints?.Angular(old.Name) == true
+                        || parameters.Exists(p =>
+                            ConstraintType(p.Value) == DxfConstraintParameterType.Angular
+                            && sheet.VariableOf(p.Value) is DxfItem of
+                            && DxfDatabase.SameHandle(of.Handle, now.Item.Handle)
+                        );
 
                     if (!(value > Tolerance.Default.EqualPoint) && !(turn && value >= 0.0))
                     {
