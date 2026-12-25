@@ -48,6 +48,8 @@ having no point in the frame.
 (`DxfReadOptions.MaxPlacedEntities`) are refused at once, as an INSERT that places nothing: 4 million regions were boxed
 one by one.
 
+## 15.0.0 (2026-12-26)
+
 **NEW.** The actions of a dynamic block made in code carry parameters with their entities, as a selection set of
 AutoCAD's Block Editor that holds them does (chained parameters): overloads of `AddMoveAction`, `AddStretchAction`,
 `AddRotateAction`, `AddScaleAction` and `AddFlipAction` take them as `IDxfBlockParameter`. A level mark whose stem moves
@@ -206,7 +208,8 @@ them (1 before).
 
 **NEW.** `SetAttributeFromBlock` and `ResetBlock` work a mirrored INSERT out as AutoCAD 2021 does, the words kept
 readable, a visibility state hides the locked ATTRIBs it hides, and a value is set on an INSERT scaled unlike along its
-axes (a length by the largest factor, as AutoCAD 2021 took it).
+axes (a length by the largest factor, as AutoCAD 2021 took it). Of an INSERT scaled by (1, -1) that holds for words
+aligned left; words centred, right, aligned, fitted or turned there still stand otherwise than in AutoCAD.
 
 **FIXED.** `RemoveConstraintParameter` no longer moves an ATTRIB twice: one a parameter had moved by 20 stood 40 away once
 another parameter was taken out.

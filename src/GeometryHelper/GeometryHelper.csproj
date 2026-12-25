@@ -13,28 +13,34 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 14.1.0
+      NEW IN 15.0.0
 
-      A minor release: public members are added, none are removed or renamed; a few defaults read from a DXF that
-      leaves them out now follow AutoCAD 2021. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not
-      change; they are released with it.
+      A major release for one change that breaks: see BREAKING. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert
+      do not change; they are released with it.
+
+      BREAKING
+      - Renaming a dimension style (DxfDimStyleTableRecord.Name) no longer renames the styles AutoCAD keeps for its kinds
+        of dimension (GH$0, GH$2), as AutoCAD 2021's RENAME leaves them.
 
       NEW
-      - DxfDatabase.MissingNameResolver: asked once when a linetype, text style or dimension style name that the
-        drawing lacks is set, so the caller can load or make it.
-      - DxfLayerTable.Erase(layers) erases many layers at once.
+      - Dynamic blocks: the actions made in code carry parameters with their entities (AddMoveAction, AddStretchAction,
+        AddRotateAction, AddScaleAction and AddFlipAction take IDxfBlockParameter); an attribute definition is moved and
+        mirrored by one block; constraint parameters, lookup tables and block properties tables are read, written and
+        set; many more of the blocks AutoCAD ships are set on an INSERT as AutoCAD 2021 sets them.
+      - 2D constraints of a drawing or a block are listed, added, changed, solved and copied (SolveConstraints,
+        SetDimensionalConstraint, CloneWithConstraints).
+      - Associative arrays stay associative through Insert, WblockCloneObjects, BindXref and TransformAssociativeArrays.
+      - 3DSOLID, BODY, REGION and the seven surfaces: moved, turned, mirrored and scaled, their box (GeometricExtents) and
+        their wires (GetWireframe); surfaces are read from a DWG and written to one.
+      - DxfDatabase.ConvertR12 brings a drawing of R12 to R2000 or later; CopyWarnings, BrokenObjects and
+        UnreadEntityCounts say what a copy or a file left out.
+      - DxfTable.RecomputeTableBlock raises the rows whose words do not fit; true colours of table cells;
+        DxfHatch.PatternDefinitionsScale; sub-units of a dimension and DIMTALN.
 
-      CHANGED
-      - A DXF that leaves out $PLIMMAX, $FILLETRAD, $CMLSCALE, $SKETCHINC, $TRACEWID or $LIMMAX reads as AutoCAD 2021
-        reads it ($PLIMMAX (12, 9), FILLETRAD 0, ...); an MTEXT with no group 72 reads its flow as ByStyle.
-
-      FIXED
-      - Splines keep their planar and linear flags and normal after non-uniform transforms; tangents at a resting end.
-      - Long FIELD values in DWG; associative dimensions and extension dictionaries kept by BindXref, Insert and
-        WblockCloneObjects; R2000 3DSOLIDs with vertedge-sys-attrib kept in later DWG/DXF versions.
-      - Solids: Containment3, Splition3, Collision3, Closing3, Boolean3 and GeoObb3 edge cases.
-      - Speed: entity extents, OLE2FRAME decoding and moves, block numbering, layer lookup and erase, saves of DWG-read
-        drawings, BindXref renames.
+      CHANGED and FIXED
+      - Explode of hatches, tables, multileaders, leaders and mirrored or unevenly scaled INSERTs gives what AutoCAD 2021's
+        EXPLODE gives; true colours, fields and centre marks are kept in every version of DXF and DWG that holds them.
+      - Setting constraint parameters, moving solids, reading surfaces and looking handles up after an erase are faster.
 
       The full list is in CHANGELOG.md of the repository.
 
