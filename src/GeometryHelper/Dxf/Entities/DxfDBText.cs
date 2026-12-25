@@ -102,6 +102,9 @@ namespace GeometryHelper.Dxf
         // Whether a transformation moves the context shown alone, and the record where it is the default (MoveCopy).
         private bool _shownAlone;
 
+        // Whether a transformation places the text as EXPLODE of an INSERT not scaled alike, or mirrored, places it (ExplodeBy).
+        private bool _exploding;
+
         // The contexts of an annotative text and the groups of its shown one as last read, kept until the records of its file
         // next change (TextContexts).
         private Tuple<DxfItem, int, ShownContexts, ContextGroups> _contexts;
@@ -781,6 +784,19 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            // Exploded out of an INSERT not scaled alike, the text is shaped and placed as AutoCAD's EXPLODE shapes it; one that
+            // has contexts, or lines of MTEXT of its own, is moved as any other.
+            if (
+                _exploding
+                && !DxfOcsTransform.IsUniform3D(transform)
+                && !(IsAttribute && Embedded)
+                && TextContexts() == null
+            )
+            {
+                SetText(ExplodedGroups(transform));
+                return;
+            }
+
             // A mirror keeps the words readable, as AutoCAD 2021's TransformBy keeps them, where the drawing's fonts measure them:
             // the text is turned over in its own plane first, so that what is mirrored is a turn and a move (TurnedOver).
             GeoTransform3 given = transform;
@@ -837,10 +853,23 @@ namespace GeometryHelper.Dxf
                 SetText(groups);
             }
 
-            // A text held by its middle, turned across its upright, keeps the first point the mirror alone gives it.
+            // A text held by its middle, turned across its upright, keeps the first point the mirror alone gives it; an
+            // attribute definition of model or paper space has it worked out about its second point, by its tag.
             if (first.HasValue)
             {
-                SetText(TextPointGroups(10, WorldToOcs(Normal, first.Value)));
+                if (this is DxfAttributeDefinition { PlacedInSpace: true })
+                {
+                    Realign(true);
+                }
+                else
+                {
+                    SetText(TextPointGroups(10, WorldToOcs(Normal, first.Value)));
+                }
+            }
+
+            if (_exploding && turned != null && TextContexts() == null)
+            {
+                ExplodedByUnscaledWords(given);
             }
 
             WriteContexts(contexts);
@@ -2285,6 +2314,164 @@ namespace GeometryHelper.Dxf
                     ? NumberGroup(39, ocs.TransformThickness(thickness), thickness)
                     : new KeyValuePair<int, string>[0],
                 TextNormalGroups(ocs.NewExtrusion)
+            );
+        }
+
+        /// <summary>
+        /// Moves the text out of an INSERT whose three axes are not scaled alike, or that is mirrored, as AutoCAD 2021's EXPLODE
+        /// does, which is not as <see cref="DxfEntity.TransformBy(GeoTransform3)"/> moves it.
+        /// </summary>
+        internal void ExplodeBy(GeoTransform3 transform)
+        {
+            _exploding = true;
+
+            try
+            {
+                TransformBy(transform);
+            }
+            finally
+            {
+                _exploding = false;
+            }
+        }
+
+        /// <summary>
+        /// Shifts a text a mirrored INSERT scaled alike has turned over, as AutoCAD 2021's EXPLODE leaves it: the second point
+        /// of one centred, right or not on its baseline is worked out from its first by the words before the scale. Words 28.72
+        /// wide, justified right, out of an INSERT scaled (-2, 2, 2) end 28.72 short of where their mirror image ends. A text
+        /// held by its middle or by one point on its left is not shifted. One aligned or fitted keeps its first point, and its
+        /// second stands as far from it as before the scale, its height or width factor worked out from the two: aligned on
+        /// points 41.23 apart out of the same INSERT, its points are 41.23 apart still.
+        /// </summary>
+        private void ExplodedByUnscaledWords(GeoTransform3 transform)
+        {
+            double scale = transform.Transform(new GeoVector3(1.0, 0.0, 0.0)).Length;
+            int horizontal = TextInt(72, 0);
+
+            bool ends = (horizontal == 3 || horizontal == 5) && TextInt(VerticalCode, 0) == 0;
+
+            if (
+                Math.Abs(scale - 1.0) <= 1E-9
+                || (horizontal > 2 && !ends)
+                || (horizontal == 0 && TextInt(VerticalCode, 0) == 0)
+                || !(TextPoint(10) is GeoPoint3 first)
+                || !(TextPoint(11) is GeoPoint3 second)
+            )
+            {
+                return;
+            }
+
+            if (ends)
+            {
+                // With no fonts to work the height or width factor out anew, the two points stay as the mirror carries them.
+                if (IsMeasured)
+                {
+                    double along = first.X + ((second.X - first.X) / scale);
+                    double up = first.Y + ((second.Y - first.Y) / scale);
+                    SetText(AlignmentGroups(new GeoPoint3(along, up, second.Z)));
+                    Realign(true);
+                }
+
+                return;
+            }
+
+            double back = 1.0 - 1.0 / scale;
+            double x = (first.X - second.X) * back;
+            double y = (first.Y - second.Y) * back;
+            SetText(TextPointGroups(10, new GeoPoint3(first.X + x, first.Y + y, first.Z)));
+            SetText(AlignmentGroups(new GeoPoint3(second.X + x, second.Y + y, second.Z)));
+        }
+
+        /// <summary>
+        /// The groups EXPLODE gives a text of an INSERT not scaled alike, as AutoCAD 2021 wrote them. Its height is that of its
+        /// leaning upright across the new baseline: a text 10 high leaning 15 degrees, scaled (2, 1, 1), is 9.659258 high, 2.070552
+        /// wide and leans 0.491952 rad, and one scaled (2, 2, 1), which does not stretch the letters, 19.318517 high and 1.035276
+        /// wide, the cosine of its lean taken off its height. The second point of a justified text is carried, and the first worked
+        /// out from it by the new width and height. A mirrored one keeps its normal, is written upside down instead (flag 4 of
+        /// group 71 turned), and keeps the lean it had; none is turned over to be read.
+        /// </summary>
+        private KeyValuePair<int, string>[] ExplodedGroups(GeoTransform3 transform)
+        {
+            GeoVector3 normal = Normal;
+            var old = new DxfOcsTransform.Axes(normal);
+            double oldRotation = TextDouble(50, 0.0);
+            double oldOblique = TextDouble(51, 0.0);
+            GeoVector3 Image(double degrees) => transform.Transform(old.ToWorld(FromDegrees(degrees)));
+
+            // The baseline and the leaning upright, each of unit length before the transformation.
+            GeoVector3 along = Image(oldRotation);
+            GeoVector3 slant = Image(oldRotation + 90.0 - oldOblique);
+            double xScale = along.Length;
+            GeoVector3 across =
+                xScale > 0.0 ? slant.Subtract(along.Multiply(slant.DotProduct(along) / (xScale * xScale))) : slant;
+            double yScale = across.Length;
+            double height = TextDouble(40, 2.5) * yScale;
+            double width = TextDouble(41, 1.0) * (xScale / yScale);
+
+            if (!Guard.IsFinite(width) || !Guard.IsFinite(height) || !(height > 0.0) || !(width > 0.0))
+            {
+                throw new ArgumentException("The transformation flattens the " + Item.Type + ".", nameof(transform));
+            }
+
+            GeoVector3 image = DxfOcsTransform.Normalized(DxfOcsTransform.Cross(along, across));
+            bool mirrored = image.DotProduct(transform.Transform(normal)) < 0.0;
+
+            if (mirrored)
+            {
+                image = image.Multiply(-1.0);
+            }
+
+            var ocs = new DxfOcsTransform(normal, image, transform);
+            var axes = new DxfOcsTransform.Axes(image);
+            GeoVector3 baseline = axes.FromWorld(along.Divide(xScale));
+            GeoVector3 upright = axes.FromWorld(across.Divide(yScale));
+            double rotation = DxfOcsTransform.WholeTurn(Math.Atan2(baseline.Y, baseline.X) * (180.0 / Math.PI));
+            double oblique = Math.Atan2(slant.DotProduct(along) / xScale, yScale) * (180.0 / Math.PI);
+
+            // AutoCAD takes no lean past 85 degrees: a text leaning 80 stretched to 88 keeps its 80.
+            if (mirrored || Math.Abs(oblique) > 85.0)
+            {
+                oblique = oldOblique;
+            }
+
+            GeoPoint3 first = TextPoint(10) ?? Origin;
+            GeoPoint3? second = TextPoint(11) ?? (OwnDefaultAlignment ? (GeoPoint3?)null : Origin);
+            GeoPoint3 insert = ocs.TransformVertex(first);
+            GeoPoint3? aligned = second.HasValue ? ocs.TransformVertex(second.Value) : (GeoPoint3?)null;
+            int horizontal = TextInt(72, 0);
+
+            // A text held by one point has its first where that point, its width and its height put it; one aligned or fitted
+            // between two has both carried.
+            if (!OwnDefaultAlignment && horizontal != 3 && horizontal != 5)
+            {
+                double cos = Math.Cos(oldRotation * (Math.PI / 180.0));
+                double sin = Math.Sin(oldRotation * (Math.PI / 180.0));
+                double dx = first.X - second.Value.X;
+                double dy = first.Y - second.Value.Y;
+                double u = ((dx * cos) + (dy * sin)) * xScale;
+                double v = ((dy * cos) - (dx * sin)) * yScale;
+                insert = new GeoPoint3(
+                    aligned.Value.X + (u * baseline.X) + (v * upright.X),
+                    aligned.Value.Y + (u * baseline.Y) + (v * upright.Y),
+                    insert.Z
+                );
+            }
+
+            double thickness = Thickness;
+            int flags = TextInt(71, 0);
+
+            return Join(
+                TextPointGroups(10, insert),
+                aligned.HasValue ? AlignmentGroups(aligned.Value) : new KeyValuePair<int, string>[0],
+                NumberGroup(40, height, TextDouble(40, 2.5)),
+                rotation == 0.0 && TextValue(50) != null ? Pair(50, null) : NumberGroup(50, rotation, oldRotation),
+                NumberGroup(41, width, TextDouble(41, 1.0)),
+                NumberGroup(51, oblique, oldOblique),
+                mirrored ? WholeGroup(71, flags ^ 4, flags) : new KeyValuePair<int, string>[0],
+                thickness != 0.0
+                    ? NumberGroup(39, ocs.TransformThickness(thickness), thickness)
+                    : new KeyValuePair<int, string>[0],
+                TextNormalGroups(image)
             );
         }
 

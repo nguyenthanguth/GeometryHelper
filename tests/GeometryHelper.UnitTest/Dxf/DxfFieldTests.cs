@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using GeometryHelper.Dxf;
 using Xunit;
 using static GeometryHelper.UnitTest.Dxf.DxfModel;
@@ -133,6 +136,47 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<InvalidOperationException>(() => new DxfDBText().SetField(new DxfField("%<\\AcVar Login>%")));
             Assert.Null(new DxfDBText().GetField());
             Assert.Null(new DxfDBText().RemoveField());
+        }
+
+        // AutoCAD 2021 reads no field of a TEXT, an ATTRIB or an MTEXT saved for R2000 or R2004 in the layout of R2007; its
+        // own DXFOUT of the two writes each value as its type and value alone, and the format of the field's own in a 4.
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void AFieldSavedForR2004AndBefore_HasItsValuesAsThoseVersionsWriteThem(string version)
+        {
+            var db = new DxfDatabase("AC1032");
+            var text = new DxfDBText { TextString = "x", Height = 5 };
+            db.ModelSpace.AppendEntity(text);
+            text.SetField(new DxfField(DateCode, true));
+            string saved;
+
+            using (var stream = new MemoryStream())
+            {
+                db.Save(stream, version);
+                saved = Encoding.UTF8.GetString(stream.ToArray());
+            }
+
+            // The codes and values alone, however the numbers are padded.
+            List<string> fields = Records(saved)
+                .Where(r => r.StartsWith("  0\nFIELD\n", StringComparison.Ordinal))
+                .Select(r => string.Join("\n", r.Split('\n').Select(l => l.Trim())))
+                .ToList();
+            Assert.Equal(2, fields.Count);
+            Assert.All(fields, f => Assert.DoesNotContain("ACVALUE_END", f, StringComparison.Ordinal));
+            Assert.Contains("97\n0\n4\n\n91\n", fields.Single(f => f.Contains("\n_text\n")), StringComparison.Ordinal);
+            Assert.Contains(
+                "97\n0\n4\ndd/MM/yyyy\n91\n32\n",
+                fields.Single(f => f.Contains("\nAcVar\n")),
+                StringComparison.Ordinal
+            );
+            Assert.Contains(
+                "7\nACFD_FIELD_VALUE\n90\n0\n91\n0\n301\n",
+                fields.Single(f => f.Contains("\nAcVar\n")),
+                StringComparison.Ordinal
+            );
+            DxfDBText again = DxfDatabase.Parse(saved).ModelSpace.OfType<DxfDBText>().Single();
+            Assert.Equal(DateCode, again.GetTextWithFieldCodes());
         }
 
         [Fact]

@@ -315,6 +315,24 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The arrowheads under which AutoCAD 2021 runs a leader's line to the point it names; under any other block, one of the
+        // drawing's own too, the line starts at the arrow's back.
+        private static bool ReachesPoint(string arrow)
+        {
+            switch (arrow.ToUpperInvariant())
+            {
+                case "_ARCHTICK":
+                case "_OBLIQUE":
+                case "_DOTSMALL":
+                case "_SMALL":
+                case "_INTEGRAL":
+                case "_NONE":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         /// <summary>
         /// Gets the arrowhead and the line, or the spline, the leader breaks into, as AutoCAD 2021's <c>Explode</c> gives them:
         /// first, where it has an arrow (<see cref="HasArrowHead"/>), its arrowhead at the first vertex pointing away from the
@@ -360,7 +378,9 @@ namespace GeometryHelper.Dxf
                 double scale = Num(Value(40), 1.0);
                 double size = Num(Value(41), 0.18) * (scale > 0.0 ? scale : 1.0);
 
-                if (size > 0.0)
+                // AutoCAD 2021 draws no arrow on a first segment shorter than two arrows: with an arrow of 2.5, one of 5
+                // has it, one of 4.9 none.
+                if (size > 0.0 && vertices[0].DistanceTo(vertices[1]) >= size + size - tolerance)
                 {
                     GeoVector3 away = DxfOcsTransform.Normalized(vertices[1].GetVectorTo(vertices[0]));
                     string arrowHandle = Value(341);
@@ -388,8 +408,8 @@ namespace GeometryHelper.Dxf
                     look.GiveTo(head);
                     parts.Add(head);
 
-                    // The line starts at the arrow's back, where its first segment is longer than the arrow.
-                    if (vertices[0].DistanceTo(vertices[1]) > size + tolerance)
+                    // The line starts at the arrow's back, but under an arrowhead that is a mark across it, or none.
+                    if (arrow == null || !ReachesPoint(arrow.Name))
                     {
                         vertices[0] = vertices[0].Add(away.Multiply(-size));
                     }

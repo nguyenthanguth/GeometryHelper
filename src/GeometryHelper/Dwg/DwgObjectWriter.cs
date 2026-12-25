@@ -574,6 +574,9 @@ namespace GeometryHelper.Dwg
                 case "ACDBASSOCARRAYACTIONBODY":
                 case "ACDBASSOCARRAYMODIFYACTIONBODY":
                     return WriteAssocArrayActionBody;
+                case "AcDbCenterMarkActionBody":
+                case "AcDbCenterLineActionBody":
+                    return WriteAssocSmartCenterActionBody;
                 case "ACDBASSOCVERTEXACTIONPARAM":
                     return WriteAssocVertexActionParam;
                 case "ACDBASSOCEDGEACTIONPARAM":

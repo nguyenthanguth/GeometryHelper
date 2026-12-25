@@ -511,8 +511,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal("MARK", mark.Tag);
                 Assert.Null(mark.Handle);
                 Near(new GeoPoint3(45.757359312880716, 62.121320343559645, 0.0), mark.Position);
-                Near(new GeoVector3(0.0, 0.0, -1.0), mark.Normal);
-                Near(135.0 * (Math.PI / 180.0), mark.Rotation);
+                Near(new GeoVector3(0.0, 0.0, 1.0), mark.Normal);
+                Assert.True(mark.IsMirroredInY);
+                Near(45.0 * (Math.PI / 180.0), mark.Rotation);
                 Near(0.75, mark.Height);
                 Assert.Equal("B-12", bolt.AttributeCollection.Single().TextString);
             }

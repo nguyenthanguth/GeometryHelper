@@ -1504,6 +1504,10 @@ namespace GeometryHelper.Dwg
                 case "ACDBASSOCARRAYMODIFYACTIONBODY":
                     ReadAssocArrayActionBody(true);
                     return true;
+                case "AcDbCenterMarkActionBody":
+                case "AcDbCenterLineActionBody":
+                    ReadAssocSmartCenterActionBody();
+                    return true;
                 case "ACDBASSOCVERTEXACTIONPARAM":
                     ReadAssocVertexActionParam();
                     return true;

@@ -24,6 +24,50 @@ INSERTs follow, as AutoCAD 2021 does: a level mark's words raised by 20 and flip
 by (1, -1) does, about its own words, as AutoCAD 2021 does: an ATTRIB "+3.400" at x = 4 of a level mark flipped about its
 stem goes to 7.67. It went to -15.67, where the definition goes.
 
+**FIXED.** A dimension moved along its normal keeps its block at height 0, as AutoCAD 2021 keeps it: the block's lines
+were moved up too and drawn twice as high by `Explode` and the extents.
+
+**FIXED.** A dimension's scientific and engineering units are written with a point whatever DIMDSEP says, as AutoCAD 2021
+writes them (the alternate units take DIMDSEP, the Windows desktop's too), and DIMZIN leaves the noughts of a scientific
+number: 1.20E+01.
+
+**FIXED.** `Explode` of a LEADER draws no arrowhead on a first segment shorter than two arrows (under 5 for one of 2.5),
+and its line reaches the first vertex under `_ArchTick`, `_Oblique`, `_DotSmall`, `_Small`, `_Integral` and `_None`, as
+AutoCAD 2021's EXPLODE gives it; the line stopped an arrow short.
+
+**FIXED.** The words of an exploded MLEADER keep their background mask.
+
+**FIXED.** A center mark or center line stays tied to its circle or lines through a DWG: the action bodies
+(`AcDbCenterMarkActionBody`, `AcDbCenterLineActionBody`) are read and written, and they change their layout with the
+version. A drawing of R2007 or R2010 that holds actions in the layout of R2013 is saved with them in its own, where
+AutoCAD 2021 discarded the file.
+
+**FIXED.** Fields saved as a DXF of R2000 or R2004 are read by AutoCAD 2021: each FIELD is written as those versions
+write one. A TEXT, MTEXT or attribute with a field saved for either opened in AutoCAD with no field.
+
+**CHANGED.** `Explode` of an INSERT whose three axes are not scaled alike shapes its TEXTs and ATTDEFs as AutoCAD 2021's
+EXPLODE does: a text 10 high leaning 15 degrees, scaled (2, 1, 1), is 9.659 high and 2.071 wide where it was 10 and 2, and
+scaled (2, 2, 1) 19.319 high; a justified one has its first point worked out from its second; a mirrored one is written
+upside down on its own normal where it was written on the normal (0, 0, -1). An MTEXT of plain lines comes out as a TEXT for
+each line, as AutoCAD gives it, where it stayed an MTEXT of another size (10 high words came out 13.2 high).
+
+**CHANGED.** `Explode` of a mirrored INSERT scaled alike by other than 1 places a TEXT held centred, right or above its
+baseline where AutoCAD 2021's EXPLODE places it, by its words before the scale: centred words 10 high out of an INSERT
+scaled (-2, 2, 2) stand 14.35 to the left of the middle of their mirror image. A TEXT aligned or fitted keeps its first
+point, and its second stands as far off as before the scale: aligned on points 41.23 apart out of that INSERT it is 14.354
+high, where it was 28.708.
+
+**FIXED.** An attribute definition of model or paper space held by its middle, mirrored by `TransformBy` or exploded out
+of a mirrored INSERT, stands as AutoCAD 2021 leaves it: its second point where the mirror takes it and its first about it
+by its tag. One stood with its first point 9 off along x, and one mirrored across its baseline 2 off its second point.
+
+**FIXED.** The limits of a layout whose plot is turned stand its sheet by the margins AutoCAD 2021 brings to the left
+and bottom: the top and left ones at a quarter turn, the right and top at half a turn, the bottom and right at three
+quarters; margins the same on opposite sides give what they gave.
+
+**FIXED.** A handle looked up after entities are erased costs no walk of the drawing: at 100,000 entities, 100 erases
+each followed by a lookup of the erased handle took 1.0 to 1.4 s and take 0.1 ms.
+
 **NEW.** A stretch action of a dynamic block takes a 3DSOLID and moves it whole, as AutoCAD 2021 does; a REGION, a BODY
 and a surface are still refused.
 
