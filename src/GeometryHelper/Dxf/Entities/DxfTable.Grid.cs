@@ -191,7 +191,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's, or the lines hold a flag none of <see cref="DxfGridLineType"/> has.</exception>
         /// <exception cref="ArgumentException">Thrown when the lines name none of the cell's four, or the colour is none.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the table is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
         public void SetGridColor(int row, int column, DxfGridLineType gridLineType, DxfColor color) =>
             SetLines(
                 OneCell(row, column),
@@ -256,7 +256,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the properties are null, or a colour named is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's, the lines or the mask hold a flag none of their kind has, or a lineweight is none DXF writes.</exception>
         /// <exception cref="ArgumentException">Thrown when the lines name none of the cell's four, the mask names a property of no group, or a colour is none.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the table is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
         public void SetGridProperty(
             int row,
             int column,
@@ -282,7 +282,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the range or the properties are null, or a colour named is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the range reaches past the table, the lines or the mask hold a flag none of their kind has, or a lineweight is none DXF writes.</exception>
         /// <exception cref="ArgumentException">Thrown when the lines name none of the block's, the mask names a property of no group, or a colour is none.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the table is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
         public void SetGridProperty(
             DxfCellRange rangeIn,
             DxfGridLineType gridLineTypes,
@@ -359,8 +359,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the lines or the rows are none, or hold a flag none of their kind has.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour is none.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when a true colour is set in a drawing older than R2004 (AC1018).</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the table is erased, or a true colour is set in a drawing older than R2004 (AC1018).</exception>
         public void SetGridColor(DxfColor color, DxfGridLineType borders, DxfRowType rows)
         {
             string text = LineText(color, nameof(color), out var with);

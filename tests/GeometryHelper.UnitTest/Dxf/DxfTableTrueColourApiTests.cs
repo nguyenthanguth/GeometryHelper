@@ -140,6 +140,95 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains(Edge, drawn.OfType<DxfLine>().Select(l => l.Color));
         }
 
+        [Theory]
+        [InlineData("AC1021")]
+        [InlineData("AC1032")]
+        public void TheLinesAndFillsOfAColourOfABook_AreDrawnWithItsName(string version)
+        {
+            // AutoCAD 2021's redraw of such a table gave the LINE and the SOLIDs the book's name (430), not the colour alone.
+            DxfDatabase db = Database(version);
+            DxfTable table = Table(db);
+            table.SetBackgroundColor(3, 0, Book);
+            table.SetBackgroundColorNone(3, 0, false);
+            table.SetGridColor(3, 0, DxfGridLineType.HorizontalBottom, Book);
+
+            table.RecomputeTableBlock();
+
+            List<DxfEntity> drawn = Table(db).BlockTableRecord.ToList();
+            Assert.Contains(Book, drawn.OfType<DxfSolid>().Select(s => s.Color));
+            Assert.Contains(Book, drawn.OfType<DxfLine>().Select(l => l.Color));
+        }
+
+        /// <summary>The colours and lineweights of the drawn lines level at a height, each once.</summary>
+        private static List<(DxfColor Color, DxfLineWeight Weight)> LinesAt(DxfTable table, double y) =>
+            table
+                .BlockTableRecord.OfType<DxfLine>()
+                .Where(l => l.Visible && Math.Abs(l.StartPoint.Y - y) < 0.001 && Math.Abs(l.EndPoint.Y - y) < 0.001)
+                .Select(l => (l.Color, l.LineWeight))
+                .Distinct()
+                .ToList();
+
+        [Theory]
+        [InlineData(DxfRowType.HeaderRow, -30.0, false)]
+        [InlineData(DxfRowType.HeaderRow, -30.0, true)]
+        [InlineData(DxfRowType.TitleRow, -15.0, false)]
+        public void TheBottomAStyleGivesTheKindOfRowAbove_IsDrawnWhereTheOneBelowGivesItsTopNone(
+            DxfRowType above,
+            double y,
+            bool trueColour
+        )
+        {
+            // AutoCAD 2021's redraw: a header's bottom of red (or 10,120,130) and of 0.50 mm set on the style of a table in the
+            // drawing is the line between the header and the data, whose cells say nothing of it.
+            var db = new DxfDatabase("AC1032");
+            db.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary());
+            db.TableStyleDictionary.SetAt("Standard", new DxfTableStyle());
+            db.ModelSpace.AppendEntity(new DxfTable(GeoPoint3.Origin, 4, 2, 15.0, 30.0));
+            db = DxfDatabase.Parse(db.ToText());
+            var style = (DxfTableStyle)Table(db).TableStyle;
+            DxfColor colour = trueColour ? Ink : DxfColor.OfIndex(1);
+
+            style.SetGridColor(colour, DxfGridLineType.HorizontalBottom, above);
+            style.SetGridLineWeight(DxfLineWeight.LineWeight050, DxfGridLineType.HorizontalBottom, above);
+            Table(db).RecomputeTableBlock();
+
+            Assert.Equal((colour, DxfLineWeight.LineWeight050), Assert.Single(LinesAt(Table(db), y)));
+        }
+
+        [Fact]
+        public void TheTopAStyleGivesTheKindOfRowBelow_IsKeptAgainstTheBottomOfTheOneAbove()
+        {
+            DxfDatabase db = Database("AC1032");
+            var style = (DxfTableStyle)Table(db).TableStyle;
+            style.SetGridColor(DxfColor.OfIndex(1), DxfGridLineType.HorizontalBottom, DxfRowType.HeaderRow);
+            style.SetGridColor(DxfColor.OfIndex(3), DxfGridLineType.HorizontalTop, DxfRowType.DataRow);
+
+            Table(db).RecomputeTableBlock();
+
+            Assert.Equal(DxfColor.OfIndex(3), Assert.Single(LinesAt(Table(db), -20.0)).Color);
+        }
+
+        [Theory]
+        [InlineData("AC1021")]
+        [InlineData("AC1032")]
+        public void ATableMadeHere_IsSavedWithTheTrueColourItsStyleGivesTheLineBetweenTwoKinds(string version)
+        {
+            // The top of each data cell takes the header's bottom as it is saved: with its true colour, not the index alone.
+            var db = new DxfDatabase(version);
+            db.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary());
+            var style = new DxfTableStyle();
+            db.TableStyleDictionary.SetAt("Standard", style);
+            style.SetGridColor(Book, DxfGridLineType.HorizontalBottom, DxfRowType.HeaderRow);
+            db.ModelSpace.AppendEntity(new DxfTable(GeoPoint3.Origin, 4, 2, 15.0, 30.0));
+
+            var stream = new MemoryStream();
+            db.Save(stream);
+
+            DxfTable read = Table(DxfDatabase.Open(new MemoryStream(stream.ToArray())));
+
+            Assert.Equal(Book, read.GetGridColor(2, 0, DxfGridLineType.HorizontalTop));
+        }
+
         [Fact]
         public void AnIndexSetOverATrueColour_TakesItOut()
         {

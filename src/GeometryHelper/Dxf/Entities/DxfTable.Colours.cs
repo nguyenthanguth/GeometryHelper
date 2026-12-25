@@ -129,6 +129,17 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
+        /// <summary>Gives an entity of the picture its colour, with the name of a book's, which <see cref="DxfEntity.Color"/> does not set.</summary>
+        private static void Paint(DxfEntity entity, DxfColor color)
+        {
+            entity.Color = color;
+
+            if (!string.IsNullOrEmpty(color.ColorName))
+            {
+                entity.Item.File.SetCommon(entity.Item, 430, color.ColorName);
+            }
+        }
+
         /// <summary>
         /// The colours of the picture being made, each as a whole number its looks are compared by: an index as it is, a true
         /// colour past them all, its place among those met.

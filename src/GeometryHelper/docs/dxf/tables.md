@@ -63,6 +63,10 @@ keeps them as data); an older one refuses it with `InvalidOperationException`, a
 and a book's name 368 on (430 to 437), read back as given, and `RecomputeTableBlock` draws the fills, words and lines in it.
 `SetContentColor(2, 0, DxfColor.FromRgb(10, 120, 130))` is `64 168` and `422 686210`.
 
+The line between two kinds of row is that of the lower one's top; where the style gives that by block, its colour and
+lineweight are those of the upper one's bottom, as AutoCAD 2021 draws it: a header's bottom of red is a red line above the
+data.
+
 `new DxfTable(position, rows, columns, rowHeight, columnWidth)` makes a table in no file; appended, it names the drawing's
 current table style, its first row is merged across as AutoCAD's title, and it is drawn in a new anonymous block, `*T1`
 and on (`new DxfBlockTableRecord { Name = "*T" }` names one so too); in a drawing before R2007 its cells take the form of

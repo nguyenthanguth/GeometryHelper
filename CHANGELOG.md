@@ -6,7 +6,11 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**NEW.** The colours of a table's cells and lines and of its style's kinds of row may be true colours and colours of books, in a drawing of R2004 or later: `SetContentColor`, `SetBackgroundColor`, `SetGridColor` and `SetGridProperty` of `DxfTable` and `SetColor`, `SetBackgroundColor` and `SetGridColor` of `DxfTableStyle` took an index alone and refused the rest, and the getters gave the index nearest a true colour read. `RecomputeTableBlock` draws them as AutoCAD 2021 does, where it drew the nearest index.
+**NEW.** The colours of a table's cells and lines and of its style's kinds of row may be true colours and colours of books, in a drawing of R2004 or later: `SetContentColor`, `SetBackgroundColor`, `SetGridColor` and `SetGridProperty` of `DxfTable` and `SetColor`, `SetBackgroundColor` and `SetGridColor` of `DxfTableStyle` took an index alone and refused the rest, and the getters gave the index nearest a true colour read. `RecomputeTableBlock` draws them as AutoCAD 2021 does, where it drew the nearest index. A true colour set in an older drawing throws `InvalidOperationException`, as an entity's does, where it threw `ArgumentException`.
+
+**FIXED.** `RecomputeTableBlock` draws the line between two kinds of row in the colour and lineweight of the upper one's bottom where the table style gives the top of the lower one by block, as AutoCAD 2021 does: a header's bottom set red on the style of a table in a drawing was not drawn. A table saved with such a line takes its true colour, not the index alone.
+
+**FIXED.** `DwgWriter` keeps a block of merged cells whose top left cell says it is merged too (`173 1`, which AutoCAD 2021 reads from a DXF): a title so merged was two cells in a DWG of R2010 or later.
 
 **FIXED.** A table style that has a map of its cell styles, as one read from a DWG or DXF has, reaches AutoCAD with what its setters give it: `HorizontalCellMargin = 5` set on such a style was written to its record alone, and AutoCAD 2021, which reads the looks of the style from the map, kept the old margin. The margins go to the title's, the header's and the data's cell styles, and the text style, height, alignment, colours, data type, format and lines of a kind of row to the cell style of the kind.
 

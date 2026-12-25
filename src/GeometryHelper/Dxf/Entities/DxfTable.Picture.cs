@@ -652,7 +652,7 @@ namespace GeometryHelper.Dxf
                 if ((Look(283, 0x02, 3) ?? "1").Trim() == "0")
                 {
                     var fill = new DxfSolid(At(left, top), At(left, bottom), At(right, top), At(right, bottom));
-                    fill.Color = colours.Of(WholeOf(Look(63, 0x04, 2), 7));
+                    Paint(fill, colours.Of(WholeOf(Look(63, 0x04, 2), 7)));
                     fills.Add(fill);
                 }
 
@@ -739,8 +739,8 @@ namespace GeometryHelper.Dxf
                             {
                                 Rotation = turn + angle,
                                 ScaleFactors = new GeoVector3(scale, scale, scale),
-                                Color = colours.Of(WholeOf(Look(64, 0x08, 4), 0)),
                             };
+                            Paint(insert, colours.Of(WholeOf(Look(64, 0x08, 4), 0)));
                             AddAttributes(insert, block, r0, c0);
                             texts.Add(insert);
                         }
@@ -1518,11 +1518,21 @@ namespace GeometryHelper.Dxf
                     edge == 0 && row > 0 && kinds[row - 1] != kind
                         ? ends[kind][part][0] ?? ends[kinds[row - 1]][part][1]
                         : null;
+
+                // AutoCAD 2021 draws the line between two kinds of row, where the style gives the top of the lower one by block
+                // (its colour, its lineweight), as the bottom of the upper one: a red bottom of the header under a data whose
+                // top is by block is a red line.
+                string Styled(int part)
+                {
+                    int none = part == 0 ? 0 : -2;
+                    bool between = part < 2 && edge == 0 && row > 0 && kinds[row - 1] != kind;
+                    return between && WholeOf(style[kind][part][line], none) == none
+                        ? style[kinds[row - 1]][part][2]
+                        : style[kind][part][line];
+                }
+
                 string Part(int part) =>
-                    Held(row, column, edge, part)
-                    ?? Across(row, column, edge, part)
-                    ?? Between(part)
-                    ?? style[kind][part][line];
+                    Held(row, column, edge, part) ?? Across(row, column, edge, part) ?? Between(part) ?? Styled(part);
                 string shown = Held(row, column, edge, 2) ?? Across(row, column, edge, 2) ?? Between(2);
 
                 if (shown == null)
@@ -1852,7 +1862,8 @@ namespace GeometryHelper.Dxf
 
         private static DxfLine LineOf(GeoPoint3 start, GeoPoint3 end, Edge look, PictureColours colours)
         {
-            var line = new DxfLine(start, end) { Color = colours.Of(look.Colour), Linetype = look.Linetype };
+            var line = new DxfLine(start, end) { Linetype = look.Linetype };
+            Paint(line, colours.Of(look.Colour));
 
             if (!look.Shown)
             {

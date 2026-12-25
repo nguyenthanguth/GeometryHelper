@@ -184,5 +184,93 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.StartsWith("1.5 5.0 1.5 5.0", Margins(data));
             Assert.Contains("144:0.33", data);
         }
+
+        [Theory]
+        [InlineData("AC1021", "dxf", false)]
+        [InlineData("AC1021", "dwg", false)]
+        [InlineData("AC1024", "dxf", false)]
+        [InlineData("AC1024", "dwg", false)]
+        [InlineData("AC1027", "dxf", true)]
+        [InlineData("AC1032", "dxf", false)]
+        [InlineData("AC1032", "dxf", true)]
+        [InlineData("AC1032", "dwg", false)]
+        public void MarginsSetOnAStyleOfADrawingOpenedAgain_AreTheWordsOfEveryKindOfRow(
+            string version,
+            string way,
+            bool mapDiffers
+        )
+        {
+            // A table 60 wide of a style of margins 3, saved and opened again: its words 54 wide. With the style's margins set
+            // to 8 and the table drawn anew, they are 44 wide and 8 inside, also where the map held other margins than the
+            // style's record before.
+            var made = new DxfDatabase(version);
+            made.SetHeader("$MEASUREMENT", new DxfTypedValue(70, "1"));
+            made.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary());
+            var style = new DxfTableStyle { HorizontalCellMargin = 3.0, VerticalCellMargin = 3.0 };
+            made.TableStyleDictionary.SetAt("Standard", style);
+            style.SetAlignment(
+                DxfCellAlignment.MiddleLeft,
+                DxfRowType.TitleRow | DxfRowType.HeaderRow | DxfRowType.DataRow
+            );
+            var drawn = new DxfTable(GeometryHelper.Geometry.GeoPoint3.Origin, 3, 1, 20.0, 60.0);
+            made.ModelSpace.AppendEntity(drawn);
+            drawn.SetTextString(0, 0, "TITLE");
+            drawn.SetTextString(1, 0, "HEAD");
+            drawn.SetTextString(2, 0, "some words that wrap in the cell");
+            drawn.RecomputeTableBlock();
+            DxfDatabase db = Opened(made, way);
+
+            if (mapDiffers)
+            {
+                string text = db.ToText().Replace("\r\n", "\n");
+                int from = text.IndexOf("\nCELLSTYLEMAP\n", StringComparison.Ordinal);
+                Assert.True(from > 0);
+                string map = text.Substring(from).Replace("\n3.0\n", "\n1.5\n");
+                Assert.NotEqual(text.Substring(from), map);
+                db = DxfDatabase.Parse(text.Substring(0, from) + map);
+                Words(db, 57.0, 1.5);
+            }
+            else
+            {
+                Words(db, 54.0, 3.0);
+            }
+
+            var read = (DxfTableStyle)db.ModelSpace.OfType<DxfTable>().Single().TableStyle;
+            read.HorizontalCellMargin = 8.0;
+            read.VerticalCellMargin = 8.0;
+
+            Words(db, 44.0, 8.0);
+            Words(Opened(db, way), 44.0, 8.0);
+        }
+
+        private static DxfDatabase Opened(DxfDatabase db, string way)
+        {
+            var stream = new MemoryStream();
+
+            if (way == "dxf")
+            {
+                db.Save(stream);
+                return DxfDatabase.Open(new MemoryStream(stream.ToArray()));
+            }
+
+            DwgWriter.Write(db, stream, db.Version);
+            return DxfDatabase.Open(new MemoryStream(DwgReader.ToDxf(stream.ToArray())));
+        }
+
+        /// <summary>The words of the three rows as the table is drawn anew: their width and where they begin.</summary>
+        private static void Words(DxfDatabase db, double width, double left)
+        {
+            DxfTable table = db.ModelSpace.OfType<DxfTable>().Single();
+
+            table.RecomputeTableBlock();
+
+            List<DxfMText> words = table.BlockTableRecord.OfType<DxfMText>().ToList();
+            Assert.Equal(3, words.Count);
+            Assert.All(words, one =>
+            {
+                Assert.Equal(width, one.Width, 9);
+                Assert.Equal(left, one.Location.X, 9);
+            });
+        }
     }
 }
