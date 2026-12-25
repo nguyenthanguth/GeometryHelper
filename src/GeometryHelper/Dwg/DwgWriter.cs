@@ -259,7 +259,7 @@ namespace GeometryHelper.Dwg
             Need(database, nameof(database));
             string named = Check(version);
             ProgressSteps steps = ProgressSteps.Of(progress);
-            DwgDrawing drawing = DrawingOf(Upgraded(database, named).File, named, steps);
+            DwgDrawing drawing = DrawingOf(Upgraded(database, named).ForDwg().File, named, steps);
             return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
         }
 
@@ -281,12 +281,38 @@ namespace GeometryHelper.Dwg
                 LogConversion(named, told);
                 converted.File.CurrentTrueColor = database.File.CurrentTrueColor;
                 converted.File.DwgIsolines = database.File.DwgIsolines;
+                PlaceTexts(converted, database.FontSearchPath);
                 return converted;
             }
             catch (Exception refused) when (refused is NotSupportedException || refused is OverflowException)
             {
                 GeometryHelperLog.Info("DwgWriter: the drawing of R12 is written as it is: " + refused.Message);
                 return database;
+            }
+        }
+
+        // A DXF of R12 may give a justified text its second point for its first too, which AutoCAD 2021 works out on opening a
+        // DXF and takes as it stands from a DWG: the text is placed about its second point where the fonts measure it.
+        private static void PlaceTexts(DxfDatabase database, string fonts)
+        {
+            database.FontSearchPath = fonts;
+
+            foreach (DxfBlockTableRecord block in database.BlockTable)
+            {
+                foreach (DxfEntity entity in block)
+                {
+                    if (entity is DxfDBText text)
+                    {
+                        text.RealignWherePointsMeet();
+                    }
+                    else if (entity is DxfBlockReference insert)
+                    {
+                        foreach (DxfAttributeReference attribute in insert.AttributeCollection)
+                        {
+                            attribute.RealignWherePointsMeet();
+                        }
+                    }
+                }
             }
         }
 

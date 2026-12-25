@@ -635,7 +635,7 @@ namespace GeometryHelper.Dxf
         /// gives no shapes for gives its own, as a HATCH the box of its loops.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the entity has no shape the library reads, as AutoCAD throws
-        /// for an entity with no extents: a REGION, a LINE of no length, an INSERT that places nothing.</exception>
+        /// for an entity with no extents: a LINE of no length, an INSERT that places nothing, a body whose data is not read.</exception>
         public virtual GeoAabb3 GeometricExtents
         {
             get

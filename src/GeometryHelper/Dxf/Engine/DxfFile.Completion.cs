@@ -86,6 +86,7 @@ namespace GeometryHelper.Dxf
             if (
                 Version == null
                 || _walkedBare
+                || _walkedClash
                 || !HasSection("HEADER")
                 || !HasSection("TABLES")
                 || !HasSection("BLOCKS")
@@ -137,6 +138,11 @@ namespace GeometryHelper.Dxf
 
                 foreach (Rec record in TableRecords(table))
                 {
+                    if (RefusedName(table, record) != null)
+                    {
+                        return AutoCadLacks.Refused;
+                    }
+
                     DxfReader.Record read = Record(record);
                     held.Add(DxfReader.NameOf(read.Text(2) ?? string.Empty));
 
@@ -199,6 +205,11 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            if (NamesStarLayerWithoutRecord(names["LAYER"]))
+            {
+                return AutoCadLacks.Refused;
+            }
+
             // What AutoCAD makes itself, or reads without a record: the layer of an entity, ByLayer, ByBlock and Continuous,
             // the styles Standard. It opens a file, too, that lacks a record a name in ~ speaks of, or one of a layer of a
             // reference.
@@ -221,6 +232,143 @@ namespace GeometryHelper.Dxf
             }
 
             return lacks;
+        }
+
+        // AutoCAD 2021 makes the layer an entity names and has no record, but for one whose name begins with a *.
+        private bool NamesStarLayerWithoutRecord(HashSet<string> layers)
+        {
+            foreach ((string table, string word) in _walkedSuspects)
+            {
+                if (
+                    table == "LAYER"
+                    && DxfReader.NameOf(word) is string name
+                    && name.StartsWith("*", StringComparison.Ordinal)
+                )
+                {
+                    if (!layers.Contains(name))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// The records of a table whose names AutoCAD 2021 refuses a drawing of R13 or later for, each with its name as
+        /// written: an ordinary space at either end, a control character, one of &lt; &gt; / \ " : ; ? * = , ` in it, a |
+        /// in the name of a record of no external reference, or a * at the start of anything but a layer, the block of an
+        /// anonymous block record or the viewport <c>*Active</c>. A layer <c>A&lt;B</c> is one; a layer <c>*W</c> and one
+        /// whose name ends in a no-break space are not.
+        /// </summary>
+        internal List<(Rec Record, string Name)> RefusedRecords(string table)
+        {
+            var refused = new List<(Rec, string)>();
+
+            foreach (Rec record in TableRecords(table))
+            {
+                if (RefusedName(table, record) is string name)
+                {
+                    refused.Add((record, name));
+                }
+            }
+
+            return refused;
+        }
+
+        // The name of a table's record as written, where it is one AutoCAD 2021 refuses; null otherwise.
+        private string RefusedName(string table, Rec record)
+        {
+            // The name as written, spaces at its ends with it.
+            string written = null;
+
+            // Read to the name alone: a block's record holds lines of its preview after it.
+            var walk = new GroupWalk(record);
+
+            while (written == null && walk.Next(out int code, out int start, out int end))
+            {
+                if (code == 2)
+                {
+                    written = Text(record, start, end).TrimEnd('\r', '\n');
+                }
+            }
+
+            if (written == null || !MayBeRefused(written))
+            {
+                return null;
+            }
+
+            string name = DxfReader.Decode(written);
+
+            // The names of anonymous blocks and of the current viewport begin with a *.
+            if (table == "BLOCK_RECORD" && name.StartsWith("*", StringComparison.Ordinal))
+            {
+                name = name.Substring(1);
+            }
+            else if (table == "VPORT" && string.Equals(name, "*Active", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            // What an external reference brought is XR|NAME, and flagged so (16); AutoCAD refuses a record of a | that
+            // is not, a layer's too.
+            int bar = name.IndexOf('|');
+            bool dependent =
+                bar > 0
+                && bar < name.Length - 1
+                && int.TryParse(Record(record).Text(70), out int flags)
+                && (flags & 16) != 0;
+
+            if (dependent)
+            {
+                name = name.Remove(bar, 1);
+            }
+
+            // A caret is left as it is: a DWG holds it as a letter, and the DXF writes a control character with it.
+            bool refused =
+                DxfVersionConverter.RefusedName(table, name.Replace('^', '_'))
+                || (!dependent && name.IndexOf('|') >= 0);
+            return refused ? written : null;
+
+            // Most names hold nothing of what the rule speaks of.
+            bool MayBeRefused(string name) =>
+                name.Length > 0 && (name[0] == ' ' || name[name.Length - 1] == ' ' || name.IndexOfAny(Suspicious) >= 0);
+        }
+
+        private static readonly char[] Suspicious = Enumerable
+            .Range(0, 32)
+            .Select(i => (char)i)
+            .Concat("<>/\\\":;?*=,`|\u007f")
+            .ToArray();
+
+        /// <summary>The names the records of a table give.</summary>
+        internal List<string> TableRecordNames(string table) =>
+            TableRecords(table).Select(record => DxfReader.NameOf(Record(record).Text(2) ?? string.Empty)).ToList();
+
+        /// <summary>
+        /// Whether the file holds what AutoCAD 2021 discards it for and a DWG written of it would hold too: a handle given
+        /// twice or a table of handle 0, a record of a refused name, or a layer <c>*W</c> an entity names and no record.
+        /// </summary>
+        internal bool LacksForDwg()
+        {
+            if (_detached || !Style.Markers || !HasSection("TABLES") || (Version != null && !Supports(1012)))
+            {
+                return false;
+            }
+
+            Flush();
+
+            if (_walkedClash || Demanded.Any(table => RefusedRecords(table.Table).Count > 0))
+            {
+                return true;
+            }
+
+            var layers = new HashSet<string>(
+                TableRecords("LAYER").Select(layer => DxfReader.NameOf(Record(layer).Text(2) ?? string.Empty)),
+                StringComparer.OrdinalIgnoreCase
+            );
+            return NamesStarLayerWithoutRecord(layers);
         }
 
         /// <summary>

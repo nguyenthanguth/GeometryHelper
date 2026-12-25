@@ -1489,7 +1489,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            DxfDimStyleTable.ListHandle(file, Handle, true);
+            DxfDimStyleTable.ListNew(file, Name, Handle);
         }
 
         private static DxfDimVariable V(string name) => DxfDimVariable.Named(name);

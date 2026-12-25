@@ -731,6 +731,16 @@ namespace GeometryHelper.Dxf
             {
                 records[0] = source.WithoutLostAttributes(records[0], this);
             }
+            else if (
+                type == "3DSOLID"
+                && source.Origin == this
+                && source.WithGroup(records[0], 350, "0", false, out Rec unrecorded)
+            )
+            {
+                // A solid's history is its own: a copy sharing the original's would be changed, and erased, with it. The
+                // copy names none, as one into another drawing does.
+                records[0] = unrecorded;
+            }
 
             Rec head = records[0];
             bool paper = space.Kind == DxfSpaceKind.Paper;
@@ -8263,7 +8273,7 @@ namespace GeometryHelper.Dxf
             }
 
             // The record's name is read with its \U+ escapes taken in: so is the one asked for.
-            if (TableRecord("APPID", DxfReader.NameOf(name), false) != null)
+            if (HasApplication(name))
             {
                 return;
             }
@@ -8337,7 +8347,7 @@ namespace GeometryHelper.Dxf
                 foreach (string name in names.Names)
                 {
                     if (
-                        TableRecord("APPID", DxfReader.NameOf(name), false) == null
+                        !HasApplication(name)
                         && !(
                             lacking?.Exists(n =>
                                 string.Equals(
@@ -8363,6 +8373,31 @@ namespace GeometryHelper.Dxf
             }
 
             return HasTables && lacking != null ? StillNamed(lacking) : null;
+        }
+
+        private static readonly char[] OrdinaryEnds = { ' ', '\t', '\r', '\n' };
+
+        // Whether the table of applications has a record of the name. One with a no-break space at an end is another name
+        // to AutoCAD than one without, though they are looked up alike.
+        private bool HasApplication(string written)
+        {
+            string name = DxfReader.NameOf(written);
+
+            if (TableRecord("APPID", name, false) == null)
+            {
+                return false;
+            }
+
+            string whole = DxfReader.Decode(written.Trim(OrdinaryEnds));
+            return whole.Length == name.Length
+                || TableRecords("APPID")
+                    .Exists(record =>
+                        string.Equals(
+                            DxfReader.Decode((Record(record).Text(2) ?? string.Empty).Trim(OrdinaryEnds)),
+                            whole,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    );
         }
 
         // Of the names given, those a record that still stands names: one erased or changed since it was read names nothing any
@@ -8457,7 +8492,8 @@ namespace GeometryHelper.Dxf
                     _bytes = record.Bytes;
                     _from = start;
                     _length = end - start;
-                    string name = _file.Text(record, start, end).Trim();
+                    // A no-break space at an end is part of the name, as AutoCAD keeps it.
+                    string name = _file.Text(record, start, end).Trim(OrdinaryEnds);
 
                     if (name.Length > 0 && _seen.Add(name))
                     {

@@ -6,6 +6,24 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**CHANGED.** The DIMSTYLE table's own list (71 and its 340s) is kept as AutoCAD 2021 keeps it: a new style first, a style of a kind of dimension (`GH$0`) not listed where `GH` is there, which goes first instead; a new drawing lists its current style alone (ISO-25), where it listed none and counted two, so that the text of `new DxfDatabase(version)` differs by that.
+
+**FIXED.** A DWG header's ISOLINES is read before a variable of the drawing's objects, which may be stale once AutoCAD has saved the drawing.
+
+**CHANGED.** Moving a 3DSOLID, BODY or surface of R2013 and later is about twice as fast: 5 000 boxes with a hole in them take 1.0 s where they took 2.1 s on .NET Framework 4.8.
+
+**CHANGED.** `DxfHatch.Area` of a HATCH with a loop flagged `NotClosed`, a loose line beside its closed loops too, throws `InvalidOperationException`, as AutoCAD 2021 gives such a HATCH no area; it gave a number (250 for a square of 400 with an open chain inside it).
+
+**FIXED.** A 3DSOLID copied within its drawing (`Clone` and `AppendEntity`, `WblockCloneObjects`) named the original's history (its 350): the copy now names none, as one copied into another drawing does.
+
+**NEW.** `GeometricExtents` of a REGION, a 3DSOLID, a BODY or a surface gives the box of its faces, where it threw, so `UpdateExt` counts them, as AutoCAD does.
+
+**FIXED.** A DWG of a drawing of R12 whose justified TEXT gives its second point for its first too (a centred `Hello` 5 high at 50,20) keeps the text where AutoCAD 2021 shows it on opening the DXF, its first point at 40.8333,20 where txt.shx measures it, not at 50,20. The fonts are looked for on the drawing's `FontSearchPath`.
+
+**FIXED.** A drawing with a record of a name AutoCAD 2021 refuses (a layer `A<B`, a linetype `A;B`, a `|` outside an external reference), a layer `*W` with no record, a table of handle 0 or a handle given twice was saved as it was, and AutoCAD discarded the DXF or audited the DWG. Both are now saved with the name's refused characters as underscores, what names it renamed with it, the layer's record put in and new handles given. An application name ending in a no-break space keeps it: the DXF saved named an application its table did not have.
+
+**FIXED.** A dictionary entry of a DWG of the handle 0, such as the layer state AutoCAD 2021 keeps empty for an external reference (S-03 of AutoCAD's sample drawings), is not read: a DXF saved of the drawing held it, one audit error in AutoCAD (eNullObjectId).
+
 **FIXED.** A dynamic block with array actions draws an array's copies only once the array's parameter has been set, on its own or with a parameter a lookup or the block properties table ties it to, or holds a value other than the block's own, as AutoCAD 2021 does: a flip, a move, a visibility state or a turn set on such an INSERT drew copies AutoCAD does not.
 
 **FIXED.** An angle of a polar or a rotation parameter in steps with a maximum only, with a minimum above the block's own angle or with bounds running across nought (-300 to -60) is taken as AutoCAD 2021 takes it. An angle that is a whole number of steps from the own angle only as a number, the steps not dividing a turn, is refused by name, AutoCAD's choice there being its rounding.

@@ -120,6 +120,7 @@ namespace GeometryHelper.Dxf
             _walkedHandle = walk.MostHandle;
             _walkedPointed = walk.MostPointed;
             _walkedBare = walk.Bare;
+            _walkedClash = walk.Clash;
             _walkedNames = walk.Named;
             _walkedSuspects = walk.Suspects;
             _walkedBareViewport = walk.BareViewport;
@@ -1898,6 +1899,42 @@ namespace GeometryHelper.Dxf
             /// </summary>
             internal bool Bare { get; private set; }
 
+            /// <summary>
+            /// Whether two records have one handle, or the head of a table the handle 0: AutoCAD 2021 discards a file of
+            /// R13 or later with either.
+            /// </summary>
+            internal bool Clash { get; private set; }
+
+            // A bit for each handle met, so that the walk tells a handle given twice at no cost to speak of; a set of those
+            // past the sixty-four million the bits are kept for.
+            private ulong[] _met = new ulong[64];
+            private HashSet<ulong> _metBeyond;
+
+            private void Met(ulong handle)
+            {
+                if (handle == 0)
+                {
+                    return;
+                }
+
+                if (handle >= 1UL << 26)
+                {
+                    Clash |= !(_metBeyond ?? (_metBeyond = new HashSet<ulong>())).Add(handle);
+                    return;
+                }
+
+                int word = (int)(handle >> 6);
+
+                if (word >= _met.Length)
+                {
+                    Array.Resize(ref _met, Math.Max(word + 1, _met.Length * 2));
+                }
+
+                ulong bit = 1UL << (int)(handle & 63);
+                Clash |= (_met[word] & bit) != 0;
+                _met[word] |= bit;
+            }
+
             /// <summary>Whether a viewport lacks the view data of ACAD MVIEW: AutoCAD 2021 crashes on one of R12.</summary>
             internal bool BareViewport { get; private set; }
 
@@ -2006,12 +2043,19 @@ namespace GeometryHelper.Dxf
                         {
                             if ((!handled || sortents) && (code == wanted || (wanted == 5 && code == 105)))
                             {
+                                bool first = !handled;
                                 handled = true;
                                 Bare |= kind == "TABLE" && !headNamed;
 
-                                if (TryHex(bytes, valueStart, valueEnd, out ulong handle) && handle > MostHandle)
+                                if (TryHex(bytes, valueStart, valueEnd, out ulong handle))
                                 {
-                                    MostHandle = handle;
+                                    MostHandle = Math.Max(MostHandle, handle);
+                                    Clash |= first && kind == "TABLE" && handle == 0;
+
+                                    if (first)
+                                    {
+                                        Met(handle);
+                                    }
                                 }
                             }
 

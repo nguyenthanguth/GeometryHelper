@@ -71,6 +71,39 @@ namespace GeometryHelper.Dxf
             return new DxfWireframe(new DxfCurve[0], new DxfCurve[0], none, null);
         }
 
+        // The box of a body's faces, and the count of edits of its file when it was read.
+        private GeoAabb3? _bodyBox;
+        private int _bodyBoxEdits = -1;
+
+        /// <summary>
+        /// Gets the box the entity's shapes fill, as AutoCAD's <c>GeometricExtents</c>: of a REGION, a 3DSOLID, a BODY or a
+        /// surface the box of its faces (<see cref="DxfWireframe.Extents"/>), read from its ACIS data and kept while the file
+        /// is not changed; a box 10 by 20 by 30 about the origin gives (-5, -10, -15) to (5, 10, 15). An entity of another type,
+        /// and one whose data is not read, gives what the shapes of <see cref="DxfEntity.GetGeometry"/> reach.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the entity has no shape the library reads.</exception>
+        public override GeoAabb3 GeometricExtents
+        {
+            get
+            {
+                if (!IsAcisBody(DxfName))
+                {
+                    return base.GeometricExtents;
+                }
+
+                int edits = IsResident ? Item.File.EditCount : -1;
+
+                if (edits < 0 || edits != _bodyBoxEdits)
+                {
+                    // The box does not follow ISOLINES.
+                    _bodyBox = GetWireframe(0, Tolerance.Default).Extents;
+                    _bodyBoxEdits = edits;
+                }
+
+                return _bodyBox ?? base.GeometricExtents;
+            }
+        }
+
         private DxfWireframe Wires(AcisFrame frame, int isolines, Tolerance tolerance)
         {
             var edges = new List<DxfCurve>();

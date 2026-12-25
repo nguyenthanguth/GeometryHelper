@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 
 namespace GeometryHelper.Dxf
 {
@@ -199,6 +200,7 @@ namespace GeometryHelper.Dxf
                         // The empty drawing of R2000 is the oldest there is: R13 and R14 are completed from it.
                         string skeleton = R12Skeletons.GetOrAdd(DxfVersions.Name(Math.Max(1015, version)), R12Skeleton);
                         made = DxfVersionConverter.Complete(File, version, skeleton);
+                        made = WithNamesAutoCadOpens(made ?? File) ?? made;
                     }
                     else if ((lacks & AutoCadLacks.Seed) != 0)
                     {
@@ -220,6 +222,162 @@ namespace GeometryHelper.Dxf
             _wholeAt = File.EditCount;
             _wholeFile = made == null ? null : new WeakReference<DxfFile>(made);
             return made;
+        }
+
+        /// <summary>
+        /// The drawing a DWG is written of: a copy made whole, as a save makes one, where the file gives a handle twice or a
+        /// table the handle 0, or holds a name AutoCAD 2021 refuses it for; the drawing itself otherwise. A drawing read from
+        /// a DWG that keeps objects of the DWG is left as it is.
+        /// </summary>
+        internal DxfDatabase ForDwg()
+        {
+            if (File.RawObjects != null || !File.LacksForDwg())
+            {
+                return this;
+            }
+
+            DxfFile whole = Whole();
+            return whole == null ? this : new DxfDatabase(whole) { FontSearchPath = FontSearchPath };
+        }
+
+        /// <summary>
+        /// A copy of a file with each record of a table whose name AutoCAD 2021 refuses the drawing for renamed, with what
+        /// names it: an underscore for each character it refuses and for a space at an end, as AutoCAD 2021 writes a drawing
+        /// as R12, and a number after it where the table has that name; null where no name is refused.
+        /// </summary>
+        private DxfFile WithNamesAutoCadOpens(DxfFile file)
+        {
+            string[] tables =
+            {
+                "LTYPE",
+                "LAYER",
+                "STYLE",
+                "DIMSTYLE",
+                "BLOCK_RECORD",
+                "UCS",
+                "VIEW",
+                "VPORT",
+                "APPID",
+            };
+
+            if (tables.All(table => file.RefusedRecords(table).Count == 0))
+            {
+                return null;
+            }
+
+            DxfFile made = file.CopyFromBytes() ?? DxfFile.Parse(file.ToText());
+            var copy = new DxfDatabase(made) { FontSearchPath = FontSearchPath };
+            var said = new List<string>();
+
+            foreach (string table in tables)
+            {
+                List<(DxfFile.Rec Record, string Name)> refused = made.RefusedRecords(table);
+
+                if (refused.Count == 0)
+                {
+                    continue;
+                }
+
+                var held = new HashSet<string>(made.TableRecordNames(table), StringComparer.OrdinalIgnoreCase);
+
+                foreach ((DxfFile.Rec record, string written) in refused)
+                {
+                    string old = DxfReader.NameOf(written);
+                    string name = Sanitized(table, DxfReader.Decode(written));
+
+                    for (int i = 1; held.Contains(name); i++)
+                    {
+                        name =
+                            Sanitized(table, DxfReader.Decode(written))
+                            + "_"
+                            + i.ToString(CultureInfo.InvariantCulture);
+                    }
+
+                    held.Add(name);
+                    copy.RenameRefused(table, old, name);
+                    said.Add(table + " " + old + " to " + name);
+                }
+            }
+
+            GeometryHelperLog.Warn(
+                "DxfDatabase: saved with names AutoCAD 2021 opens: " + string.Join(", ", said) + "."
+            );
+            return copy.File;
+        }
+
+        // Every record of the name, and what names it, as a bind renames those of an external reference.
+        private void RenameRefused(string table, string old, string name)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { old, name } };
+
+            if (table == "LAYER" || table == "LTYPE" || table == "STYLE" || table == "DIMSTYLE")
+            {
+                RenameRecords(File, table, map);
+                RenameDependentReferences(table, map, map.Values);
+
+                if (table == "LAYER" || table == "LTYPE")
+                {
+                    RenameHeaderReference(table == "LAYER" ? "$CLAYER" : "$CELTYPE", table == "LAYER" ? 8 : 6, map);
+                }
+
+                return;
+            }
+
+            if (table == "BLOCK_RECORD")
+            {
+                // As the true name of a dynamic block is given: no name is refused here but by AutoCAD.
+                List<DxfBlockTableRecord> blocks = BlockTable
+                    .Cast<DxfBlockTableRecord>()
+                    .Where(block => string.Equals(block.Name, old, StringComparison.OrdinalIgnoreCase))
+                    .Take(1)
+                    .ToList();
+                DxfBlockTableRecord.Rename(File, blocks, map, false);
+                return;
+            }
+
+            if (table == "UCS")
+            {
+                foreach (DxfUcsTableRecord record in UcsTable.Cast<DxfUcsTableRecord>().ToList())
+                {
+                    if (string.Equals(record.Name, old, StringComparison.OrdinalIgnoreCase))
+                    {
+                        record.Name = name;
+                        return;
+                    }
+                }
+
+                return;
+            }
+
+            // A view, a viewport and an application have no other names to them but their own and, for the last, the groups
+            // 1001 of extended data.
+            File.Rename(
+                new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" },
+                (type, code) => code == 2 && type == table,
+                table == "APPID" ? 1001 : -1,
+                old,
+                name
+            );
+        }
+
+        // A name with what AutoCAD 2021 refuses in it turned into underscores.
+        private static string Sanitized(string table, string name)
+        {
+            var made = new StringBuilder(name);
+
+            for (int i = 0; i < made.Length; i++)
+            {
+                char c = made[i];
+                bool end = c == ' ' && (i == 0 || i == made.Length - 1);
+                bool first = c == '*' && i == 0 && (table == "BLOCK_RECORD" || table == "LAYER");
+
+                if (end || (!first && (c < ' ' || c == '\x7f' || "<>/\\\":;?*=,`^|".IndexOf(c) >= 0)))
+                {
+                    made[i] = '_';
+                }
+            }
+
+            return made.ToString();
         }
 
         private WeakReference<DxfFile> _wholeFile;
