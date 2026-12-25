@@ -431,6 +431,62 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// The dimensional constraint drawn by a DIMENSION: its kind, the geometry and points it ties in their order, and the
+        /// direction it measures along, null for straight; false where none is drawn by it.
+        /// </summary>
+        internal bool Drawn(DxfItem dimension, out string kind, out IReadOnlyList<Node> tied, out double[] along)
+        {
+            Node rule = Driven(dimension, out _, out _);
+            kind = rule?.Class;
+            tied = rule?.Links.ConvertAll(Find);
+            along = null;
+            int flag = rule == null ? -1 : rule.Fields.FindIndex(f => f.Key == 280);
+
+            if (
+                kind == "AcDistanceConstraint"
+                && Field(rule, flag) == "1"
+                && DxfDynamicProperties.Number(rule.Fields[flag + 1].Value, out double x)
+                && DxfDynamicProperties.Number(rule.Fields[flag + 2].Value, out double y)
+            )
+            {
+                along = new[] { x, y };
+            }
+
+            return rule != null;
+        }
+
+        /// <summary>Whether a node is a point: a constrained point of some geometry.</summary>
+        internal static bool IsPoint(Node node) => node?.Class == "AcConstrainedImplicitPoint";
+
+        /// <summary>The reference a node of geometry or of a point stands for; null where its entity is gone or is none the library names.</summary>
+        internal DxfConstraintReference Reference(Node node) => node == null ? null : Refers(node);
+
+        /// <summary>
+        /// Hands the dimensional constraint a DIMENSION draws to another dependency, a constraint parameter's, keeping its
+        /// node and its variable; the dependency on the DIMENSION goes.
+        /// </summary>
+        internal void Retie(DxfItem dimension, string parameter)
+        {
+            Node rule = Driven(dimension, out DxfItem tie, out _);
+            int at = rule.Fields.FindLastIndex(f => f.Key == 340);
+            rule.Fields[at] = Pair(340, parameter);
+            var doomed = new List<DxfItem> { tie };
+
+            foreach (DxfTypedValue group in tie.Groups)
+            {
+                if (group.TypeCode == 360 && _file.ObjectItem(group.Value) is DxfItem body)
+                {
+                    doomed.Add(body);
+                }
+            }
+
+            _dependencies.RemoveAll(d => DxfDatabase.SameHandle(d, tie.Handle));
+            _file.SetReactor(dimension, tie.Handle, false);
+            Save();
+            doomed.ForEach(_file.RemoveRecord);
+        }
+
         /// <summary>A radius or a diameter of an arc or a circle, of a value and a parameter by their dependencies.</summary>
         internal void Radius(Node round, bool diameter, string value, string parameter)
         {
@@ -1148,14 +1204,42 @@ namespace GeometryHelper.Dxf
             return null;
         }
 
-        private DxfItem On(DxfItem dependency) =>
-            dependency == null
-                ? null
-                : _file.ObjectItem(
-                    DxfDynamicProperties
+        // An object, or an entity as the DIMENSION of a dimensional constraint.
+        private DxfItem On(DxfItem dependency)
+        {
+            string handle =
+                dependency == null
+                    ? null
+                    : DxfDynamicProperties
                         .Text(DxfDynamicProperties.Section(dependency.Groups, "AcDbAssocDependency"), 330)
-                        ?.Trim()
-                );
+                        ?.Trim();
+            return handle == null ? null : _file.ObjectItem(handle) ?? _file.Database.ItemByHandle(handle);
+        }
+
+        /// <summary>
+        /// The DIMENSION a dimensional constraint that reads a variable is drawn by; null where none does, or a constraint
+        /// parameter drives it.
+        /// </summary>
+        internal DxfItem DimensionDrawing(DxfItem variable)
+        {
+            foreach (Node node in _nodes)
+            {
+                List<KeyValuePair<int, string>> held = node.Fields.FindAll(f => f.Key == 340);
+
+                if (
+                    held.Count >= 2
+                    && On(_file.ObjectItem(held[0].Value?.Trim())) is DxfItem of
+                    && DxfDatabase.SameHandle(of.Handle, variable.Handle)
+                    && On(_file.ObjectItem(held[1].Value?.Trim())) is DxfItem drawn
+                    && drawn.Type == "DIMENSION"
+                )
+                {
+                    return drawn;
+                }
+            }
+
+            return null;
+        }
 
         /// <summary>The network's variables, in its order.</summary>
         internal List<DxfItem> Variables()

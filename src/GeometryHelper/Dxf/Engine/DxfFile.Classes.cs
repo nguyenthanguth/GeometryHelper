@@ -8,6 +8,19 @@ namespace GeometryHelper.Dxf
     {
         #region Classes
 
+        // The names the CLASSES section lists, and those CountClass has found counted, each read once and kept until a CLASS
+        // record is written or taken out: every object written lists and counts its class, and a walk of the section for each
+        // of 1,000 arrays read its records 14,000 times over.
+        private HashSet<string> _classesListed;
+        private HashSet<string> _classesCounted;
+
+        /// <summary>Forgets what is kept of the CLASSES section, as a CLASS record written, added or taken out asks.</summary>
+        private void ClassWritten()
+        {
+            _classesListed = null;
+            _classesCounted = null;
+        }
+
         /// <summary>Whether the file has a CLASSES section, which <see cref="AddClass"/> lists a class in.</summary>
         internal bool ListsClasses()
         {
@@ -104,7 +117,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void CountClass(string dxfName)
         {
-            if (!Supports(1018))
+            if (!Supports(1018) || _classesCounted?.Contains(dxfName) == true)
             {
                 return;
             }
@@ -142,6 +155,7 @@ namespace GeometryHelper.Dxf
             }
 
             Edited();
+            (_classesCounted ?? (_classesCounted = new HashSet<string>(StringComparer.OrdinalIgnoreCase))).Add(dxfName);
         }
 
         /// <summary>

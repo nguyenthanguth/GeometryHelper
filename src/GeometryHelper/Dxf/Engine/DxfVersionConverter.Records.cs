@@ -125,8 +125,13 @@ namespace GeometryHelper.Dxf
                     }
 
                     break;
+                case "DIMENSION":
+                case "LARGE_RADIAL_DIMENSION":
+                    DimensionVersion(record);
+                    break;
                 case "ARC_DIMENSION":
                     ArcKind(record);
+                    DimensionVersion(record);
                     break;
                 case "ACAD_PROXY_ENTITY":
                 case "ACAD_PROXY_OBJECT":
@@ -1503,6 +1508,31 @@ namespace GeometryHelper.Dxf
                 && groups[start + 1].Code == 280
                 && (groups[start + 2].Code == 2 || groups[start + 2].Code == 3)
             )
+            {
+                groups.RemoveAt(start + 1);
+            }
+        }
+
+        /// <summary>
+        /// Gives a dimension the group 280 R2010 and later write first in its part <c>AcDbDimension</c>, its version (nought),
+        /// where it has none, and takes it out for an earlier version, as AutoCAD 2021 writes each.
+        /// </summary>
+        private void DimensionVersion(Record record)
+        {
+            List<Group> groups = record.Groups;
+
+            if (!Subclass(groups, "AcDbDimension", out int start, out int end))
+            {
+                return;
+            }
+
+            bool has = start + 1 < end && groups[start + 1].Code == 280;
+
+            if (_target >= 1024 && !has)
+            {
+                groups.Insert(start + 1, Whole(280, 0));
+            }
+            else if (_target < 1024 && has)
             {
                 groups.RemoveAt(start + 1);
             }
