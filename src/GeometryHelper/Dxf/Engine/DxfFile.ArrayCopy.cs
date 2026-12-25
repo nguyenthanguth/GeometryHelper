@@ -57,7 +57,10 @@ namespace GeometryHelper.Dxf
 
                     if (action != null && met.Add(action))
                     {
-                        actions.Add(new KeyValuePair<DxfItem, int>(action, i));
+                        if (!ComesWithItsBlock(origin, from[i]))
+                        {
+                            actions.Add(new KeyValuePair<DxfItem, int>(action, i));
+                        }
                     }
                 }
 
@@ -165,6 +168,32 @@ namespace GeometryHelper.Dxf
             }
 
             return found;
+        }
+
+        // Whether the arrays of an entity's block come with the whole network of the block, brought with what makes it
+        // dynamic (CopyDynamicBlocks) once the call that copies ends: not those of the block's copy again.
+        private bool ComesWithItsBlock(DxfFile origin, DxfItem entity)
+        {
+            if (Copies == null || !KeepsDynamicBlocks)
+            {
+                return false;
+            }
+
+            DxfBlockTableRecord block = origin.Database.BlockTable.ByHandle(origin.OwnerOf(entity) ?? string.Empty);
+
+            // An entity copied out of its block leaves the block's network where it is, and brings its array itself.
+            if (
+                block == null
+                || block.IsLayout
+                || !Copies.Blocks.ContainsKey(block.Name)
+                || (!block.KeepsDynamicData && origin.Represented(block.Item) == null)
+            )
+            {
+                return false;
+            }
+
+            DxfItem held = NetworkHeld(origin, origin.ObjectItem(origin.Xdictionary(block.Item)));
+            return held != null && DxfBlockConstraints.GoesWithBlock(origin, held);
         }
 
         // Whether a block may be the items of an array: an anonymous one that draws INSERTs and nothing else, which a dynamic

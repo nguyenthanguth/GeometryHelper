@@ -116,6 +116,12 @@ namespace GeometryHelper.UnitTest.Dxf
                     case 1:
                     case 2:
                     case 3:
+                        // A MINSERT is no dynamic block's to set, as to AutoCAD 2021.
+                        if (one is DxfMInsertBlock)
+                        {
+                            break;
+                        }
+
                         double width = 110 + 10 * random.Next(5);
                         one.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Width").Value =
                             width;

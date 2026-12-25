@@ -130,7 +130,69 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Takes a network out of the list of actions of the network that owns it.</summary>
+        /// <summary>
+        /// Names a network listed by another as one still to be evaluated, where its status says it is (not 0, as AutoCAD
+        /// 2021 left the networks of a stair in a DWG it saved): the owner is given the same status where it has 0, and
+        /// names the network a second time, past its list of actions. Left out, AutoCAD 2021's audit counted an error for
+        /// each such network of a copy.
+        /// </summary>
+        private static void Pending(DxfFile file, DxfItem top, DxfItem network)
+        {
+            int action = Start(network.Groups, "AcDbAssocAction");
+
+            if (top == null || action < 0 || action + 1 >= network.Groups.Count)
+            {
+                return;
+            }
+
+            string status = network.Groups[action + 1].Value.Trim();
+            List<KeyValuePair<int, string>> groups = Raw(top);
+            int head = Start(top.Groups, "AcDbAssocAction");
+            int list = Start(top.Groups, "AcDbAssocNetwork");
+
+            if (
+                status == "0"
+                || head < 0
+                || head + 1 >= groups.Count
+                || list < 0
+                || list + 2 >= groups.Count
+                || !int.TryParse(
+                    groups[list + 2].Value.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int count
+                )
+                || list + 3 + count >= groups.Count
+                || groups[list + 3 + count].Key != 90
+                || !int.TryParse(
+                    groups[list + 3 + count].Value.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int pending
+                )
+                || list + 4 + count + pending > groups.Count
+            )
+            {
+                return;
+            }
+
+            if (groups[head + 1].Value.Trim() == "0")
+            {
+                groups[head + 1] = new KeyValuePair<int, string>(90, status);
+            }
+
+            groups[list + 3 + count] = new KeyValuePair<int, string>(
+                90,
+                (pending + 1).ToString(CultureInfo.InvariantCulture)
+            );
+            groups.Insert(list + 4 + count + pending, new KeyValuePair<int, string>(330, network.Handle));
+            file.ReplaceTail(top, 0, groups);
+        }
+
+        /// <summary>
+        /// Takes a network out of the list of actions of the network that owns it, and out of those it still has to
+        /// evaluate.
+        /// </summary>
         private static void Unlist(DxfFile file, DxfItem network)
         {
             DxfItem owner = OwningNetwork(file, network);
@@ -166,15 +228,59 @@ namespace GeometryHelper.Dxf
                         90,
                         (count - 1).ToString(CultureInfo.InvariantCulture)
                     );
+
+                    // Those to evaluate, counted past the actions.
+                    int second = at + 2 + count;
+
+                    if (
+                        second < groups.Count
+                        && groups[second].Key == 90
+                        && int.TryParse(
+                            groups[second].Value.Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int pending
+                        )
+                    )
+                    {
+                        for (int j = second + 1; j < second + 1 + pending && j < groups.Count; j++)
+                        {
+                            if (DxfDatabase.SameHandle(groups[j].Value.Trim(), network.Handle))
+                            {
+                                groups.RemoveAt(j);
+                                groups[second] = new KeyValuePair<int, string>(
+                                    90,
+                                    (pending - 1).ToString(CultureInfo.InvariantCulture)
+                                );
+                                break;
+                            }
+                        }
+                    }
+
                     file.ReplaceTail(owner, 0, groups);
                     return;
                 }
             }
         }
 
-        /// <summary>Whether a network holds a block's constraints and nothing else: no array and no surface (ACDBASSOCACTION), which no copy brings.</summary>
-        internal static bool HoldsConstraintsOnly(DxfFile file, DxfItem network) =>
-            !Tree(file, network).Exists(i => i.Type == "ACDBASSOCACTION");
+        /// <summary>
+        /// Whether a dynamic block's network is brought whole with what makes the block dynamic
+        /// (<c>DxfFile.CopyDynamicBlocks</c>): it holds the block's constraints alone, or constraints and associative arrays
+        /// that read their variables, as a stair whose posts an array counts by the user parameter. Brought apart from
+        /// the variables, the arrays' copy left the parameters behind, and an INSERT of the copy had lost the property. A
+        /// network of arrays alone is left to the arrays' copy, and one with any other action (a surface) is brought by none.
+        /// </summary>
+        internal static bool GoesWithBlock(DxfFile file, DxfItem network)
+        {
+            List<DxfItem> tree = Tree(file, network);
+            List<DxfItem> actions = tree.FindAll(i => i.Type == "ACDBASSOCACTION");
+            return actions.Count == 0
+                || tree.Exists(i => i.Type == "ACDBASSOCVARIABLE" || i.Type == "ACDBASSOC2DCONSTRAINTGROUP")
+                    && actions.TrueForAll(a => file.TailOf(a, 0).Exists(g => IsArrayBody(file, g)));
+        }
+
+        private static bool IsArrayBody(DxfFile file, DxfTypedValue group) =>
+            group.TypeCode == 360 && file.ObjectItem(group.Value.Trim())?.Type == "ACDBASSOCARRAYACTIONBODY";
 
         /// <summary>
         /// Lists a network copied from another drawing (<c>DxfFile.CopyDynamicBlocks</c>) in the network of this one, made
@@ -189,6 +295,7 @@ namespace GeometryHelper.Dxf
             groups[at + 2] = new KeyValuePair<int, string>(330, owner);
             groups[at + 4] = new KeyValuePair<int, string>(90, index.ToString(CultureInfo.InvariantCulture));
             file.ReplaceTail(network, 0, groups);
+            Pending(file, file.ObjectItem(owner), network);
             int release = DxfVersions.Number(file.Version);
 
             foreach (DxfItem item in Tree(file, network))
@@ -200,14 +307,17 @@ namespace GeometryHelper.Dxf
 
                 int on = Start(item.Groups, "AcDbAssocDependency");
 
-                if (
-                    on >= 0
-                    && Dependency(item.Groups, on)
-                    && file.Database.ItemByHandle(item.Groups[on + 7].Value.Trim()) is DxfItem target
-                    && !target.IsRemoved
-                )
+                if (on >= 0 && Dependency(item.Groups, on))
                 {
-                    file.SetReactor(target, item.Handle, true);
+                    // An array depends on block records too, a table's records, which the entities' look-up does not hold.
+                    string named = item.Groups[on + 7].Value.Trim();
+                    DxfItem target = file.Database.ItemByHandle(named)
+                        ?? file.Database.BlockTable.ByHandle(named)?.Item;
+
+                    if (target != null && !target.IsRemoved)
+                    {
+                        file.SetReactor(target, item.Handle, true);
+                    }
                 }
             }
         }
@@ -564,6 +674,31 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The entities of a block the network and what it owns point at: what a solution can move, by their handles.
+        /// </summary>
+        internal Dictionary<string, DxfEntity> Tied(DxfBlockTableRecord block)
+        {
+            var named = new HashSet<string>(
+                Tree(_file, _network)
+                    .SelectMany(item => item.Groups)
+                    .Where(g => g.TypeCode >= 320 && g.TypeCode <= 369)
+                    .Select(g => g.Value.Trim()),
+                StringComparer.OrdinalIgnoreCase
+            );
+            var tied = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity entity in block)
+            {
+                if (named.Contains(entity.Handle))
+                {
+                    tied[entity.Handle] = entity;
+                }
+            }
+
+            return tied;
+        }
+
+        /// <summary>
         /// Keeps the records of the network and of some entities as they stand now; the action returned puts back those
         /// changed since, so that a change refused half way writes nothing.
         /// </summary>
@@ -714,6 +849,7 @@ namespace GeometryHelper.Dxf
             }
 
             file.ReplaceTail(network, 0, own);
+            Pending(file, top, network);
         }
 
         /// <summary>The last dependency of the chain of dependencies on an object a dependency is in, followed by the next of each (330 of its slot 10).</summary>
