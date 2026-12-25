@@ -7687,7 +7687,7 @@ namespace GeometryHelper.Dxf
         /// <returns>Whether the names are taken: false where they are not kept, the record names no block, or it must be read whole.</returns>
         private bool SpliceNames(Rec record, int from, int to, byte[] middle)
         {
-            if (_insertNames == null || !NamesABlock(record.Type))
+            if (_insertNames == null || !NamesABlock(record.Type) || IsDimensionType(record.Type))
             {
                 return false;
             }

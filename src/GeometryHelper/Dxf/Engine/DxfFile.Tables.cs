@@ -1188,6 +1188,8 @@ namespace GeometryHelper.Dxf
                         UsageGone(block.Home[i].Records);
                     }
 
+                    // An entity of the block that is erased afterwards finds its piece gone already.
+                    block.Home[i].Gone = true;
                     block.Home.RemoveAt(i);
                 }
             }

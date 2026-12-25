@@ -30,6 +30,35 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** The words the library writes of a dynamic constraint's value follow LUNITS, AUNITS and DIMZIN as AutoCAD 2021's do (`5'-4 1/2"` at LUNITS 4, `.52r` in radians).
 
+**FIXED.** 2D constraints on ellipses, elliptical arcs, texts and multiline texts are read from a DWG and written to
+one: the nodes AutoCAD 2021 adds for them (a helper parameter and a constrained point) and the dependency on the axis of
+an ellipse (`AcDbAssocSimplePersSubentId`). A group that held them was left out of what a DWG gave, and a DXF's was left
+out of the DWG whole; the axis dependency was dropped on reading and written wrong, which AutoCAD's AUDIT reported.
+
+**FIXED.** Erasing entities added since a drawing was opened or made no longer seeks each among all of them: the last
+10 000 of 100 000 lines appended in code took 2.7 s to erase.
+
+**CHANGED.** A user variable brought into a drawing that has one of its name keeps its value: where the two values
+differ it comes under a name of its own (`Wide` as `Wide1`), and what it brings reads that, as AutoCAD 2021 brings an
+exploded `Insert`; where they are equal the drawing's stands, as before. It applies to `Insert` of a whole drawing and to
+`CloneWithConstraints` with parameters.
+
+**FIXED.** Of two blocks of one handle in a damaged drawing, one of them erased, the other is found by the handle.
+
+**FIXED.** A LEADER tied to an object keeps its tie when it is copied with that object (`WblockCloneObjects`, `Insert`,
+`BindXref`), as a dimension does and as AutoCAD 2021 keeps it: a leader copied with the INSERT it is tied through lost
+its DIMASSOC. A leader copied into a space without its object is tied to nothing, as AutoCAD 2021's COPY leaves it;
+copied into a block definition it stays tied to it.
+
+**FIXED.** `BindXref` ties a dimension tied into a block nested in the reference to the copy of the object there: such a
+tie was left naming the handles of the referenced file.
+
+**FIXED.** A value set on the INSERT of a dynamic block that holds dimensions no longer makes a DXF that AutoCAD 2021
+refuses ("Invalid dimension block name."): the anonymous block's copy of a dimension named the `*D` block of the
+definition's. A dimension of the block's constraints is now copied hidden with no block, as AutoCAD writes it, and any
+other copy has a block of its own, one of each scale where it is annotative, and an array's copy of a dimension is
+drawn where it stands: it was drawn over the first. A file written before is cured when it is saved.
+
 **FIXED.** A dynamic block with array actions draws an array's copies only once the array's parameter has been set, on its own or with a parameter a lookup or the block properties table ties it to, or holds a value other than the block's own, as AutoCAD 2021 does: a flip, a move, a visibility state or a turn set on such an INSERT drew copies AutoCAD does not.
 
 **FIXED.** An angle of a polar or a rotation parameter in steps with a maximum only, with a minimum above the block's own angle or with bounds running across nought (-300 to -60) is taken as AutoCAD 2021 takes it. An angle that is a whole number of steps from the own angle only as a number, the steps not dividing a turn, is refused by name, AutoCAD's choice there being its rounding.
