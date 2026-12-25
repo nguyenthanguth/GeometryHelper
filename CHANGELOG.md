@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A dynamic block with array actions draws an array's copies only once the array's parameter has been set, on its own or with a parameter a lookup or the block properties table ties it to, or holds a value other than the block's own, as AutoCAD 2021 does: a flip, a move, a visibility state or a turn set on such an INSERT drew copies AutoCAD does not.
+
+**FIXED.** An angle of a polar or a rotation parameter in steps with a maximum only, with a minimum above the block's own angle or with bounds running across nought (-300 to -60) is taken as AutoCAD 2021 takes it. An angle that is a whole number of steps from the own angle only as a number, the steps not dividing a turn, is refused by name, AutoCAD's choice there being its rounding.
+
+**CHANGED.** A dynamic block brought by INSERT, `Insert` or `WblockCloneObjects` into a drawing of R2000, R2004 or R2007 stays dynamic, as AutoCAD 2021 keeps it, where it came as a static copy. A drawing older than R2000 takes a static copy as before.
+
 **NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them. An angle turns its second line about where the two cross, or its first where other constraints say which way the second runs, as AutoCAD 2021 turns it; an angle of 0 is taken, and -30 is 330. Two arms level or upright by a point of each are refused by name where the library could only turn the arm AutoCAD 2021 keeps.
 
 **NEW.** A distance from a point to a line, or between two lines (`DIMCONSTRAINT` Aligned's Point & line and 2Lines), is set, solved and converted: the block was refused by name. What was picked first stays, so a point 40 above a level line picked second, set to 80, sends the line 40 down, as AutoCAD 2021 sends it.

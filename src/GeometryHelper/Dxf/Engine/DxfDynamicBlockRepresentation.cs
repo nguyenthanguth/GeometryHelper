@@ -502,7 +502,7 @@ namespace GeometryHelper.Dxf
                     - Standing(block, before, values)
                     + (flipped?.Transform(carriedBase) ?? carriedBase)
             );
-            Write(insert, dynamic, block, values, state, labels, users, solution, false);
+            Write(insert, dynamic, block, values, state, labels, users, solution, false, node);
 
             foreach (KeyValuePair<DxfAttributeReference, GeoTransform3> attribute in follow)
             {
@@ -1523,7 +1523,7 @@ namespace GeometryHelper.Dxf
 
                 Work(blocks[0], values[0], users[0]);
                 DxfBlockConstraints.Solution solution = Solve(blocks[0], values[0], users[0], dynamic);
-                Write(inserts[0], dynamic, blocks[0], values[0], states[0], labels[0], users[0], solution, true);
+                Write(inserts[0], dynamic, blocks[0], values[0], states[0], labels[0], users[0], solution, true, null);
                 DxfBlockTableRecord fresh = inserts[0].AnonymousBlockTableRecord;
                 made.Add(fresh.Name);
 
@@ -2345,6 +2345,88 @@ namespace GeometryHelper.Dxf
             );
 
         /// <summary>
+        /// The parameters whose arrays the INSERT draws. AutoCAD 2021 draws the copies only once the array's own parameter has
+        /// been set: a LINE arrayed 5 apart along a distance of 10 stays one after a flip, a move or a visibility state, even a
+        /// flip or a rotate that takes the parameter along, and is two once the distance is set, to 10 too (check dyn4). Its
+        /// history (ACAD_ENHANCEDBLOCKHISTORY) tells: a record of the parameter or of a grip of it, or of a table that ties it to
+        /// other parameters, a lookup or the block properties table, or of one of those: of a lookup of Side and Mid and one of
+        /// Mid and Run, a Side set draws the copies along Run. A parameter that stands elsewhere than the block's own counts too.
+        /// </summary>
+        private static HashSet<string> Arrayed(
+            DxfBlockReference insert,
+            Block block,
+            Dictionary<string, double[]> values,
+            string set
+        )
+        {
+            var arrayed = new HashSet<string>(StringComparer.Ordinal);
+
+            if (!block.Actions.Exists(a => a.Kind == ActionKind.Array))
+            {
+                return arrayed;
+            }
+
+            var nodes = new HashSet<string>(StringComparer.Ordinal) { set ?? string.Empty };
+
+            foreach (DxfTypedValue group in History(insert)?.Data ?? new DxfTypedValue[0])
+            {
+                if (group.TypeCode == 1071)
+                {
+                    nodes.Add(group.Value.Trim());
+                }
+            }
+
+            foreach (Param parameter in block.Parameters)
+            {
+                if (
+                    nodes.Contains(parameter.BaseGrip ?? string.Empty)
+                    || nodes.Contains(parameter.EndGrip ?? string.Empty)
+                    || parameter.CornerGrips.Any(g => g != null && nodes.Contains(g))
+                )
+                {
+                    nodes.Add(parameter.Id);
+                }
+            }
+
+            // What one table looks up or sets, and another with it, is set together.
+            var tables = block
+                .Lookups.Select(l => (l.Id, Nodes: l.Table.Inputs))
+                .Concat(
+                    block.Sheet == null
+                        ? new (string, IEnumerable<string>)[0]
+                        : new[] { (block.Sheet.Id, block.Sheet.Nodes) }
+                )
+                .ToList();
+
+            for (int before = 0; before < nodes.Count; )
+            {
+                before = nodes.Count;
+
+                foreach ((string id, IEnumerable<string> tied) in tables)
+                {
+                    if (nodes.Contains(id) || tied.Any(nodes.Contains))
+                    {
+                        nodes.Add(id);
+                        nodes.UnionWith(tied);
+                    }
+                }
+            }
+
+            foreach (Param parameter in block.Parameters)
+            {
+                if (
+                    nodes.Contains(parameter.Id)
+                    || !parameter.Own.Zip(values[parameter.Id], Dimensional.Same).All(same => same)
+                )
+                {
+                    arrayed.Add(parameter.Id);
+                }
+            }
+
+            return arrayed;
+        }
+
+        /// <summary>
         /// Adds a record to the history of grip edits the INSERT keeps (ACAD_ENHANCEDBLOCKHISTORY): the node's id (1071), a name
         /// (300, the property's, or GRIPLOC for a grip dragged) and the value, a real (40), a whole number (70), a text (1) or a
         /// point (11), as AutoCAD 2021 added Block Table1 2, Spaces 5 Spaces and Width 5400 to its Parking sample's (plugin D26).
@@ -2940,7 +3022,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Makes the INSERT place the block worked out at the values given: its anonymous block filled anew where no other INSERT
         /// places it, else a new one (always a new one where asked, as <see cref="UpdateAnonymous"/> asks), the solution of its
-        /// constraints written into it where there is one; then its representation data and cache written.
+        /// constraints written into it where there is one; then its representation data and cache written. The node set, which
+        /// the history keeps only after this, counts for its arrays (see <see cref="Arrayed"/>); null where none is.
         /// </summary>
         private static void Write(
             DxfBlockReference insert,
@@ -2951,7 +3034,8 @@ namespace GeometryHelper.Dxf
             Dictionary<string, string> labels,
             Dictionary<string, object> users,
             DxfBlockConstraints.Solution solution,
-            bool fresh
+            bool fresh,
+            string set
         )
         {
             DxfFile file = insert.Item.File;
@@ -3038,7 +3122,7 @@ namespace GeometryHelper.Dxf
             }
 
             FollowBoundaries(block, state, sources, copyOf, dynamic.Name);
-            Copy(block, values, copyOf, database, anonymous);
+            Copy(block, values, Arrayed(insert, block, values, set), copyOf, database, anonymous);
             GeoVector3 anchor = Anchor(block, values);
 
             if (!Still(anchor))
@@ -4888,6 +4972,7 @@ namespace GeometryHelper.Dxf
         private static void Copy(
             Block block,
             Dictionary<string, double[]> values,
+            HashSet<string> arrayed,
             Dictionary<string, DxfEntity> copyOf,
             DxfDatabase database,
             DxfBlockTableRecord anonymous
@@ -4897,7 +4982,7 @@ namespace GeometryHelper.Dxf
 
             foreach (BlockAction action in block.Actions)
             {
-                if (action.Kind != ActionKind.Array)
+                if (action.Kind != ActionKind.Array || !arrayed.Contains(action.Parameter))
                 {
                     continue;
                 }
@@ -7421,13 +7506,13 @@ namespace GeometryHelper.Dxf
 
             /// <summary>
             /// An angle, taken into a turn, taken to the value set round the circle, as AutoCAD 2021 took the angles of a rotation
-            /// and a polar parameter (plugin D25): a list (flags 8) to the value nearest round the circle, 338 degrees to 0 of 0, 90,
-            /// 180 and 270; else an angle outside the minimum (flags 1) and the maximum (flags 2) to the one of them nearer round
-            /// the circle, 300 degrees to 0 and 200 to 90 of 0 to 90, and one within them to the nearest step of the increment from
-            /// the minimum (flags 4), 40 to 45 of steps of 15, and into them; a tie, within the vector tolerance of
-            /// <see cref="Tolerance.Default"/>, to the one behind the angle asked, clockwise, as <see cref="Tie"/> says. The block's
-            /// own angle is one of a list written without it, as AutoCAD 2021 took 0.3 and 315 degrees to the own 0 of the list 90,
-            /// 180 (plugin D26b). Read into a turn.
+            /// and a polar parameter (plugin D25, check dyn4): a list (flags 8) to the value nearest round the circle, 338 degrees
+            /// to 0 of 0, 90, 180 and 270; else by the increment (flags 4, see <see cref="Stepped"/>), or without one an angle
+            /// outside the minimum (flags 1) and the maximum (flags 2) to the one of them nearer round the circle (see
+            /// <see cref="Bounded"/>), 300 degrees to 0 and 200 to 90 of 0 to 90. A tie, within the vector tolerance of
+            /// <see cref="Tolerance.Default"/>, goes to the one behind the angle asked, clockwise, as <see cref="Tie"/> says. The
+            /// block's own angle is one of a list written without it, as AutoCAD 2021 took 0.3 and 315 degrees to the own 0 of the
+            /// list 90, 180 (plugin D26b). Read into a turn.
             /// </summary>
             internal double Angle(double value, double own)
             {
@@ -7458,8 +7543,35 @@ namespace GeometryHelper.Dxf
                     return Normal(best);
                 }
 
+                return (_flags & 4) != 0 && _increment > 0.0 ? Stepped(value, own) : Bounded(value, own);
+            }
+
+            /// <summary>
+            /// An angle of a value set of no increment. AutoCAD 2021 bounds it only where the block's own angle stands from the
+            /// minimum (nought where there is none) to the maximum (a turn): of a maximum of 100 and an own 250 it took every
+            /// angle as asked, so too of 30 to 200 and an own 350, and of 300 to 60, which runs through nought. Both bounds with
+            /// the own angle below them take from the own angle to the maximum: 30 to 200 and an own 10 took 290 to 10.
+            /// </summary>
+            private double Bounded(double value, double own)
+            {
+                double slack = Tolerance.Default.EqualVector;
                 double low = (_flags & 1) != 0 ? _minimum : 0.0;
                 double high = (_flags & 2) != 0 ? _maximum : Turn;
+
+                if (low > high + slack || own > high + slack)
+                {
+                    return Normal(value);
+                }
+
+                if (own < low - slack)
+                {
+                    if ((_flags & 3) != 3)
+                    {
+                        return Normal(value);
+                    }
+
+                    low = own;
+                }
 
                 if (value < low - slack || value > high + slack)
                 {
@@ -7471,52 +7583,118 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                double taken = value;
+                return Normal(Math.Min(Math.Max(value, low), high));
+            }
 
-                if ((_flags & 4) != 0 && _increment > 0.0)
+            /// <summary>
+            /// An angle of a value set of an increment: to the nearest round the circle of the block's own angle and whole
+            /// increments from it, as AutoCAD 2021 took 2 to 2.0954 of an own 0.0010 and steps of 15 degrees (Elevation sample).
+            /// Without a minimum and a maximum the steps are those of the turn from nought to 2 pi: of an own 33 degrees and
+            /// steps of 100 it took 0 to 333. With either, they are those from the minimum counterclockwise to the maximum, the
+            /// missing one a whole turn's, or the block's own angle where that stands outside: a maximum of 100 with an own 250
+            /// leaves 250 to 100, a minimum of 40 with an own 10 leaves 40 to 10. Both given and the own angle outside them, the
+            /// bound nearer the own angle moves to it: 30 to 200 takes from 10 with an own 10 and to 250 with an own 250. An
+            /// angle within that is a whole number of increments from the own one as plain numbers and not round the circle is
+            /// refused: AutoCAD 2021 kept 310 degrees of steps of 25 from 10, between 300 and 60, whose steps run 320, 345, 10,
+            /// 35 and 60, and took 330 of an own 180 to 340, by its rounding of 5.999999999999999 steps (check dyn4).
+            /// </summary>
+            private double Stepped(double value, double own)
+            {
+                double slack = Tolerance.Default.EqualVector;
+
+                if ((_flags & 3) == 0)
                 {
-                    // With no minimum the steps count from the block's own angle, as AutoCAD 2021 took 2 to 2.0954 of an own
-                    // 0.0010 and steps of 15 degrees (Elevation sample).
-                    double from = (_flags & 1) != 0 ? _minimum : own;
-                    double steps = (value - from) / _increment;
-                    double below = from + Math.Floor(steps) * _increment;
-                    double above = below + _increment;
-
-                    // With no maximum either, the steps are those of the turn from nought to 2 pi, and the nearest is taken
-                    // round the circle: of an own 33 degrees and steps of 100, AutoCAD took 0 to 333, and of an own 100
-                    // and steps of 50, 354 to 350 and 355.2 to 0.
-                    bool round = (_flags & 3) == 0;
-
-                    if (round)
-                    {
-                        double first = own - Math.Floor((own + slack) / _increment) * _increment;
-                        double last = first + Math.Floor((Turn - first + slack) / _increment) * _increment;
-
-                        if (value < first)
-                        {
-                            below = last - Turn;
-                            above = first;
-                        }
-                        else if (value >= last)
-                        {
-                            below = last;
-                            above = first + Turn;
-                        }
-                    }
-
+                    double first = own - Math.Floor((own + slack) / _increment) * _increment;
+                    double last = first + Math.Floor((Turn - first + slack) / _increment) * _increment;
+                    double below =
+                        value < first ? last - Turn
+                        : value >= last ? last
+                        : own + Math.Floor((value - own) / _increment) * _increment;
+                    double above =
+                        value < first ? first
+                        : value >= last ? first + Turn
+                        : below + _increment;
                     double gap = (value - below) - (above - value);
-                    taken =
+                    return Normal(
                         gap < -slack ? below
                         : gap > slack ? above
-                        : Tie(below, above, value);
+                        : Tie(below, above, value)
+                    );
+                }
 
-                    if (round)
+                bool least = (_flags & 1) != 0,
+                    most = (_flags & 2) != 0;
+                double low = least ? _minimum : 0.0;
+                double high = most ? _maximum : Turn;
+
+                // Twice for bounds written more than a turn apart, a maximum of -215 degrees below a minimum of 195.
+                while (high < low - slack)
+                {
+                    high += Turn;
+                }
+
+                // The own angle within a turn from the low bound.
+                double at = own < low - slack ? own + Turn : own;
+
+                if (at > high + slack)
+                {
+                    bool raise = least && most ? at - high <= low + Turn - at : !most;
+
+                    if (raise)
                     {
-                        return Normal(taken);
+                        high = at;
+                    }
+                    else
+                    {
+                        at -= Turn;
+                        low = at;
                     }
                 }
 
-                return Normal(Math.Min(Math.Max(taken, low), high));
+                double taken = Nearest(value, at, low, high);
+                double whole = (value - own) / _increment;
+
+                if (
+                    Math.Abs(whole - Math.Round(whole)) * _increment <= slack
+                    && Normal(value - low) <= high - low + slack
+                    && Round(value, taken) > slack
+                )
+                {
+                    throw new NotSupportedException(
+                        "The angle "
+                            + (value * 180.0 / Math.PI).ToString("0.######", CultureInfo.InvariantCulture)
+                            + " is a whole number of the steps from the block's own angle as a number and not round the circle, the steps not dividing a turn: AutoCAD 2021 keeps some such angles and steps others by its rounding, which the library does not work out."
+                    );
+                }
+
+                return taken;
+            }
+
+            /// <summary>The nearest round the circle of the angle anchored at and whole increments from it that stand from the low to the high angle.</summary>
+            private double Nearest(double value, double anchor, double low, double high)
+            {
+                double slack = Tolerance.Default.EqualVector;
+                double first = Math.Ceiling((low - anchor - slack) / _increment);
+                double last = Math.Floor((high - anchor + slack) / _increment);
+                double best = anchor;
+
+                foreach (double asked in new[] { value - Turn, value, value + Turn })
+                {
+                    double below = Math.Floor((asked - anchor) / _increment);
+
+                    foreach (double step in new[] { below, below + 1.0 })
+                    {
+                        double angle = anchor + Math.Min(Math.Max(step, first), last) * _increment;
+                        double nearer = Round(value, best) - Round(value, angle);
+
+                        if (nearer > slack || (Math.Abs(nearer) <= slack && Tie(best, angle, value) == angle))
+                        {
+                            best = angle;
+                        }
+                    }
+                }
+
+                return Normal(best);
             }
 
             /// <summary>Whether the minimum and the maximum, where the set has them, hold the block's own angle.</summary>
@@ -7542,28 +7720,7 @@ namespace GeometryHelper.Dxf
                     return Angle(value, own);
                 }
 
-                double slack = Tolerance.Default.EqualVector;
-                double first = Math.Ceiling((((_flags & 1) != 0 ? _minimum : 0.0) - own - slack) / _increment);
-                double last = Math.Floor((((_flags & 2) != 0 ? _maximum : Turn) - own + slack) / _increment);
-                double best = own;
-
-                foreach (double asked in new[] { value - Turn, value, value + Turn })
-                {
-                    double below = Math.Floor((asked - own) / _increment);
-
-                    foreach (double step in new[] { below, below + 1.0 })
-                    {
-                        double angle = own + Math.Min(Math.Max(step, first), last) * _increment;
-                        double nearer = Round(value, best) - Round(value, angle);
-
-                        if (nearer > slack || (Math.Abs(nearer) <= slack && Tie(best, angle, value) == angle))
-                        {
-                            best = angle;
-                        }
-                    }
-                }
-
-                return Normal(best);
+                return Nearest(value, own, (_flags & 1) != 0 ? _minimum : 0.0, (_flags & 2) != 0 ? _maximum : Turn);
             }
 
             /// <summary>
