@@ -331,7 +331,9 @@ Door sample.
 
 `ResetBlock` puts every value of the INSERT back to the block's own, as AutoCAD's `ResetBlock` and RESETBLOCK: the INSERT
 places the dynamic block again and its AcDbBlockRepresentation goes, the extension dictionary kept, as AutoCAD 2021 left
-it. The place, the scale and the ATTRIBs stay where they are, and the anonymous block stays in the drawing until purged:
+it. The place and the scale of the INSERT stay, and so do its ATTRIBs not locked in the block and those of a mirrored
+INSERT; a locked ATTRIB goes back to its definition's place, wherever a value or a hand took it. The anonymous block stays
+in the drawing until purged:
 
 ```csharp
 {

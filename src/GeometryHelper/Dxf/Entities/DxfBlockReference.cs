@@ -967,9 +967,10 @@ namespace GeometryHelper.Dxf
         /// Puts every dynamic property of the INSERT back to the dynamic block's own value, as AutoCAD's <c>ResetBlock</c> and
         /// its RESETBLOCK command do: the INSERT places the dynamic block itself again, and its representation data (the entry
         /// AcDbBlockRepresentation of its extension dictionary, with the values saved and the history of grip edits) is
-        /// removed, the dictionary kept, as AutoCAD 2021 left it (plugin GhDyn1). The INSERT keeps its place, rotation, scale and
-        /// ATTRIBs where they are, as AutoCAD kept the door's DOOR_NO at (2 800, -450) reset from a Width of 1 000 to its own
-        /// 900; the anonymous block it placed is left in the drawing, as AutoCAD left <c>*U2</c>. An INSERT that places the
+        /// removed, the dictionary kept, as AutoCAD 2021 left it (plugin GhDyn1). The INSERT keeps its place, rotation and scale.
+        /// An ATTRIB whose definition is locked in the block goes back to the definition's place, its words kept: one that a
+        /// Width of 35 took from (30, 3) to (35, 3), or that was moved by hand, is at (30, 3) again, as AutoCAD 2021 put it; one
+        /// not locked stays where it is, and so do those of a mirrored INSERT. The anonymous block it placed is left in the drawing, as AutoCAD left <c>*U2</c>. An INSERT that places the
         /// dynamic block itself already has its representation data removed where it keeps some, and is left as it is where it
         /// keeps none; one that places no dynamic block is left as it is.
         /// </summary>
@@ -1000,6 +1001,13 @@ namespace GeometryHelper.Dxf
             if (kept)
             {
                 extension.Remove("AcDbBlockRepresentation");
+            }
+
+            // Each ATTRIB locked in the block goes back to its definition's place, wherever it was taken or moved. A mirrored
+            // INSERT's are left: placing them anew would mirror their words, which AutoCAD keeps readable.
+            if (BlockTransform.GetDeterminant() > 0.0)
+            {
+                DxfDynamicBlockRepresentation.AttributesFromDefinitions(this, dynamic);
             }
 
             GeometryHelperLog.Info(
