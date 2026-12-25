@@ -323,6 +323,7 @@ namespace GeometryHelper.Dxf
             bool afterContent = false;
             int line = -1;
             int background = 257;
+            int? rgb = null;
 
             for (int i = entry.From; i <= entry.To; i++)
             {
@@ -351,6 +352,10 @@ namespace GeometryHelper.Dxf
                     {
                         look.ContentColor = DxfColor.OfIndex(number);
                     }
+                    else if (code == 420 && look.ContentColor != null)
+                    {
+                        look.ContentColor = DxfColor.OfRgb(number, null, look.ContentColor.ColorIndex);
+                    }
                     else if (code == 340)
                     {
                         DxfDatabase database = Item.File.Database;
@@ -372,6 +377,10 @@ namespace GeometryHelper.Dxf
                 {
                     background = number;
                 }
+                else if (!afterContent && code == 420)
+                {
+                    rgb = number;
+                }
                 else if (code == 95)
                 {
                     line = Array.IndexOf(DxfCellStyleLook.Lines, (DxfGridLineType)number);
@@ -379,6 +388,10 @@ namespace GeometryHelper.Dxf
                 else if (line >= 0 && code == 62)
                 {
                     look.LineColors[line] = DxfColor.OfIndex(number);
+                }
+                else if (line >= 0 && code == 420 && look.LineColors[line] != null)
+                {
+                    look.LineColors[line] = DxfColor.OfRgb(number, null, look.LineColors[line].ColorIndex);
                 }
                 else if (line >= 0 && code == 92)
                 {
@@ -390,7 +403,10 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            look.BackgroundColor = background == 257 ? null : DxfColor.OfIndex(background);
+            look.BackgroundColor =
+                background == 257 ? null
+                : rgb.HasValue ? DxfColor.OfRgb(rgb.Value, null, background)
+                : DxfColor.OfIndex(background);
             return look;
         }
 

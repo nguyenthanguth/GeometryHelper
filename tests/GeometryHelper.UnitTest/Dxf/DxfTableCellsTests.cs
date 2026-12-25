@@ -337,8 +337,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal(saved, readDb.ToText());
 
                 Refused<ArgumentException>(
-                    () => read.SetContentColor(1, 1, DxfColor.FromRgb(255, 128, 0)),
-                    "AutoCAD's index"
+                    () => read.SetContentColor(1, 1, DxfColor.FromColorIndex(DxfColorMethod.None, 0)),
+                    "of the index"
                 );
                 Refused<ArgumentOutOfRangeException>(() => read.SetTextHeight(1, 1, 0.0), "above nought");
                 Refused<ArgumentOutOfRangeException>(() => read.SetAlignment(1, 1, (DxfCellAlignment)10), "1 to 9");
