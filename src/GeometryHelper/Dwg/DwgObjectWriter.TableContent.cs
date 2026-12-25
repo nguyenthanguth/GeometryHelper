@@ -545,12 +545,17 @@ namespace GeometryHelper.Dwg
             var cell = new DwgTableCell();
             int type = table.Int(171, 1);
             int edges = table.Int(172);
-            int covered = table.Int(173);
+            table.Int(173);
             table.Int(174);
             int across = table.Int(175, 1);
             int down = table.Int(176, 1);
 
-            if (covered == 0 && (across > 1 || down > 1))
+            // A cell of a width or a height above one begins a block, whatever its 173, as GetMergeRange reads it, unless a
+            // block found before holds it.
+            if (
+                (across > 1 || down > 1)
+                && !content.Merged.Exists(m => r >= m[0] && r <= m[2] && c >= m[1] && c <= m[3])
+            )
             {
                 int bottom = (int)Math.Min((long)content.Rows.Count - 1, (long)r + Math.Max(1, down) - 1);
                 int right = (int)Math.Min((long)content.Columns.Count - 1, (long)c + Math.Max(1, across) - 1);

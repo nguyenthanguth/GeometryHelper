@@ -114,14 +114,23 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             // Plugin v5, 54: AutoCAD 2021 read the heights D12 wrote after the table's last cell as 0.18, the inch default; its
             // own table scaled by 2 keeps 12, 12, 7, 9, 9 and 9 in its six cells, the title of AutoCAD's Standard 6 and the header
-            // and the data 4.5, doubled, the cell (1, 0) its own 3.5 doubled, and writes no flag of the table's own heights.
+            // and the data 4.5, doubled, the cell (1, 0) its own 3.5 doubled. Measured again for this very drawing, by TransformBy
+            // and SCALE: it gives the table its own margins 3 for the style's 1.5 and heights of the data 9, the title 12 and the
+            // header 9 in its head (93 7340056, 40 3.0, 41 3.0).
             DxfDatabase db = DxfDatabase.Parse(TableDrawing(version));
 
             Table(db).TransformBy(GeoTransform3.Scaling(new GeoPoint3(300, -100, 0), 2.0));
 
             DxfTable read = Table(DxfDatabase.Parse(db.ToText()));
             Assert.Equal(new double?[] { 12, 12, 7, 9, 9, 9 }, CellHeights(read));
-            Assert.Empty(read.TableStyleOverrides());
+            Assert.Equal(3.0, read.HorizontalCellMargin);
+            Assert.Equal(3.0, read.VerticalCellMargin);
+            Assert.Contains(" 93\n7340056\n", TableRecord(db), StringComparison.Ordinal);
+            Assert.Contains(
+                " 40\n3.0\n 41\n3.0\n140\n9.0\n140\n12.0\n140\n9.0\n141\n",
+                TableRecord(db),
+                StringComparison.Ordinal
+            );
             Assert.DoesNotContain(
                 "304\nACVALUE_END\n140\n12.0\n140\n9.0\n140\n9.0\n",
                 TableRecord(db),
@@ -152,7 +161,16 @@ namespace GeometryHelper.UnitTest.Dxf
 
             DxfTable read = Table(DxfDatabase.Parse(db.ToText()));
             Assert.Equal(new double?[] { 15, 15, 10.5, 10.5, 7.5, 7.5 }, CellHeights(read));
-            Assert.Empty(read.TableStyleOverrides());
+
+            // AutoCAD 2021 scaled this drawing's table by 3 to its own margins 4.5 and heights 7.5, 15 and 10.5.
+            Assert.Equal(4.5, read.HorizontalCellMargin);
+            Assert.Equal(4.5, read.VerticalCellMargin);
+            Assert.Contains(" 93\n7340056\n", TableRecord(db), StringComparison.Ordinal);
+            Assert.Contains(
+                " 40\n4.5\n 41\n4.5\n140\n7.5\n140\n15.0\n140\n10.5\n141\n",
+                TableRecord(db),
+                StringComparison.Ordinal
+            );
         }
 
         [Fact]
@@ -174,7 +192,12 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.EndsWith("304\nACVALUE_END\n140\n10.0\n", TableRecord(db), StringComparison.Ordinal);
             Assert.Contains("145\n0.0\n140\n0.36\n 92\n0\n340\n", TableRecord(db), StringComparison.Ordinal);
-            Assert.Contains("\n 93\n1048576\n", TableRecord(db), StringComparison.Ordinal);
+            Assert.Contains(" 93\n7340056\n", TableRecord(db), StringComparison.Ordinal);
+            Assert.Contains(
+                " 40\n0.12\n 41\n0.12\n140\n0.36\n140\n10.0\n140\n0.36\n141\n",
+                TableRecord(db),
+                StringComparison.Ordinal
+            );
             Assert.Equal(
                 new double?[] { 10, 10, 7, 0.36, 0.36, 0.36 },
                 CellHeights(Table(DxfDatabase.Parse(db.ToText())))

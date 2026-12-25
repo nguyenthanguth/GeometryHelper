@@ -84,6 +84,10 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(52.0, table.Height);
             Assert.Equal(7.0, table.TextHeight(1, 0));
             Assert.Equal(2.0, table.BlockScale(2, 1));
+
+            // The margins of its style, 1.5 either way, are its own scaled, as AutoCAD 2021 saved this table (40 3.0, 41 3.0).
+            Assert.Equal(3.0, table.HorizontalCellMargin);
+            Assert.Equal(3.0, table.VerticalCellMargin);
             Assert.Equal(Bits(new GeoPoint3(140.0, -20.0, 0.0)), Bits(line.EndPoint));
             DxfTable read = Table(DxfDatabase.Parse(db.ToText()));
             Assert.Equal(20.0, read.RowHeight(0));

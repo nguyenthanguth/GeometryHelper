@@ -6,6 +6,16 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** The colours of a table's cells and lines and of its style's kinds of row may be true colours and colours of books, in a drawing of R2004 or later: `SetContentColor`, `SetBackgroundColor`, `SetGridColor` and `SetGridProperty` of `DxfTable` and `SetColor`, `SetBackgroundColor` and `SetGridColor` of `DxfTableStyle` took an index alone and refused the rest, and the getters gave the index nearest a true colour read. `RecomputeTableBlock` draws them as AutoCAD 2021 does, where it drew the nearest index. A true colour set in an older drawing throws `InvalidOperationException`, as an entity's does, where it threw `ArgumentException`.
+
+**FIXED.** `RecomputeTableBlock` draws the line between two kinds of row in the colour and lineweight of the upper one's bottom where the table style gives the top of the lower one by block, as AutoCAD 2021 does: a header's bottom set red on the style of a table in a drawing was not drawn. A table saved with such a line takes its true colour, not the index alone.
+
+**FIXED.** `DwgWriter` keeps a block of merged cells whose top left cell says it is merged too (`173 1`, which AutoCAD 2021 reads from a DXF): a title so merged was two cells in a DWG of R2010 or later.
+
+**FIXED.** A table style that has a map of its cell styles, as one read from a DWG or DXF has, reaches AutoCAD with what its setters give it: `HorizontalCellMargin = 5` set on such a style was written to its record alone, and AutoCAD 2021, which reads the looks of the style from the map, kept the old margin. The margins go to the title's, the header's and the data's cell styles, and the text style, height, alignment, colours, data type, format and lines of a kind of row to the cell style of the kind.
+
+**CHANGED.** A `DxfTable` scaled by `TransformBy` takes its cell margins scaled, as AutoCAD 2021's `SCALE` and `TransformBy` leave it, and is given as its own, in its head, the margins and the text heights of its kinds of rows it had from its style: a table of a style of margins 1.5 scaled by 2 reads margins of 3 where it read 1.5, and its words stood 1.5 from its sides. The margins its TABLECONTENT holds are scaled with it, so that AutoCAD reads them scaled from a DWG too. `GetTransformedCopy` keeps the margins, as AutoCAD 2021's does, and a clone or a part of an exploded INSERT that is scaled before it is added takes what its original's style gives it.
+
 **FIXED.** `ResetBlock` puts each ATTRIB locked in the block back at its definition's place, as AutoCAD 2021's ResetBlock does: one a stretch had taken 5 along stayed there beside the reset drawing. The ATTRIBs of a mirrored INSERT stay.
 
 **FIXED.** A point parameter's value was read wrong, and later values of the INSERT refused as if a grip had moved a base point, where the point's own move takes along what shows it.
