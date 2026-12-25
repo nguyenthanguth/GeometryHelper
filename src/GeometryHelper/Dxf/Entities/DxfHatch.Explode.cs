@@ -549,6 +549,10 @@ namespace GeometryHelper.Dxf
             // The most crossings of the lines with the loops worked out, half a gigabyte of them.
             private const double MostCrossings = 32000000.0;
 
+            // A crossing is kept under its line and, in the low bits, its loop; loops past the last of them count as one.
+            private const int LoopBits = 10;
+            private const long LoopsApart = 1L << LoopBits;
+
             // How near an end of an edge lies to a pattern line that goes through it, and two ends to one another: AutoCAD 2021
             // took them as one 1E-7 apart and as two 1E-6 apart.
             private const double Met = 5E-7;
@@ -591,7 +595,8 @@ namespace GeometryHelper.Dxf
             /// Cuts the lines by the loops: each piece of a curve crosses the lines whose index lies in [the least of the indices at
             /// its two ends, the greatest), whichever way it runs, so that a line through the point two pieces share crosses one of
             /// them; the crossings of each line, by their distance along it from its base point, paired off from the first, two
-            /// that meet joined; the parts of each stretch counted, one that gives none not kept. Where a loop is flagged not closed
+            /// that meet joined within one loop, not from one loop into another; the parts of each stretch counted, one that gives
+            /// none not kept. Where a loop is flagged not closed
             /// and a line has an odd count of crossings, the middle one is left out, as AutoCAD 2021 draws it, and a line through the
             /// end of an edge crosses it as <see cref="CrossLoose"/> says.
             /// </summary>
@@ -607,15 +612,16 @@ namespace GeometryHelper.Dxf
                 }
 
                 var pieces = new List<Piece>();
+                var loopOf = new List<int>();
                 double crossings = 0.0;
                 double tolerance = Tolerance.Default.EqualPoint;
 
                 // The straight edges that run along a line, by the line's index: what of the line lies along one is no stretch.
                 var edgesOn = new Dictionary<long, List<double[]>>();
 
-                foreach (List<PatternCurve> loop in loops)
+                for (int l = 0; l < loops.Count; l++)
                 {
-                    foreach (PatternCurve curve in loop)
+                    foreach (PatternCurve curve in loops[l])
                     {
                         List<double> breaks = curve.Breaks(_dx, _dy);
 
@@ -635,6 +641,7 @@ namespace GeometryHelper.Dxf
                             crossings +=
                                 Math.Ceiling(Math.Max(piece.Ua, piece.Ub)) - Math.Ceiling(Math.Min(piece.Ua, piece.Ub));
                             pieces.Add(piece);
+                            loopOf.Add((int)Math.Min(l, LoopsApart - 1));
                             double k = Math.Round(piece.Ua);
 
                             if (
@@ -672,23 +679,45 @@ namespace GeometryHelper.Dxf
                 var found = new List<KeyValuePair<long, double>>((int)crossings);
                 Dictionary<long, List<double[]>> lying = open ? CrossLoose(pieces, found) : null;
 
-                foreach (Piece piece in open ? new List<Piece>() : pieces)
+                // Each crossing is kept under its line's index and, in the bits below it, its loop: 0 for all of an open hatch.
+                if (open)
                 {
+                    for (int i = 0; i < found.Count; i++)
+                    {
+                        found[i] = new KeyValuePair<long, double>(found[i].Key << LoopBits, found[i].Value);
+                    }
+                }
+
+                for (int at = 0; at < pieces.Count && !open; at++)
+                {
+                    Piece piece = pieces[at];
                     long end = (long)Math.Ceiling(Math.Max(piece.Ua, piece.Ub));
 
                     for (long k = (long)Math.Ceiling(Math.Min(piece.Ua, piece.Ub)); k < end; k++)
                     {
-                        found.Add(new KeyValuePair<long, double>(k, AlongLine(Crossing(piece, k), k)));
+                        found.Add(
+                            new KeyValuePair<long, double>(
+                                (k << LoopBits) | (long)loopOf[at],
+                                AlongLine(Crossing(piece, k), k)
+                            )
+                        );
                     }
                 }
 
-                found.Sort((p, q) => p.Key != q.Key ? p.Key.CompareTo(q.Key) : p.Value.CompareTo(q.Value));
+                found.Sort(
+                    (p, q) =>
+                        p.Key >> LoopBits != q.Key >> LoopBits ? p.Key.CompareTo(q.Key)
+                        : p.Value != q.Value ? p.Value.CompareTo(q.Value)
+                        : p.Key.CompareTo(q.Key)
+                );
 
                 for (int i = 0; i < found.Count; )
                 {
                     int j = i;
+                    long line = found[i].Key >> LoopBits;
+                    long ended = -1;
 
-                    while (j < found.Count && found[j].Key == found[i].Key)
+                    while (j < found.Count && found[j].Key >> LoopBits == line)
                     {
                         j++;
                     }
@@ -714,21 +743,27 @@ namespace GeometryHelper.Dxf
 
                         int last = _to.Count - 1;
 
-                        if (last >= first && found[c].Value - _to[last] <= tolerance)
+                        // Stretches that meet within one loop are one; where the line passes from one loop into another, at an
+                        // edge or a point they share, AutoCAD 2021 draws two, and draws none of no length.
+                        long entered = found[c].Key & (LoopsApart - 1);
+
+                        if (last >= first && found[c].Value - _to[last] <= tolerance && entered == ended)
                         {
                             _to[last] = found[next].Value;
+                            ended = found[next].Key & (LoopsApart - 1);
                         }
-                        else if (found[next].Value > found[c].Value)
+                        else if (found[next].Value - found[c].Value > tolerance)
                         {
-                            _lines.Add(found[i].Key);
+                            _lines.Add(line);
                             _from.Add(found[c].Value);
                             _to.Add(found[next].Value);
+                            ended = found[next].Key & (LoopsApart - 1);
                         }
 
                         c = next;
                     }
 
-                    if (lying != null && lying.TryGetValue(found[i].Key, out List<double[]> taken))
+                    if (lying != null && lying.TryGetValue(line, out List<double[]> taken))
                     {
                         TakeOut(taken, first);
                     }
@@ -737,7 +772,7 @@ namespace GeometryHelper.Dxf
                     // or that lies along a straight edge of a loop, not kept: those kept give a part at least, so that past the
                     // bound no more are kept.
                     int keep = first;
-                    edgesOn.TryGetValue(found[i].Key, out List<double[]> edgesAlong);
+                    edgesOn.TryGetValue(line, out List<double[]> edgesAlong);
 
                     for (int t = first; t < _from.Count; t++)
                     {

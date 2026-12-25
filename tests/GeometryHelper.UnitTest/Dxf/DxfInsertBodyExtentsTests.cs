@@ -1,0 +1,99 @@
+using System.Collections.Generic;
+using System.Linq;
+using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
+using Xunit;
+
+namespace GeometryHelper.UnitTest.Dxf
+{
+    /// <summary>
+    /// The box of an INSERT of a block that holds a 3DSOLID or a REGION, as AutoCAD 2021 gives it (accoreconsole, ZOOM Extents and
+    /// $EXTMIN, $EXTMAX): the box of the body's faces where the INSERT puts them, uneven or mirrored too. It threw.
+    /// </summary>
+    public class DxfInsertBodyExtentsTests
+    {
+        // A region of 10 by 20 from (0, 0) to (10, 20), a body of ACIS data as a 3DSOLID is; its box in x and y is that of a
+        // box of 30 high measured in AutoCAD.
+        private static DxfEntity Region(DxfDatabase db)
+        {
+            var corners = new[]
+            {
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(10, 0, 0),
+                new GeoPoint3(10, 20, 0),
+                new GeoPoint3(0, 20, 0),
+            };
+            var sides = Enumerable
+                .Range(0, 4)
+                .Select(i => (DxfCurve)new DxfLine(corners[i], corners[(i + 1) % 4]))
+                .ToList();
+            return DxfUnknownEntity.CreateRegion(DxfRegionShape.Create(sides, null, Tolerance.Default), db);
+        }
+
+        private static DxfBlockReference Placed(double sx, double sy, bool nested)
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "S" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(Region(db));
+
+            if (nested)
+            {
+                var outer = new DxfBlockTableRecord { Name = "T" };
+                db.BlockTable.Add(outer);
+                outer.AppendEntity(
+                    new DxfBlockReference(new GeoPoint3(10, 0, 0), block) { Rotation = 15 * System.Math.PI / 180 }
+                );
+                block = outer;
+            }
+
+            var insert = new DxfBlockReference(nested ? new GeoPoint3(100, 50, 0) : new GeoPoint3(100, 0, 0), block)
+            {
+                ScaleFactors = new GeoVector3(sx, sy, 1),
+                Rotation = (nested ? 40 : 30) * System.Math.PI / 180,
+            };
+            db.ModelSpace.AppendEntity(insert);
+            return insert;
+        }
+
+        [Theory]
+        [InlineData(1, 1, false, 90, 0, 108.660254, 22.320508)]
+        [InlineData(1, 3, false, 70, 0, 108.660254, 56.961524)]
+        [InlineData(2, 1, true, 94.972510, 62.855752, 128.456074, 85.400339)]
+        public void TheBoxIsThatOfAutoCad(
+            double sx,
+            double sy,
+            bool nested,
+            double minX,
+            double minY,
+            double maxX,
+            double maxY
+        )
+        {
+            GeoAabb3 box = Placed(sx, sy, nested).GeometricExtents;
+
+            Assert.Equal(minX, box.Min.X, 5);
+            Assert.Equal(minY, box.Min.Y, 5);
+            Assert.Equal(maxX, box.Max.X, 5);
+            Assert.Equal(maxY, box.Max.Y, 5);
+            Assert.Equal(0, box.Min.Z, 6);
+            Assert.Equal(0, box.Max.Z, 6);
+        }
+
+        [Fact]
+        public void ABodyAndALine_GiveTheBoxOfBoth_AndFollowAChange()
+        {
+            DxfBlockReference insert = Placed(1, 1, false);
+            DxfBlockTableRecord block = insert.BlockTableRecord;
+            block.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(-50, 0, 0)));
+
+            GeoAabb3 box = insert.GeometricExtents;
+
+            Assert.Equal(100 - 50 * System.Math.Cos(System.Math.PI / 6), box.Min.X, 5);
+            Assert.Equal(108.660254, box.Max.X, 5);
+
+            block.OfType<DxfUnknownEntity>().Single().Erase();
+            Assert.Equal(100, insert.GeometricExtents.Max.X, 5);
+        }
+    }
+}

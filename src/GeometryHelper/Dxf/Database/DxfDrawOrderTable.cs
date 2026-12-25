@@ -179,6 +179,19 @@ namespace GeometryHelper.Dxf
             return sorts;
         }
 
+        // An entity with no handle cannot be listed in the table: each is given one once the order it is drawn in is found,
+        // which keeps that order.
+        private static void GiveHandles(DxfFile file, IReadOnlyList<DxfEntity> order)
+        {
+            foreach (DxfEntity entity in order)
+            {
+                if (entity.Handle == null)
+                {
+                    file.GiveHandle(entity.Item);
+                }
+            }
+        }
+
         /// <summary>Puts entities at the front or the back, or over or under a target, and gives the sort handles out again in the new order.</summary>
         private void Reorder(IEnumerable<DxfEntity> entities, DxfEntity target, bool over)
         {
@@ -190,16 +203,8 @@ namespace GeometryHelper.Dxf
             DxfFile file = InFile("be reordered");
             IReadOnlyList<DxfEntity> order = GetFullDrawOrder();
             List<DxfEntity> unordered = Entities(out ulong[] keys);
-            var moving = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var mine = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (DxfEntity entity in unordered)
-            {
-                if (entity.Handle != null)
-                {
-                    mine.Add(DxfDatabase.HandleKey(entity.Handle));
-                }
-            }
+            var moving = new HashSet<DxfItem>();
+            var mine = new HashSet<DxfItem>(unordered.Select(entity => entity.Item));
 
             foreach (DxfEntity entity in entities)
             {
@@ -208,8 +213,7 @@ namespace GeometryHelper.Dxf
                     || entity.Item == null
                     || entity.IsErased
                     || entity.Item.File != Item.File
-                    || entity.Handle == null
-                    || !mine.Contains(DxfDatabase.HandleKey(entity.Handle))
+                    || !mine.Contains(entity.Item)
                 )
                 {
                     throw new ArgumentException(
@@ -218,7 +222,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                moving.Add(DxfDatabase.HandleKey(entity.Handle));
+                moving.Add(entity.Item);
             }
 
             if (
@@ -227,9 +231,8 @@ namespace GeometryHelper.Dxf
                     target.Item == null
                     || target.IsErased
                     || target.Item.File != Item.File
-                    || target.Handle == null
-                    || !mine.Contains(DxfDatabase.HandleKey(target.Handle))
-                    || moving.Contains(DxfDatabase.HandleKey(target.Handle))
+                    || !mine.Contains(target.Item)
+                    || moving.Contains(target.Item)
                 )
             )
             {
@@ -246,12 +249,24 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            GiveHandles(file, order);
+            Entities(out keys);
+            var movingHandles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity entity in order)
+            {
+                if (moving.Contains(entity.Item))
+                {
+                    movingHandles.Add(DxfDatabase.HandleKey(entity.Handle));
+                }
+            }
+
             var rest = new List<string>();
             var moved = new List<string>();
 
             foreach (string handle in WithKept(order, ref keys))
             {
-                (handle != null && moving.Contains(DxfDatabase.HandleKey(handle)) ? moved : rest).Add(handle);
+                (movingHandles.Contains(DxfDatabase.HandleKey(handle)) ? moved : rest).Add(handle);
             }
 
             int at;
@@ -287,15 +302,13 @@ namespace GeometryHelper.Dxf
 
             DxfFile file = InFile("be reordered");
             IReadOnlyList<DxfEntity> current = GetFullDrawOrder();
+            GiveHandles(file, current);
             List<DxfEntity> unordered = Entities(out ulong[] keys);
             var mine = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (DxfEntity entity in unordered)
             {
-                if (entity.Handle != null)
-                {
-                    mine.Add(DxfDatabase.HandleKey(entity.Handle));
-                }
+                mine.Add(DxfDatabase.HandleKey(entity.Handle));
             }
 
             var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -316,7 +329,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfEntity entity in current)
             {
-                if (entity.Handle == null || !listed.Contains(DxfDatabase.HandleKey(entity.Handle)))
+                if (!listed.Contains(DxfDatabase.HandleKey(entity.Handle)))
                 {
                     ordered.Add(entity.Handle);
                 }
@@ -403,6 +416,7 @@ namespace GeometryHelper.Dxf
         {
             DxfFile file = InFile("be reordered");
             IReadOnlyList<DxfEntity> current = GetFullDrawOrder();
+            GiveHandles(file, current);
             Entities(out ulong[] keys);
             List<string> now = WithKept(current, ref keys);
             var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -414,7 +428,7 @@ namespace GeometryHelper.Dxf
 
             var ordered = new List<string>(now.Count);
 
-            foreach (string handle in drawn)
+            foreach (string handle in drawn.Where(handle => handle != null))
             {
                 string key = DxfDatabase.HandleKey(handle);
 

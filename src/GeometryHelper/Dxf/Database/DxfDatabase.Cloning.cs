@@ -268,7 +268,8 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                IReadOnlyList<DxfEntity> made = CopyTogether(source, owner, target, constraints, out brought);
+                DxfDatabase from = InTheColoursOf(target.Database, ref source);
+                IReadOnlyList<DxfEntity> made = from.CopyTogether(source, owner, target, constraints, out brought);
                 done = true;
                 return made;
             }
@@ -276,6 +277,50 @@ namespace GeometryHelper.Dxf
             {
                 target.EndLosses(begun, done);
             }
+        }
+
+        // This drawing as another takes a copy of its entities (InColoursOfThis there), the entities given taken to it under
+        // their handles. Itself where an entity is none, erased or of another drawing, for CloneObjects to refuse by name.
+        private DxfDatabase InTheColoursOf(DxfDatabase target, ref IEnumerable<DxfEntity> source)
+        {
+            if (source == null)
+            {
+                return this;
+            }
+
+            var given = new List<DxfEntity>(source);
+            source = given;
+
+            if (
+                given.Exists(e =>
+                    e == null || !e.IsResident || e.IsErased || e.Item.File != File || e.Item.Parent != null
+                )
+            )
+            {
+                return this;
+            }
+
+            DxfDatabase lowered = target.InColoursOfThis(this);
+
+            if (lowered == this)
+            {
+                return this;
+            }
+
+            var there = new List<DxfEntity>(given.Count);
+
+            foreach (DxfEntity entity in given)
+            {
+                if (!lowered.TryGetObject(entity.Handle, out DxfDBObject found) || !(found is DxfEntity copy))
+                {
+                    return this;
+                }
+
+                there.Add(copy);
+            }
+
+            source = there;
+            return lowered;
         }
 
         private IReadOnlyList<DxfEntity> CopyTogether(

@@ -1089,7 +1089,8 @@ namespace GeometryHelper.Dxf
         /// Gets the box the block's placed shapes fill, as <see cref="DxfEntity.GeometricExtents"/> gives it, with any
         /// <see cref="DxfDBPoint"/> inside the block (or a nested block) boxed by the drawing's <see cref="DxfDatabase.Pdmode"/>
         /// and <see cref="DxfDatabase.Pdsize"/> transformed by the INSERT (as AutoCAD 2021 boxes one: scaled by the INSERT when
-        /// <c>$PDSIZE &gt; 0</c>, empty when <c>$PDMODE</c> is 1 outside layer Defpoints).
+        /// <c>$PDSIZE &gt; 0</c>, empty when <c>$PDMODE</c> is 1 outside layer Defpoints). A REGION, 3DSOLID, BODY or surface of
+        /// the block counts by the box of its faces where the INSERT puts it, turned, mirrored or scaled unevenly.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the INSERT places no shape with extents.</exception>
         public override GeoAabb3 GeometricExtents
@@ -1108,6 +1109,13 @@ namespace GeometryHelper.Dxf
                     throw new InvalidOperationException(
                         "The " + Item.Type + " has no shape the library reads to give it extents."
                     );
+                }
+
+                DxfBlockTableRecord block = TryBlockToExplode(Item.File);
+
+                if (block != null && block.HoldsBodies() && TryBaseExtents(out GeoAabb3 withBodies))
+                {
+                    return withBodies;
                 }
 
                 return base.GeometricExtents;
@@ -1130,15 +1138,82 @@ namespace GeometryHelper.Dxf
 
         private bool TryBaseExtents(out GeoAabb3 extents)
         {
+            double[] box = null;
+
             try
             {
-                extents = base.GeometricExtents;
-                return true;
+                GrowBox(ref box, base.GeometricExtents);
             }
             catch (InvalidOperationException)
             {
+                // Bodies, which the placed shapes do not have, may be all the block holds.
+            }
+
+            GrowByBodies(ref box);
+
+            if (box == null)
+            {
                 extents = default;
                 return false;
+            }
+
+            extents = new GeoAabb3(new GeoPoint3(box[0], box[1], box[2]), new GeoPoint3(box[3], box[4], box[5]));
+            return true;
+        }
+
+        // Grows a box by the ACIS bodies the INSERT places, cell by cell and through the INSERTs inside, on a stack of their own;
+        // a block that inserts itself is not entered again. None of the shapes placed is a body's.
+        private void GrowByBodies(ref double[] box)
+        {
+            DxfBlockTableRecord block = TryBlockToExplode(Item.File);
+
+            if (block == null || block.IsLayout || block.IsFromExternalReference || !block.HoldsBodies())
+            {
+                return;
+            }
+
+            var pending = new Stack<(DxfBlockReference Insert, GeoTransform3 Placing, int Depth)>();
+            var path = new List<DxfBlockTableRecord>();
+            pending.Push((this, null, 0));
+
+            while (pending.Count > 0)
+            {
+                (DxfBlockReference insert, GeoTransform3 outer, int depth) = pending.Pop();
+                DxfBlockTableRecord placed = insert.TryBlockToExplode(insert.Item.File);
+                path.RemoveRange(depth, path.Count - depth);
+
+                if (placed == null || placed.IsLayout || !placed.HoldsBodies() || path.Contains(placed))
+                {
+                    continue;
+                }
+
+                path.Add(placed);
+                GeoTransform3 own = insert.BlockTransform;
+
+                foreach (GeoVector3 shift in insert.CellShifts(false))
+                {
+                    GeoTransform3 cell =
+                        shift.X == 0.0 && shift.Y == 0.0 && shift.Z == 0.0
+                            ? own
+                            : GeoTransform3.Translation(shift).Multiply(own);
+                    GeoTransform3 placing = outer == null ? cell : outer.Multiply(cell);
+
+                    foreach (DxfEntity entity in placed)
+                    {
+                        if (entity is DxfBlockReference nested)
+                        {
+                            pending.Push((nested, placing, depth + 1));
+                        }
+                        else if (
+                            entity is DxfUnknownEntity body
+                            && DxfUnknownEntity.IsAcisBody(body.DxfName)
+                            && body.PlacedBodyBox(placing) is GeoAabb3 extents
+                        )
+                        {
+                            GrowBox(ref box, extents);
+                        }
+                    }
+                }
             }
         }
 
@@ -1208,6 +1283,8 @@ namespace GeometryHelper.Dxf
 
                 GrowBox(ref box, part);
             }
+
+            GrowByBodies(ref box);
 
             if (sawPoint && (!DxfDBPoint.IsModeOneInvisible(pdmode) || points.HasDefpoints))
             {
@@ -3398,6 +3475,17 @@ namespace GeometryHelper.Dxf
             {
                 constrained.DropPicture();
                 constrained.Visible = false;
+            }
+
+            // A text held by its middle comes out of a mirrored INSERT with its first point about its second, where the fonts
+            // measure it, not where the mirror takes the first: AutoCAD 2021's EXPLODE works it out again.
+            if (
+                copy is DxfDBText middle
+                && middle.HorizontalMode == DxfTextHorizontalMode.TextMid
+                && placing.GetDeterminant() < 0.0
+            )
+            {
+                middle.Realign(true);
             }
 
             (copy as DxfMText)?.Unlink();

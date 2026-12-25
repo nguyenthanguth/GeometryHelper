@@ -47,6 +47,11 @@ namespace GeometryHelper.Dxf
             /// <summary>Counts an associative array left without its association for records of a DWG that are not read.</summary>
             internal void BesideUnread() => _besideUnread++;
 
+            private bool _colours;
+
+            /// <summary>Notes that the drawing copied is taken as this one's version holds its colours.</summary>
+            internal void ColoursReduced() => _colours = true;
+
             private int _constraints;
 
             /// <summary>Counts groups of 2D constraints left out of the copy.</summary>
@@ -130,6 +135,15 @@ namespace GeometryHelper.Dxf
                         "Associative arrays copied as plain blocks, beside associative records of a DWG that are not read: "
                             + _besideUnread.ToString(CultureInfo.InvariantCulture)
                             + "."
+                    );
+                }
+
+                if (_colours)
+                {
+                    said.Add(
+                        "True colours, colour books, gradients and transparency came with R2004: they were copied as "
+                            + version
+                            + " holds them, a colour as the nearest of the index."
                     );
                 }
 

@@ -224,6 +224,18 @@ namespace GeometryHelper.Dxf
             return made;
         }
 
+        /// <summary>A copy of the drawing as it is saved, for a writer to change on the way out.</summary>
+        internal DxfDatabase CopyToWrite()
+        {
+            var copy = new DxfDatabase(File.CopyFromBytes() ?? DxfFile.Parse(File.ToText()))
+            {
+                FontSearchPath = FontSearchPath,
+            };
+            copy.File.CurrentTrueColor = File.CurrentTrueColor;
+            copy.File.DwgIsolines = File.DwgIsolines;
+            return copy;
+        }
+
         /// <summary>
         /// The drawing a DWG is written of: a copy made whole, as a save makes one, where the file gives a handle twice or a
         /// table the handle 0, or holds a name AutoCAD 2021 refuses it for; the drawing itself otherwise. A drawing read from

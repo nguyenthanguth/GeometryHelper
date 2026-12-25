@@ -905,6 +905,12 @@ namespace GeometryHelper.Dwg
 
             DwgRecord owner = _drawing.Find(record.Owner);
 
+            // A solid moved or rebuilt names no history any more, and keeps none.
+            if (owner != null && record.Type == "ACSH_HISTORY_CLASS" && !NamesHistory(owner, record.Handle))
+            {
+                return true;
+            }
+
             if (owner == null || (owner.Type != "DICTIONARY" && owner.Type != "ACDBDICTIONARYWDFLT"))
             {
                 return false;
@@ -928,6 +934,9 @@ namespace GeometryHelper.Dwg
 
             return !named.Contains(record.Handle);
         }
+
+        private static bool NamesHistory(DwgRecord solid, ulong history) =>
+            solid.Body.Exists(g => g.Key == 350 && DwgRecord.Hex(g.Value) == history);
 
         private bool IsWritten(ulong handle) => handle == 0 || _written.Contains(handle);
 

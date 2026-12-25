@@ -6,6 +6,53 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** A stretch action of a dynamic block takes a 3DSOLID and moves it whole, as AutoCAD 2021 does; a REGION, a BODY
+and a surface are still refused.
+
+**FIXED.** `GetDynamicGrips` gave the grip of a linear parameter a flip holds the arrow of the block's own: it points
+from the base point to the end as the INSERT shows them, (-1, 0) once flipped.
+
+**NEW.** A block properties table takes a user parameter of an angle as a column
+(`DxfBlockPropertiesTableColumn.UserParameter`), its cells radians as AutoCAD 2021 reads them: a row of 1.5708 sets the
+parameter to 90 degrees.
+
+**NEW.** A flip of a dynamic block mirrors an attribute definition about any line, not only one square to its baseline,
+turning it and its ATTRIB over as AutoCAD 2021 does ("ABCD" turned 0.5 radians, flipped about a vertical line, is
+turned -0.5); refused is one whose mirrored baseline is upright though its own is not.
+
+**FIXED.** An ATTRIB whose text differs from its definition's was moved by a flip as far as the definition; it is kept
+readable by its own words now, as AutoCAD 2021 keeps it ("ABCDABCDAB" of "ABCD" at x = 10, flipped about x = 3, stands
+at -52.33, where it stood at -22.33).
+
+**FIXED.** When a dynamic block's definition is edited, the anonymous block of an INSERT of it scaled unevenly, as one nested in another block, is worked out anew; it was left as it was.
+
+**CHANGED.** `DxfHatch.Explode` gives a line for each loop it passes through where two loops share an edge or a point, as AutoCAD 2021's EXPLODE does (two squares side by side under ANSI31: 70 LINEs where it gave 53), and no LINE of no length where an inner loop runs along an outer edge (it gave 8 and 14 of them in two of the cases measured).
+
+**FIXED.** A TEXT held by its middle exploded out of a mirrored INSERT stood with its first point where the mirror took it, its width off; it now stands about its second point, as AutoCAD 2021's EXPLODE places it (`Hello` 10 high mirrored to -80: at -98.33, not -61.67).
+
+**NEW.** `DxfHatch.PatternDefinitionsScale`: the annotation scale the pattern lines of an annotative hatch are of. AutoCAD 2021 writes to a DXF the lines of the scale of CANNOSCALE, which need not be the hatch's default, so a program that takes the lines back to the plain ones needs to know which they are.
+
+**FIXED.** `ConvertDimensionalConstraint` after `SetDimensionalConstraint` on an angle of two lines threw ("arms cannot be told from its dimension"): the DIMENSION still stands at the old angle, and the arms are now taken from the lines as they are.
+
+**FIXED.** A DWG saved from a drawing read from a DWG keeps the history of each solid (`ACSH_HISTORY_CLASS`, its evaluation graph and nodes), where it was left out: its solids open in AutoCAD with the history they had. It goes to a DWG of the same layout (R2013 and R2018 are one); a solid moved, rebuilt or erased keeps none.
+
+**FIXED.** A DXF with an entity of no handle (group 5) could not have its draw order changed: `MoveToBottom` of another entity threw a `NullReferenceException`, and moving the entity itself said it was not of the block. The entities of no handle are given one when the order is changed, keeping the order they are drawn in.
+
+**FIXED.** A DXF of AutoCAD 2000 and later may give a justified TEXT, ATTRIB or ATTDEF its second point for its first too, which AutoCAD 2021 works out on opening it and takes as it stands from a DWG: a DWG of such a drawing is now written with the text placed about its second point where the fonts measure it, as for a DXF of R12. The drawing saved from is not changed.
+
+**FIXED.** `GeometricExtents` and `UpdateExt` count the REGIONs, 3DSOLIDs, BODYs and surfaces inside an INSERT, where the
+INSERT puts them, as AutoCAD 2021 does: an INSERT of a block of bodies alone threw `InvalidOperationException`, and one
+with other entities gave their box alone.
+
+**FIXED.** A drawing of R2000 takes a true colour and a transparency of a layer in one viewport
+(`GetViewportOverrides(viewport).Color` and `.Transparency`), as AutoCAD 2021 keeps them in its DXF of 2000; both threw
+`InvalidOperationException`. The layer's own colour is still refused a true one there.
+
+**FIXED.** `Insert`, `WblockCloneObjects` and `BindXref` of a drawing of true colours into one of R2000 (not opened from a
+DWG) threw `ArgumentException`. The drawing is taken as it is saved as R2000, a colour as the nearest of the index (FF8000
+is 30), as AutoCAD 2021 writes it in a DXF of 2000; gradients become the fill of the data they keep, transparency is left
+out, and `CopyWarnings` says so.
+
 **FIXED.** `Insert` and `WblockCloneObjects` of a drawing of R2010 or later into one of R2000 to R2007 no longer write a
 DXF AutoCAD 2021 discards: a HATCH of spline edges in a block kept the fit counts of the newer version, and locks of
 attribute definitions were kept; reading the DXF of a DWG with a scale context of a HATCH of several loops dropped all
@@ -48,7 +95,7 @@ and one whose stretch holds the base point of a flip line alone while nothing mo
 
 **FIXED.** A 3DSOLID copied within its drawing (`Clone` and `AppendEntity`, `WblockCloneObjects`) named the original's history (its 350): the copy now names none, as one copied into another drawing does.
 
-**NEW.** `GeometricExtents` of a REGION, a 3DSOLID, a BODY or a surface gives the box of its faces, where it threw, so `UpdateExt` counts those of the space, as AutoCAD does; a body inside an INSERT is still not measured. Boxes, spheres, cylinders, cones, tori, extrusions, revolutions and solids cut or joined come as AutoCAD's; a spline sweep, a loft or a helix sweep may differ by some hundredths of a millimetre, one loft through three circles by 5 on 158.
+**NEW.** `GeometricExtents` of a REGION, a 3DSOLID, a BODY or a surface gives the box of its faces, where it threw, so `UpdateExt` counts those of the space, as AutoCAD does. Boxes, spheres, cylinders, cones, tori, extrusions, revolutions and solids cut or joined come as AutoCAD's; a spline sweep, a loft or a helix sweep may differ by some hundredths of a millimetre, one loft through three circles by 5 on 158.
 
 **FIXED.** A DWG of a drawing of R12 whose justified TEXT gives its second point for its first too (a centred `Hello` 5 high at 50,20) keeps the text where AutoCAD 2021 shows it on opening the DXF, its first point at 40.8333,20 where txt.shx measures it, not at 50,20. The fonts are looked for on the drawing's `FontSearchPath`.
 

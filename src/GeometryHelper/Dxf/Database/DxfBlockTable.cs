@@ -1890,7 +1890,7 @@ namespace GeometryHelper.Dxf
         /// parameter takes the constraint's name, description and value or expression, and the DIMENSION that drew it goes.
         /// The geometry stays. INSERTs then have a property of the name. A horizontal, vertical or aligned constraint between
         /// two points, one from a point to a line or between two lines, which becomes an aligned parameter square to the line,
-        /// an angle, a radius and a diameter are converted.
+        /// an angle, a radius and a diameter are converted. An angle set since its DIMENSION was drawn is taken from the lines.
         /// </summary>
         /// <param name="name">The constraint's name, as <c>d1</c>.</param>
         /// <param name="grips">The grips the parameter is shown with: 0, 1 or 2.</param>
@@ -2532,7 +2532,7 @@ namespace GeometryHelper.Dxf
 
                 List<GeoPoint3> points = StretchPoints(entity, true)
                     ?? throw new ArgumentException(
-                        "A stretch action takes lines, polylines, arcs, circles, ellipses, hatches, leaders, wipeouts, texts and attribute definitions held by one point, multiline texts and INSERTs; the entity "
+                        "A stretch action takes lines, polylines, arcs, circles, ellipses, hatches, 3D solids, leaders, wipeouts, texts and attribute definitions held by one point, multiline texts and INSERTs; the entity "
                             + entity.Handle
                             + " is a "
                             + entity.GetType().Name
@@ -2636,7 +2636,8 @@ namespace GeometryHelper.Dxf
             || entity is DxfPolyline2d
             || entity is DxfWipeout
             || entity is DxfEllipse
-            || entity is DxfHatch;
+            || entity is DxfHatch
+            || entity is DxfUnknownEntity;
 
         /// <summary>
         /// The points a stretch action numbers of an entity, in AutoCAD's order where its files show it: a line's start and end,
@@ -2710,6 +2711,19 @@ namespace GeometryHelper.Dxf
                         middle - ellipse.MajorAxis,
                         middle - ellipse.MinorAxis,
                     };
+                // A solid goes whole, by the middle of its box, as AutoCAD 2021's STRETCH took one the window crossed.
+                case DxfUnknownEntity body when attributes && body.DxfName == "3DSOLID":
+                    GeoAabb3 volume = body.GeometricExtents;
+                    return volume.IsEmpty
+                        ? null
+                        : new List<GeoPoint3>
+                        {
+                            new GeoPoint3(
+                                (volume.Min.X + volume.Max.X) / 2.0,
+                                (volume.Min.Y + volume.Max.Y) / 2.0,
+                                volume.Min.Z
+                            ),
+                        };
                 case DxfHatch hatch when attributes:
                     GeoAabb3 box = hatch.GeometricExtents;
                     return box.IsEmpty
@@ -4813,7 +4827,7 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// <para>
         /// A locked attribute definition whose words the drawing's <see cref="DxfDatabase.FontSearchPath"/> measures is flipped
-        /// as AutoCAD 2021 flips it where the reflection line is square to its baseline, kept readable, upright and turned as before,
+        /// as AutoCAD 2021 flips it, kept readable: across a line square to its baseline upright and turned as before,
         /// its INSERTs' ATTRIBs moved with it (check F1b):
         /// one aligned right, aligned or fitted on its baseline so that its first point is its second mirrored; one held by the
         /// middle of its words so that its second point is mirrored; any other so that the box of its ink is mirrored, "L1" of
@@ -4847,7 +4861,7 @@ namespace GeometryHelper.Dxf
                     throw new NotSupportedException(
                         "A flip about this line would turn the attribute definition "
                             + definition.Tag
-                            + " over, or its words have no ink: the library works out a flip of an attribute definition only about a line square to its baseline. Leave it out of the flip, or turn the line."
+                            + " over in a way the library does not work out, or its words have no ink. Leave it out of the flip, or turn the line."
                     );
                 }
             }
@@ -6607,6 +6621,60 @@ namespace GeometryHelper.Dxf
         /// file. Its <see cref="DxfSpace.Version"/> says whether entities were added or removed since.
         /// </summary>
         internal DxfSpace EntitySpace => Space;
+
+        private KeyValuePair<int, bool>? _holdsBodies;
+
+        // Whether a 3DSOLID, BODY, REGION or surface stands in the block or in one it inserts, kept while the file is not changed.
+        internal bool HoldsBodies()
+        {
+            if (_file == null)
+            {
+                return false;
+            }
+
+            int edits = _file.EditCount;
+
+            if (_holdsBodies is KeyValuePair<int, bool> kept && kept.Key == edits)
+            {
+                return kept.Value;
+            }
+
+            var seen = new HashSet<DxfBlockTableRecord> { this };
+            var pending = new Stack<DxfBlockTableRecord>();
+            pending.Push(this);
+            bool holds = false;
+
+            while (!holds && pending.Count > 0)
+            {
+                // By the records' types, with no object made of any but an INSERT's.
+                foreach (DxfItem item in pending.Pop().Space?.Snapshot() ?? Array.Empty<DxfItem>())
+                {
+                    if (item.IsRemoved)
+                    {
+                        continue;
+                    }
+
+                    if (DxfUnknownEntity.IsAcisBody(item.Type))
+                    {
+                        holds = true;
+                        break;
+                    }
+
+                    if (
+                        item.Type == "INSERT"
+                        && DxfEntity.Of(item) is DxfBlockReference insert
+                        && insert.TryBlockToExplode(insert.Item.File) is DxfBlockTableRecord placed
+                        && seen.Add(placed)
+                    )
+                    {
+                        pending.Push(placed);
+                    }
+                }
+            }
+
+            _holdsBodies = new KeyValuePair<int, bool>(edits, holds);
+            return holds;
+        }
 
         /// <summary>
         /// Gets the cached list of every <see cref="DxfDBPoint"/> inside this block (and any nested INSERTs, each carrying its

@@ -10,7 +10,8 @@ The other parameters and actions of AutoCAD's Block Editor are made the same way
 AutoCAD 2021 saved ACadSharp's sample of it, and each set on an INSERT as AutoCAD sets it. A stretch takes, besides lines
 and polylines, an arc with both its ends in the frame, a circle by its centre, a text by the point it is held by (its
 position, or its alignment point where it is not left on its baseline), a multiline text by its location and an INSERT by
-its insertion point; each moves whole. An arc with one end only in the frame is stretched as AutoCAD stretches it, below. A
+its insertion point; each moves whole, and so does a 3DSOLID, listed by the middle of its box, as AutoCAD 2021 moved solids
+its frame crossed by their whole change (a REGION, a BODY and a surface are refused). An arc with one end only in the frame is stretched as AutoCAD stretches it, below. A
 text aligned or fitted between two points and an INSERT of rows and columns are refused. A stretch, a move, a scale and a
 rotate take an attribute definition locked in its block (`LockPositionInBlock`), a stretch by its point as a text, and the
 ATTRIB of its tag on each INSERT follows it, below; one not locked is refused. Each kind in a few lines, added to the
@@ -123,9 +124,12 @@ alone about the wall line through the hinge. AutoCAD 2021 set such a door the sa
 a part where the order tells (a move across the line, a rotate, an array, a polar stretch), as AutoCAD 2021 worked those
 out from the INSERT's last state; an arc a stretch holds by one end and a flip mirrors, whose ends the mirror swaps
 (AutoCAD 2021 stretched the other end after a flip); an attribute definition a flip mirrors and another action works on
-too (one the flip leaves is worked out: AutoCAD 2021 scaled a door's tag at (40, 40) to (60, 60) for a Width of 150), or
-one a flip would turn over (a reflection line not square to its baseline); and two flips of one entity whose lines are
-at any other angle. A flip that holds a parameter, other than a flip parameter, whose Chain actions is on is refused too, when the block is written or a value is set, as AutoCAD 2021's shape then depends on the order the values are set in. A flip of another writer that does not hold an action it flips is worked out under the same rule,
+too (one the flip leaves is worked out: AutoCAD 2021 scaled a door's tag at (40, 40) to (60, 60) for a Width of 150); and two flips of one entity whose lines are
+at any other angle. A flip keeps an attribute definition it mirrors readable,
+and an ATTRIB of other words by its own: across a line square to the baseline upright and turned as before, across any
+other line turned over as a mirror command turns a text over, so that "ABCD" turned 0.5 radians is turned -0.5 by a flip
+about a vertical line; refused is a flip whose mirrored baseline is upright though the text's own is not, where AutoCAD's
+choice rests on the last bit. A flip that holds a parameter, other than a flip parameter, whose Chain actions is on is refused too, when the block is written or a value is set, as AutoCAD 2021's shape then depends on the order the values are set in. A flip of another writer that does not hold an action it flips is worked out under the same rule,
 and refused otherwise, as AutoCAD 2021 stretched such a panel from where its last flip left it (checks v20b and v21).
 Where the other action is a move or a stretch, the refusal comes only with both set: the flip alone, or the move alone,
 is one result in either order and is set, and a value that would have the two at once is refused (27 sets of a washing

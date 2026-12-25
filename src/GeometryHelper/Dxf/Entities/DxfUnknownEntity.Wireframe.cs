@@ -105,6 +105,73 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The box of the body's faces where a placing puts them, one that scales unevenly or mirrors too, as AutoCAD 2021 boxes
+        // a body inside an INSERT (a box 10 by 20 by 30 turned 30 degrees and scaled 3 along y fills x from -30 to 8.66); null
+        // where its data is not read.
+        internal GeoAabb3? PlacedBodyBox(GeoTransform3 placing)
+        {
+            AcisFrame frame = ReadAcis(AcisReader.FrameFromSab, AcisReader.FrameFromSat);
+
+            if (frame == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                frame.Transform = frame.Transform == null ? placing : placing.Multiply(frame.Transform);
+                // The box takes no account of which way round a mirror leaves the faces.
+                return Box(frame, FacesOf(frame, Density(0), null, null), false);
+            }
+            catch (Exception e) when (AcisReader.IsBroken(e))
+            {
+                return null;
+            }
+        }
+
+        // The faces of a body cut to their loops, each given its isolines to draw (none for a flat face of a solid, which its
+        // edges bound); a face its surface does not hold the loops of is skipped.
+        private static List<AcisTrimmedFace> FacesOf(
+            AcisFrame frame,
+            AcisDensity density,
+            List<DxfCurve> lines,
+            Action<List<DxfCurve>, AcisPiece> keep
+        )
+        {
+            var faces = new List<AcisTrimmedFace>();
+
+            foreach (AcisFrameFace face in frame.Faces)
+            {
+                // A flat face of a solid has no isolines, and its edges bound it.
+                if (face.Surface == null || (face.Surface is AcisPlaneSurface && !density.IsSurface))
+                {
+                    continue;
+                }
+
+                int before = lines?.Count ?? 0;
+
+                try
+                {
+                    var trimmed = new AcisTrimmedFace(face, frame);
+
+                    foreach (AcisPiece piece in trimmed.Isolines(density))
+                    {
+                        keep?.Invoke(lines, piece);
+                    }
+
+                    faces.Add(trimmed);
+                }
+                catch (Exception e) when (AcisReader.IsBroken(e))
+                {
+                    // Of a face the loops of which its surface does not hold only the edges are drawn.
+                    lines?.RemoveRange(before, lines.Count - before);
+                    frame.Skip("face");
+                }
+            }
+
+            return faces;
+        }
+
         private DxfWireframe Wires(AcisFrame frame, int isolines, Tolerance tolerance)
         {
             var edges = new List<DxfCurve>();
@@ -133,37 +200,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            AcisDensity density = Density(isolines);
-            var faces = new List<AcisTrimmedFace>();
-
-            foreach (AcisFrameFace face in frame.Faces)
-            {
-                // A flat face of a solid has no isolines, and its edges bound it.
-                if (face.Surface == null || (face.Surface is AcisPlaneSurface && !density.IsSurface))
-                {
-                    continue;
-                }
-
-                int before = lines.Count;
-
-                try
-                {
-                    var trimmed = new AcisTrimmedFace(face, frame);
-
-                    foreach (AcisPiece piece in trimmed.Isolines(density))
-                    {
-                        Keep(lines, piece);
-                    }
-
-                    faces.Add(trimmed);
-                }
-                catch (Exception e) when (AcisReader.IsBroken(e))
-                {
-                    // Of a face the loops of which its surface does not hold only the edges are drawn.
-                    lines.RemoveRange(before, lines.Count - before);
-                    frame.Skip("face");
-                }
-            }
+            List<AcisTrimmedFace> faces = FacesOf(frame, Density(isolines), lines, Keep);
 
             return new DxfWireframe(
                 edges.AsReadOnly(),

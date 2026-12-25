@@ -268,6 +268,8 @@ namespace GeometryHelper.Dxf
                 RenameBoundDefinitions(source, name);
             }
 
+            DxfDatabase renamedOnly = source;
+            source = InColoursOfThis(source);
             var entities = new List<DxfEntity>();
 
             foreach (DxfEntity entity in source.ModelSpace)
@@ -294,6 +296,11 @@ namespace GeometryHelper.Dxf
             File.Losses.LeavesGiven = true;
             bool done = false;
             DxfFile.InsertCopies copied;
+
+            if (source != renamedOnly)
+            {
+                File.Losses.ColoursReduced();
+            }
 
             try
             {
