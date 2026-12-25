@@ -113,7 +113,7 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// <para>
         /// The 2D constraints of the entities given stay behind, and a constraint dimension given is copied as a plain one:
-        /// <see cref="CloneWithConstraints"/> brings them, and is told where the copies are to go. The constraints in the blocks
+        /// <see cref="CloneWithConstraints(IEnumerable{DxfEntity}, DxfBlockTableRecord, GeoTransform3, out IReadOnlyList{DxfEntity})"/> brings them, and is told where the copies are to go. The constraints in the blocks
         /// the copies bring come with their blocks by either.
         /// </para>
         /// </remarks>
@@ -190,6 +190,62 @@ namespace GeometryHelper.Dxf
             {
                 target.CopyTransform = null;
                 target.MovedBlock = null;
+            }
+        }
+
+        /// <summary>
+        /// Copies entities together as the overload without <c>withParameters</c>
+        /// does; with <paramref name="withParameters"/>, as AutoCAD 2021's WBLOCK command copies, which its .NET
+        /// <c>WblockCloneObjects</c> does not: every variable the expressions read comes into the block too, and those they read
+        /// in turn, under their own names and with their expressions.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A line of length d2 = d1/2+Wide, copied with the line of d1 into the model space of a new drawing: without the
+        /// parameters it reads d2 = d1/2+7, with them d2 = d1/2+Wide beside Wide = 7, so that Wide set to 9 there moves the
+        /// line. A parameter nothing copied reads stays behind. For WBLOCK of a block by name give the block's entities, and
+        /// the new drawing's model space as <paramref name="owner"/>.
+        /// </para>
+        /// <para>
+        /// A variable the block holds already under the name of a user variable copied stands for it, whatever its value:
+        /// copied where Wide is 100, d2 = d1/2+Wide reads 100 there, and the first edit that solves the constraints moves the
+        /// line.
+        /// </para>
+        /// </remarks>
+        /// <param name="source">The entities, of this drawing and not erased, each once.</param>
+        /// <param name="owner">The block of model space, paper space or a block of a drawing the copies are added to.</param>
+        /// <param name="move">What the caller moves the copies by afterwards; null where they stay.</param>
+        /// <param name="withParameters">Whether every variable the expressions read comes too, as AutoCAD's WBLOCK command
+        /// brings it; false copies as the overload without it does.</param>
+        /// <param name="brought">The entities added to the block beside the copies given back.</param>
+        /// <returns>The copies, in the order of the entities given.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the entities or the block are null.</exception>
+        /// <exception cref="ArgumentException">Thrown as by <see cref="WblockCloneObjects"/>; nothing is added then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no drawing.</exception>
+        public IReadOnlyList<DxfEntity> CloneWithConstraints(
+            IEnumerable<DxfEntity> source,
+            DxfBlockTableRecord owner,
+            GeoTransform3 move,
+            bool withParameters,
+            out IReadOnlyList<DxfEntity> brought
+        )
+        {
+            DxfFile target = owner?.File;
+
+            if (target == null || !withParameters)
+            {
+                return CloneWithConstraints(source, owner, move, out brought);
+            }
+
+            target.CopyParameters = true;
+
+            try
+            {
+                return CloneWithConstraints(source, owner, move, out brought);
+            }
+            finally
+            {
+                target.CopyParameters = false;
             }
         }
 

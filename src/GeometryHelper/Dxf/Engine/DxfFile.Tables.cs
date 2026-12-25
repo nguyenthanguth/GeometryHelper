@@ -107,6 +107,12 @@ namespace GeometryHelper.Dxf
         private void VisitInside(Section section, Rewrite rewrite)
         {
             Visit(section.First + 1, section.Last, rewrite);
+            VisitAppended(section, rewrite);
+        }
+
+        // Goes through the records put at the end of a section, before the record that ends it.
+        private void VisitAppended(Section section, Rewrite rewrite)
+        {
             List<Piece> last = _slots?[section.Last];
 
             for (int p = 0; last != null && p < last.Count - 1; p++)

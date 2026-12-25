@@ -320,21 +320,31 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Theory]
-        [InlineData("d1")]
-        [InlineData("d2")]
-        public void ADistanceFromALine_IsRefusedByNameAndNothingIsWritten(string name)
+        [InlineData("d1", 50.0, 80.0, 100.0, 80.0)]
+        [InlineData("d2", 100.0, 150.0, 150.0, 50.0)]
+        public void ADistanceFromALine_BecomesAParameterAnInsertIsSetBy(
+            string name,
+            double own,
+            double value,
+            double width,
+            double height
+        )
         {
             DxfDatabase db = Fixture();
             DxfBlockTableRecord block = db.BlockTable["B2"];
-            var before = new MemoryStream();
-            db.Save(before);
 
-            var refused = Assert.Throws<NotSupportedException>(() => block.ConvertDimensionalConstraint(name));
+            DxfBlockConstraintParameter made = block.ConvertDimensionalConstraint(name);
+            DxfBlockReference insert = Place(db, block);
+            Property(insert, name).Value = value;
 
-            Assert.Contains(name, refused.Message);
-            var after = new MemoryStream();
-            db.Save(after);
-            Assert.Equal(before.ToArray(), after.ToArray());
+            Assert.Equal(DxfConstraintParameterType.Aligned, made.Type);
+            Assert.Equal(own, made.Distance, 6);
+            List<GeoPoint3> ends = db.BlockTable[insert.Name]
+                .OfType<DxfLine>()
+                .SelectMany(l => new[] { l.StartPoint, l.EndPoint })
+                .ToList();
+            Assert.Equal(width, ends.Max(p => p.X) - ends.Min(p => p.X), 6);
+            Assert.Equal(height, ends.Max(p => p.Y) - ends.Min(p => p.Y), 6);
         }
 
         // The blocks of angles.dxf.gz, each of two lines and ang1 between them, and what AutoCAD 2021 made of the lines when

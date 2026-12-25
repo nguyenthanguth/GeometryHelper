@@ -330,6 +330,14 @@ showed. Every dimension copied has a picture
 of its own. A drawing that cannot hold them takes plain copies and says how many groups are left out (`CopyWarnings`), as does a drawing inserted with one axis scaled
 more than another, whose groups cannot keep their shapes.
 
+AutoCAD's WBLOCK command copies otherwise than its .NET `WblockCloneObjects`: every variable the expressions read
+comes into the new drawing's model space with them, and the dimensions go on showing name and expression. Ask for that
+by the fourth argument, `db.CloneWithConstraints(entities, other.ModelSpace, move, true, out var brought)`; for a block by
+name give the block's entities. A line of length `d2 = d1*2 - wide` copied so from a drawing where `d1 = tall*4` and
+`tall = wide*2` brings `d1`, `tall` and `wide`, and AutoCAD makes the line 150 long when `wide` is set from 7 to 10 in
+the new drawing; without the argument it reads the values, `d2 = d1*2 - 7`. A variable the block copied into holds
+already under the name of a user variable copied stands for it, whatever its value.
+
 `CloneWithConstraints` adds more to the block than it gives back: the constraint dimensions of the geometry copied, told in
 `brought`. Copies that are to be moved take the transformation with them, for a group keeps the places of its geometry, a
 fixed point among them:
