@@ -579,7 +579,7 @@ namespace GeometryHelper.Dwg
             _object.Add(171, block ? 2 : 1);
             _object.Add(172, edges);
             _object.Add(173, merge[0]);
-            _object.Add(174, 0);
+            _object.Add(174, block && ((content.Format?.Flags ?? 0) & DwgContentFormat.AutoScale) != 0 ? 1 : 0);
             _object.Add(175, merge[1]);
             _object.Add(176, merge[2]);
             _object.Add(91, flags);

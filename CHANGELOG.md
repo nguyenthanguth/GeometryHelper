@@ -6,6 +6,30 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfTable.RecomputeTableBlock` raises the rows whose words do not fit, as AutoCAD 2021 does when it closes a table, where the drawing's fonts measure them: words wrapped in the cell's width less its margins, several lines, MTEXT paragraphs, turned words, merged blocks and block cells. In a metric Standard of margins 1.5 a row of 9 with eight words in a column of 30 becomes 52.57. A row set higher stays. Not measured, the row left as it is: text of a style of width factor other than 1 or of an oblique angle, words with a tab, a font of their own (`\f`) or a height that changes in the middle (`\H`). Words turned a quarter widen no column, as AutoCAD's do. The words measured for the rows are kept, so that a redraw lays out only those that are new: a table of 200 rows by 20 columns redraws as fast as before, the first time about 50 ms slower; without fonts nothing changes.
+
+**FIXED.** A table copied through a scaled or mirrored INSERT (the path of NCOPY) comes as AutoCAD 2021 leaves it: the columns by the X scale, the rows and text heights by the Y scale, the margins unchanged.
+
+**FIXED.** A table of a DXF read and saved as a DWG keeps the linetype of a cell's line whose colour or showing its groups give: it was lost, the line drawn by block.
+
+**FIXED.** A table of an AutoCAD DWG scaled by `TransformBy` keeps its cell margins where AutoCAD reads them (`Borders.Vertical.Margin` read 0.18 for 1.08 before).
+
+**FIXED.** A table mirrored twice holds no flow direction of its own, as AutoCAD 2021 leaves it.
+
+**FIXED.** A block fitted to its cell (`SetAutoScale`) stays fitted in a DWG, and a DWG read gives it as fitted: it was written and read as not fitted, so that AutoCAD 2021 drew a block of 10 by 25 at its own size and raised its row to 28.
+
+**FIXED.** True colours of the cells of a table not yet in a drawing are refused by a drawing of R2000 (AC1015), as an entity's are; they were taken and written where AutoCAD reads none.
+
+**FIXED.** A drawing a table was made in, or copied from, is no longer kept in memory by the library for as long as the program runs, nor by a clone of the table appended to another drawing.
+
+**FIXED.** A colour book's name of letters beyond ASCII is read back as written from a DXF of R2004 and a DWG of R2000 and R2004, not as `\U+01A1`.
+
+**FIXED.** An MTEXT of no mask in a drawing of R2000 is given one, as AutoCAD 2021 gives one; `BackgroundFill` threw.
+
+**FIXED.** The DXF of a DWG names no material (347) on an entity of the ByLayer material, as AutoCAD 2021 lists none.
+
+**FIXED.** The words the library writes of a dynamic constraint's value follow LUNITS, AUNITS and DIMZIN as AutoCAD 2021's do (`5'-4 1/2"` at LUNITS 4, `.52r` in radians).
+
 **FIXED.** 2D constraints on ellipses, elliptical arcs, texts and multiline texts are read from a DWG and written to
 one: the nodes AutoCAD 2021 adds for them (a helper parameter and a constrained point) and the dependency on the axis of
 an ellipse (`AcDbAssocSimplePersSubentId`). A group that held them was left out of what a DWG gave, and a DXF's was left

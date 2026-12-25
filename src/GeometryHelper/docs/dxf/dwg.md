@@ -112,7 +112,8 @@ the GUID of its record. A box 30 by 20 by 10, a sphere, a cylinder and a region 
 gives the records in the order of its store in a file of AutoCAD 2018 and by handle in one of AutoCAD 2013; the reader
 gives them in the order of the store.
 
-A MATERIAL and a VISUALSTYLE come out with the groups AutoCAD's DXF of them gives. Of a material that is what differs
+A MATERIAL and a VISUALSTYLE come out with the groups AutoCAD's DXF of them gives. An entity of the ByLayer material names
+none (347) there, as AutoCAD 2021 lists it. Of a material that is what differs
 from a new material's values: a material of its own red, RGB 200, 30, 30 at 0.8, glossy at 0.3 and seen through at
 0.7, gives its colours (90, 91, 92 with the way of each), 44, 140 and nothing of the maps it has not; one of a picture
 in each map gives each file, blend, projection, tiling and matrix where they differ. The settings of AutoCAD 2010 on

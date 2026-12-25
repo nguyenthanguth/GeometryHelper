@@ -1147,10 +1147,13 @@ namespace GeometryHelper.Dxf
             NoteChanged(item);
         }
 
-        /// <summary>Notes a table that is changed: a DWG writer makes its content anew.</summary>
+        /// <summary>
+        /// Notes a table of a drawing that is changed: a DWG writer makes its content anew. One in no file is not noted: the
+        /// file it waits in is shared and long-lived, and would keep every table ever made, with what each one read.
+        /// </summary>
         private void NoteChanged(DxfItem item)
         {
-            if (item.Type == "ACAD_TABLE")
+            if (!_detached && item.Type == "ACAD_TABLE")
             {
                 ChangedTables.Add(item);
             }

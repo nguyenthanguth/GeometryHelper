@@ -189,6 +189,9 @@ namespace GeometryHelper.Dwg
         /// <summary>The property flags (auto scale).</summary>
         public int Flags;
 
+        /// <summary>The flag of <see cref="Flags"/> of a block fitted to its cell, the 174 of the table's groups.</summary>
+        public const int AutoScale = 0x100;
+
         /// <summary>The data type of the value.</summary>
         public int DataType;
 

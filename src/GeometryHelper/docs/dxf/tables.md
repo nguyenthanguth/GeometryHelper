@@ -34,8 +34,12 @@ its head after its flags, the margins and the text heights of its kinds of rows 
 7340056`, `40 3.0`, `41 3.0` and three 140, for the data, the title and the header). Those written after the table's last
 cell AutoCAD read as 0.18. The margins in the table's TABLECONTENT, which AutoCAD reads a table of a DWG by, are scaled too,
 and the formats that held none are given them, so that the words stand as far from their cell's sides. A copy moved by
-`GetTransformedCopy` keeps its margins, as AutoCAD's does, and takes the heights alone. Its rows are still not measured by
-AutoCAD's font.
+`GetTransformedCopy` keeps its margins, as AutoCAD's does, and takes the heights alone. `TransformBy` does not measure the rows:
+`RecomputeTableBlock` does (below). A table mirrored and mirrored back holds no flow direction of its own again.
+
+A table carried by a scaled INSERT into the drawing around it (AutoCAD's `NCOPY`) is another matter: AutoCAD 2021 scales its
+columns by the X scale and its rows and text heights by the Y scale, keeps its margins and raises the rows its words no longer
+fit, and the copies the library makes of an INSERT's content for a nested copy come the same.
 
 ## Table styles, new tables and their block
 
@@ -74,8 +78,14 @@ R2000. `RecomputeTableBlock()` draws a table anew in its block from its cells, a
 cell, a LINE for each run of a grid line of one look, none inside merged cells, an MTEXT for each cell's text at its
 alignment, as wide as the cell less its margins, and an INSERT for each block cell, each look the cell's own, else the
 table's of its row's kind, else its style's. A table of rows 9 high and columns 30 wide, its title merged across three
-columns, is drawn with 10 lines, the last of no length; one of 100 rows of 20 columns, every cell written, in about 40 ms on .NET 8. Rows keep
-their heights: a text taller than its row is not made room for. The block of a table is placed at the table's point,
+columns, is drawn with 10 lines, the last of no length; one of 100 rows of 20 columns, every cell written, in about 40 ms on .NET 8. A row
+grows to hold its words, as AutoCAD 2021 raises it when it closes a table: where the drawing's fonts measure the text style,
+`RecomputeTableBlock` wraps each cell's words in the cell less its margins and raises the row to their height and twice the
+margin above and below (in a metric Standard of margins 1.5, a row of 9 with eight words in a column of 30 becomes 52.57),
+for several lines, turned words, merged cells and block cells alike. A row set higher than its words stays. Without fonts, and
+for a style of width factor other than 1 or of an oblique angle, or words with a tab, a font of their own (`\f`) or a height that
+changes in the middle (`\H`), rows keep their heights. Columns are not widened, also where AutoCAD widens one for words turned
+a quarter. The block of a table is placed at the table's point,
 its entities turned along the table's direction, as `TransformBy` carries them. The block of a block cell is placed by its
 extents (the box its entities fill, an attribute definition among them by the words the cell shows for it where the drawing's
 fonts measure them and none where it is invisible or its words empty, from its base point), not by its insertion point: the

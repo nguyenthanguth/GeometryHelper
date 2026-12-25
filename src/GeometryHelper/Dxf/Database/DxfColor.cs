@@ -464,6 +464,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal static DxfColor OfRgb(int rgb, string name, int? index = null)
         {
+            // Before R2007 a letter beyond ASCII of a book's name stands as its escape, \U+01A1.
+            name = name == null ? null : DxfReader.Decode(name, false);
             rgb &= 0xFFFFFF;
 
             if (index.HasValue && index.Value >= -256 && index.Value <= 256)
