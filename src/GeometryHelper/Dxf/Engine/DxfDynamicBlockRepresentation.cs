@@ -449,7 +449,7 @@ namespace GeometryHelper.Dxf
             block.Stands(values, dynamic.Name);
             block.KeepsLines(before, values, dynamic.Name);
             block.KeepsTurns(before, values, dynamic.Name);
-            block.KeepsPivots(values, dynamic.Name);
+            block.KeepsPivots(values, dynamic);
             GeoVector3 whole = MoveInsert(block, before, values, asked?.Id);
 
             // Each lookup shows the label of the first row of the values now, or its label of no match, the lookup set too, as
@@ -2906,6 +2906,12 @@ namespace GeometryHelper.Dxf
             );
             double slack = Tolerance.Default.EqualPoint;
 
+            // The definitions moved and flipped whose flip changed, whose ATTRIB of other words, or reading against the
+            // definition's, is kept readable by its own.
+            var moved = new Dictionary<string, (List<BlockAction>, BlockAction, DxfAttributeDefinition)>(
+                StringComparer.OrdinalIgnoreCase
+            );
+
             foreach (DxfEntity entity in dynamic)
             {
                 if (!(entity is DxfAttributeDefinition definition))
@@ -2927,7 +2933,37 @@ namespace GeometryHelper.Dxf
                     )
                     : null;
 
-                if (turning != null)
+                // Moved and flipped: where the moves put the words, then where the flips keep them readable from there.
+                List<BlockAction> over = locked
+                    ? block.Actions.FindAll(a => a.Kind == ActionKind.Flip && Holds(a, entity.Handle))
+                    : null;
+                List<BlockAction> under = locked
+                    ? block.Actions.FindAll(a =>
+                        (a.Kind == ActionKind.Move || a.Kind == ActionKind.Stretch) && Holds(a, entity.Handle)
+                    )
+                    : null;
+                bool both =
+                    locked
+                    && over.Count > 0
+                    && under.Count > 0
+                    && over.Count + under.Count == block.Actions.Count(a => Holds(a, entity.Handle))
+                    && !over.Exists(a => a.Carried.Contains(block.BasePointId));
+
+                if (both)
+                {
+                    turned = MovedThenFlipped(block, under, over, values, definition)
+                        .Multiply(MovedThenFlipped(block, under, over, before, definition).Inverse(Tolerance.Default));
+                    bool mirrored = over.Exists(a =>
+                        Transform(block, block.Parameters.Find(p => p.Id == a.Parameter), a, before) == null
+                        != (Transform(block, block.Parameters.Find(p => p.Id == a.Parameter), a, values) == null)
+                    );
+
+                    if (mirrored && over.Count == 1 && !moved.ContainsKey(definition.Tag ?? string.Empty))
+                    {
+                        moved.Add(definition.Tag ?? string.Empty, (under, over[0], definition));
+                    }
+                }
+                else if (turning != null)
                 {
                     if (block.Actions.Exists(a => a != turning && Holds(a, entity.Handle)))
                     {
@@ -3061,8 +3097,23 @@ namespace GeometryHelper.Dxf
                 }
 
                 if (
+                    moved.TryGetValue(tag, out (List<BlockAction>, BlockAction, DxfAttributeDefinition) over)
+                    && (
+                        !string.Equals(attribute.TextString, over.Item3.TextString, StringComparison.Ordinal)
+                        || ReadsBack(attribute, over.Item3, placing)
+                    )
+                    && OwnMovedFlip(block, over.Item1, over.Item2, before, values, attribute, placing)
+                        is GeoTransform3 carried
+                )
+                {
+                    follow.Add(new KeyValuePair<DxfAttributeReference, GeoTransform3>(attribute, carried));
+                }
+                else if (
                     flipped.TryGetValue(tag, out KeyValuePair<BlockAction, DxfAttributeDefinition> by)
-                    && !string.Equals(attribute.TextString, by.Value.TextString, StringComparison.Ordinal)
+                    && (
+                        !string.Equals(attribute.TextString, by.Value.TextString, StringComparison.Ordinal)
+                        || ReadsBack(attribute, by.Value, placing)
+                    )
                     && OwnFlip(block, by.Key, before, values, attribute, placing) is GeoTransform3 own
                 )
                 {
@@ -3121,6 +3172,98 @@ namespace GeometryHelper.Dxf
 
             GeoTransform3 world = placing.Multiply(now ?? was).Multiply(placing.Inverse(Tolerance.Default));
             return attribute.Readable(world);
+        }
+
+        /// <summary>
+        /// Whether an ATTRIB reads against the way its INSERT carries the baseline of its definition, as AutoCAD 2021 makes
+        /// one of an INSERT scaled by (1, -1): a flip keeps it readable about its own words, not the definition's.
+        /// </summary>
+        private static bool ReadsBack(
+            DxfAttributeReference attribute,
+            DxfAttributeDefinition definition,
+            GeoTransform3 placing
+        )
+        {
+            GeoVector3 carried = placing.Transform(definition.Baseline());
+            return carried.DotProduct(attribute.Baseline()) < -(1.0 - Tolerance.Default.EqualVector) * carried.Length;
+        }
+
+        /// <summary>The move of the block's moves and stretches of an attribute definition at the values given.</summary>
+        private static GeoTransform3 MovedBy(Block block, List<BlockAction> moves, Dictionary<string, double[]> values)
+        {
+            double x = 0.0,
+                y = 0.0;
+
+            foreach (BlockAction action in moves)
+            {
+                double[] change = Change(block, action, values);
+                x += change[0];
+                y += change[1];
+            }
+
+            return GeoTransform3.Translation(new GeoVector3(x, y, 0.0));
+        }
+
+        /// <summary>
+        /// Where the values given put an attribute definition its moves and stretches take and its flips then mirror, each
+        /// keeping the words readable where the moves put them, as <see cref="Act"/> works the anonymous block.
+        /// </summary>
+        private static GeoTransform3 MovedThenFlipped(
+            Block block,
+            List<BlockAction> moves,
+            List<BlockAction> flips,
+            Dictionary<string, double[]> values,
+            DxfAttributeDefinition definition
+        )
+        {
+            GeoTransform3 by = MovedBy(block, moves, values);
+            var copy = (DxfAttributeDefinition)definition.Clone();
+            copy.TransformBy(by);
+
+            foreach (BlockAction flip in flips)
+            {
+                GeoTransform3 kept = Kept(block, flip, values, copy);
+                copy.TransformBy(kept);
+                by = kept.Multiply(by);
+            }
+
+            return by;
+        }
+
+        /// <summary>
+        /// What a flip turned on or off and the moves before it give an ATTRIB of an INSERT by its own words: moved as the
+        /// moves take the words, flipped or unflipped where it then stands, as <see cref="OwnFlip"/> does.
+        /// </summary>
+        private static GeoTransform3 OwnMovedFlip(
+            Block block,
+            List<BlockAction> moves,
+            BlockAction flip,
+            Dictionary<string, double[]> before,
+            Dictionary<string, double[]> values,
+            DxfAttributeReference attribute,
+            GeoTransform3 placing
+        )
+        {
+            Param line = block.Parameters.Find(p => p.Id == flip.Parameter);
+            GeoTransform3 was = Transform(block, line, flip, before);
+            GeoTransform3 now = Transform(block, line, flip, values);
+            GeoTransform3 unplacing = placing.Inverse(Tolerance.Default);
+            GeoTransform3 World(GeoTransform3 local) => placing.Multiply(local).Multiply(unplacing);
+            GeoTransform3 move = World(
+                MovedBy(block, moves, values).Multiply(MovedBy(block, moves, before).Inverse(Tolerance.Default))
+            );
+            var copy = (DxfAttributeReference)attribute.Clone();
+
+            // Turned off, it is flipped back where it stands and then moved; turned on, moved and then flipped.
+            if (now == null)
+            {
+                GeoTransform3 back = copy.Readable(World(was));
+                return back == null ? null : move.Multiply(back);
+            }
+
+            copy.TransformBy(move);
+            GeoTransform3 flipped = copy.Readable(World(now));
+            return flipped == null ? null : flipped.Multiply(move);
         }
 
         /// <summary>Whether an action works on an entity of the block: among its entities, or, of a stretch, among those it holds.</summary>
@@ -4680,6 +4823,12 @@ namespace GeometryHelper.Dxf
                 : Readable(definition, mirror).Transform(new GeoPoint3(0.0, 0.0, 0.0)).ToVector();
         }
 
+        /// <summary>Why a flip does not work out the words of an attribute definition they cannot be measured of.</summary>
+        internal static string Unmeasured(DxfAttributeDefinition definition) =>
+            definition.IsMTextAttributeDefinition
+                ? "is of several lines, which the library does not flip, though AutoCAD does: it does not measure the words of one, by which a flip keeps them readable."
+                : "has words the drawing's fonts do not measure, by which a flip keeps them readable: the font of its text style is not found where DxfDatabase.FontSearchPath says, or the words are written backwards or upside down.";
+
         /// <summary>
         /// The move a flip gives an attribute definition, which AutoCAD 2021 keeps readable, the box of its words mirrored
         /// (<see cref="DxfDBText.Readable"/>); refused where the drawing's fonts do not measure it or the flip does not mirror
@@ -5823,7 +5972,7 @@ namespace GeometryHelper.Dxf
             /// taken along by another turn, or by a move of a point the turn takes along from elsewhere: AutoCAD 2021 turned
             /// a window's symbol and then scaled it otherwise than the two give from the block alone.
             /// </summary>
-            internal void KeepsPivots(Dictionary<string, double[]> values, string name)
+            internal void KeepsPivots(Dictionary<string, double[]> values, DxfBlockTableRecord record)
             {
                 foreach (BlockAction turn in Actions)
                 {
@@ -5837,6 +5986,36 @@ namespace GeometryHelper.Dxf
                     if (Dimensional.Same(values[about.Id][0], about.Own[0]))
                     {
                         continue;
+                    }
+
+                    // A move carries the parameter, and the point with it. AutoCAD 2021 worked about where the point stood when
+                    // the value was set: one shape in either order only where the move takes all the rotate or scale works on,
+                    // and works first.
+                    if (
+                        Carried(this, values, about.Id).TryGetValue(about.Id, out double[] shift)
+                        && !Still(new GeoVector3(shift[0], shift[1], 0.0))
+                        && Actions.Exists(move =>
+                            move.Kind == ActionKind.Move
+                            && move.Carried.Contains(about.Id)
+                            && (
+                                Actions.IndexOf(turn) < Actions.IndexOf(move)
+                                || !turn.Entities.TrueForAll(h =>
+                                    move.Entities.Contains(h, StringComparer.OrdinalIgnoreCase)
+                                )
+                            )
+                        )
+                    )
+                    {
+                        DxfBlockElement element = DxfBlockAuthoring
+                            .Elements(record)
+                            .Find(e => e.Node.ToString(CultureInfo.InvariantCulture) == about.Id);
+                        throw new NotSupportedException(
+                            "The block "
+                                + record.Name
+                                + " is set so that a move takes the parameter "
+                                + (element?.Labels.Count > 0 ? element.Labels[0] : about.Id)
+                                + ", which a rotation or a scale follows, but not all it works on, or works after it: AutoCAD 2021 then gives a shape that depends on the order of the sets, which the library does not work out. Set one of the two back."
+                        );
                     }
 
                     bool pushedAway = Actions.Exists(move =>
@@ -5857,7 +6036,7 @@ namespace GeometryHelper.Dxf
                     {
                         throw new NotSupportedException(
                             "The block "
-                                + name
+                                + record.Name
                                 + " is set so that a rotation or a scale works about a point another one, or a move of a point it takes along, has moved, and AutoCAD 2021 then gives a shape that depends on the order of the sets: the library does not work it out. Set one of the two back."
                         );
                     }
@@ -6613,15 +6792,20 @@ namespace GeometryHelper.Dxf
                             );
                         }
 
-                        // An attribute definition the flip mirrors is not worked out with another action on it; one of the other
-                        // action that the flip leaves is, as that action works it.
+                        // An attribute definition the flip mirrors is worked out with a move or a stretch of it the flip holds
+                        // whole, which works first; with another action on it, it is not. One of the other action that the flip
+                        // leaves is, as that action works it.
+                        bool moved =
+                            (action.Kind == ActionKind.Move || action.Kind == ActionKind.Stretch)
+                            && flip.Carried.Contains(action.Parameter)
+                            && acted.TrueForAll(flipped.Contains);
                         string both = acted.Find(h =>
                             flipped.Contains(h)
                             && entities.TryGetValue(h, out DxfEntity e)
                             && e is DxfAttributeDefinition
                         );
 
-                        if (both != null)
+                        if (both != null && !moved)
                         {
                             throw new NotSupportedException(
                                 "The block "
@@ -9152,8 +9336,12 @@ namespace GeometryHelper.Dxf
                                 + " action of the block "
                                 + name
                                 + " works on "
-                                + handle
-                                + ", which is not an entity of the block the library works out: it may be another parameter or a grip, moved with it."
+                                + (
+                                    Kind == ActionKind.Flip && entity is DxfAttributeDefinition words
+                                        ? "the attribute definition " + words.Tag + ", which " + Unmeasured(words)
+                                        : handle
+                                            + ", which is not an entity of the block the library works out: it may be another parameter or a grip, moved with it."
+                                )
                         );
                     }
                 }

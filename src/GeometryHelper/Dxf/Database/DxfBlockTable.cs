@@ -467,7 +467,7 @@ namespace GeometryHelper.Dxf
     /// on the way are not reached, and nothing throws, so a loop may erase or append as it goes.
     /// </para>
     /// </remarks>
-    public sealed class DxfBlockTableRecord : DxfSymbolTableRecord, IEnumerable<DxfEntity>
+    public sealed partial class DxfBlockTableRecord : DxfSymbolTableRecord, IEnumerable<DxfEntity>
     {
         /// <summary>The name AutoCAD gives the block of model space, as AutoCAD's <c>BlockTableRecord.ModelSpace</c>.</summary>
         public const string ModelSpace = "*Model_Space";
@@ -1958,7 +1958,7 @@ namespace GeometryHelper.Dxf
         /// point that each INSERT of the block shows as the dynamic property of its name, AutoCAD's Linear parameter of two grips
         /// as its Block Editor makes one. Tie the parameter to the entities it moves with
         /// <see cref="AddStretchAction(DxfBlockLinearParameter, GeoPoint2, GeoPoint2, IEnumerable{DxfEntity})"/>,
-        /// <see cref="AddMoveAction(DxfBlockLinearParameter, IEnumerable{DxfEntity})"/> and <see cref="AddScaleAction"/>.
+        /// <see cref="AddMoveAction(DxfBlockLinearParameter, IEnumerable{DxfEntity})"/> and <see cref="AddScaleAction(DxfBlockLinearParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>.
         /// </summary>
         /// <param name="name">The label of the parameter, the name of the property, as Width.</param>
         /// <param name="description">The description of the property; null or empty for none.</param>
@@ -2127,7 +2127,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="NotSupportedException">Thrown when an entity is also copied by an array action or turned by a polar
         /// stretch, or turned or scaled by a rotate or a scale action (AutoCAD 2021 stretched a line it turned or scaled from where
         /// its last set left it, plugin v21, 24e-g), or when a flip of the block mirrors a part of what the action, or the actions
-        /// of its parameter, work on (<see cref="AddFlipAction"/>). Nothing is written then.</exception>
+        /// of its parameter, work on (<see cref="AddFlipAction(DxfBlockFlipParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>). Nothing is written then.</exception>
         public void AddStretchAction(
             DxfBlockLinearParameter parameter,
             GeoPoint2 frameCorner,
@@ -2467,7 +2467,8 @@ namespace GeometryHelper.Dxf
             IEnumerable<DxfEntity> entities,
             double multiplier,
             double angle,
-            GeoPolygon2 polygon = null
+            GeoPolygon2 polygon = null,
+            List<DxfDynamicBlockWriter.Taken> carried = null
         )
         {
             if (frameCorner == null)
@@ -2593,7 +2594,33 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (held.Count == 0)
+            foreach (DxfDynamicBlockWriter.Taken taken in carried ?? Enumerable.Empty<DxfDynamicBlockWriter.Taken>())
+            {
+                bool Inside(double x, double y) =>
+                    x >= low.X - slack && x <= high.X + slack && y >= low.Y - slack && y <= high.Y + slack;
+
+                for (int i = 0; i < taken.At.Length; i++)
+                {
+                    if (Inside(taken.At[i].X, taken.At[i].Y))
+                    {
+                        taken.Points.Add(i);
+                    }
+                }
+
+                if (taken.Points.Count == 0)
+                {
+                    throw new ArgumentException(
+                        "The parameter "
+                            + taken.Label
+                            + " has no point in the stretch frame, so nothing of it would move.",
+                        nameof(carried)
+                    );
+                }
+
+                taken.Takes = at => Inside(at.X, at.Y);
+            }
+
+            if (held.Count == 0 && (carried == null || carried.Count == 0))
             {
                 throw new ArgumentException("A stretch action is given one entity at least.", nameof(entities));
             }
@@ -2606,8 +2633,17 @@ namespace GeometryHelper.Dxf
                 held.FindAll(h => h.Value.Count == 1).ConvertAll(h => h.Key.Handle)
             );
             Unarrayed(held.ConvertAll(h => h.Key), false);
-            Unturned(held.ConvertAll(h => h.Key), false);
+            Unturned(held.ConvertAll(h => h.Key), false, node);
             Unpolar(held.ConvertAll(h => h.Key), false);
+            var added = new DxfDynamicBlockWriter.Acting
+            {
+                What = "stretch",
+                Parameter = node,
+                Entities = held.ConvertAll(h => h.Key.Handle),
+                Angle = angle,
+            };
+            added.Carried.AddRange(carried ?? Enumerable.Empty<DxfDynamicBlockWriter.Taken>());
+            Carriable(added);
             DxfDynamicBlockWriter.AddStretch(
                 this,
                 node,
@@ -2615,7 +2651,8 @@ namespace GeometryHelper.Dxf
                 polygon?.Vertices ?? new[] { low, high },
                 held,
                 multiplier,
-                angle
+                angle,
+                carried
             );
         }
 
@@ -2918,7 +2955,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Makes the block dynamic, where it is not, and gives it a rotation parameter: an angle about a base point that each
         /// INSERT of the block shows as the dynamic property of its name, in radians, AutoCAD's Rotation parameter as its Block
-        /// Editor makes one. Tie the parameter to the entities it turns with <see cref="AddRotateAction"/>.
+        /// Editor makes one. Tie the parameter to the entities it turns with <see cref="AddRotateAction(DxfBlockRotationParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>.
         /// </summary>
         /// <param name="name">The label of the parameter, the name of the property, as Angle.</param>
         /// <param name="description">The description of the property; null or empty for none.</param>
@@ -3083,7 +3120,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Makes the block dynamic, where it is not, and gives it a flip parameter: a reflection line that each INSERT of the
         /// block flips about as the dynamic property of its name says, 0 not flipped and 1 flipped, AutoCAD's Flip parameter as
-        /// its Block Editor makes one. Tie the parameter to the entities it flips with <see cref="AddFlipAction"/>.
+        /// its Block Editor makes one. Tie the parameter to the entities it flips with <see cref="AddFlipAction(DxfBlockFlipParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>.
         /// </summary>
         /// <param name="name">The label of the parameter, the name of the property, as Hand.</param>
         /// <param name="description">The description of the property; null or empty for none.</param>
@@ -4440,7 +4477,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="NotSupportedException">Thrown when an entity is also copied by an array action or turned by a polar
         /// stretch, or turned or scaled by a rotate or a scale action (AutoCAD 2021 stretched a line it turned or scaled from where
         /// its last set left it, plugin v21, 24e-g), or when a flip of the block mirrors a part of what the action, or the actions
-        /// of its parameter, work on (<see cref="AddFlipAction"/>). Nothing is written then.</exception>
+        /// of its parameter, work on (<see cref="AddFlipAction(DxfBlockFlipParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>). Nothing is written then.</exception>
         public void AddMoveAction(DxfBlockLinearParameter parameter, IEnumerable<DxfEntity> entities) =>
             AddMoveAction(parameter, entities, 1.0, 0.0);
 
@@ -4843,14 +4880,29 @@ namespace GeometryHelper.Dxf
         /// one parameter, work on and the order of the two tells, an arc a stretch holds by one end, an attribute definition
         /// another action works on or one the flip would turn over, an entity a polar stretch works on, or an entity of another
         /// flip whose line is neither this one's nor at a right angle to it. Nothing is written then.</exception>
-        public void AddFlipAction(DxfBlockFlipParameter parameter, IEnumerable<DxfEntity> entities)
+        public void AddFlipAction(DxfBlockFlipParameter parameter, IEnumerable<DxfEntity> entities) =>
+            Flip(parameter, entities, null);
+
+        /// <summary>Writes a flip action once what it flips and carries is checked.</summary>
+        private void Flip(
+            DxfBlockFlipParameter parameter,
+            IEnumerable<DxfEntity> entities,
+            List<DxfDynamicBlockWriter.Taken> carried
+        )
         {
             if (parameter == null)
             {
                 throw new ArgumentNullException(nameof(parameter));
             }
 
-            List<DxfEntity> acted = Acted(parameter.Block, parameter.Name, parameter.Node, entities, "flip");
+            List<DxfEntity> acted = Acted(
+                parameter.Block,
+                parameter.Name,
+                parameter.Node,
+                entities,
+                "flip",
+                carried: carried
+            );
             GeoTransform3 mirror = DxfDynamicBlockWriter.Mirror(parameter.BasePoint, parameter.EndPoint);
 
             // As the setting of an INSERT would refuse it: said here rather than after the block is made.
@@ -4866,7 +4918,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            DxfDynamicBlockWriter.AddFlipAction(parameter, acted);
+            DxfDynamicBlockWriter.AddFlipAction(parameter, acted, carried);
         }
 
         /// <summary>
@@ -5049,7 +5101,8 @@ namespace GeometryHelper.Dxf
             int node,
             IEnumerable<DxfEntity> entities,
             string what,
-            double angle = 0.0
+            double angle = 0.0,
+            List<DxfDynamicBlockWriter.Taken> carried = null
         )
         {
             if (entities == null)
@@ -5085,13 +5138,25 @@ namespace GeometryHelper.Dxf
 
                 // A move, a scale and a rotate take an attribute definition locked in the block, as AutoCAD's Block Editor does; a
                 // flip one whose words the drawing's fonts measure, which it keeps readable (check D34).
+                if (entity is DxfAttributeDefinition words && what == "flip" && !words.IsMeasured)
+                {
+                    throw new ArgumentException(
+                        "The attribute definition "
+                            + words.Tag
+                            + " to flip "
+                            + DxfDynamicBlockRepresentation.Unmeasured(words)
+                            + " Leave it out of the flip.",
+                        nameof(entities)
+                    );
+                }
+
                 if (
                     (
                         entity is DxfAttributeDefinition definition
                         && what != "move"
                         && what != "scale"
                         && what != "turn"
-                        && !(what == "flip" && definition.IsMeasured)
+                        && what != "flip"
                     )
                     || entity is DxfUnknownEntity
                     || entity is DxfOle2Frame
@@ -5115,7 +5180,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (acted.Count == 0)
+            if (acted.Count == 0 && (carried == null || carried.Count == 0))
             {
                 throw new ArgumentException("An action is given one entity at least.", nameof(entities));
             }
@@ -5131,9 +5196,18 @@ namespace GeometryHelper.Dxf
 
             if (what == "move" || what == "scale" || what == "turn")
             {
-                Unturned(acted, what != "move");
+                Unturned(acted, what != "move", node, carried);
             }
 
+            var added = new DxfDynamicBlockWriter.Acting
+            {
+                What = what == "copy" ? "BLOCKARRAYACTION" : what,
+                Parameter = node,
+                Entities = acted.ConvertAll(e => e.Handle),
+                Angle = angle,
+            };
+            added.Carried.AddRange(carried ?? Enumerable.Empty<DxfDynamicBlockWriter.Taken>());
+            Carriable(added);
             return acted;
         }
 
@@ -5166,8 +5240,26 @@ namespace GeometryHelper.Dxf
         /// along x to (0, 155) for a Reach of 150 set after 200, and scaling a line it stretched from its last length (plugin
         /// v21, 24e-g), so no value of such a block tells its shape.
         /// </summary>
-        private void Unturned(IEnumerable<DxfEntity> entities, bool turn)
+        private void Unturned(
+            IEnumerable<DxfEntity> entities,
+            bool turn,
+            int node,
+            List<DxfDynamicBlockWriter.Taken> carried = null
+        )
         {
+            // Where one of the two carries the other's parameter, they give one result in either order.
+            bool Carried(string handle) =>
+                DxfDynamicBlockWriter
+                    .Actions(this)
+                    .Where(a =>
+                        a.Entities.Contains(handle, StringComparer.OrdinalIgnoreCase)
+                        && (turn ? a.What == "stretch" || a.What == "move" : a.What == "turn" || a.What == "scale")
+                    )
+                    .All(a =>
+                        (carried != null && carried.Exists(t => t.Node == a.Parameter))
+                        || a.Carried.Exists(t => t.Node == node)
+                    );
+
             HashSet<string> other = DxfDynamicBlockWriter.ActedOn(this, type =>
                 turn
                     ? type == "BLOCKSTRETCHACTION" || type == "BLOCKMOVEACTION"
@@ -5176,7 +5268,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfEntity entity in entities)
             {
-                if (other.Contains(entity.Handle))
+                if (other.Contains(entity.Handle) && !Carried(entity.Handle))
                 {
                     throw new NotSupportedException(
                         "The entity "
@@ -5194,7 +5286,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Refuses an action and a flip of the block that would not give one result in either order. AutoCAD 2021 works out
         /// an INSERT from the block where a flip is written holding an action and its parameter and all it works on
-        /// (<see cref="AddFlipAction"/>): the action first, the flip after it. Otherwise it works from where the values were
+        /// (<see cref="AddFlipAction(DxfBlockFlipParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>): the action first, the flip after it. Otherwise it works from where the values were
         /// set before, so a flip may mirror a part of what an action works on, or of what the actions of one parameter do,
         /// only where the mirror and the action commute (<see cref="DxfDynamicBlockWriter.Commutes(GeoTransform3, string,
         /// GeoPoint3, GeoVector3?, double)"/>): a move or a stretch along the reflection line, a scale about a point on it.
@@ -5317,17 +5409,25 @@ namespace GeometryHelper.Dxf
                     {
                         left.Add(action.Parameter);
                     }
+                }
 
+                // A move or a stretch the flip holds with its parameter works first, and the flip mirrors what it made, an
+                // attribute definition too, as AutoCAD 2021 does; else one shared with a flip is not worked out.
+                foreach (DxfDynamicBlockWriter.Acting action in others)
+                {
                     string both = action.Entities.Find(h => flipped.Contains(h) && definitions.ContainsKey(h));
 
-                    if (both != null)
+                    if (
+                        both != null
+                        && ((action.What != "move" && action.What != "stretch") || left.Contains(action.Parameter))
+                    )
                     {
                         throw new NotSupportedException(
                             "A flip of the block "
                                 + Name
                                 + " mirrors the attribute definition "
                                 + definitions[both]
-                                + ", which another action works on too, whose ATTRIB the library was not shown: leave "
+                                + ", which another action works on too: a move or a stretch of it is one whose entities, and those of its parameter's other actions, the flip mirrors all. Flip them too, or leave "
                                 + definitions[both]
                                 + " out of the flip, or out of the action."
                         );

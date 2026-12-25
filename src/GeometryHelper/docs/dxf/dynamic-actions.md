@@ -124,7 +124,7 @@ alone about the wall line through the hinge. AutoCAD 2021 set such a door the sa
 a part where the order tells (a move across the line, a rotate, an array, a polar stretch), as AutoCAD 2021 worked those
 out from the INSERT's last state; an arc a stretch holds by one end and a flip mirrors, whose ends the mirror swaps
 (AutoCAD 2021 stretched the other end after a flip); an attribute definition a flip mirrors and another action works on
-too (one the flip leaves is worked out: AutoCAD 2021 scaled a door's tag at (40, 40) to (60, 60) for a Width of 150); and two flips of one entity whose lines are
+too, unless that action is a move or a stretch the flip holds whole with its parameter, which works first as above (one the flip leaves is worked out: AutoCAD 2021 scaled a door's tag at (40, 40) to (60, 60) for a Width of 150); and two flips of one entity whose lines are
 at any other angle. A flip keeps an attribute definition it mirrors readable,
 and an ATTRIB of other words by its own: across a line square to the baseline upright and turned as before, across any
 other line turned over as a mirror command turns a text over, so that "ABCD" turned 0.5 radians is turned -0.5 by a flip
@@ -152,6 +152,71 @@ tolerance. The block keeps its own values: an INSERT shows them until its proper
 and an XY parameter with their actions takes about a millisecond, and setting any of them on an INSERT of a drawing of 1 000
 INSERTs about half a millisecond under .NET 10 and one under .NET Framework 4.8. A polar parameter and its polar stretch,
 and the value sets of a rotation and an XY parameter, are set out after the last kinds below.
+
+## Carrying parameters
+
+A selection set of AutoCAD's Block Editor may hold parameters beside entities: the action takes them along (chained
+parameters). `AddMoveAction`, `AddStretchAction`, `AddRotateAction`, `AddScaleAction` and `AddFlipAction` each have an
+overload that takes the parameters to carry, as `IDxfBlockParameter`. A level mark has all of it in one block: a stem
+that lengthens, a line at its top that lengthens too and rises with the stem, its words, which a flip mirrors and keeps
+readable, and two shapes of the tick.
+
+```csharp
+var db = new DxfDatabase("AC1032") { FontSearchPath = @"D:\Fonts" }; // where txt.shx is: a flip measures the words
+var mark = new DxfBlockTableRecord { Name = "LEVEL" };
+db.BlockTable.Add(mark);
+var stem = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(0, 10, 0));
+var top = new DxfLine(new GeoPoint3(0, 10, 0), new GeoPoint3(30, 10, 0));
+var left = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(-3, 3, 0));
+var right = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(3, 3, 0));
+var lid = new DxfLine(new GeoPoint3(-3, 3, 0), new GeoPoint3(3, 3, 0));
+var words = new DxfAttributeDefinition(new GeoPoint3(4, 11, 0), "+3.400", "LEVEL", "Level", null)
+{
+    Height = 2.5,
+    LockPositionInBlock = true, // an action takes a locked attribute definition only
+};
+foreach (DxfEntity entity in new DxfEntity[] { stem, top, left, right, lid, words })
+{
+    mark.AppendEntity(entity);
+}
+
+DxfBlockLinearParameter length = mark.AddLinearParameter("Line length", null, new GeoPoint3(0, 10, 0), new GeoPoint3(30, 10, 0), 5, null);
+mark.AddStretchAction(length, new GeoPoint2(29, 9), new GeoPoint2(31, 11), new[] { top });
+
+// The stem moves the line and its words, and carries Line length, so that its grip rises with the line.
+DxfBlockLinearParameter height = mark.AddLinearParameter("Stem length", null, new GeoPoint3(0, 0, 0), new GeoPoint3(0, 10, 0), -8, null);
+mark.AddMoveAction(height, new DxfEntity[] { top, words }, new IDxfBlockParameter[] { length });
+mark.AddStretchAction(height, new GeoPoint2(-1, 9), new GeoPoint2(1, 11), new[] { stem });
+
+mark.AddVisibilityParameter("Shape", null, new GeoPoint3(0, -5, 0), new[]
+{
+    new DxfBlockVisibilityState("Open", new DxfEntity[] { left, right }),
+    new DxfBlockVisibilityState("Closed", new DxfEntity[] { left, right, lid }),
+});
+
+// Side mirrors all of it about the stem.
+DxfBlockFlipParameter side = mark.AddFlipParameter("Side", null, new GeoPoint3(0, 0, 0), new GeoPoint3(0, 5, 0));
+mark.AddFlipAction(side, new DxfEntity[] { stem, top, left, right, lid, words });
+```
+
+An INSERT of it set to Side 1, Line length 50 and Stem length 30 has the line from (0, 30) to (-50, 30) and the words at
+(-15.67, 31), its ATTRIB with them, as AutoCAD 2021 gave; the flip may be added first or last.
+
+What each action carries:
+
+| Action | Carries | On what terms |
+|---|---|---|
+| move | linear, flip, rotation and point parameters, other than its own | a rotation parameter with no action; a point parameter with no action but moves of entities moved here; a flip parameter no flip holds the move of; a scale of a linear parameter added after the move and working on entities moved here alone |
+| stretch | what its frame holds of linear, flip and point parameters | both points of a linear parameter followed by stretches, moves and arrays; one point of a linear parameter, or a point parameter, with no action; both points of a flip parameter |
+| rotate | linear and point parameters | the entities their actions work on turned too |
+| scale | point and rotation parameters | a rotation parameter with no action; a point parameter's entities scaled too |
+| flip | any, mostly those of no action: the others go with their actions' entities by themselves | the entities their actions work on flipped too |
+
+No parameter carried has Chain actions on. An XY or a polar parameter is not carried, and an array or a polar stretch
+action carries none. What would make a block whose INSERTs the library does not set is refused with
+`NotSupportedException`, naming the parameter, when the action is added. A block AutoCAD's Block Editor made may hold a
+move that takes a parameter with a rotate or a scale, but not all these work on: AutoCAD 2021 then turned or scaled the
+rest about where the point stood when the value was set, so its INSERTs are refused once both values are set.
 
 ## Arcs, multipliers, arrays, lookups and grips
 

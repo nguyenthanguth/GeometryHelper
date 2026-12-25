@@ -8,14 +8,14 @@ namespace GeometryHelper.Dxf
     /// changed by the actions tied to it
     /// (<see cref="DxfBlockTableRecord.AddStretchAction(DxfBlockLinearParameter, GeoPoint2, GeoPoint2, System.Collections.Generic.IEnumerable{DxfEntity})"/>,
     /// <see cref="DxfBlockTableRecord.AddMoveAction(DxfBlockLinearParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>,
-    /// <see cref="DxfBlockTableRecord.AddScaleAction"/>, <see cref="DxfBlockTableRecord.AddArrayAction(DxfBlockLinearParameter, System.Collections.Generic.IEnumerable{DxfEntity}, double)"/>).
+    /// <see cref="DxfBlockTableRecord.AddScaleAction(DxfBlockLinearParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>, <see cref="DxfBlockTableRecord.AddArrayAction(DxfBlockLinearParameter, System.Collections.Generic.IEnumerable{DxfEntity}, double)"/>).
     /// </summary>
     /// <remarks>
     /// The parameter Width from (0, 0, 0) to (100, 0, 0) of a rectangle 100 by 50 gives each INSERT of the block the property
     /// Width of 100; set to 200, by AutoCAD or by <see cref="DxfDynamicBlockReferenceProperty.Value"/>, it moves its end point to
     /// (200, 0, 0), and a stretch action tied to it moves the points in its frame by 100 along x. What it holds is read once it is written: changing the block afterwards does not change it.
     /// </remarks>
-    public sealed class DxfBlockLinearParameter
+    public sealed class DxfBlockLinearParameter : IDxfBlockParameter
     {
         internal DxfBlockLinearParameter(
             DxfBlockTableRecord block,

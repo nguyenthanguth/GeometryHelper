@@ -6,7 +6,7 @@ namespace GeometryHelper.Dxf
     /// A rotation parameter of a dynamic block, as
     /// <see cref="DxfBlockTableRecord.AddRotationParameter(string, string, GeoPoint3, double, double, DxfBlockParameterValueSet)"/> wrote it: an angle
     /// about a base point, shown on every INSERT of the block as the dynamic property of its name, in radians, and followed by
-    /// the rotate actions tied to it (<see cref="DxfBlockTableRecord.AddRotateAction"/>).
+    /// the rotate actions tied to it (<see cref="DxfBlockTableRecord.AddRotateAction(DxfBlockRotationParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>).
     /// </summary>
     /// <remarks>
     /// The parameter Angle about (50, 25, 0) of the radius 30 and the angle nought gives each INSERT the property Angle of
@@ -14,7 +14,7 @@ namespace GeometryHelper.Dxf
     /// the entities of a rotate action tied to it a quarter turn counter-clockwise about (50, 25). What it holds is read once
     /// it is written: changing the block afterwards does not change it.
     /// </remarks>
-    public sealed class DxfBlockRotationParameter
+    public sealed class DxfBlockRotationParameter : IDxfBlockParameter
     {
         internal DxfBlockRotationParameter(
             DxfBlockTableRecord block,

@@ -342,13 +342,8 @@ namespace GeometryHelper.Dxf
 
             int horizontal = Horizontal();
             int vertical = TextInt(VerticalCode, 0);
-            GeoVector3 normal = Normal;
-            GeoPoint3 at = WorldToOcs(normal, Position);
-            double turn = Rotation;
-            GeoVector3 along = OcsToWorld(normal, new GeoPoint3(at.X + Math.Cos(turn), at.Y + Math.Sin(turn), at.Z))
-                .ToVector()
-                .Subtract(Position.ToVector());
-            GeoVector3 up = normal.CrossProduct(along);
+            GeoVector3 along = Baseline();
+            GeoVector3 up = Normal.CrossProduct(along);
             GeoVector3 mirroredAlong = mirror.Transform(along);
             GeoVector3 mirroredUp = mirror.Transform(up);
 
@@ -377,6 +372,17 @@ namespace GeometryHelper.Dxf
         }
 
         private static GeoTransform3 Moved(GeoVector3 by) => GeoTransform3.Translation(by);
+
+        /// <summary>The way the baseline runs, in world coordinates, of length 1.</summary>
+        internal GeoVector3 Baseline()
+        {
+            GeoVector3 normal = Normal;
+            GeoPoint3 at = WorldToOcs(normal, Position);
+            double turn = Rotation;
+            return OcsToWorld(normal, new GeoPoint3(at.X + Math.Cos(turn), at.Y + Math.Sin(turn), at.Z))
+                .ToVector()
+                .Subtract(Position.ToVector());
+        }
 
         /// <summary><see cref="Readable"/> across a line not square to the baseline: the reflection of <see cref="Flip"/>, mirrored after.</summary>
         private GeoTransform3 TurnedReadable(

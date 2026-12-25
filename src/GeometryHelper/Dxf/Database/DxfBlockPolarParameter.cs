@@ -16,7 +16,7 @@ namespace GeometryHelper.Dxf
     /// <see cref="DxfDynamicBlockReferenceProperty.Value"/>, move the end point to (0, 150, 0). What it holds is read once it
     /// is written: changing the block afterwards does not change it.
     /// </remarks>
-    public sealed class DxfBlockPolarParameter
+    public sealed class DxfBlockPolarParameter : IDxfBlockParameter
     {
         internal DxfBlockPolarParameter(
             DxfBlockTableRecord block,
