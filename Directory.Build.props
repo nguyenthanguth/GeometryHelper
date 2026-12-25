@@ -12,7 +12,7 @@
   -->
 
     <PropertyGroup>
-        <GeometryHelperVersion>14.1.0</GeometryHelperVersion>
+        <GeometryHelperVersion>15.0.0</GeometryHelperVersion>
     </PropertyGroup>
 
     <PropertyGroup>

@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 15.0.0 (2026-12-26)
+
 **NEW.** The actions of a dynamic block made in code carry parameters with their entities, as a selection set of
 AutoCAD's Block Editor that holds them does (chained parameters): overloads of `AddMoveAction`, `AddStretchAction`,
 `AddRotateAction`, `AddScaleAction` and `AddFlipAction` take them as `IDxfBlockParameter`. A level mark whose stem moves

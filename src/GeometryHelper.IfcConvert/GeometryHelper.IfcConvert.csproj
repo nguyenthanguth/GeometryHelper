@@ -18,6 +18,9 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
         <PackageReleaseNotes>
+      NEW IN 15.0.0
+      - No change in this package: it is released with GeometryHelper 15.0.0.
+
       NEW IN 14.1.0
       - No change in this package: it is released with GeometryHelper 14.1.0.
 
