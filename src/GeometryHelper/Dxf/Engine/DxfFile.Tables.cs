@@ -126,7 +126,7 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    if (_tableNames != null && section.Name == "TABLES")
+                    if (KeepsTableNames && section.Name == "TABLES")
                     {
                         TableWritten(piece.Records[k], now);
                     }

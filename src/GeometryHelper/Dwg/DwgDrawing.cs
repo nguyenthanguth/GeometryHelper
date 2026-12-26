@@ -40,6 +40,12 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public readonly List<KeyValuePair<string, string>> CustomProperties = new List<KeyValuePair<string, string>>();
 
+        /// <summary>The extents the DWG read gives its MTEXTs, by handle; null for none.</summary>
+        public Dictionary<ulong, DwgMTextSize> MTextSizes { get; set; }
+
+        /// <summary>Measures anew the MTEXT of a handle, or gives noughts.</summary>
+        public Func<ulong, (double Width, double Height)> MeasureMText { get; set; }
+
         /// <summary>The classes, records of type CLASS, in the order of the file.</summary>
         public readonly List<DwgRecord> Classes = new List<DwgRecord>();
 

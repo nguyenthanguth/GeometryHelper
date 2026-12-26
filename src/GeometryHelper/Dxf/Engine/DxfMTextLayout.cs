@@ -52,6 +52,15 @@ namespace GeometryHelper.Dxf
                 Start = start;
             }
 
+            /// <summary>Where the top the line is spaced from stands, from that of the first line.</summary>
+            internal double Top { get; set; }
+
+            /// <summary>How far that top stands above the line's baseline.</summary>
+            internal double TopReach { get; set; }
+
+            /// <summary>Whether a column break (<c>\N</c>) stands before the line.</summary>
+            internal bool BreaksColumn { get; set; }
+
             private readonly Func<List<Strike>> _strikes;
             private List<Strike> _struck;
 
@@ -190,10 +199,11 @@ namespace GeometryHelper.Dxf
             bool exactly,
             bool stacks = false,
             bool strikes = false,
-            DxfFonts.CellWords cell = null
+            DxfFonts.CellWords cell = null,
+            bool columns = false
         )
         {
-            List<DxfFonts.Letter> letters = DxfFonts.MTextLetters(font, big, contents, height, stacks, cell);
+            List<DxfFonts.Letter> letters = DxfFonts.MTextLetters(font, big, contents, height, stacks, cell, columns);
 
             if (letters == null)
             {
@@ -203,6 +213,7 @@ namespace GeometryHelper.Dxf
             var spans = new List<KeyValuePair<int, int>>();
             var measured = new List<DxfTextLine>();
             var empty = new List<double>();
+            var breaks = new HashSet<int>();
             int begin = 0;
 
             for (int k = 0; k <= letters.Count; k++)
@@ -228,6 +239,11 @@ namespace GeometryHelper.Dxf
                 }
 
                 begin = k + 1;
+
+                if (k < letters.Count && letters[k].Number == DxfFonts.NewColumn)
+                {
+                    breaks.Add(spans.Count);
+                }
             }
 
             // An empty paragraph at the end is no line: "ABC\P" is one line 4 high, but "ABC\P\P" two, 10.667 high.
@@ -291,6 +307,11 @@ namespace GeometryHelper.Dxf
                             ? () => Struck(font, big, letters, from, to, lineHigh, height)
                             : (Func<List<Strike>>)null
                     )
+                    {
+                        Top = top,
+                        TopReach = lineTop,
+                        BreaksColumn = breaks.Contains(i),
+                    }
                 );
             }
 
@@ -299,7 +320,70 @@ namespace GeometryHelper.Dxf
                 exactly ? height + ((spans.Count - 1) * factor * height * 5.0 / 3.0) + (height / 3.0)
                 : spans.Count == 1 && (last.Count > 0 || letters.Count == 0) ? last.ActualHeight
                 : lastTop - top + last.Depth;
-            return new DxfMTextLayout(lines, actualWidth, actualHeight);
+            return new DxfMTextLayout(lines, actualWidth, actualHeight)
+            {
+                _exactly = exactly,
+                _height = height,
+                _factor = factor,
+            };
+        }
+
+        private bool _exactly;
+        private double _height;
+        private double _factor;
+
+        /// <summary>
+        /// The lines folded into columns as AutoCAD 2021 folds them: a column takes lines while it is no higher than its height,
+        /// the ink below its last baseline counted, one line at least, and a column break (<c>\N</c>) ends it; a column of no height
+        /// takes one line. Of <paramref name="limit"/> columns at most, the last taking all the rest, or as many as the lines
+        /// fill where it is nought. Gives how many columns hold lines and how high the highest of them is: twelve words of
+        /// txt.shx 10 high, one a line, in two columns 24 high are one line and eleven, 176.667 high.
+        /// </summary>
+        /// <param name="heightOf">The height of the column of a number, counted from nought.</param>
+        /// <param name="limit">The most columns, nought for no limit.</param>
+        /// <param name="filled">How many columns hold lines.</param>
+        /// <param name="highest">The height of the highest of them.</param>
+        internal void Fold(Func<int, double> heightOf, int limit, out int filled, out double highest)
+        {
+            double slack = Tolerance.Default.EqualPoint;
+            int column = 0;
+            int first = 0;
+            double high = 0.0;
+            highest = 0.0;
+
+            for (int i = 0; i < Lines.Count; i++)
+            {
+                double room = heightOf(column);
+                bool last = limit > 0 && column == limit - 1;
+                double reach = HeightOf(first, i);
+
+                if (i > first && !last && (Lines[i].BreaksColumn || reach > room + slack))
+                {
+                    highest = Math.Max(highest, high);
+                    column++;
+                    first = i;
+                    reach = HeightOf(first, i);
+                }
+
+                high = reach;
+            }
+
+            filled = column + 1;
+            highest = Math.Max(highest, high);
+        }
+
+        // How high the lines from one to another stand as a column of their own, as the whole is measured.
+        private double HeightOf(int first, int last)
+        {
+            if (_exactly)
+            {
+                return _height + ((last - first) * _factor * _height * 5.0 / 3.0) + (_height / 3.0);
+            }
+
+            Line line = Lines[last];
+            return first == last && line.Measure.Count > 0
+                ? line.Measure.ActualHeight
+                : line.TopReach + (Lines[first].Top - line.Top) + line.Measure.Depth;
         }
 
         /// <summary>

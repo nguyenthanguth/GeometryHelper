@@ -624,7 +624,7 @@ namespace GeometryHelper.Dwg
             double height = _data.BitDouble();
             int attachment = _data.BitShort();
             int flow = _data.BitShort();
-            _object.TextExtents = new[] { _data.BitDouble(), _data.BitDouble() };
+            _object.TextExtents = new[] { _data.BitDouble(), _data.BitDouble(), width, height, rectangleHeight };
             byte[] text = T();
             int spacingStyle = _data.BitShort();
             double spacing = _data.BitDouble();
@@ -1811,7 +1811,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// A PDFUNDERLAY: its normal, insertion point, turn (radians, DXF has degrees), scale along the three sides, display
+        /// A PDFUNDERLAY, DWFUNDERLAY or DGNUNDERLAY, which DWG holds alike: its normal, insertion point, turn (radians, DXF has degrees), scale along the three sides, display
         /// flags, contrast and fade, its clip boundary (a count and that many corners, two for a rectangle) and by handle its
         /// definition.
         /// </summary>

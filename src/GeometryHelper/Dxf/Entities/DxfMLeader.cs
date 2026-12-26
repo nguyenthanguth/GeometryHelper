@@ -207,6 +207,9 @@ namespace GeometryHelper.Dxf
         /// <see cref="TextColor"/>, with its bit of the overrides (15) but for BYBLOCK, and words given set bit 18, as AutoCAD 2021
         /// writes them (check D38): words made in code, BYLAYER, make the text colour BYLAYER. Read, the words carry their colour
         /// of the index or true.
+        /// <para>Columns are written into the context as AutoCAD 2021 writes them, and a DWG holds them: <c>SetStaticColumns(30, 5,
+        /// 2)</c> comes back 30 wide with a gutter of 5. AutoCAD 2021 does not read them back from a DXF, its own either: it then
+        /// reads one column 1 wide.</para>
         /// </value>
         /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfMText MText

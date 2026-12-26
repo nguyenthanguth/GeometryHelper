@@ -8831,6 +8831,7 @@ namespace GeometryHelper.Dxf
             Piece piece = BuildTableRecord(table, tableHandle, marker, groups);
             int beforeEnd = IndexOfPiece(added.Home, added.EndTab);
             added.Home.Insert(beforeEnd >= 0 ? beforeEnd : added.Home.Count, piece);
+            _applications = null;
 
             if (TryBumpTableCount(header, out Rec counted))
             {
@@ -9411,7 +9412,17 @@ namespace GeometryHelper.Dxf
         /// <summary>The groups of a variable of the header as the file would be saved; null where it has none.</summary>
         internal IReadOnlyList<DxfTypedValue> HeaderOf(string name)
         {
-            FlushHeader();
+            // Only these are brought up to date (UpdateHeader): another is read without the INSERTs waiting to be placed, as a
+            // dimension variable read at each property set on a constrained block, which placed them one at a time.
+            if (
+                name == "$HANDSEED"
+                || name.EndsWith("EXTMIN", StringComparison.Ordinal)
+                || name.EndsWith("EXTMAX", StringComparison.Ordinal)
+            )
+            {
+                FlushHeader();
+            }
+
             return _header.TryGetValue(name, out IReadOnlyList<DxfTypedValue> groups) ? groups : null;
         }
 

@@ -388,6 +388,18 @@ namespace GeometryHelper.Dwg
 
         private static readonly IReadOnlyDictionary<string, int> NothingBroken = new Dictionary<string, int>();
 
+        // The width and the height the fonts give the words of the MTEXT of a handle, or of the attribute of several lines of
+        // it: those its record gives, which are none, where they are not measured.
+        private static (double Width, double Height) Measure(DxfDatabase database, ulong handle)
+        {
+            DxfEntity entity = database?.EntityByHandle(handle.ToString("X", CultureInfo.InvariantCulture));
+            DxfMText text =
+                entity as DxfMText
+                ?? (entity as DxfAttributeReference)?.MTextAttribute
+                ?? (entity as DxfAttributeDefinition)?.MTextAttributeDefinition;
+            return text == null ? (0.0, 0.0) : (text.ActualWidth, text.ActualHeight);
+        }
+
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
         {
             // A dynamic block of a drawing before R2010 is anonymous in it, as AutoCAD saves one.
@@ -399,6 +411,8 @@ namespace GeometryHelper.Dwg
             DwgDrawing drawing = RecordsOf(held.Database?.WithAnonymousNames(held, target) ?? held, named, steps);
             drawing.MergeKeptNetworks(file.RawObjects, DxfVersions.Number(named));
             drawing.AddRawObjects(file.RawObjects);
+            drawing.MTextSizes = file.MTextSizes;
+            drawing.MeasureMText = handle => Measure(file.Database, handle);
             drawing.DropUnusedAnonymousBlocks(NamedBlocks(file));
 
             // What was broken in the DWG the drawing was read from is not in it, and so is left out of this one; so are the

@@ -1325,9 +1325,13 @@ namespace GeometryHelper.Dwg
                     ReadImageDefinitionReactor();
                     return true;
                 case "PDFUNDERLAY":
+                case "DWFUNDERLAY":
+                case "DGNUNDERLAY":
                     ReadPdfUnderlay();
                     return true;
                 case "PDFDEFINITION":
+                case "DWFDEFINITION":
+                case "DGNDEFINITION":
                     ReadPdfDefinition();
                     return true;
                 case "DBCOLOR":

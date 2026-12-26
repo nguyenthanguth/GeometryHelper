@@ -671,7 +671,21 @@ namespace GeometryHelper.Dwg
             double extentsHeight = text.Double(43);
             double extentsWidth = text.Double(42);
 
-            if (!embedded && !text.Has(43) && LeaderOf(_record.Handle) is DwgRecord leader)
+            string words = DxfReader.Carets(string.Concat(string.Concat(text.Each(3)), text.Text(1)));
+
+            if (_drawing.MTextSizes != null && _drawing.MTextSizes.TryGetValue(_record.Handle, out DwgMTextSize read))
+            {
+                // As the DWG read gave them, while what they measure is as it was; measured anew otherwise.
+                (extentsWidth, extentsHeight) = read.IsOf(
+                    words,
+                    text.Double(40),
+                    text.Double(41),
+                    R2007Plus && text.Has(46) ? text.Double(46) : (double?)null
+                )
+                    ? (read.ExtentsWidth, read.ExtentsHeight)
+                    : _drawing.MeasureMText(_record.Handle);
+            }
+            else if (!embedded && !text.Has(43) && LeaderOf(_record.Handle) is DwgRecord leader)
             {
                 extentsHeight = leader.Of("AcDbLeader").Double(40);
                 extentsWidth = leader.Of("AcDbLeader").Double(41);
@@ -679,7 +693,7 @@ namespace GeometryHelper.Dwg
 
             _data.BitDouble(extentsHeight);
             _data.BitDouble(extentsWidth);
-            T(DxfReader.Carets(string.Concat(string.Concat(text.Each(3)), text.Text(1))));
+            T(words);
             _data.BitShort(text.Int(73, 1));
             _data.BitDouble(text.Double(44, 1.0));
             H(5, _drawing.HandleOf("STYLE", text.Text(7, "Standard")));

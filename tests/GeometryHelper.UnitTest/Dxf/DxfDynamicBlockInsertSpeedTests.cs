@@ -122,6 +122,42 @@ namespace GeometryHelper.UnitTest.Dxf
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
+        public void SetsOnManyInserts_ReadTheTableOfApplicationsOnce(bool constrained)
+        {
+            // Each block copied read it, and every BLOCK_RECORD on the way: 8 000 INSERTs, 32 000 000 records.
+            DxfDatabase db = Drawing(constrained, 50);
+            Inserts(db).ForEach(insert => Set(insert, 150));
+            Inserts(db).ForEach(insert => Set(insert, 170));
+
+            Assert.InRange(db.File.ApplicationReadings, 1, 2);
+        }
+
+        [Fact]
+        public void TheExtentsAfterAConstrainedWidthSetTwice_ReachTheWidestInsert()
+        {
+            // Each set read a variable of the header, which placed the INSERT set before by the box its block had before it
+            // was written anew: the extents ended at 29 850, the last INSERT at 29 870.
+            DxfDatabase db = Drawing(true, 100);
+            Inserts(db).ForEach(insert => Set(insert, 150));
+            Inserts(db).ForEach(insert => Set(insert, 170));
+
+            Assert.Equal(29870.0, db.Extmax.X, 6);
+        }
+
+        [Fact]
+        public void PropertiesSetOnThousandsOfInsertsOfAConstrainedBlock_TakeSeconds()
+        {
+            // Each set placed the INSERT set before, and each placing read model space over: 2 000 INSERTs took 19 s, 4 s since.
+            SpeedGuard.AssertWithin(
+                12.0,
+                () => Drawing(true, 2000),
+                db => Inserts(db).ForEach(insert => Set(insert, 150))
+            );
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
         public void AnInsertWhoseAnonymousBlockACopyShares_IsGivenOneOfItsOwn(bool constrained)
         {
             DxfDatabase db = Drawing(constrained, 1);

@@ -176,6 +176,7 @@ namespace GeometryHelper.Dwg
                 out List<DwgRawObject> rawObjects,
                 out IReadOnlyDictionary<string, int> brokenObjects,
                 out int isolines,
+                out Dictionary<ulong, DwgMTextSize> textSizes,
                 options?.SupportFolders,
                 steps,
                 stop
@@ -190,6 +191,7 @@ namespace GeometryHelper.Dwg
             database.File.RawObjects = rawObjects;
             database.File.BrokenObjects = brokenObjects;
             database.File.DwgIsolines = isolines;
+            database.File.MTextSizes = textSizes;
             database.File.FromDwg = true;
             steps?.Done();
             return database;
@@ -207,7 +209,21 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, out _, supportFolders, progress, stop, false);
+        ) =>
+            ToDxfBuffer(
+                file,
+                out length,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                supportFolders,
+                progress,
+                stop,
+                false
+            );
 
         private static byte[] ToDxfBuffer(
             byte[] file,
@@ -217,6 +233,7 @@ namespace GeometryHelper.Dwg
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
             out int isolines,
+            out Dictionary<ulong, DwgMTextSize> textSizes,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default,
@@ -233,6 +250,7 @@ namespace GeometryHelper.Dwg
                     out rawObjects,
                     out brokenObjects,
                     out isolines,
+                    out textSizes,
                     supportFolders,
                     progress,
                     stop,
@@ -296,6 +314,7 @@ namespace GeometryHelper.Dwg
                 out _,
                 out _,
                 out _,
+                out _,
                 options?.SupportFolders
             );
 
@@ -315,6 +334,7 @@ namespace GeometryHelper.Dwg
                 out List<DwgRawObject> rawObjects,
                 out IReadOnlyDictionary<string, int> brokenObjects,
                 out int isolines,
+                out Dictionary<ulong, DwgMTextSize> textSizes,
                 options?.SupportFolders
             );
             DxfDatabase database = DxfDatabase.Open(dxf, length);
@@ -323,6 +343,7 @@ namespace GeometryHelper.Dwg
             database.File.RawObjects = rawObjects;
             database.File.BrokenObjects = brokenObjects;
             database.File.DwgIsolines = isolines;
+            database.File.MTextSizes = textSizes;
             database.File.FromDwg = true;
             return database;
         }
