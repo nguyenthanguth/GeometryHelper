@@ -11,14 +11,16 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 - **FIXED.** A TEXT, ATTDEF or ATTRIB held between two points (aligned or fitted) is turned along them, as AutoCAD 2021
   turns it: set on (0, 0) and (40, 10) its angle is 14.04 degrees, and 194.04 written backwards, where it stayed 0.
-  `Rotation`, the extents and the display read the same of a record that gives no angle.
+  `Rotation`, the extents and the display read the same of a record that gives no angle. In a vertical style it is a
+  quarter turn more (104.04), and two points that are one give 0.
 
 - **FIXED.** A line of MTEXT exactly as wide as its width no longer wraps, and a column set by hand exactly as high as
   its lines keeps them, as AutoCAD 2021: a line 2.5 high in Arial wraps one unit in the last place below its width, not
   at it. An empty MTEXT in dynamic columns is as high as a line (10 high: 0 by 10), not 0 by 0.
 
 **FIXED.** A property set on an INSERT whose block, as the file holds it, is drawn otherwise than its values say is laid
-on what is drawn, as AutoCAD 2021 does, where it drew the block anew from the values with nothing said: a width reading
+on what is drawn, as AutoCAD 2021 does, where it drew the block anew from the values with nothing said (the block of one
+INSERT, or of INSERTs that keep the same values, as a COPY leaves them): a width reading
 130 and drawn 70, set to 80, draws 20. Stretches, moves, turns, flips, scales, visibility states and lookups are worked
 out; a block with an array or a HATCH drawn so is refused by name.
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -44,14 +45,12 @@ namespace GeometryHelper.Dxf
             DxfBlockTableRecord anonymous = insert.AnonymousBlockTableRecord;
 
             // A block of constraints is solved from its entities as they are drawn: left to the solver. An INSERT that keeps no
-            // values of its own, as a clone made without its dictionaries, says nothing the block could be told against; nor is
-            // a block told against them that other INSERTs place too, drawn from the values of one of them. A base point moved
-            // by its grip, and a flip or a stretch that moves it, are not told either.
+            // values of its own, as a clone made without its dictionaries, says nothing the block could be told against. A base
+            // point moved by its grip, and a flip or a stretch that moves it, are not told either.
             if (
                 anonymous == null
                 || block.Constraints != null
                 || DxfDynamicProperties.Saved(insert).Count == 0
-                || !insert.Item.File.PlacedOnlyBy(anonymous, insert)
                 || !Still(Anchor(block, before))
                 || block.Parameters.Exists(parameter =>
                     parameter.ShiftOf(before[parameter.Id]) is double[] shift
@@ -106,12 +105,29 @@ namespace GeometryHelper.Dxf
             }
 
             Act(block, before, copyOf);
+
+            // Asked only where something is drawn otherwise: a block other INSERTs place too, as AutoCAD's COPY leaves them,
+            // is told where they all keep the same values; one of another's values is drawn from those, not from these.
+            bool? told = null;
+            bool Told() =>
+                (told ?? (told = insert.Item.File.PlacedOnlyBy(anonymous, insert) || AllKeep(anonymous, insert))).Value;
+
+            bool unmeasured = false;
+
             for (int i = 0; i < sources.Count; i++)
             {
                 // An attribute definition is placed by its words anew, a dimension by its picture and a HATCH by what it
                 // follows: none is told.
                 if (expected[i] is DxfAttributeDefinition || expected[i] is DxfDimension || expected[i] is DxfHatch)
                 {
+                    continue;
+                }
+
+                // Flipped words are kept readable by where their ink is: where no font measures them, AutoCAD's place is
+                // not the one worked out here, so they are not told against it.
+                if (expected[i] is DxfDBText words && !words.IsMeasured && Flipped(block, sources[i].Handle, before))
+                {
+                    unmeasured = true;
                     continue;
                 }
 
@@ -124,12 +140,22 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    if (!Told())
+                    {
+                        return new List<OwnOffset>();
+                    }
+
                     throw Unworked(insert, "the block has an array, whose copies follow what is drawn");
                 }
 
                 if (!Differs(drawn[i], expected[i], out OwnOffset off))
                 {
                     continue;
+                }
+
+                if (!Told())
+                {
+                    return new List<OwnOffset>();
                 }
 
                 if (off == null)
@@ -144,6 +170,11 @@ namespace GeometryHelper.Dxf
             if (found.Count == 0)
             {
                 return found;
+            }
+
+            if (unmeasured)
+            {
+                throw Unworked(insert, "its flipped words are not measured by the drawing's fonts");
             }
 
             if (!Still(Anchor(block, values)))
@@ -169,6 +200,39 @@ namespace GeometryHelper.Dxf
 
             return found;
         }
+
+        /// <summary>Whether every INSERT that places a block keeps the values the one given keeps.</summary>
+        private static bool AllKeep(DxfBlockTableRecord anonymous, DxfBlockReference insert)
+        {
+            Dictionary<string, DxfXrecord> saved = DxfDynamicProperties.Saved(insert);
+
+            foreach (DxfBlockReference other in anonymous.GetBlockReferences(true))
+            {
+                Dictionary<string, DxfXrecord> kept = DxfDynamicProperties.Saved(other);
+
+                if (
+                    kept.Count != saved.Count
+                    || !saved.All(pair =>
+                        kept.TryGetValue(pair.Key, out DxfXrecord record)
+                        && record.Data.Count == pair.Value.Data.Count
+                        && record
+                            .Data.Zip(pair.Value.Data, (a, b) => a.TypeCode == b.TypeCode && a.Value == b.Value)
+                            .All(same => same)
+                    )
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>Whether a flip the values turn on takes an entity of the block.</summary>
+        private static bool Flipped(Block block, string handle, Dictionary<string, double[]> values) =>
+            block.Actions.Exists(action =>
+                action.Kind == ActionKind.Flip && Holds(action, handle) && values[action.Parameter][0] == 1.0
+            );
 
         /// <summary>
         /// Keeps that the block an INSERT now places was written drawn otherwise than its values give, so that the next set
@@ -333,6 +397,15 @@ namespace GeometryHelper.Dxf
                     return differs;
 
                 default:
+                    // Words turned are told by their angle: a box need not show it, and none does where no font measures them.
+                    if (
+                        Angle(drawn) is double angle
+                        && Math.Abs(Math.IEEERemainder(angle - Angle(expected).Value, Turn)) > 1E-6
+                    )
+                    {
+                        return true;
+                    }
+
                     // Any other is told by its box: moved whole, or not the shape the values give.
                     GeoAabb3 a = drawn.GeometricExtents;
                     GeoAabb3 b = expected.GeometricExtents;
@@ -352,6 +425,12 @@ namespace GeometryHelper.Dxf
                     return true;
             }
         }
+
+        /// <summary>The angle the words of a TEXT or an MTEXT are turned to; null of any other entity.</summary>
+        private static double? Angle(DxfEntity entity) =>
+            entity is DxfDBText text ? text.Rotation
+            : entity is DxfMText lines ? lines.Rotation
+            : (double?)null;
 
         /// <summary>Lays on a copy what the entity it stands for differed by.</summary>
         private static void Keep(DxfEntity copy, OwnOffset off)

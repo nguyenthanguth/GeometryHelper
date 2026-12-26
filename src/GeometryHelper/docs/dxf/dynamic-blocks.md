@@ -289,11 +289,12 @@ AutoCAD 2021 also keeps in a DXF, drops when it saves a DWG, and `Purge` takes o
 An INSERT read from a file can be drawn otherwise than its values say: a block whose Width reads 130 and is drawn 70.
 AutoCAD 2021 does not draw it anew from the values: it lays what a change does on the block as it is drawn, so Width 80
 set on it draws 20, and Height set leaves the width drawn 70. The same is done for an anonymous block read from the file
-that the INSERT alone places: a stretched or moved point keeps how far off it stood, and a turn, a flip or a scale turns,
+that the INSERT places alone, or with INSERTs that keep the same values, as AutoCAD's COPY leaves them: a stretched or moved point keeps how far off it stood, and a turn, a flip or a scale turns,
 mirrors or scales it (an entity 1 to the right and 2 up of a block turned by 45 degrees ends 0.707 to the left and 2.121
 up). Where that is not worked out the set is refused with `NotSupportedException`, naming it, and nothing is written: a
-block with an array or a HATCH, two actions of different kinds on an entity, or a shape that is not the one the values
-give, moved. A block with constraints is solved as before, and an INSERT that keeps no values, as a clone made without
+block with an array or a HATCH, two actions of different kinds on an entity, a shape that is not the one the values
+give, moved (words turned in the block are such a shape), or words a flip takes that the drawing's fonts do not measure in
+a block otherwise drawn off. A block with constraints is solved as before, and an INSERT that keeps no values, as a clone made without
 its dictionaries, is drawn from them.
 
 No two dimensions of the drawing name one `*D` block through this: as AutoCAD 2021 writes them, a dimension of the

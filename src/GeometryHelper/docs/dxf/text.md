@@ -26,7 +26,11 @@ db.ModelSpace.AppendEntity(text);   // Position (94.667, 50, 0): the ink of "ABC
   made in code is added: across, by the box of its ink (from the start of the baseline to the last pen where the words end
   in a space, so that romans "A " centres on 0 to 7.429), up by the height, half of it or the font's depth below its
   baseline. An aligned text takes its height from its two points, a fitted one its width factor: "ABC" of txt.shx aligned
-  on two points 30 apart is 11.25 high. An annotative one is put so at every context. Its `GeometricExtents` are the ink of
+  on two points 30 apart is 11.25 high. The `Rotation` of an aligned or fitted text is that of the line from its first
+  point to its second, whatever its record says: points (0, 0) and (40, 10) give 14.04 degrees, 104.04 in a vertical
+  style, 194.04 written backwards, and 0 where the two points are one. AutoCAD 2021 works it out so on reading a DXF and
+  keeps the angle a DWG stores; the library keeps the stored angle of both, and works it out where there is none or where
+  a point, the justification or `IsMirroredInX` is set. An annotative one is put so at every context. Its `GeometricExtents` are the ink of
   its words, the corners slanted by its oblique: "A" 4 high slanted 15 degrees reaches 3.738. A TEXT of a vertical SHX style
   (`IsVertical`, group 70 bit 4) applies SHX opcode 14 commands, stacks its letters downwards along their vertical pen
   advance, and slants its ink points directly when obliqued ("AB1" of txt.shx 10 high at the origin boxes from (-3.333, -40)

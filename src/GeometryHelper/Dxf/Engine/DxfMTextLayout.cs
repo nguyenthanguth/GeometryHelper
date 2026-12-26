@@ -352,10 +352,10 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Whether a line reaches past the room for it, its width past the width it wraps at or its height past a column's:
-        /// by more than the rounding of a double. AutoCAD 2021 has no other tolerance: asked by halving for the least width
-        /// of one line, in txt.shx, romans.shx, Arial and Times New Roman at heights 2.5 and 100, it gave the line's own width
-        /// to the last bit, and a column exactly as high as its lines keeps them all.
+        /// Whether a column's lines reach past its height: by more than the rounding of a double, for AutoCAD 2021 keeps in a
+        /// column exactly as high as its lines all of them. A line's width is compared with the MTEXT's as the doubles are:
+        /// AutoCAD 2021 has no tolerance there, and one unit of the last place below a line's own width moves its last word
+        /// down.
         /// </summary>
         private static bool Over(double reach, double room) => reach > room + (Math.Abs(room) * 1E-14);
 
@@ -460,7 +460,7 @@ namespace GeometryHelper.Dxf
                         return false;
                     }
 
-                    if (width > 0.0 && kept > start && Over(line.FitWidth, width))
+                    if (width > 0.0 && kept > start && line.FitWidth > width)
                     {
                         spans.Add(new KeyValuePair<int, int>(start, kept));
                         measured.Add(fits);
@@ -473,7 +473,7 @@ namespace GeometryHelper.Dxf
                     // its word here, and the letters are not measured; other words are broken between their letters.
                     if (breakWords && width > 0.0 && kept <= start)
                     {
-                        if (letters[start].Number == DxfFonts.CellTab && Over(line.FitWidth, width))
+                        if (letters[start].Number == DxfFonts.CellTab && line.FitWidth > width)
                         {
                             // A tab the paragraph begins with stands on a line of its own, its word on the next.
                             if (start > from || p - start < 2)

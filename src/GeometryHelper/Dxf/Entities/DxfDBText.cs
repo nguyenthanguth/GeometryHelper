@@ -635,7 +635,16 @@ namespace GeometryHelper.Dxf
         public bool IsMirroredInX
         {
             get => (TextInt(71, 0) & 2) != 0;
-            set => SetText(WholeGroup(71, value ? TextInt(71, 0) | 2 : TextInt(71, 0) & ~2, TextInt(71, 0)));
+            set
+            {
+                SetText(WholeGroup(71, value ? TextInt(71, 0) | 2 : TextInt(71, 0) & ~2, TextInt(71, 0)));
+
+                // An aligned or fitted text written backwards is turned half round, so that a DWG written keeps the angle too.
+                if (IsResident)
+                {
+                    TurnAlongPoints();
+                }
+            }
         }
 
         /// <summary>Gets or sets whether the text is written upside down (flag 4 of group 71), as AutoCAD's <c>IsMirroredInY</c>.</summary>

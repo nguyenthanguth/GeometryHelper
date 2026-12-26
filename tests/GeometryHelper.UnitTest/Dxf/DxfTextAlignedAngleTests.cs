@@ -33,6 +33,51 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(expected, read.Rotation, 9);
         }
 
+        private static DxfDBText Aligned(DxfDatabase database, DxfTextStyleTableRecord style, int align)
+        {
+            var text = new DxfDBText { TextString = "ABC", Height = 5 };
+
+            if (style != null)
+            {
+                text.TextStyle = style;
+            }
+
+            database.ModelSpace.AppendEntity(text);
+            text.HorizontalMode = (DxfTextHorizontalMode)align;
+            text.AlignmentPoint = new GeoPoint3(40, 10, 0);
+            return text;
+        }
+
+        [Theory]
+        [InlineData(3, false, Along + (Math.PI / 2))]
+        [InlineData(5, false, Along + (Math.PI / 2))]
+        [InlineData(3, true, Along + (Math.PI * 3 / 2))]
+        [InlineData(5, true, Along + (Math.PI * 3 / 2))]
+        public void InAVerticalStyleTheLineBetweenThePointsIsAQuarterTurnOn(int align, bool backwards, double expected)
+        {
+            var database = new DxfDatabase("AC1032");
+            var style = new DxfTextStyleTableRecord { Name = "V", FileName = "txt.shx" };
+            database.TextStyleTable.Add(style);
+            style.IsVertical = true;
+            DxfDBText text = Aligned(database, style, align);
+
+            text.IsMirroredInX = backwards;
+
+            Assert.Equal(expected, text.Rotation, 9);
+        }
+
+        [Theory]
+        [InlineData(3)]
+        [InlineData(5)]
+        public void WhereTheTwoPointsAreMadeOne_TheAngleIsNought(int align)
+        {
+            DxfDBText text = Aligned(new DxfDatabase("AC1032"), null, align);
+
+            text.AlignmentPoint = text.Position;
+
+            Assert.Equal(0.0, text.Rotation, 9);
+        }
+
         [Fact]
         public void AnAlignedDefinitionIsTurnedAsItsPointsAreSet()
         {

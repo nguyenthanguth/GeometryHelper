@@ -49,7 +49,7 @@ namespace GeometryHelper.UnitTest.Dxf
             text.Width = width;
             Assert.Equal(one, text.ActualHeight, 9);
 
-            text.Width = width * (1 - 1E-12);
+            text.Width = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(width) - 4);
             Assert.True(text.ActualHeight > one * 1.2, "one line at a width narrower than the line");
         }
 
