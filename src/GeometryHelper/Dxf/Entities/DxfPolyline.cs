@@ -63,6 +63,7 @@ namespace GeometryHelper.Dxf
             internal int Count;
             internal double Constant;
             internal Placed Placed;
+            internal DxfFile.PendingVertices Pending;
         }
 
         private Reading Own() =>
@@ -261,7 +262,8 @@ namespace GeometryHelper.Dxf
             Guard.Finite(bulge, nameof(bulge), "A bulge has to be a finite number.");
             Guard.NonNegative(startWidth, nameof(startWidth), "A width has to be a finite number, nought or more.");
             Guard.NonNegative(endWidth, nameof(endWidth), "A width has to be a finite number, nought or more.");
-            List<List<KeyValuePair<int, string>>> vertices = Read();
+            // While vertices added are kept apart from the record, those read hold them: the record is not asked for.
+            List<List<KeyValuePair<int, string>>> vertices = Appending() != null ? Own().Read : Read();
 
             if (index < 0 || index > vertices.Count)
             {
@@ -311,7 +313,7 @@ namespace GeometryHelper.Dxf
                 Write(vertices);
                 SetString(43, null);
             }
-            else if (!Splice(index, 0, vertex))
+            else if (!(index == vertices.Count && Append(vertex)) && !Splice(index, 0, vertex))
             {
                 vertices = Vertices();
                 vertices.Insert(index, vertex);
@@ -1930,6 +1932,69 @@ namespace GeometryHelper.Dxf
         /// changes: one copy of the bytes of the record for each, no reading of its groups. False, with nothing written, where
         /// the record is not one <see cref="Read"/> splices.
         /// </summary>
+        /// <summary>The vertices this polyline has added and not yet put in its record; null where there are none.</summary>
+        private DxfFile.PendingVertices Appending()
+        {
+            DxfFile.PendingVertices pending = Volatile.Read(ref _reading)?.Pending;
+            return pending != null && ReferenceEquals(Item.Piece?.Pending, pending) ? pending : null;
+        }
+
+        /// <summary>
+        /// Adds a vertex after the last, kept apart from the record until it is next read; false where it cannot be, the record
+        /// being then spliced. The vertices read are those of the record as it stands.
+        /// </summary>
+        private bool Append(List<KeyValuePair<int, string>> vertex)
+        {
+            Reading reading = Own();
+            DxfFile file = Item.File;
+
+            if (reading.Starts == null || !file.CanDeferVertices(Item))
+            {
+                return false;
+            }
+
+            DxfFile.PendingVertices pending = Appending();
+
+            if (pending == null)
+            {
+                pending = new DxfFile.PendingVertices(
+                    file.RecordAt(Item, 0),
+                    reading.CountFrom,
+                    reading.CountTo,
+                    reading.Starts[reading.Starts.Count - 1],
+                    Settled
+                );
+                reading.Pending = pending;
+            }
+
+            byte[] bytes = file.BytesOfGroups(vertex);
+            int number = reading.Read.Count + 1;
+            file.AddPending(
+                Item,
+                pending,
+                bytes,
+                file.BytesOfGroups(
+                    new[] { new KeyValuePair<int, string>(90, number.ToString(CultureInfo.InvariantCulture)) }
+                )
+            );
+            reading.Starts.Add(reading.Starts[reading.Starts.Count - 1] + bytes.Length);
+            reading.Read.Add(vertex);
+            reading.Count = number;
+            return true;
+        }
+
+        // The vertices added are in the record, its count having grown by so many bytes.
+        private void Settled(DxfFile.Rec record, int grown)
+        {
+            Reading reading = Own();
+            Shift(0, grown);
+            reading.CountTo += grown;
+            reading.Bytes = record.Bytes;
+            reading.Start = record.Start;
+            reading.End = record.End;
+            reading.Pending = null;
+        }
+
         private bool Splice(int index, int count, List<KeyValuePair<int, string>> made = null)
         {
             List<List<KeyValuePair<int, string>>> read = Read();

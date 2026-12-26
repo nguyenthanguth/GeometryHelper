@@ -400,7 +400,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -409,7 +409,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -418,7 +418,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -427,7 +427,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -436,7 +436,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -445,7 +445,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -454,7 +454,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -463,7 +463,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -472,7 +472,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -481,7 +481,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -490,7 +490,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -499,7 +499,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -508,7 +508,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -517,7 +517,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[]
             {
@@ -526,7 +526,7 @@ namespace GeometryHelper.Dwg
                 "ObjectDBX Classes",
                 "1153",
                 "0",
-                "1024",
+                "0",
             },
             new[] { "ACDBASSOCNETWORK", "AcDbAssocNetwork", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "ACDBASSOCACTION", "AcDbAssocAction", "ObjectDBX Classes", "1025", "0", "0" },

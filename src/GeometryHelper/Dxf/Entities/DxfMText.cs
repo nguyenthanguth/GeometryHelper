@@ -4434,6 +4434,9 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>The transparency of the mask as its record writes it (group 441), nought where it gives none.</summary>
+        internal string MaskTransparency => Background(441)?.Trim() ?? "0";
+
         /// <summary>
         /// Writes the groups of a mask as another record holds it: the flags (90), and where they fill it (1), the colour (63,
         /// and 421 for a true one), the scale (45) and the transparency (441).

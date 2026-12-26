@@ -10,7 +10,7 @@ namespace GeometryHelper.Dxf
 {
     /// <summary>
     /// The SHX and TrueType fonts of a drawing, found in the folders of its <see cref="DxfDatabase.FontSearchPath"/> in their
-    /// order and read once each, by the full path of the file; and the lines of words measured in them as AutoCAD 2021
+    /// order and read once each, by the full path of the file and the place of the face in a .ttc; and the lines of words measured in them as AutoCAD 2021
     /// measures them (checks F1a and F2): "ABC" of txt.shx 4 high is inked from 0 to 10.667, the advances of A and B, 6 each,
     /// and the ink of C, 4, times 4/6; of arial.ttf from -0.008 to 11.269, its units 4/1466 of the drawing's, 1466 the top of
     /// its A.
@@ -58,6 +58,10 @@ namespace GeometryHelper.Dxf
         private readonly Dictionary<string, DxfFont> _fonts = new Dictionary<string, DxfFont>(
             StringComparer.OrdinalIgnoreCase
         );
+        private readonly Dictionary<string, List<(string[] Families, int Style)>> _names = new Dictionary<
+            string,
+            List<(string[], int)>
+        >(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _said = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly object _lock = new object();
 
@@ -84,7 +88,8 @@ namespace GeometryHelper.Dxf
         /// is left unmeasured; AutoCAD draws its letters horizontally and justifies by the vertical rule), one not found or not
         /// read, a big font, and a TrueType font that is not the face AutoCAD 2021 draws the style in (check F2): one of
         /// another typeface, bold or italic than the style's <see cref="DxfFontDescriptor"/> (arial.ttf for Arial bold, which
-        /// AutoCAD draws in arialbd.ttf), or a collection of a style of no typeface, which AutoCAD does not load.
+        /// AutoCAD draws in arialbd.ttf), or a collection of a style of no typeface, which AutoCAD does not load. Of a
+        /// collection, the face the style's typeface names, whichever its place: MS PGothic of msgothic.ttc.
         /// </summary>
         internal DxfFont FontOf(DxfTextStyleTableRecord style, out Big big, bool allowVertical = false)
         {
@@ -126,6 +131,17 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFontDescriptor face = style.Font;
+
+            // A collection's face is the one the style's typeface names, not its first: MS PGothic of msgothic.ttc.
+            if (
+                trueType.IsCollection
+                && face.TypeFace.Length > 0
+                && !trueType.IsFace(face.TypeFace, face.Bold, face.Italic)
+                && FaceOfFile(style.FileName, face) is DxfTrueTypeFont namedFace
+            )
+            {
+                trueType = namedFace;
+            }
 
             if (
                 !trueType.IsSymbols
@@ -281,24 +297,18 @@ namespace GeometryHelper.Dxf
                     return null;
                 }
 
-                if (!_fonts.TryGetValue(path, out DxfFont font))
-                {
-                    font = Load(path);
-                    _fonts.Add(path, font);
-                }
-
-                return font;
+                return FaceAt(path, 0);
             }
         }
 
-        // The families, and the bold and italic, of each TrueType file of the folders, read from its head and name tables when a
-        // typeface is first asked for: by folder, then by name.
-        private List<(string Path, string[] Families, int Style)> _faces;
+        // The families, and the bold and italic, of each face of each TrueType file of the folders, read from its head and name
+        // tables when a typeface is first asked for: by folder, then by name, then by the face's place in its file.
+        private List<(string Path, int Face, string[] Families, int Style)> _faces;
 
         /// <summary>
-        /// The TrueType font of a typeface, bold or not and italic or not, as <c>\f</c> names it in an MTEXT: the first file of
-        /// the folders, by folder and then by name, that holds that face, as <see cref="DxfTrueTypeFont.IsFace"/> tells; null
-        /// where none does, or the file cannot be read.
+        /// The TrueType font of a typeface, bold or not and italic or not, as <c>\f</c> names it in an MTEXT: the first face of
+        /// the files of the folders, by folder, then by name, then by its place in a collection, that is that face, as
+        /// <see cref="DxfTrueTypeFont.IsFace"/> tells; null where none is, or the file cannot be read.
         /// </summary>
         internal DxfFont Face(string typeFace, bool bold, bool italic)
         {
@@ -306,39 +316,94 @@ namespace GeometryHelper.Dxf
             {
                 if (_faces == null)
                 {
-                    _faces = new List<(string, string[], int)>();
+                    _faces = new List<(string, int, string[], int)>();
 
                     foreach (string folder in _folders)
                     {
                         foreach (string path in FilesOf(folder))
                         {
-                            if (IsTrueType(path) && DxfTrueTypeFont.TryReadNames(path, out var families, out int style))
+                            if (!IsTrueType(path))
                             {
-                                _faces.Add((path, families, style));
+                                continue;
+                            }
+
+                            List<(string[] Families, int Style)> names = NamesOf(path);
+
+                            for (int i = 0; i < names.Count; i++)
+                            {
+                                if (names[i].Families != null)
+                                {
+                                    _faces.Add((path, i, names[i].Families, names[i].Style));
+                                }
                             }
                         }
                     }
                 }
 
-                foreach ((string path, string[] families, int style) in _faces)
+                foreach ((string path, int face, string[] families, int style) in _faces)
                 {
-                    if (
-                        (style & 3) == ((bold ? 1 : 0) | (italic ? 2 : 0))
-                        && families.Contains(typeFace, StringComparer.OrdinalIgnoreCase)
-                    )
+                    if (IsNamed(families, style, typeFace, bold, italic))
                     {
-                        if (!_fonts.TryGetValue(path, out DxfFont font))
-                        {
-                            font = Load(path);
-                            _fonts.Add(path, font);
-                        }
-
-                        return font;
+                        return FaceAt(path, face);
                     }
                 }
 
                 return null;
             }
+        }
+
+        /// <summary>The face of a style's file that its typeface names; null where it has none.</summary>
+        private DxfFont FaceOfFile(string fileName, DxfFontDescriptor face)
+        {
+            lock (_lock)
+            {
+                // Found already, by the Find of the style's font.
+                string path = _paths[(fileName ?? string.Empty).Trim()];
+                List<(string[] Families, int Style)> names = NamesOf(path);
+
+                for (int i = 0; i < names.Count; i++)
+                {
+                    if (IsNamed(names[i].Families, names[i].Style, face.TypeFace, face.Bold, face.Italic))
+                    {
+                        return FaceAt(path, i);
+                    }
+                }
+
+                return null;
+            }
+        }
+
+        /// <summary>The names of the faces of a file, read once: a style of a face after the first asks for them for each of its texts. Held under <c>_lock</c>.</summary>
+        private List<(string[] Families, int Style)> NamesOf(string path)
+        {
+            if (!_names.TryGetValue(path, out List<(string[] Families, int Style)> names))
+            {
+                names = DxfTrueTypeFont.ReadNames(path);
+                _names.Add(path, names);
+            }
+
+            return names;
+        }
+
+        /// <summary>Whether a face of these families and <c>macStyle</c> is the one a typeface, bold or not and italic or not, names.</summary>
+        private static bool IsNamed(string[] families, int style, string typeFace, bool bold, bool italic) =>
+            families != null
+            && (style & 3) == ((bold ? 1 : 0) | (italic ? 2 : 0))
+            && families.Contains(typeFace, StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The font of a face of a file, read once; null where it cannot be read.</summary>
+        private DxfFont FaceAt(string path, int face)
+        {
+            // No path holds a '|', so a face past the first has a key of its own.
+            string key = face == 0 ? path : path + "|" + face.ToString(CultureInfo.InvariantCulture);
+
+            if (!_fonts.TryGetValue(key, out DxfFont font))
+            {
+                font = Load(path, face);
+                _fonts.Add(key, font);
+            }
+
+            return font;
         }
 
         /// <summary>The files of a folder, by name; none where it cannot be listed.</summary>
@@ -428,11 +493,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The font of a file, read: an SHX font of a .shx file, a TrueType font of any other; null, said once at Warn, where it
+        /// The font of a face of a file, read: an SHX font of a .shx file, a TrueType font of any other; null, said once at Warn, where it
         /// cannot be read or is no SHX font of letters or TrueType font, and said once at Debug where it is a TrueType font of
         /// CFF outlines.
         /// </summary>
-        private DxfFont Load(string path)
+        private DxfFont Load(string path, int face)
         {
             DxfFont font = null;
             bool shx = IsShx(path);
@@ -442,9 +507,13 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                byte[] bytes = File.ReadAllBytes(path);
+                // A collection's bytes are held once, by its first face, however many of its faces are drawn.
+                byte[] bytes =
+                    face > 0 && _fonts.TryGetValue(path, out DxfFont first) && first is DxfTrueTypeFont read
+                        ? read.Bytes
+                        : File.ReadAllBytes(path);
 
-                if (!shx && DxfTrueTypeFont.IsCff(bytes))
+                if (!shx && DxfTrueTypeFont.IsCff(bytes, face))
                 {
                     Say(
                         path,
@@ -456,7 +525,7 @@ namespace GeometryHelper.Dxf
                     return null;
                 }
 
-                font = shx ? (DxfFont)DxfShxFont.Read(bytes) : DxfTrueTypeFont.Read(bytes);
+                font = shx ? (DxfFont)DxfShxFont.Read(bytes) : DxfTrueTypeFont.Read(bytes, face);
             }
             catch (Exception e)
                 when (e is IOException
