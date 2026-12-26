@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Export;
@@ -431,6 +432,29 @@ namespace GeometryHelper.UnitTest.Dwg
             string text = Encoding.UTF8.GetString(written.ToArray()).Replace("\r", string.Empty);
 
             Assert.Equal(kept, text.Contains("\nACSH_HISTORY_CLASS\n  5\n"));
+        }
+
+        // A box and an extruded closed spline, each with its history (histories_AC1032, AutoCAD 2021 with SOLIDHIST 1):
+        // only the history of the extrusion holds a spline, so only it is left out below R2013, and the box keeps its own.
+        [Theory]
+        [InlineData("AC1021", 1)]
+        [InlineData("AC1024", 1)]
+        [InlineData("AC1032", 2)]
+        public void AHistoryWithASpline_IsLeftOutAlone(string version, int kept)
+        {
+            var written = new MemoryStream();
+            IReadOnlyList<string> said = Key("histories_AC1032").Save(written, version);
+            string text = Encoding.UTF8.GetString(written.ToArray()).Replace("\r", string.Empty);
+
+            Assert.Equal(kept, Regex.Matches(text, "\nACSH_HISTORY_CLASS\n  5\n").Count);
+            Assert.Contains("\nACSH_BOX_CLASS\n  5\n", text);
+            Assert.Equal(kept == 2, text.Contains("\nACSH_EXTRUSION_CLASS\n  5\n"));
+
+            if (kept == 1)
+            {
+                Assert.Contains(said, line => line.Contains("ACSH_EXTRUSION_CLASS 1, ACSH_HISTORY_CLASS 1."));
+                Assert.DoesNotContain(said, line => line.Contains("ACSH_BOX_CLASS"));
+            }
         }
 
         // An empty drawing AutoCAD saved with ISOLINES 12 and DISPSILH 1, which are in the header of a DWG.

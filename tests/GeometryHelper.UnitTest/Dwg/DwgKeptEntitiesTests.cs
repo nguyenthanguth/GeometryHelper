@@ -229,6 +229,61 @@ namespace GeometryHelper.UnitTest.Dwg
             AssertOneSortHandleEach(read.ModelSpace.DrawOrderTable, read.ModelSpace.ToArray());
         }
 
+        // AutoCAD copies every entity of the definition into the anonymous block of a reshaped INSERT; one not read cannot
+        // be copied or moved here, so it is named.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ADynamicBlockReshapedInANewBlock_NamesTheEntitiesNotReadItIsWithout(bool keeps)
+        {
+            var database = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "Flips" };
+            database.BlockTable.Add(block);
+            var line = new DxfLine(new GeoPoint3(30, 0, 0), new GeoPoint3(30, 5, 0));
+            block.AppendEntity(line);
+            block.AddFlipAction(
+                block.AddFlipParameter("Over", null, new GeoPoint3(20, 0, 0), new GeoPoint3(40, 0, 0)),
+                new DxfEntity[] { line }
+            );
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            database.ModelSpace.AppendEntity(insert);
+
+            if (keeps)
+            {
+                database.File.RawObjects = new List<DwgRawObject>
+                {
+                    new DwgRawObject
+                    {
+                        Name = "MESH",
+                        Version = 1032,
+                        Handle = 0xFFF0,
+                        Owner = Hex(block.Handle),
+                        Entity = new DwgRawEntity(),
+                    },
+                };
+            }
+
+            var logged = new List<string>();
+            GeometryHelperLog.Writer = (level, message, exception) => logged.Add(message);
+
+            try
+            {
+                insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Over").Value = (short)1;
+            }
+            finally
+            {
+                GeometryHelperLog.Writer = null;
+            }
+
+            Assert.NotEqual("Flips", insert.Name);
+            Assert.Equal(
+                keeps ? 1 : 0,
+                logged.Count(said =>
+                    said == "Entities of the DWG that are not read are not in the reshaped block Flips: MESH 1."
+                )
+            );
+        }
+
         private static KeyValuePair<int, string> Pair(int code, ulong handle) =>
             new KeyValuePair<int, string>(code, handle.ToString("X", CultureInfo.InvariantCulture));
 

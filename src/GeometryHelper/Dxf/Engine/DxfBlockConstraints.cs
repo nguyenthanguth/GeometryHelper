@@ -1949,6 +1949,251 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Refuses the places of a distance that takes geometry which only hangs from the constrained,
+        /// where AutoCAD 2021 was measured to draw otherwise. The middle of a free line held in its way,
+        /// whose ends no distance takes, and moved along itself: AutoCAD stretched the line and left one
+        /// end, by no rule. The middle of a line and an end of one as long as it (GCEQUAL): AutoCAD moved
+        /// the point taken first too. With another distance in the block, the end of a collinear line
+        /// running on outward from the points measured: of a box 100 by 40 with a line 45 long going on
+        /// below its right side, set 50 high and then wide, AutoCAD made the line 35. An end of a line hung
+        /// in its way whose other end is fixed: AutoCAD moved the end across. An end of the lines that go
+        /// from corner to corner along a side a second time: AutoCAD moved the other corner. A line a
+        /// distance from a line to its end would turn end for end: AutoCAD kept its way and moved the
+        /// chain. And, with one distance, a slanting line in one with another (collinear) running on from a
+        /// corner of several lines past the end that stays: of a triangle turned so, a distance set 39.96,
+        /// AutoCAD stretched its first line by what the other end moved.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the value set stands in one of those places.</exception>
+        private void RefuseHung(double[] start, double[] solved)
+        {
+            if (!Apart(start, solved))
+            {
+                return;
+            }
+
+            List<Rule> distances = _rules.FindAll(r => r.Class == "AcDistanceConstraint");
+            HashSet<Node> loose = Loosely();
+            bool Directed(Node line) => _rules.Exists(r => Directs(r) && r.Links.Contains(line));
+
+            // Whether two lines lie on one straight line as the block is drawn.
+            bool InOne(Node one, Node other) =>
+                Across(one, Place(other, 0, start), start) <= Moved
+                && Across(one, Place(other, 1, start), start) <= Moved;
+
+            foreach (Rule rule in distances)
+            {
+                for (int side = 0; side < 2; side++)
+                {
+                    Node taken = rule.Links[side];
+                    Node second = rule.Links[1 - side];
+                    Node line = taken?.Kind == Kind.Point ? taken.Owner : null;
+
+                    if (line?.Kind != Kind.Line)
+                    {
+                        continue;
+                    }
+
+                    if (taken.PointType == 2)
+                    {
+                        double[] way = Chord(line, start);
+                        double[] moved = Minus(Point(taken, solved), Point(taken, start));
+                        Node other = second?.Kind == Kind.Point && second.PointType < 2 ? second.Owner : null;
+
+                        if (
+                            FreeEnd(line, 0)
+                                && FreeEnd(line, 1)
+                                && !distances.Exists(r =>
+                                    r.Links.Exists(n => n?.Kind == Kind.Point && n.Owner == line && n.PointType < 2)
+                                )
+                                && Directed(line)
+                                && Math.Abs(Dot(moved, way)) > Moved * Norm(way)
+                            || other != null && other != line && AsLong(line, other)
+                        )
+                        {
+                            throw Undecided(line);
+                        }
+                    }
+                    else if (taken.PointType < 2)
+                    {
+                        if (
+                            distances.Count > 1
+                                && (loose.Contains(line) || FreeEnd(line, 1 - taken.PointType))
+                                && _rules.Exists(r => r.Class == "AcColinearConstraint" && r.Links.Contains(line))
+                                && RunsOn(rule, side)
+                            || Directed(line) && FixedAt(line, 1 - taken.PointType) && Slants(rule, line)
+                            || Doubles(rule, side)
+                        )
+                        {
+                            throw Undecided(line);
+                        }
+                    }
+                }
+            }
+
+            // A line turned end for end by a distance from a line to its end: AutoCAD 2021 kept its way and moved the chain.
+            if (
+                _shapes.Find(line =>
+                    line.Kind == Kind.Line
+                    && distances.Exists(r => ToLine(r) && r.Links.Exists(n => n?.Kind == Kind.Point && n.Owner == line))
+                    && Math.Abs(Sine(Chord(line, start), Chord(line, solved))) <= 1E-6
+                    && Dot(Chord(line, start), Chord(line, solved)) < 0.0
+                )
+                is Node turned
+            )
+            {
+                throw Undecided(turned);
+            }
+
+            // A chain running on from a corner of several lines, in one with a line, past the end of the one slanting distance
+            // that stays: of a triangle turned so, AutoCAD stretched its first line by what the other end moved.
+            if (
+                distances.Count == 1
+                && !_rules.Exists(r =>
+                    (r.Class == "AcHorizontalConstraint" || r.Class == "AcVerticalConstraint") && r.Links.Count == 1
+                )
+                && _shapes.Find(line => line.Kind == Kind.Line && ChainOn(distances[0], line)) is Node chain
+            )
+            {
+                throw Undecided(chain);
+            }
+
+            // Whether Equal ties the two lines, or one of them and a line in one with the other.
+            bool AsLong(Node one, Node other) =>
+                _rules.Exists(r =>
+                    r.Class == "AcEqualLengthConstraint"
+                    && r.Links.Contains(other)
+                    && r.Links.Exists(n => n != other && n.Kind == Kind.Line && (n == one || InOne(n, one)))
+                );
+
+            // The ends of other lines that stand at the end of a line, as the block is drawn.
+            List<KeyValuePair<Node, int>> At(Node line, int end) =>
+                _shapes
+                    .Where(other => other != line && other.Kind == Kind.Line)
+                    .SelectMany(other => new[] { 0, 1 }.Select(two => new KeyValuePair<Node, int>(other, two)))
+                    .Where(met => Length(Place(met.Key, met.Value, start), Place(line, end, start)) <= Moved)
+                    .ToList();
+
+            bool ChainOn(Rule rule, Node line)
+            {
+                bool first = Length(Point(rule.Ends[0], solved), Point(rule.Ends[0], start)) > Moved;
+
+                if (
+                    first == Length(Point(rule.Ends[1], solved), Point(rule.Ends[1], start)) > Moved
+                    || rule.Links.Exists(link => link?.Owner == line || link == line)
+                    || !_rules.Exists(r => r.Class == "AcColinearConstraint" && r.Links.Contains(line))
+                )
+                {
+                    return false;
+                }
+
+                // The way from the end of the distance that moves to the one that stays.
+                double[] outward = Minus(
+                    Point(rule.Ends[first ? 1 : 0], start),
+                    Point(rule.Ends[first ? 0 : 1], start)
+                );
+
+                return new[] { 0, 1 }.Any(end =>
+                {
+                    double[] on = Minus(Place(line, 1 - end, start), Place(line, end, start));
+                    List<KeyValuePair<Node, int>> next = At(line, 1 - end);
+
+                    return Math.Min(Math.Abs(on[0]), Math.Abs(on[1])) > 1E-3 * Norm(on)
+                        && Math.Abs(Sine(on, outward)) <= 1E-6
+                        && Dot(on, outward) > 0.0
+                        && At(line, end).Count >= 3
+                        && next.Count == 1
+                        && At(next[0].Key, 1 - next[0].Value).Count == 1;
+                });
+            }
+
+            bool FixedAt(Node line, int end) =>
+                _rules.Exists(r =>
+                    r.Class == "AcFixedConstraint"
+                    && r.Links.Exists(n => n?.Kind == Kind.Point && n.Owner == line && n.PointType == end)
+                );
+
+            // Whether the line stands neither along the distance nor square to it.
+            bool Slants(Rule rule, Node line)
+            {
+                double[] way = rule.Along ?? Minus(Point(rule.Ends[0], start), Point(rule.Ends[1], start));
+                double[] chord = Chord(line, start);
+
+                return Norm(way) > Moved
+                    && Norm(chord) > Moved
+                    && Math.Abs(Sine(chord, way)) is double sine
+                    && sine > 1E-6
+                    && sine < 1.0 - 1E-9;
+            }
+
+            // Whether the line runs along the distance from the end taken, away from the other point of it.
+            bool RunsOn(Rule rule, int side)
+            {
+                Node taken = rule.Links[side];
+                double[] at = Point(taken, start);
+                double[] apart = Minus(Point(rule.Ends[side], start), Point(rule.Ends[1 - side], start));
+                double[] way = rule.Along ?? apart;
+                double[] on = Minus(Place(taken.Owner, 1 - taken.PointType, start), at);
+
+                return Norm(way) > Moved
+                    && Norm(on) > Moved
+                    && Math.Abs(Sine(on, way)) <= 1E-6
+                    && Dot(on, way) * Dot(apart, way) > 0.0;
+            }
+
+            // Whether the end taken is where a side ends that other lines go along from its one corner to its other.
+            bool Doubles(Rule rule, int side)
+            {
+                Node taken = rule.Links[side];
+                Node piece = taken.Owner;
+                double[] at = Point(taken, start);
+                double[] other = Point(rule.Ends[1 - side], start);
+
+                return _shapes.Exists(whole =>
+                {
+                    if (
+                        whole == piece
+                        || whole.Kind != Kind.Line
+                        || !InOne(whole, piece)
+                        || Across(whole, other, start) <= Moved
+                    )
+                    {
+                        return false;
+                    }
+
+                    double[] from = Place(whole, 0, start);
+                    double[] chord = Chord(whole, start);
+                    double square = Dot(chord, chord);
+
+                    // How far along the side a point of its straight line stands, from 0 at its start to 1 at its end.
+                    double Along(double[] point) => Dot(Minus(point, from), chord) / square;
+
+                    List<Node> pieces = _shapes.FindAll(part =>
+                        part != whole
+                        && part.Kind == Kind.Line
+                        && InOne(whole, part)
+                        && Along(Place(part, 0, start)) is double a
+                        && Along(Place(part, 1, start)) is double b
+                        && Math.Min(a, b) > -1E-9
+                        && Math.Max(a, b) < 1.0 + 1E-9
+                    );
+
+                    // Two pieces or more, as long together as the side, from the one corner to the other.
+                    return pieces.Count > 1
+                        && pieces.Contains(piece)
+                        && (Length(at, from) <= Moved || Length(at, Place(whole, 1, start)) <= Moved)
+                        && new[] { 0, 1 }.All(end =>
+                            pieces.Exists(part =>
+                                new[] { 0, 1 }.Any(two =>
+                                    Length(Place(part, two, start), Place(whole, end, start)) <= Moved
+                                )
+                            )
+                        )
+                        && Math.Abs(pieces.Sum(part => Norm(Chord(part, start))) - Norm(chord)) <= Moved;
+                });
+            }
+        }
+
+        /// <summary>
         /// Refuses an angle set where a line that only hangs would be turned and given another length, or hangs from the end
         /// of an arm that turns and would not turn with it though nothing holds its direction: AutoCAD 2021 kept such a
         /// line's length, and turned it with the arm.
@@ -2540,6 +2785,7 @@ namespace GeometryHelper.Dxf
             RefuseUnheld(start, solved);
             RefuseOpen(start, solved, before, after);
             RefuseFirstArm(start, solved, before, after);
+            RefuseHung(start, solved);
 
             // Nor the length of an arm of an angle where nothing fixes it, nor its direction where no angle changes: AutoCAD 2021
             // kept them where it could, and moved instead other geometry than the library.
@@ -2868,6 +3114,7 @@ namespace GeometryHelper.Dxf
             }
 
             HashSet<Node> loose = Loosely();
+            bool several = _rules.Count(r => r.Class == "AcDistanceConstraint") > 1;
             bool Moves(double[] from, double[] to) => Length(from, to) > Moved;
             bool Directed(Node line) => _rules.Exists(r => Directs(r) && r.Links.Contains(line));
 
@@ -2914,7 +3161,7 @@ namespace GeometryHelper.Dxf
                     to = Point(rule.Links[1], start);
                 double[] along = rule.Along ?? Minus(to, from);
 
-                foreach (Rule fix in _rules)
+                foreach (Rule fix in _rules.Where(r => several))
                 {
                     Node line = fix.Class == "AcFixedConstraint" ? fix.Links[0] : null;
 
@@ -2982,7 +3229,8 @@ namespace GeometryHelper.Dxf
                     double[] joint = Place(hung, 1 - end, _start.ToArray());
 
                     if (
-                        Directed(hung)
+                        several
+                        && Directed(hung)
                         && !Moves(at, Place(hung, end, solved))
                         && !Moves(far, Place(hung, 1 - end, solved))
                         && _joints.Exists(vertex => Length(vertex, joint) <= Moved)
@@ -3210,6 +3458,24 @@ namespace GeometryHelper.Dxf
                 });
             }
 
+            // Whether a distance takes a side at its two ends.
+            bool Spanned(Node side) =>
+                _rules.Exists(r =>
+                    r.Class == "AcDistanceConstraint"
+                    && r.Links[0]?.Kind == Kind.Point
+                    && r.Links[1]?.Kind == Kind.Point
+                    && new[] { 0, 1 }.Any(end =>
+                        Length(Point(r.Links[0], start), Place(side, end, start)) <= Moved
+                        && Length(Point(r.Links[1], start), Place(side, 1 - end, start)) <= Moved
+                    )
+                );
+
+            // Whether the end of a side a hung line is at moves.
+            bool Pushed(Node hung, Node side) =>
+                new[] { 0, 1 }.Any(end =>
+                    Meets(hung, side, end) && Length(Place(side, end, solved), Place(side, end, start)) > Moved
+                );
+
             // A hung line in one with a side, from an end of it. AutoCAD took it along with a side that moves as a whole; of a
             // side whose length changes while its left end, the lower one of an upright side, moves, it moved now the far end
             // of such a line and now left it.
@@ -3246,6 +3512,11 @@ namespace GeometryHelper.Dxf
                         }
 
                         throw Undecided(hung);
+                    }
+
+                    if (Spanned(side) && Pushed(hung, side))
+                    {
+                        continue;
                     }
 
                     // And of a chain a collinear constraint ties to the side, from its end that stays, it carried the rest in some
@@ -3354,7 +3625,7 @@ namespace GeometryHelper.Dxf
                     second = Place(side, 1, start),
                     chord = Chord(side, start);
 
-                if (!(Math.Abs(Norm(Chord(side, solved)) - Norm(chord)) > Moved))
+                if (!(Math.Abs(Norm(Chord(side, solved)) - Norm(chord)) > Moved) || Spanned(side))
                 {
                     return;
                 }
@@ -4395,17 +4666,7 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    double weight = 0.0;
-
-                    for (int k = 0; k < made.Singular.Length; k++)
-                    {
-                        if (!(made.Singular[k] > 1E-8 * made.Largest))
-                        {
-                            weight += made.Right[k][j] * made.Right[k][j];
-                        }
-                    }
-
-                    if (Math.Sqrt(weight) > 1E-6)
+                    if (Math.Sqrt(made.Weight(j)) > 1E-6)
                     {
                         int unknown = j;
                         double was = start[j];
@@ -5016,34 +5277,7 @@ namespace GeometryHelper.Dxf
 
                 previous = worst;
 
-                int m = residuals.Count;
-                int n = x.Length;
-                Decomposition made = Decompose(Jacobian(residuals, x), m);
-
-                for (int k = 0; k < n; k++)
-                {
-                    if (!(made.Singular[k] > 1E-9 * made.Largest))
-                    {
-                        continue;
-                    }
-
-                    // The column k of the decomposed matrix is the k-th left singular vector times its singular value.
-                    double along = 0.0;
-                    double[] column = made.Columns[k];
-                    double[] vector = made.Right[k];
-
-                    for (int i = 0; i < m; i++)
-                    {
-                        along -= column[i] * f[i];
-                    }
-
-                    along /= made.Singular[k] * made.Singular[k];
-
-                    for (int j = 0; j < n; j++)
-                    {
-                        x[j] += vector[j] * along;
-                    }
-                }
+                Decompose(Jacobian(residuals, x), residuals.Count).Step(f, x);
             }
 
             double[] last = Evaluate(residuals, x);
@@ -5102,7 +5336,138 @@ namespace GeometryHelper.Dxf
         /// its columns: the columns left as the left singular vectors times their values, the values and the right singular
         /// vectors.
         /// </summary>
-        private static Decomposition Decompose(double[][] a, int m)
+        private static Decomposition Decompose(double[][] a, int m) =>
+            (a.Length >= LargeSystem ? Spanned(a, m) : null) ?? Rotated(a, m);
+
+        /// <summary>
+        /// The unknowns from which a system whose equations are all independent is decomposed by them (<see cref="Spanned"/>):
+        /// about 24 lines. Smaller ones keep the rotations, whose work grows with the cube of the unknowns: a chain of 60
+        /// lines took 3.9 s for one value so, and takes 1.3 s by its equations.
+        /// </summary>
+        private const int LargeSystem = 96;
+
+        /// <summary>
+        /// The decomposition of a matrix of the columns given by its rows, or by its columns where the rows are more, where
+        /// none of those follows from the others: an orthonormal basis of them by Gram-Schmidt, each taken being the one with
+        /// most of it left, and each in that basis. Null where less than 1E-6 of the first is left of one: the rank is then
+        /// for the singular values to say.
+        /// </summary>
+        private static Decomposition Spanned(double[][] a, int m)
+        {
+            int n = a.Length;
+            bool tall = m > n;
+            int count = Math.Min(m, n),
+                length = Math.Max(m, n);
+            var left = new double[count][];
+            var squares = new double[count];
+            var order = new int[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                var row = left[i] = new double[length];
+
+                for (int j = 0; j < length; j++)
+                {
+                    row[j] = tall ? a[i][j] : a[j][i];
+                }
+
+                squares[i] = Product(row, row);
+                order[i] = i;
+            }
+
+            var basis = new double[count][];
+            var factor = new double[count][]; // what each vector has of each of the basis before it and of its own
+            double first = 0.0;
+
+            for (int i = 0; i < count; i++)
+            {
+                factor[i] = new double[count];
+            }
+
+            for (int k = 0; k < count; k++)
+            {
+                int most = k;
+
+                for (int i = k + 1; i < count; i++)
+                {
+                    if (squares[order[i]] > squares[order[most]])
+                    {
+                        most = i;
+                    }
+                }
+
+                (order[k], order[most]) = (order[most], order[k]);
+                int taken = order[k];
+                double[] vector = left[taken];
+
+                // A second pass takes what rounding left of the basis in it.
+                for (int again = 0; again < k; again++)
+                {
+                    double along = Product(vector, basis[again]);
+                    factor[taken][again] += along;
+                    Take(vector, basis[again], along);
+                }
+
+                double size = Math.Sqrt(Product(vector, vector));
+                first = k == 0 ? size : first;
+
+                if (!(size > 1E-6 * first))
+                {
+                    return null;
+                }
+
+                for (int j = 0; j < length; j++)
+                {
+                    vector[j] /= size;
+                }
+
+                basis[k] = vector;
+                factor[taken][k] = size;
+
+                for (int i = k + 1; i < count; i++)
+                {
+                    double[] row = left[order[i]];
+                    double along = Product(row, vector);
+
+                    if (along != 0.0)
+                    {
+                        factor[order[i]][k] = along;
+                        Take(row, vector, along);
+                        squares[order[i]] = Product(row, row);
+                    }
+                }
+            }
+
+            return new Decomposition(a, m, basis, factor, order);
+        }
+
+        private static double Product(double[] u, double[] v)
+        {
+            double sum = 0.0;
+
+            for (int j = 0; j < u.Length; j++)
+            {
+                sum += u[j] * v[j];
+            }
+
+            return sum;
+        }
+
+        private static void Take(double[] from, double[] unit, double along)
+        {
+            if (along == 0.0)
+            {
+                return;
+            }
+
+            for (int j = 0; j < from.Length; j++)
+            {
+                from[j] -= along * unit[j];
+            }
+        }
+
+        /// <summary>The decomposition by one-sided Jacobi rotations, which turn the columns given.</summary>
+        private static Decomposition Rotated(double[][] a, int m)
         {
             int n = a.Length;
             var right = new double[n][];
@@ -5314,49 +5679,161 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A singular value decomposition: the count of the rows of the matrix, its columns made the left singular vectors
-        /// times their values, the values, the largest of them, and the right singular vectors, each an array.
+        /// A decomposition of a matrix: the count of its rows, and either its singular value decomposition (its columns made
+        /// the left singular vectors times their values, the values, the largest of them, and the right singular vectors,
+        /// each an array) or, of one whose rows are all independent, an orthonormal basis of its rows and the rows in it.
         /// </summary>
         private sealed class Decomposition
         {
+            private readonly double[][] _columns;
+            private readonly double[] _singular;
+            private readonly double[][] _right;
+            private readonly double _largest;
+
+            private readonly double[][] _matrix;
+            private readonly double[][] _basis;
+            private readonly double[][] _factor;
+            private readonly int[] _order;
+
             internal Decomposition(int rows, double[][] columns, double[] singular, double[][] right, double largest)
             {
                 Rows = rows;
-                Columns = columns;
-                Singular = singular;
-                Right = right;
-                Largest = largest;
+                _columns = columns;
+                _singular = singular;
+                _right = right;
+                _largest = largest;
+            }
+
+            internal Decomposition(double[][] matrix, int rows, double[][] basis, double[][] factor, int[] order)
+            {
+                Rows = rows;
+                _matrix = matrix;
+                _basis = basis;
+                _factor = factor;
+                _order = order;
             }
 
             internal int Rows { get; }
 
-            internal double[][] Columns { get; }
+            /// <summary>
+            /// Moves the unknowns by the least step that meets the equations as they run, their values given: the singular
+            /// values below 1E-9 of the largest taken as nought.
+            /// </summary>
+            internal void Step(double[] f, double[] x)
+            {
+                if (_basis != null && Rows > x.Length)
+                {
+                    // Least squares: the values along the basis of the columns, then back through the columns in it.
+                    var rest = (double[])f.Clone();
+                    var along = new double[x.Length];
+                    var step = new double[x.Length];
 
-            internal double[] Singular { get; }
+                    for (int k = 0; k < x.Length; k++)
+                    {
+                        double part = Product(rest, _basis[k]);
+                        Take(rest, _basis[k], part);
+                        along[k] = -part;
+                    }
 
-            internal double[][] Right { get; }
+                    for (int k = x.Length - 1; k >= 0; k--)
+                    {
+                        double sum = along[k];
 
-            internal double Largest { get; }
+                        for (int j = k + 1; j < x.Length; j++)
+                        {
+                            sum -= _factor[_order[j]][k] * step[_order[j]];
+                        }
+
+                        step[_order[k]] = sum / _factor[_order[k]][k];
+                        x[_order[k]] += step[_order[k]];
+                    }
+
+                    return;
+                }
+
+                if (_basis != null)
+                {
+                    var y = new double[Rows];
+
+                    for (int k = 0; k < Rows; k++)
+                    {
+                        int row = _order[k];
+                        double sum = -f[row];
+
+                        for (int j = 0; j < k; j++)
+                        {
+                            sum -= _factor[row][j] * y[j];
+                        }
+
+                        y[k] = sum / _factor[row][k];
+                        Take(x, _basis[k], -y[k]);
+                    }
+
+                    return;
+                }
+
+                for (int k = 0; k < x.Length; k++)
+                {
+                    if (!(_singular[k] > 1E-9 * _largest))
+                    {
+                        continue;
+                    }
+
+                    // The column k of the decomposed matrix is the k-th left singular vector times its singular value.
+                    double along = 0.0;
+                    double[] column = _columns[k];
+                    double[] vector = _right[k];
+
+                    for (int i = 0; i < Rows; i++)
+                    {
+                        along -= column[i] * f[i];
+                    }
+
+                    along /= _singular[k] * _singular[k];
+
+                    for (int j = 0; j < x.Length; j++)
+                    {
+                        x[j] += vector[j] * along;
+                    }
+                }
+            }
 
             /// <summary>The part of a gradient along the null space of the equations: what they leave free of it.</summary>
             internal double[] Free(double[] gradient)
             {
+                if (_basis != null && Rows > gradient.Length)
+                {
+                    return new double[gradient.Length];
+                }
+
+                if (_basis != null)
+                {
+                    var rest = (double[])gradient.Clone();
+
+                    foreach (double[] unit in _basis)
+                    {
+                        Take(rest, unit, Product(rest, unit));
+                    }
+
+                    return rest;
+                }
+
                 var free = new double[gradient.Length];
 
-                for (int k = 0; k < Singular.Length; k++)
+                for (int k = 0; k < _singular.Length; k++)
                 {
-                    if (!(Singular[k] > 1E-8 * Largest))
+                    if (!(_singular[k] > 1E-8 * _largest))
                     {
                         double along = 0.0;
 
                         for (int j = 0; j < gradient.Length; j++)
                         {
-                            along += gradient[j] * Right[k][j];
+                            along += gradient[j] * _right[k][j];
                         }
 
                         for (int j = 0; j < gradient.Length; j++)
                         {
-                            free[j] += along * Right[k][j];
+                            free[j] += along * _right[k][j];
                         }
                     }
                 }
@@ -5364,8 +5841,47 @@ namespace GeometryHelper.Dxf
                 return free;
             }
 
+            /// <summary>The square of how far the unknown given is free to change.</summary>
+            internal double Weight(int unknown)
+            {
+                if (_basis != null)
+                {
+                    var alone = new double[_matrix.Length];
+                    alone[unknown] = 1.0;
+                    double[] free = Free(alone);
+                    return Product(free, free);
+                }
+
+                double weight = 0.0;
+
+                for (int k = 0; k < _singular.Length; k++)
+                {
+                    if (!(_singular[k] > 1E-8 * _largest))
+                    {
+                        weight += _right[k][unknown] * _right[k][unknown];
+                    }
+                }
+
+                return weight;
+            }
+
             /// <summary>The ways to move the unknowns the equations leave free, each at right angles to the others.</summary>
-            internal IEnumerable<double[]> Kernel() => Right.Where((way, k) => !(Singular[k] > 1E-8 * Largest));
+            internal IEnumerable<double[]> Kernel()
+            {
+                if (_basis != null)
+                {
+                    var copy = new double[_matrix.Length][];
+
+                    for (int j = 0; j < copy.Length; j++)
+                    {
+                        copy[j] = (double[])_matrix[j].Clone();
+                    }
+
+                    return Rows > copy.Length ? Enumerable.Empty<double[]>() : Rotated(copy, Rows).Kernel();
+                }
+
+                return _right.Where((way, k) => !(_singular[k] > 1E-8 * _largest));
+            }
 
             /// <summary>Whether the equations leave what has this gradient free to change.</summary>
             internal bool Frees(double[] gradient)

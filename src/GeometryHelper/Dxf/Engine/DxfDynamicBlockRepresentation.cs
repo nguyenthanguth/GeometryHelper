@@ -3350,6 +3350,35 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
+        private static void NameUnreadOf(DxfBlockTableRecord dynamic)
+        {
+            List<string> names = dynamic.File.UnreadEntityNames(dynamic.Handle);
+
+            if (names == null)
+            {
+                return;
+            }
+
+            var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+            foreach (string name in names)
+            {
+                counts.TryGetValue(name, out int count);
+                counts[name] = count + 1;
+            }
+
+            GeometryHelperLog.Warn(
+                "Entities of the DWG that are not read are not in the reshaped block "
+                    + dynamic.Name
+                    + ": "
+                    + string.Join(
+                        ", ",
+                        counts.Select(pair => pair.Key + " " + pair.Value.ToString(CultureInfo.InvariantCulture))
+                    )
+                    + "."
+            );
+        }
+
         /// <summary>
         /// Makes the INSERT place the block worked out at the values given: its anonymous block filled anew where no other INSERT
         /// places it, else a new one (always a new one where asked, as <see cref="UpdateAnonymous"/> asks), the solution of its
@@ -3416,6 +3445,9 @@ namespace GeometryHelper.Dxf
                     new DxfTypedValue(1070, "1"),
                     new DxfTypedValue(1005, dynamic.Handle),
                 };
+
+                // What a DWG holds of the definition and is not read cannot be copied into the new block.
+                NameUnreadOf(dynamic);
             }
 
             var sources = new List<DxfEntity>(dynamic);

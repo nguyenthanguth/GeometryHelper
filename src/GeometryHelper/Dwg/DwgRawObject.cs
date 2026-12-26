@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace GeometryHelper.Dwg
 {
@@ -207,6 +209,164 @@ namespace GeometryHelper.Dwg
             scaled.HandlesAt += 8 * head.Length;
             return scaled;
         }
+
+        /// <summary>
+        /// A record of <c>vlax-ldata-put</c> without the objects it names that <paramref name="written"/> says are not there, as
+        /// AutoCAD 2021 writes it after LAYDEL or ERASE: their handles dropped, the values left numbered anew, and each
+        /// reference to one gone written <c>(&amp;VLO-E . -1)</c>, which reads as nil. Null for an object of another class, one
+        /// that names nothing gone and one that is not laid out so.
+        /// </summary>
+        public DwgRawObject WithoutGone(Func<ulong, bool> written)
+        {
+            if (Bytes == null || Name != "VLO-VL_U")
+            {
+                return null;
+            }
+
+            // The number of AutoCAD's records, the length of the text, the count of the values it takes from outside the text,
+            // each as a byte of its kind (1 a handle, 2 a real, which follows it), and the text in bytes.
+            var data = new DwgBitReader(Bytes, DataAt, DataAt + DataBits);
+            var handles = new DwgBitReader(Bytes, HandlesAt, HandlesAt + HandleBits);
+            var values = new DwgBitWriter();
+            var named = new DwgBitWriter();
+            var places = new List<int>();
+            int number = data.BitLong();
+            int length = data.BitLong();
+            int count = data.BitLong();
+            int left = 0;
+            bool gone = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (data.Remaining < 8)
+                {
+                    return null;
+                }
+
+                int kind = data.RawChar();
+                long at = data.Position;
+
+                if (kind == 2 && data.Remaining >= 2)
+                {
+                    data.BitDouble();
+                }
+                else if (kind == 1 && handles.Remaining >= 8)
+                {
+                    long from = handles.Position;
+                    ulong target = handles.Handle(Handle, out _);
+
+                    if (target != 0 && !written(target))
+                    {
+                        places.Add(-1);
+                        gone = true;
+                        continue;
+                    }
+
+                    named.Append(Bytes, from, handles.Position - from);
+                }
+                else
+                {
+                    return null;
+                }
+
+                places.Add(left++);
+                values.RawChar(kind);
+                values.Append(Bytes, at, data.Position - at);
+            }
+
+            if (!gone || handles.Remaining >= 8 || length < 0 || data.Remaining != 8L * length)
+            {
+                return null;
+            }
+
+            byte[] text = Renumbered(data.Bytes(length), places);
+            var made = new DwgBitWriter();
+            made.BitLong(number);
+            made.BitLong(text.Length);
+            made.BitLong(left);
+            made.Append(values);
+            made.Bytes(text);
+            int bits = (int)made.Position;
+            made.PadToByte();
+            byte[] head = made.ToArray();
+            int handleBits = (int)named.Position;
+            named.PadToByte();
+            byte[] tail = named.ToArray();
+
+            var kept = (DwgRawObject)MemberwiseClone();
+            kept.Bytes = new byte[head.Length + tail.Length];
+            head.CopyTo(kept.Bytes, 0);
+            tail.CopyTo(kept.Bytes, head.Length);
+            kept.DataAt = 0;
+            kept.DataBits = bits;
+            kept.StringsAt = 0;
+            kept.StringBits = 0;
+            kept.HandlesAt = 8 * head.Length;
+            kept.HandleBits = handleBits;
+            return kept;
+        }
+
+        // The text with the number of each reference, &VLO-E . n to a handle or &VLO-R . n to a real, put as its value now
+        // stands; what a string of the text holds is left as it is.
+        private static byte[] Renumbered(byte[] text, List<int> places)
+        {
+            var made = new List<byte>(text.Length);
+            bool quoted = false;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                made.Add(text[i]);
+
+                if (quoted && text[i] == '\\' && i + 1 < text.Length)
+                {
+                    made.Add(text[++i]);
+                }
+                else if (text[i] == '"')
+                {
+                    quoted = !quoted;
+                }
+                else if (!quoted && text[i] == '&' && IsReference(text, i))
+                {
+                    int at = i + 9;
+                    int end = at;
+                    int place = 0;
+
+                    while (end < text.Length && end < at + 9 && text[end] >= '0' && text[end] <= '9')
+                    {
+                        place = (10 * place) + text[end++] - '0';
+                    }
+
+                    if (end > at && place < places.Count)
+                    {
+                        // Past "VLO-E . ", which stands as it is.
+                        for (int k = i + 1; k < at; k++)
+                        {
+                            made.Add(text[k]);
+                        }
+
+                        foreach (char digit in places[place].ToString(CultureInfo.InvariantCulture))
+                        {
+                            made.Add((byte)digit);
+                        }
+
+                        i = end - 1;
+                    }
+                }
+            }
+
+            return made.ToArray();
+        }
+
+        private static bool IsReference(byte[] text, int at) =>
+            at + 9 < text.Length
+            && text[at + 1] == 'V'
+            && text[at + 2] == 'L'
+            && text[at + 3] == 'O'
+            && text[at + 4] == '-'
+            && (text[at + 5] == 'E' || text[at + 5] == 'R')
+            && text[at + 6] == ' '
+            && text[at + 7] == '.'
+            && text[at + 8] == ' ';
 
         /// <summary>
         /// Adds to <paramref name="handles"/> the handles it names: of an entity its layer, linetype, material, plot style
