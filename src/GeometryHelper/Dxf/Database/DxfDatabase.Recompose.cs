@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -10,19 +11,24 @@ namespace GeometryHelper.Dxf
     // the entity is written as an INSERT, of its handle, of an anonymous block holding one copy for each scale, the default
     // first, each on a layer "<layer> @ <n>" whose extension dictionary names the scale and the layer; a dictionary entry
     // ACDB_RECOMPOSE_DATA lists what was taken apart. An entity of one scale, not the default of the drawing, is only moved
-    // to such a layer. AutoCAD puts them together on opening, and so is done here, as it does it.
+    // to such a layer. An INSERT of a block that is not annotative, with annotative attributes, is taken apart so too: its block
+    // holds one INSERT for each scale, on the INSERT's own layer, whose annotative ATTRIBs are on the layers of the scales.
+    // AutoCAD puts them together on opening, and so is done here, as it does it.
     public sealed partial class DxfDatabase
     {
         private const string RecomposeList = "ACDB_RECOMPOSE_DATA";
         private const string DecompositionLayer = "AcadAnnotativeDecomposition";
         private const string LayerScaleRecord = "ASDK_XREC_ANNO_SCALE_INFO";
+        private const string AttributeDecomposition = "AcadAnnotativeAttributeDecomposition";
 
-        // The xdata an INSERT of a decomposition carries: one of these, for an entity, an MTEXT and an ATTDEF.
+        // The xdata an INSERT of a decomposition carries: one of these, for an entity, an MTEXT, an ATTDEF and the annotative
+        // attributes of an INSERT.
         private static readonly string[] DecompositionApplications =
         {
             "AcadAnnotativeDecomposition",
             "AcadAnnotativeMTextDecomposition",
             "AcadAnnotativeAttdefDecomposition",
+            AttributeDecomposition,
         };
 
         // What a decomposition layer stands for.
@@ -37,7 +43,7 @@ namespace GeometryHelper.Dxf
         /// Puts together the annotative entities of a drawing that keeps them as a decomposition, and takes the decomposition
         /// away: an entity whose copies do not fit is left as it stands, and a warning says which and why.
         /// </summary>
-        private void Recompose(bool ofDwg)
+        private void Recompose(bool ofDwg, CancellationToken stop)
         {
             if (!File.Supports(1015) || !File.HoldsObjects)
             {
@@ -62,7 +68,6 @@ namespace GeometryHelper.Dxf
             }
 
             var entities = new List<DxfEntity>();
-            var inserted = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
             foreach (DxfTypedValue group in list.Data)
             {
@@ -72,28 +77,53 @@ namespace GeometryHelper.Dxf
                 }
 
                 entities.Add(entity);
-
-                if (entity is DxfBlockReference insert && IsDecomposition(insert))
-                {
-                    inserted.TryGetValue(insert.Name, out int count);
-                    inserted[insert.Name] = count + 1;
-                }
             }
+
+            // What draws each block, listed or not: a block of copies another INSERT draws too, as a program that knows nothing
+            // of the scales copies one, is not taken away from under it.
+            Dictionary<string, int> drawn = File.UsageOfRecords().Drawn;
 
             var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var left = new List<string>();
 
+            // AutoCAD lists the copies' ATTRIBs too: they are their INSERT's to move or to leave, never taken one by one.
+            var copied = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
             foreach (DxfEntity entity in entities)
             {
+                if (entity is DxfBlockReference insert && IsDecomposition(insert))
+                {
+                    copied[insert.Handle] = HandlesIn(insert.Name);
+                }
+            }
+
+            var inside = new HashSet<string>(copied.Values.SelectMany(held => held), StringComparer.OrdinalIgnoreCase);
+
+            // What has been taken away, listed or not.
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity entity in entities)
+            {
+                stop.ThrowIfCancellationRequested();
                 string handle = entity.Handle;
+
+                if (inside.Contains(handle))
+                {
+                    continue;
+                }
                 string why = null;
                 bool put;
 
                 if (entity is DxfBlockReference insert && IsDecomposition(insert))
                 {
-                    put = inserted[insert.Name] == 1;
+                    put = drawn.TryGetValue(insert.Name, out int count) && count == 1;
                     why = put ? null : "its block is inserted more than once";
                     put = put && TryRecompose(insert, layers, ofDwg, out why);
+
+                    if (put)
+                    {
+                        taken.UnionWith(copied[handle]);
+                    }
                 }
                 else if (layers.TryGetValue(entity.Layer, out ScaledLayer layer))
                 {
@@ -117,7 +147,10 @@ namespace GeometryHelper.Dxf
             if (done.Count > 0)
             {
                 list.Data = list
-                    .Data.Where(group => group.TypeCode != 330 || !done.Contains(group.Value.Trim()))
+                    .Data.Where(group =>
+                        group.TypeCode != 330
+                        || !(done.Contains(group.Value.Trim()) || taken.Contains(group.Value.Trim()))
+                    )
                     .ToList();
                 TakeAway(layers.Values.Select(layer => layer.Record).ToList());
             }
@@ -216,7 +249,8 @@ namespace GeometryHelper.Dxf
             GeoVector3 factors = insert.ScaleFactors;
 
             if (
-                !insert.Position.IsEqualTo(GeoPoint3.Origin, tolerance)
+                insert.Normal.Z < 1.0 - tolerance.EqualVector
+                || !insert.Position.IsEqualTo(GeoPoint3.Origin, tolerance)
                 || Math.Abs(insert.Rotation) > tolerance.EqualAngleRad
                 || !new GeoPoint3(factors.X, factors.Y, factors.Z).IsEqualTo(new GeoPoint3(1.0, 1.0, 1.0), tolerance)
             )
@@ -231,34 +265,53 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            // The copies of an INSERT whose attributes alone are annotative are on its layer, not on one of a scale.
+            DxfEntity first = copies[0];
+            bool held = first is DxfBlockReference;
+            bool ofAttributes = insert.GetXDataForApplication(AttributeDecomposition) != null;
             var scales = new HashSet<DxfItem>();
             var of = new List<ScaledLayer>();
+            var contexts = new List<Tuple<DxfAnnotationScale, string, List<KeyValuePair<int, string>>>>();
+            var attributes =
+                new SortedDictionary<int, List<Tuple<DxfAnnotationScale, string, List<KeyValuePair<int, string>>>>>();
+
+            // The layer each ATTRIB of a scale stands for, by its place among the records that follow.
+            var originals = new SortedDictionary<int, string>();
 
             foreach (DxfEntity copy in copies)
             {
-                if (!layers.TryGetValue(copy.Layer, out ScaledLayer layer))
+                ScaledLayer layer = null;
+
+                if (ofAttributes)
+                {
+                    if (!(copy is DxfBlockReference) || !SameInsert(copy.Item, first.Item))
+                    {
+                        why = "its copies are not copies of one entity";
+                        return false;
+                    }
+                }
+                else if (!layers.TryGetValue(copy.Layer, out layer))
                 {
                     why = "a copy is on the layer " + copy.Layer + ", which names no scale";
                     return false;
                 }
-
-                if (!string.Equals(layer.Original, insert.Layer, StringComparison.OrdinalIgnoreCase))
+                else if (!string.Equals(layer.Original, insert.Layer, StringComparison.OrdinalIgnoreCase))
                 {
                     why = "a copy stands for the layer " + layer.Original + " and the INSERT is on " + insert.Layer;
                     return false;
                 }
-
-                if (!scales.Add(layer.Scale))
+                else if (!scales.Add(layer.Scale))
                 {
                     why = "two copies are of one scale";
                     return false;
                 }
 
+                // Words (1, 3; 304 and 302 of a MULTILEADER) and colour; the block of an INSERT (2), a dimension naming its own
+                // picture there.
                 if (
-                    copy.Item.Type != copies[0].Item.Type
-                    || Said(copy, 1) != Said(copies[0], 1)
-                    || Said(copy, 3) != Said(copies[0], 3)
-                    || Said(copy, 62) != Said(copies[0], 62)
+                    copy.Item.Type != first.Item.Type
+                    || Said(copy.Item, 1, 3, 62, 302, 304) != Said(first.Item, 1, 3, 62, 302, 304)
+                    || (held && Said(copy.Item, 2) != Said(first.Item, 2))
                 )
                 {
                     why = "its copies are not copies of one entity";
@@ -269,38 +322,71 @@ namespace GeometryHelper.Dxf
             }
 
             // The contexts are made of the copies while they stand in the file.
-            DxfEntity first = copies[0];
-            bool held = first is DxfBlockReference;
-            var contexts = new List<Tuple<DxfAnnotationScale, string, List<KeyValuePair<int, string>>>>();
-            var attributes =
-                new SortedDictionary<int, List<Tuple<DxfAnnotationScale, string, List<KeyValuePair<int, string>>>>>();
-
             for (int c = 0; c < copies.Count; c++)
             {
-                var scale = new DxfAnnotationScale(of[c].Scale);
-                string type;
-                List<KeyValuePair<int, string>> groups;
+                DxfItem item = copies[c].Item;
 
                 if (held)
                 {
-                    DxfItem item = copies[c].Item;
                     int records = File.RecordCount(item);
 
-                    if (
-                        records != File.RecordCount(first.Item)
-                        || !DxfDBObject.TryOwnContext(item, out type, out groups)
-                    )
+                    if (records != File.RecordCount(first.Item))
                     {
-                        why = "a copy of an INSERT holds no context, or other attributes";
+                        why = "a copy of an INSERT holds other attributes";
                         return false;
                     }
 
                     for (int r = 1; r < records; r++)
                     {
+                        if (File.RecordType(item, r) != "ATTRIB")
+                        {
+                            continue;
+                        }
+
+                        DxfItem follower = File.FollowerOf(item, r);
+
                         if (
-                            File.RecordType(item, r) == "ATTRIB"
-                            && DxfDBObject.TryOwnContext(File.FollowerOf(item, r), out string own, out var said)
+                            File.RecordType(first.Item, r) != "ATTRIB"
+                            || Said(follower, 1, 2) != Said(File.FollowerOf(first.Item, r), 1, 2)
                         )
+                        {
+                            why = "its copies are not copies of one entity";
+                            return false;
+                        }
+
+                        ScaledLayer scaled = null;
+
+                        if (ofAttributes)
+                        {
+                            bool on = layers.TryGetValue(DxfEntity.Of(follower).Layer, out scaled);
+
+                            if (c == 0 && on)
+                            {
+                                originals.Add(r, scaled.Original);
+                            }
+
+                            if (on != originals.ContainsKey(r) || (on && scaled.Original != originals[r]))
+                            {
+                                why = "a copy of an attribute is on a layer of another kind";
+                                return false;
+                            }
+
+                            if (!on)
+                            {
+                                continue;
+                            }
+                        }
+
+                        string own = null;
+                        List<KeyValuePair<int, string>> said = null;
+
+                        // The ATTRIBs of the copies of an INSERT that is not annotative hold no context: theirs are made of them.
+                        if (ofAttributes && !DxfEntity.Of(follower).TryCopyContext(ofDwg, out own, out said, out why))
+                        {
+                            return false;
+                        }
+
+                        if (ofAttributes || DxfDBObject.TryOwnContext(follower, out own, out said))
                         {
                             if (!attributes.TryGetValue(r, out var of1))
                             {
@@ -310,8 +396,25 @@ namespace GeometryHelper.Dxf
                                 );
                             }
 
-                            of1.Add(Tuple.Create(scale, own, said));
+                            of1.Add(Tuple.Create(new DxfAnnotationScale((scaled ?? of[c]).Scale), own, said));
                         }
+                    }
+                }
+
+                if (ofAttributes)
+                {
+                    continue;
+                }
+
+                string type;
+                List<KeyValuePair<int, string>> groups;
+
+                if (held)
+                {
+                    if (!DxfDBObject.TryOwnContext(item, out type, out groups))
+                    {
+                        why = "a copy of an INSERT holds no context";
+                        return false;
                     }
                 }
                 else if (!copies[c].TryCopyContext(ofDwg, out type, out groups, out why))
@@ -319,7 +422,7 @@ namespace GeometryHelper.Dxf
                     return false;
                 }
 
-                contexts.Add(Tuple.Create(scale, type, groups));
+                contexts.Add(Tuple.Create(new DxfAnnotationScale(of[c].Scale), type, groups));
             }
 
             why = null;
@@ -348,7 +451,7 @@ namespace GeometryHelper.Dxf
             List<DxfFile.Rec> records0 = File.RecordsInPlaceOf(
                 insert.Item,
                 first.Item,
-                insert.Layer,
+                ofAttributes ? first.Layer : insert.Layer,
                 reactors,
                 dictionaryHandle
             );
@@ -407,14 +510,22 @@ namespace GeometryHelper.Dxf
             // one that stands as of its own version (70 of 4).
             if (held)
             {
-                DxfDBObject.UpgradeContext(stands);
-                WriteCopyContexts(stands, contexts.Skip(1));
+                if (!ofAttributes)
+                {
+                    DxfDBObject.UpgradeContext(stands);
+                    WriteCopyContexts(stands, contexts.Skip(1));
+                }
+
+                foreach (var original in originals)
+                {
+                    DxfEntity.Of(File.FollowerOf(stands, original.Key)).Layer = original.Value;
+                }
 
                 foreach (var attribute in attributes)
                 {
                     DxfItem follower = File.FollowerOf(stands, attribute.Key);
                     DxfDBObject.UpgradeContext(follower);
-                    WriteCopyContexts(follower, attribute.Value.Skip(1));
+                    WriteCopyContexts(follower, attribute.Value.Skip(ofAttributes ? 0 : 1));
                 }
             }
             else
@@ -423,6 +534,29 @@ namespace GeometryHelper.Dxf
             }
 
             return true;
+        }
+
+        // The handles of the entities of a block and of the records that follow them.
+        private List<string> HandlesIn(string name)
+        {
+            var handles = new List<string>();
+
+            foreach (DxfEntity entity in BlockTable.Has(name) ? BlockTable[name] : Enumerable.Empty<DxfEntity>())
+            {
+                handles.Add(entity.Handle);
+
+                for (int r = 1; r < File.RecordCount(entity.Item); r++)
+                {
+                    handles.AddRange(
+                        File.GroupsOf(File.FollowerOf(entity.Item, r))
+                            .Where(group => group.TypeCode == 5)
+                            .Take(1)
+                            .Select(group => group.Value.Trim())
+                    );
+                }
+            }
+
+            return handles;
         }
 
         // The entities that bound a HATCH put together react to it, as they reacted to its copies.
@@ -473,16 +607,19 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        // The values of a group of an entity's record before its extended data, joined: what its copies share.
-        private static string Said(DxfEntity entity, int code) =>
+        // The values of the groups of an entity's own record before its extended data, joined: what its copies share.
+        private static string Said(DxfItem item, params int[] codes) =>
             string.Join(
                 "\n",
-                entity
-                    .Item.File.GroupsOf(entity.Item)
-                    .TakeWhile(group => group.TypeCode < 1000)
-                    .Where(group => group.TypeCode == code)
-                    .Select(group => group.Value)
+                item.File.GroupsOf(item)
+                    .TakeWhile(group => group.TypeCode != 0 && group.TypeCode < 1000)
+                    .Where(group => codes.Contains(group.TypeCode))
+                    .Select(group => group.TypeCode + " " + group.Value)
             );
+
+        // Whether two INSERTs of one scale each are the same but for their attributes: layer, block, place, factors and turn.
+        private static bool SameInsert(DxfItem one, DxfItem other) =>
+            Said(one, 8, 2, 10, 20, 30, 41, 42, 43, 50) == Said(other, 8, 2, 10, 20, 30, 41, 42, 43, 50);
 
         private static void WriteCopyContexts(
             DxfItem owner,

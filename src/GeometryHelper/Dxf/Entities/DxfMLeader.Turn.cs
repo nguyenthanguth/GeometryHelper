@@ -25,10 +25,12 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when it is changed in a file older than R2010 (AC1024), when the
         /// MULTILEADER has no context data, or is erased.</exception>
         /// <remarks>
+        /// Not public: turned to the top and bottom the points are AutoCAD 2021's in 40 cases of 40, turned back to the sides in
+        /// 28, the other 12 off by 0.3 to 52 where AutoCAD lays the words out anew.
         /// The words are measured as <see cref="DxfMText.ActualWidth"/> and <see cref="DxfMText.ActualHeight"/> measure them,
         /// with the fonts the drawing's <see cref="DxfDatabase.FontSearchPath"/> finds.
         /// </remarks>
-        public void TurnTextAttachment(DxfTextAttachmentDirection direction)
+        internal void TurnTextAttachment(DxfTextAttachmentDirection direction)
         {
             DxfMText words = ContentType == DxfContentType.MTextContent ? MText : null;
 

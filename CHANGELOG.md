@@ -8,11 +8,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** The annotative entities of a drawing AutoCAD saved to a version of R2000 to R2007, DWG or DXF, are put together
 on opening: AutoCAD writes each as an INSERT of an anonymous block holding one copy for each scale, on layers such as
-`0 @ 2`. `DxfDatabase` gives the entity with its contexts, where it gave the INSERT. A copy that does not fit is left as it
-stands and named in a warning. `DwgReader.Read` still shows the file as it is written.
-
-**NEW.** `DxfMLeader.TurnTextAttachment` turns the leaders of a multileader to meet its words from above and below, or from
-the sides, and moves its landing and words as AutoCAD 2021 does.
+`0 @ 2`, and an INSERT of an ordinary block with annotative attributes as one INSERT for each scale in such a block.
+`DxfDatabase` gives the entity with its contexts, where it gave the INSERT. A decomposition that does not fit is left as it
+stands and named in a warning: its block drawn by another INSERT too, the INSERT moved, its copies not the same, or an
+attribute in several lines on an ordinary block. `DwgReader.Read` still shows the file as it is written.
 
 **FIXED.** An extruded or swept surface made from an open spline fitted by square roots or even knots goes to R2010 as
 control points and knots, as AutoCAD 2021 writes it. It was left out.

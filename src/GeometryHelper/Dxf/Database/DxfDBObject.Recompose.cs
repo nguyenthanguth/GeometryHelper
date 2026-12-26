@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -36,6 +37,18 @@ namespace GeometryHelper.Dxf
                     return true;
 
                 case "ATTDEF":
+                    type = DxfDBText.AttributeContextType;
+                    TextContext(groups, true);
+                    return true;
+
+                case "ATTRIB":
+                    // The context of an attribute in several lines holds that of its MTEXT too, which is not made here.
+                    if (_item.File.GroupsOf(_item).Any(group => group.TypeCode == 101))
+                    {
+                        why = "an attribute in several lines";
+                        return false;
+                    }
+
                     type = DxfDBText.AttributeContextType;
                     TextContext(groups, true);
                     return true;
@@ -394,8 +407,36 @@ namespace GeometryHelper.Dxf
             foreach (Tuple<DxfAnnotationScale, string, List<KeyValuePair<int, string>>> context in contexts)
             {
                 RegisterContextClass(owner.File, context.Item2);
-                WriteContext(scales, context.Item2, context.Item1, scales.Count == 0, context.Item3);
+                bool isDefault = scales.Count == 0;
+                List<KeyValuePair<int, string>> groups = context.Item3;
+
+                if (!isDefault)
+                {
+                    groups = NoDefaultOfItsMText(groups);
+                }
+
+                WriteContext(scales, context.Item2, context.Item1, isDefault, groups);
             }
+        }
+
+        // The context of an attribute in several lines holds that of its MTEXT, which says the default (290) as the whole does;
+        // a copy's is the default of its own.
+        private static List<KeyValuePair<int, string>> NoDefaultOfItsMText(List<KeyValuePair<int, string>> groups)
+        {
+            var written = new List<KeyValuePair<int, string>>(groups);
+            bool inside = false;
+
+            for (int i = 0; i < written.Count; i++)
+            {
+                inside |= written[i].Key == 101;
+
+                if (inside && written[i].Key == 290)
+                {
+                    written[i] = Pair(290, 0);
+                }
+            }
+
+            return written;
         }
 
         /// <summary>

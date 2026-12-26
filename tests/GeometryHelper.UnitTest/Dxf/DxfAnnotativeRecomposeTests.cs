@@ -162,5 +162,235 @@ namespace GeometryHelper.UnitTest.Dxf
                 warning.IndexOf(handle + " (its copies", StringComparison.Ordinal) >= 0
             );
         }
+
+        // A block of one ATTDEF, and an INSERT of it in another block for each scale given, each ATTRIB on the layer of its
+        // scale holding the context of that scale, as AutoCAD writes annotative attributes of a block that is not annotative.
+        private static DxfBlockTableRecord AttributeCopies(DxfDatabase db, string[] scaleLayers, string[] values)
+        {
+            var tagged = new DxfBlockTableRecord { Name = "TAGGED" };
+            db.BlockTable.Add(tagged);
+            tagged.AppendEntity(Text("0", "line", 1.0));
+            var copies = new DxfBlockTableRecord { Name = "COPIES" };
+            db.BlockTable.Add(copies);
+
+            for (int i = 0; i < scaleLayers.Length; i++)
+            {
+                var copy = new DxfBlockReference(new GeoPoint3(10.0, 20.0, 0.0), tagged);
+                copies.AppendEntity(copy);
+                copy.AttributeCollection.AppendAttribute(
+                    new DxfAttributeReference
+                    {
+                        Tag = "T",
+                        TextString = values[i],
+                        Height = i + 1.0,
+                        Position = new GeoPoint3(10.0, 22.0, 0.0),
+                        Layer = scaleLayers[i],
+                    }
+                );
+            }
+
+            return copies;
+        }
+
+        private static DxfBlockReference Insert(DxfDatabase db, DxfBlockTableRecord block, string application)
+        {
+            var insert = new DxfBlockReference(GeoPoint3.Origin, block);
+            db.ModelSpace.AppendEntity(insert);
+            DxfTypedValue[] said = Decomposition.ToArray();
+            said[0] = new DxfTypedValue(1001, application);
+            insert.XData = said;
+            return insert;
+        }
+
+        private static DxfDatabase TwoScales()
+        {
+            var db = new DxfDatabase("AC1021");
+            ScaleLayer(db, "0 @ 1", "1:1", 1.0);
+            ScaleLayer(db, "0 @ 2", "1:2", 2.0);
+            return db;
+        }
+
+        [Fact]
+        public void An_INSERT_of_an_ordinary_block_with_annotative_attributes_is_put_together()
+        {
+            DxfDatabase made = TwoScales();
+            DxfBlockTableRecord copies = AttributeCopies(made, new[] { "0 @ 1", "0 @ 2" }, new[] { "A7", "A7" });
+            DxfBlockReference outer = Insert(made, copies, "AcadAnnotativeAttributeDecomposition");
+            // AutoCAD lists the ATTRIBs of the copies beside the INSERT.
+            List(
+                made,
+                new DxfEntity[] { outer }
+                    .Concat(copies.OfType<DxfBlockReference>().Select(copy => (DxfEntity)copy.AttributeCollection[0]))
+                    .ToArray()
+            );
+
+            DxfDatabase db = DxfDatabase.Parse(made.ToText());
+
+            // Nothing that was put together or taken away is listed still.
+            Assert.Empty(((DxfXrecord)db.NamedObjectsDictionary.GetAt("ACDB_RECOMPOSE_DATA")).Data);
+            var insert = Assert.IsType<DxfBlockReference>(db.GetObject(outer.Handle));
+            Assert.Equal("TAGGED", insert.Name);
+            Assert.Equal(new GeoPoint3(10.0, 20.0, 0.0), insert.Position);
+            DxfAttributeReference attribute = Assert.Single(insert.AttributeCollection);
+            Assert.Equal("A7", attribute.TextString);
+            Assert.Equal("0", attribute.Layer);
+            Assert.Equal(1.0, attribute.Height, 9);
+            Assert.Equal(new[] { "1:1", "1:2" }, Contexts(attribute));
+            Assert.False(db.BlockTable.Has("COPIES"));
+            Assert.False(db.LayerTable.Has("0 @ 2"));
+            Assert.Empty(db.Warnings);
+        }
+
+        [Fact]
+        public void Attribute_copies_of_other_words_are_left_as_they_stand()
+        {
+            DxfDatabase made = TwoScales();
+            DxfBlockTableRecord copies = AttributeCopies(made, new[] { "0 @ 1", "0 @ 2" }, new[] { "A7", "B9" });
+            DxfBlockReference outer = Insert(made, copies, "AcadAnnotativeAttributeDecomposition");
+            List(made, outer);
+
+            DxfDatabase db = DxfDatabase.Parse(made.ToText());
+
+            Assert.Equal("COPIES", Assert.IsType<DxfBlockReference>(db.GetObject(outer.Handle)).Name);
+            Assert.Equal(2, db.BlockTable["COPIES"].Count());
+            Assert.Contains(db.Warnings, warning => warning.Contains(outer.Handle + " (its copies"));
+        }
+
+        [Fact]
+        public void A_decomposition_another_INSERT_draws_is_left_as_it_stands()
+        {
+            DxfDatabase made = Decomposed(out string handle);
+            var other = new DxfBlockReference(new GeoPoint3(500.0, 0.0, 0.0), made.BlockTable["COPIES"]);
+            made.ModelSpace.AppendEntity(other);
+
+            DxfDatabase db = DxfDatabase.Parse(made.ToText());
+
+            Assert.True(db.BlockTable.Has("COPIES"));
+            Assert.Equal("COPIES", Assert.IsType<DxfBlockReference>(db.GetObject(other.Handle)).Name);
+            Assert.Equal("COPIES", Assert.IsType<DxfBlockReference>(db.GetObject(handle)).Name);
+            Assert.Contains(db.Warnings, warning => warning.Contains(handle + " (its block"));
+        }
+
+        [Fact]
+        public void A_decomposition_mirrored_by_its_normal_is_left_as_it_stands()
+        {
+            DxfDatabase made = Decomposed(out string handle);
+            ((DxfBlockReference)made.GetObject(handle)).Normal = new GeoVector3(0.0, 0.0, -1.0);
+
+            DxfDatabase db = DxfDatabase.Parse(made.ToText());
+
+            Assert.IsType<DxfBlockReference>(db.GetObject(handle));
+            Assert.Contains(db.Warnings, warning => warning.Contains(handle + " (its block is inserted"));
+        }
+
+        // An annotative block inserted once for each scale, as AutoCAD writes it: each copy and each ATTRIB holds its own
+        // context, the default of its own dictionary, the ATTRIB's with that of its MTEXT in several lines.
+        private static DxfDatabase HeldCopies(out DxfBlockReference outer, string secondBlock = "TAGGED")
+        {
+            DxfDatabase db = TwoScales();
+            string[] layers = { "0 @ 1", "0 @ 2" };
+            string[] blocks = { "TAGGED", secondBlock };
+            var copies = new DxfBlockTableRecord { Name = "COPIES" };
+
+            foreach (string name in blocks.Distinct())
+            {
+                var block = new DxfBlockTableRecord { Name = name };
+                db.BlockTable.Add(block);
+                block.AppendEntity(Text("0", "line", 1.0));
+            }
+
+            db.BlockTable.Add(copies);
+
+            for (int i = 0; i < 2; i++)
+            {
+                var copy = new DxfBlockReference(new GeoPoint3(10.0, 20.0, 0.0), db.BlockTable[blocks[i]]);
+                copies.AppendEntity(copy);
+                copy.Layer = layers[i];
+                copy.AttributeCollection.AppendAttribute(
+                    new DxfAttributeReference
+                    {
+                        Tag = "T",
+                        TextString = "A7",
+                        Height = i + 1.0,
+                        Position = new GeoPoint3(10.0, 22.0, 0.0),
+                    }
+                );
+                var scale = (DxfAnnotationScale)
+                    db
+                        .ObjectContextManager.GetContextCollection("ACDB_ANNOTATIONSCALES")
+                        .GetContext(i == 0 ? "1:1" : "1:2");
+                Hold(copy.Item, scale, "ACDB_BLKREFOBJECTCONTEXTDATA_CLASS", (70, "0"), (50, "0"));
+                Hold(
+                    copy.AttributeCollection[0].Item,
+                    scale,
+                    DxfDBText.AttributeContextType,
+                    (70, "0"),
+                    (290, "1"),
+                    (101, "Embedded Object"),
+                    (100, "AcDbObjectContextData"),
+                    (70, "4"),
+                    (290, "1")
+                );
+            }
+
+            outer = Insert(db, copies, "AcadAnnotativeDecomposition");
+            outer.Layer = "0";
+            List(db, outer);
+            return db;
+        }
+
+        private static void Hold(
+            DxfItem owner,
+            DxfAnnotationScale scale,
+            string type,
+            params (int Code, string Value)[] groups
+        ) =>
+            DxfDBObject.WriteCopyContexts(
+                owner,
+                new[]
+                {
+                    Tuple.Create(
+                        scale,
+                        type,
+                        groups
+                            .Select(g => new System.Collections.Generic.KeyValuePair<int, string>(g.Code, g.Value))
+                            .ToList()
+                    ),
+                }
+            );
+
+        [Fact]
+        public void A_context_added_to_an_attribute_in_several_lines_is_no_default_in_its_MTEXT_either()
+        {
+            string written = HeldCopies(out DxfBlockReference outer).ToText();
+
+            DxfDatabase db = DxfDatabase.Parse(written);
+
+            var insert = Assert.IsType<DxfBlockReference>(db.GetObject(outer.Handle));
+            Assert.Equal("TAGGED", insert.Name);
+            DxfAttributeReference attribute = Assert.Single(insert.AttributeCollection);
+            var manager = (DxfDBDictionary)attribute.ExtensionDictionary.GetAt("AcDbContextDataManager");
+            var scales = (DxfDBDictionary)manager.GetAt("ACDB_ANNOTATIONSCALES");
+
+            // Of each context its own 290 (the default), that before its MTEXT (there is one) and the MTEXT's own.
+            string[] defaults = scales
+                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                .SelectMany(entry => entry.Value.Item.File.ObjectGroupsOf(entry.Value.Item))
+                .Where(group => group.TypeCode == 290)
+                .Select(group => group.Value.Trim())
+                .ToArray();
+            Assert.Equal(new[] { "1", "1", "1", "0", "1", "0" }, defaults);
+        }
+
+        [Fact]
+        public void Copies_of_an_INSERT_of_another_block_are_left_as_they_stand()
+        {
+            string written = HeldCopies(out DxfBlockReference outer, "OTHER").ToText();
+
+            DxfDatabase db = DxfDatabase.Parse(written);
+
+            Assert.Equal("COPIES", Assert.IsType<DxfBlockReference>(db.GetObject(outer.Handle)).Name);
+            Assert.Contains(db.Warnings, warning => warning.Contains(outer.Handle + " (its copies"));
+        }
     }
 }

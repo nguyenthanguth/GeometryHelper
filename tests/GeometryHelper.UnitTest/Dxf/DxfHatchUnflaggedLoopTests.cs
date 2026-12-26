@@ -79,5 +79,75 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.All(lines, l => Assert.Equal(400.0, Math.Abs(l.EndPoint.X - l.StartPoint.X), 6));
         }
+
+        // Two squares 100 by 100 and 60 by 100 side by side, the drawing saved, one LINE of the first written anew in the file
+        // and read again. A LINE edge is its two ends, x1 y1 x2 y2.
+        private static DxfHatch Neighbours(double[] edge, double[] written)
+        {
+            var database = new DxfDatabase("AC1032");
+            DxfHatch hatch = Hatch(database);
+            hatch.AppendLoop(
+                new DxfHatchLoop(
+                    DxfHatchLoopTypes.External,
+                    new object[]
+                    {
+                        Line(0, 5, 100, 5),
+                        Line(100, 5, 100, 105),
+                        Line(100, 105, 0, 105),
+                        Line(0, 105, 0, 5),
+                    }
+                )
+            );
+            hatch.AppendLoop(
+                new DxfHatchLoop(
+                    DxfHatchLoopTypes.External,
+                    new object[]
+                    {
+                        Line(100, 5, 160, 5),
+                        Line(160, 5, 160, 105),
+                        Line(160, 105, 100, 105),
+                        Line(100, 105, 100, 5),
+                    }
+                )
+            );
+            var saved = new MemoryStream();
+            database.Save(saved);
+            string text = Encoding.UTF8.GetString(saved.ToArray()).Replace("\r\n", "\n");
+            var codes = new[] { 10, 20, 11, 21 };
+            var found = new Regex(
+                string.Concat(
+                    codes.Select((c, i) => "( *" + c + "\n) *" + edge[i].ToString(CultureInfo.InvariantCulture) + "\n")
+                )
+            );
+            Assert.Matches(found, text);
+            text = found.Replace(
+                text,
+                m =>
+                    string.Concat(
+                        written.Select(
+                            (v, i) => m.Groups[i + 1].Value + v.ToString(CultureInfo.InvariantCulture) + "\n"
+                        )
+                    ),
+                1
+            );
+            var read = DxfDatabase.Open(new MemoryStream(Encoding.UTF8.GetBytes(text)));
+            return read.ModelSpace.OfType<DxfHatch>().Single();
+        }
+
+        [Theory]
+        // The right side of the first square listed backwards: its loop closes all the same.
+        [InlineData(new double[] { 100, 5, 100, 105 }, new double[] { 100, 105, 100, 5 })]
+        // The top of the first square stopping 2 short of its corner: the loop is loose.
+        [InlineData(new double[] { 100, 105, 0, 105 }, new double[] { 100, 105, 2, 105 })]
+        public void TwoLoopsSideBySide_AreCutEachByItself(double[] edge, double[] written)
+        {
+            var lines = Neighbours(edge, written).Explode().Cast<DxfLine>().ToList();
+
+            // AutoCAD 2021: ten lines in each square, none running from one into the other.
+            Assert.Equal(20, lines.Count);
+            Assert.All(lines, l =>
+                Assert.Contains(Math.Round(Math.Abs(l.EndPoint.X - l.StartPoint.X), 6), new[] { 60.0, 100.0 })
+            );
+        }
     }
 }
