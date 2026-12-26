@@ -6,6 +6,9 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**CHANGED.** The dashes of a HATCH's pattern are laid with far fewer objects made on the way: one delegate for each
+stretch of a line rather than one for each length of the pattern in it.
+
 **FIXED.** A multiline ATTRIB under a mirrored INSERT (`SetAttributeFromBlock`, `TransformBy`) is turned over as AutoCAD
 2021 turns it, its normal +Z kept and its words read the right way; a justified leaning single-line one under an unevenly
 scaled INSERT too. Of 1 904 attributes 202 differed from AutoCAD and 10 threw; none does.
