@@ -70,6 +70,27 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void TheLinkedFaceOfALetterIsTheOneATextMeasuresItBy()
+        {
+            if (!Linked)
+            {
+                return;
+            }
+
+            // MS UI Gothic has 256 units to its em: 1000 of the test's font to them.
+            DxfTrueTypeFont font = DxfTrueTypeFont.Read(TrueTypeFile.Font(TrueTypeFile.Letters(), "Tahoma", 0));
+            DxfTrueTypeFont face = font.LinkedTextFaceOf(0x2205, out double size);
+            Assert.Equal("MS UI Gothic", face.TypeFace);
+            Assert.Equal(1000.0 / 256.0, size, 12);
+            Assert.NotEmpty(face.OutlineOf(0x2205));
+
+            // Its own letter, and a family with no list.
+            Assert.Null(font.LinkedTextFaceOf('A', out _));
+            DxfTrueTypeFont other = DxfTrueTypeFont.Read(TrueTypeFile.Font(TrueTypeFile.Letters(), "GH Test", 0));
+            Assert.Null(other.LinkedTextFaceOf(0x2205, out _));
+        }
+
+        [Fact]
         public void ATextOfAFamilyWithNoLinkedFontTakesItsSlashedO()
         {
             In("GH Test", db => Assert.Equal(8.0, Text(db, "%%c").GeometricExtents.Max.X, 9));

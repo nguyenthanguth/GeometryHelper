@@ -72,6 +72,54 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Theory]
+        [InlineData("GH Test", null, 0.0)]
+        [InlineData("GH Test.ttf", null, 6.1)]
+        [InlineData("nosuch", "GH Test", 6.1)]
+        public void ABorrowWhoseBareNamesAreShxAsksNoFamilyOfThem(string file, string typeFace, double width)
+        {
+            // For a program that draws a missing font of no extension in a replacement of its own, and so must not measure it in
+            // the family of that name ("txt" where AutoCAD has put its txt.ttf into Windows Fonts).
+            string folder = Path.Combine(Path.GetTempPath(), "gh-missing-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                File.WriteAllBytes(Path.Combine(folder, "gh.ttf"), TrueTypeFile.Font(TrueTypeFile.Letters()));
+                var db = new DxfDatabase("AC1032");
+                var style = new DxfTextStyleTableRecord { Name = "GH", FileName = file };
+                db.TextStyleTable.Add(style);
+
+                if (typeFace != null)
+                {
+                    style.Font = new DxfFontDescriptor(typeFace, false, false, 0, 34);
+                }
+
+                var text = new DxfDBText
+                {
+                    TextString = "A",
+                    Height = 7.0,
+                    TextStyleName = "GH",
+                };
+                db.ModelSpace.AppendEntity(text);
+
+                using (db.BorrowFonts(folder, bareNamesAreShx: true))
+                {
+                    Assert.Equal(width, text.GeometricExtents.Max.X, 9);
+                }
+
+                // The borrow of the same path without it is a set of its own, which measures as ever.
+                using (db.BorrowFonts(folder))
+                {
+                    Assert.Equal(6.1, text.GeometricExtents.Max.X, 9);
+                }
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Theory]
         [InlineData("nosuch.ttf", null)]
         [InlineData("nosuch.ttf", "No Such Face")]
         [InlineData("GH Test.shx", null)]
