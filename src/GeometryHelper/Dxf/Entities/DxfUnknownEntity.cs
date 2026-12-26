@@ -60,8 +60,12 @@ namespace GeometryHelper.Dxf
         /// refused. A REGION breaks into the curves of its loops, a hole before the loop it is cut from, as AutoCAD's Explode
         /// gives them: a box 40 by 30 with a circular hole gives a circle and four lines, a stadium two lines and two arcs, each
         /// with the REGION's look; a REGION of several faces (the union of two regions far apart) breaks into a REGION for each face, as
-        /// AutoCAD's does, and its arcs run counter-clockwise about the face's normal. Any other type refuses: a 3DSOLID, a BODY and a surface, which AutoCAD breaks with its solid
-        /// modeler, and every type AutoCAD does not break.
+        /// AutoCAD's does, and its arcs run counter-clockwise about the face's normal. A 3DSOLID breaks into a REGION for each flat face and a SURFACE
+        /// for each curved one, in the order of its data, as AutoCAD's does: a box 10 by 20 by 30 into regions of 200, 200, 300,
+        /// 600, 300 and 600, a cylinder of radius 5 and height 30 into a surface of 942.48 and two regions of 78.54, each
+        /// holding the face's own records (spline edges too), with the solid's look. Any other type refuses: a BODY and a surface,
+        /// which AutoCAD breaks with its solid modeler, a solid with a face that is not read, and every type AutoCAD does not
+        /// break.
         /// </summary>
         /// <returns>The entities, in no file, to be added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>.</returns>
         /// <exception cref="InvalidOperationException">Thrown for an MLINE whose drawing has no MLINESTYLE of its handle or name,
@@ -69,8 +73,8 @@ namespace GeometryHelper.Dxf
         /// faces, edges or creases, or holding fewer than it counts, as ezdxf refuses one, or with a face of fewer than three
         /// corners, past the end of its list of faces or naming a vertex it has not.</exception>
         /// <exception cref="NotSupportedException">Thrown for a MESH smoothed, or with overrides other than the colours of its
-        /// faces, for a REGION whose ACIS data is not readable flat faces (<see cref="GetRegionShape"/> gives null), and for any
-        /// other type.</exception>
+        /// faces, for a REGION whose ACIS data is not readable flat faces (<see cref="GetRegionShape"/> gives null), for a 3DSOLID
+        /// with a face or data that is not read, and for any other type.</exception>
         public override IReadOnlyList<DxfEntity> Explode()
         {
             switch (DxfName)
@@ -80,6 +84,7 @@ namespace GeometryHelper.Dxf
                 case "REGION":
                     return RegionParts();
                 case "3DSOLID":
+                    return SolidParts();
                 case "BODY":
                 case "SURFACE":
                 case "PLANESURFACE":

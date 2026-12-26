@@ -1031,7 +1031,7 @@ namespace GeometryHelper.Dxf
         /// arrowhead; a MULTILEADER its words or block, its leader lines and arrows; an MLINE its lines and caps; a HATCH of a
         /// pattern the dashes of its pattern cut by its loops. Any other entity refuses, as AutoCAD answers <c>eNotApplicable</c>
         /// for one that does not break, a LINE or a CIRCLE; and so do a HATCH filled solid or with a gradient, a MESH, and a
-        /// REGION, a 3DSOLID and a BODY, which AutoCAD breaks with its solid modeler, each saying why.
+        /// BODY and a surface, which AutoCAD breaks with its solid modeler, each saying why.
         /// </summary>
         /// <returns>The entities, to be added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>.</returns>
         /// <exception cref="NotSupportedException">Thrown for a class that does not break into others.</exception>
