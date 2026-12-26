@@ -65,6 +65,30 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Empty(again.Audit(false).Repairs);
         }
 
+        // A layer nothing is on and the linetype only it has: given together, and the layer erased first whatever the order
+        // they are asked in.
+        [Fact]
+        public void AnUnusedLayerAndItsLinetypeAreErasedTogether()
+        {
+            DxfDatabase db = Circle();
+            db.LinetypeTable.Add(new DxfLinetypeTableRecord { Name = "DASH" });
+            db.LayerTable.Add(new DxfLayerTableRecord { Name = "OLD", LinetypeName = "DASH" });
+            List<DxfDBObject> asked = db
+                .LinetypeTable.Cast<DxfDBObject>()
+                .Concat(db.LayerTable.Cast<DxfDBObject>())
+                .ToList();
+
+            IReadOnlyList<DxfDBObject> unused = db.UsedByOneAnotherAlone(asked, false);
+
+            Assert.Equal(2, unused.Count);
+
+            db.EraseTogether(unused);
+            DxfDatabase again = DxfDatabase.Parse(db.ToText());
+
+            Assert.False(again.LayerTable.Has("OLD"));
+            Assert.False(again.LinetypeTable.Has("DASH"));
+        }
+
         [Fact]
         public void ACircleInsertedInModelSpaceIsUsed()
         {

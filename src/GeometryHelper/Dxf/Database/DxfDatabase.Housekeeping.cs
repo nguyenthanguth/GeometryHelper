@@ -265,7 +265,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Erases blocks and dimension styles that use one another, as <see cref="UsedByOneAnotherAlone"/> gives them, without
         /// asking of each whether it is used: <c>Erase</c> refuses every one of such a circle. Other objects are erased by
-        /// their own <c>Erase</c>, after those.
+        /// their own <c>Erase</c>, after those, in whatever order they are given: layers first, then the rest, then linetypes
+        /// and last text styles, each before what it draws with.
         /// </summary>
         /// <param name="ids">The objects, of this drawing and not erased.</param>
         internal void EraseTogether(IReadOnlyList<DxfDBObject> ids)
@@ -287,12 +288,18 @@ namespace GeometryHelper.Dxf
                 style.Remove();
             }
 
-            foreach (DxfDBObject value in ids)
+            // A layer has a linetype, an mline style too, and a linetype a text style: what draws goes before what it draws with.
+            foreach (
+                DxfDBObject value in ids.Where(v => !(v is DxfBlockTableRecord || v is DxfDimStyleTableRecord))
+                    .OrderBy(v =>
+                        v is DxfLayerTableRecord ? 0
+                        : v is DxfLinetypeTableRecord ? 2
+                        : v is DxfTextStyleTableRecord ? 3
+                        : 1
+                    )
+            )
             {
-                if (!(value is DxfBlockTableRecord || value is DxfDimStyleTableRecord))
-                {
-                    value.Erase();
-                }
+                value.Erase();
             }
         }
 

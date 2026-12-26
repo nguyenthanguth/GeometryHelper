@@ -398,7 +398,9 @@ namespace GeometryHelper.Dxf
         /// Gives the later records of a handle given to more than one a new handle, and says so in <see cref="Warnings"/>:
         /// AutoCAD 2021 refuses such a drawing of R13 or later ("Bad handle 100: already in use"), and two entities of one
         /// handle are found as one. Of two lines of the handle 100 the first keeps it and the second gets the next handle free.
-        /// What names the handle names the record that had it first. A file of R12 is left as it is.
+        /// What names the handle names the record that had it first, but what a later record owns follows it: its ATTRIB,
+        /// VERTEX and SEQEND records, the entities of its block, and the records its hard owner handles (360, and 350 of a
+        /// DICTIONARY) name whose owner (330) is the old handle. A file of R12 is left as it is.
         /// </summary>
         /// <returns>Whether any record was given a new handle.</returns>
         internal bool RenumberHandlesGivenTwice()
@@ -412,6 +414,11 @@ namespace GeometryHelper.Dxf
             var ordinals = new Dictionary<string, int>(StringComparer.Ordinal);
             var edits = new List<DxfRecovery.RecordEdit>();
             var renamed = new List<string>();
+            // What the records given a new handle own, to follow them: by the handle owned, and by the name of a block.
+            var owned = new Dictionary<ulong, (ulong Old, string New)>();
+            var blocks = new Dictionary<string, (ulong Old, string New)>(StringComparer.OrdinalIgnoreCase);
+            var sequences = new Dictionary<(Section, int), (ulong Old, string New)>();
+            var twice = new HashSet<ulong>();
 
             foreach (Section section in _sections)
             {
@@ -450,12 +457,33 @@ namespace GeometryHelper.Dxf
                             && !held.Add(handle)
                         )
                         {
+                            twice.Add(handle);
+
                             var edit = new DxfRecovery.RecordEdit(section.Name, ordinal, current)
                             {
                                 HandleCode = code,
                                 NewHandle = NewHandle(),
                             };
                             edits.Add(edit);
+                            (ulong, string) moved = (handle, edit.NewHandle);
+                            sequences.Add((section, current), moved);
+
+                            foreach (Pair one in PairsOf(record))
+                            {
+                                if (
+                                    (one.Code == 360 || (one.Code == 350 && record.Type == "DICTIONARY"))
+                                    && TryHex(record.Bytes, one.ValueStart, one.ValueEnd, out ulong target)
+                                )
+                                {
+                                    owned[target] = moved;
+                                }
+                            }
+
+                            if (record.Type == "BLOCK_RECORD")
+                            {
+                                blocks[DxfReader.NameOf(Record(record).Text(2) ?? string.Empty).Trim()] = moved;
+                            }
+
                             renamed.Add(
                                 record.Type
                                     + " "
@@ -477,6 +505,7 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            FollowOwners(edits, owned, blocks, sequences, twice);
             ApplyAuditRepairs(edits, 0, _nextHandle - 1);
             string said =
                 "A handle is given to more than one record, which AutoCAD refuses: each later record was given a new one ("
@@ -486,6 +515,107 @@ namespace GeometryHelper.Dxf
             Warnings = Warnings.Concat(new[] { said }).ToArray();
             GeometryHelperLog.Warn("DxfDatabase: " + said);
             return true;
+        }
+
+        // The owner (330) of each record a record given a new handle owns, set to that handle (see
+        // RenumberHandlesGivenTwice): a record of a handle given twice itself is left, as which one is owned is not known.
+        private void FollowOwners(
+            List<DxfRecovery.RecordEdit> edits,
+            Dictionary<ulong, (ulong Old, string New)> owned,
+            Dictionary<string, (ulong Old, string New)> blocks,
+            Dictionary<(Section, int), (ulong Old, string New)> sequences,
+            HashSet<ulong> twice
+        )
+        {
+            var ordinals = new Dictionary<string, int>(StringComparer.Ordinal);
+            var given = edits.ToDictionary(e => (e.SectionName, e.SectionOrdinal, e.RecordIndex));
+
+            foreach (Section section in _sections)
+            {
+                ordinals.TryGetValue(section.Name, out int ordinal);
+                ordinals[section.Name] = ordinal + 1;
+
+                if (section.Name == "HEADER")
+                {
+                    continue;
+                }
+
+                int index = 0;
+                (ulong Old, string New)? sequence = null;
+                (ulong Old, string New)? block = null;
+
+                VisitInside(section, (Rec record, out Rec? now) =>
+                {
+                    now = null;
+                    int current = index++;
+
+                    if (record.Type != "ATTRIB" && record.Type != "VERTEX" && record.Type != "SEQEND")
+                    {
+                        sequence = sequences.TryGetValue((section, current), out var head)
+                            ? head
+                            : default((ulong, string)?);
+                    }
+
+                    if (record.Type == "BLOCK")
+                    {
+                        string name = DxfReader.NameOf(Record(record).Text(2) ?? string.Empty).Trim();
+                        block = blocks.TryGetValue(name, out var found) ? found : default((ulong, string)?);
+                    }
+
+                    if (!OwnerOf(record, out ulong owner))
+                    {
+                        return false;
+                    }
+
+                    string moved =
+                        sequence?.Old == owner ? sequence.Value.New
+                        : block?.Old == owner ? block.Value.New
+                        : HandleOf(record, out ulong own)
+                        && !twice.Contains(own)
+                        && owned.TryGetValue(own, out var by)
+                        && by.Old == owner
+                            ? by.New
+                        : null;
+
+                    if (moved != null)
+                    {
+                        if (!given.TryGetValue((section.Name, ordinal, current), out DxfRecovery.RecordEdit edit))
+                        {
+                            edits.Add(edit = new DxfRecovery.RecordEdit(section.Name, ordinal, current));
+                        }
+
+                        edit.NewOwner = moved;
+                    }
+
+                    return false;
+                });
+            }
+        }
+
+        // The owner a record names: its first 330 outside its groups of reactors and before its first subclass.
+        private bool OwnerOf(Rec record, out ulong owner)
+        {
+            int depth = 0;
+
+            foreach (Pair pair in PairsOf(record))
+            {
+                if (pair.Code == 100)
+                {
+                    break;
+                }
+
+                if (pair.Code == 102)
+                {
+                    depth = Text(record, pair).Trim().StartsWith("{", StringComparison.Ordinal) ? 1 : 0;
+                }
+                else if (pair.Code == 330 && depth == 0)
+                {
+                    return TryHex(record.Bytes, pair.ValueStart, pair.ValueEnd, out owner);
+                }
+            }
+
+            owner = 0;
+            return false;
         }
 
         /// <summary>

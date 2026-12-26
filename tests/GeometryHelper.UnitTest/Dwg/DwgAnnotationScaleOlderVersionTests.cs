@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -78,12 +79,54 @@ namespace GeometryHelper.UnitTest.Dwg
             }
         }
 
-        // A TEXT's context too, in a drawing saved in its own version: saved down from a newer one it is still left out, by
-        // DxfVersionConverter.
+        // A TEXT's context too.
         [Fact]
         public void TheScaleOfATextOfADrawingOfR2007_IsWrittenInItsDwg()
         {
-            var db = new DxfDatabase("AC1021");
+            (DxfDatabase db, DxfDBText text) = AnnotativeText("AC1021");
+            string[] written = text.GetContexts().Select(c => c.Name).ToArray();
+
+            byte[] dwg = DwgWriter.ToDwg(db, "AC1021", out IDictionary<string, int> leftOut);
+
+            Assert.Empty(leftOut);
+            var read = (DxfEntity)DwgReader.Open(new MemoryStream(dwg)).GetObject(text.Handle);
+            Assert.Contains("1:50", written);
+            Assert.Equal(written, read.GetContexts().Select(c => c.Name));
+        }
+
+        // And saved down from a newer drawing, as AutoCAD 2021 keeps it saving a DWG of R2000.
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        [InlineData("AC1021")]
+        public void TheScaleOfATextSavedDown_IsKeptInTheDxfAndTheDwg(string version)
+        {
+            (DxfDatabase db, DxfDBText text) = AnnotativeText("AC1032");
+            string[] written = text.GetContexts().Select(c => c.Name).ToArray();
+            var dxf = new MemoryStream();
+
+            db.Save(dxf, version);
+            byte[] dwg = DwgWriter.ToDwg(db, version, out IDictionary<string, int> leftOut);
+
+            Assert.Empty(leftOut);
+            Assert.Contains("1:50", written);
+
+            foreach (
+                DxfDatabase again in new[]
+                {
+                    DxfDatabase.Parse(Encoding.ASCII.GetString(dxf.ToArray())),
+                    DwgReader.Open(new MemoryStream(dwg)),
+                }
+            )
+            {
+                var read = (DxfEntity)again.GetObject(text.Handle);
+                Assert.Equal(written, read.GetContexts().Select(c => c.Name));
+            }
+        }
+
+        private static (DxfDatabase, DxfDBText) AnnotativeText(string version)
+        {
+            var db = new DxfDatabase(version);
             DxfObjectContextCollection scales = db.ObjectContextManager.GetContextCollection(
                 DxfObjectContextManager.AnnotationScales
             );
@@ -113,14 +156,7 @@ namespace GeometryHelper.UnitTest.Dwg
             db.ModelSpace.AppendEntity(text);
             text.Annotative = DxfAnnotativeStates.True;
             text.AddContext(scales.GetContext("1:50"));
-            string[] written = text.GetContexts().Select(c => c.Name).ToArray();
-
-            byte[] dwg = DwgWriter.ToDwg(db, "AC1021", out IDictionary<string, int> leftOut);
-
-            Assert.Empty(leftOut);
-            var read = (DxfEntity)DwgReader.Open(new MemoryStream(dwg)).GetObject(text.Handle);
-            Assert.Contains("1:50", written);
-            Assert.Equal(written, read.GetContexts().Select(c => c.Name));
+            return (db, text);
         }
     }
 }
