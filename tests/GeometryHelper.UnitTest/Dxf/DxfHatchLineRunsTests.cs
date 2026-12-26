@@ -10,7 +10,7 @@ namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
     /// The lines of a hatch's pattern kept as the stretches the loops cut (<c>HatchLineRuns</c>): those of
-    /// <see cref="DxfHatch.GetHatchLinesData"/> to the bit and in its order, with nothing kept by the HATCH.
+    /// <see cref="DxfHatch.GetHatchLinesData"/> to the bit and in its order, with no lines kept by the HATCH.
     /// </summary>
     public class DxfHatchLineRunsTests
     {
@@ -71,7 +71,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void TheHatchKeepsNothingForRunsAsked()
+        public void TheHatchKeepsNoLinesForRunsAsked()
         {
             DxfHatch hatch = Dashed();
             hatch.HatchLineRuns();
@@ -84,6 +84,19 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.NotEqual(0, hatch.NumberOfHatchLines);
             Assert.NotNull(held.GetValue(snapshot));
+        }
+
+        [Fact]
+        public void TheLoopsAreCutOnceForTheRunsAskedAgain()
+        {
+            // A program that makes its picture anew asks again: AutoCAD's ANSI31 in 5 000 squares took twice as long to draw
+            // again when each asking cut the loops anew.
+            DxfHatch hatch = Dashed();
+            DxfHatch.LineRuns runs = hatch.HatchLineRuns();
+            Assert.Same(runs, hatch.HatchLineRuns());
+
+            hatch.PatternSpace = 7.0;
+            Assert.NotSame(runs, hatch.HatchLineRuns());
         }
 
         [Fact]

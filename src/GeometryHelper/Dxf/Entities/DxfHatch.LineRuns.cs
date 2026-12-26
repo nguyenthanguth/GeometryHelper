@@ -8,9 +8,10 @@ namespace GeometryHelper.Dxf
     {
         /// <summary>
         /// The lines <see cref="GetHatchLinesData"/> gives, kept as the stretches the loops cut the pattern's lines into rather
-        /// than one by one, and nothing kept by the HATCH: a wall 30000 by 150 of AR-CONC draws 75 540 lines and is kept in
-        /// about a seventh of the 2.4 MB they take. Where the HATCH holds its lines already, those are used. What is given does
-        /// not change when the HATCH is changed, erased or its file left, and may be laid by several threads at once.
+        /// than one by one: a wall 30000 by 150 of AR-CONC draws 75 540 lines and is kept in about a seventh of the 2.4 MB they
+        /// take. The HATCH keeps the stretches, not the lines, and gives them again while it is not changed; where it holds its
+        /// lines already, those are used. What is given does not change when the HATCH is changed, erased or its file left, and
+        /// may be laid by several threads at once.
         /// </summary>
         /// <returns>The lines, to be laid as often as asked.</returns>
         /// <exception cref="NotSupportedException">Thrown for a pattern the HATCH holds no lines of, as <see cref="EvaluateHatch"/> says.</exception>
@@ -18,6 +19,11 @@ namespace GeometryHelper.Dxf
         internal LineRuns HatchLineRuns()
         {
             Snapshot snapshot = Snap();
+
+            if (snapshot.HatchLineRuns != null)
+            {
+                return snapshot.HatchLineRuns;
+            }
 
             if (snapshot.HatchLines != null)
             {
@@ -31,7 +37,7 @@ namespace GeometryHelper.Dxf
                 stretches.Trim();
             }
 
-            return new LineRuns(sets.ToArray(), (int)count);
+            return snapshot.HatchLineRuns = new LineRuns(sets.ToArray(), (int)count);
         }
 
         /// <summary>The lines of a HATCH's pattern as <see cref="HatchLineRuns"/> gives them.</summary>
