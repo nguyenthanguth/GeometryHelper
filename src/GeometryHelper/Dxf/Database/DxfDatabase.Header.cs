@@ -345,7 +345,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets or sets the height new texts are given (<c>$TEXTSIZE</c>): 2.5 where the header gives none. Opening a file reads
+        /// Gets or sets the height new texts are given (<c>$TEXTSIZE</c>). Where the header gives none it is what AutoCAD 2021 opens such a file with: the current style's
+        /// group 42, 7 where that is 7 and 2.5 in a new drawing, else 0.2. Opening a file reads
         /// <c>$TEXTSIZE</c> as written without changing it or group 42 (AutoCAD 2021 derives <c>TEXTSIZE</c> from the current
         /// style's group 42 on open). Setting a positive height also updates the current text style's
         /// <see cref="DxfTextStyleTableRecord.PriorSize"/> (group 42), even when <c>$TEXTSIZE</c> already holds that value,
@@ -354,7 +355,19 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
         public double Textsize
         {
-            get => Real("$TEXTSIZE", 40, 2.5);
+            get
+            {
+                double written = Real("$TEXTSIZE", 40, double.NaN);
+
+                if (!double.IsNaN(written))
+                {
+                    return written;
+                }
+
+                string current = Textstyle;
+                double prior = TextStyleTable.Has(current) ? TextStyleTable[current].PriorSize : 0.0;
+                return prior > 0.0 ? prior : 0.2;
+            }
             set
             {
                 if (!Same(value, Textsize))
@@ -380,7 +393,7 @@ namespace GeometryHelper.Dxf
         {
             if (File.HasHeader)
             {
-                SetReal("$TEXTSIZE", 40, value, Textsize);
+                SetReal("$TEXTSIZE", 40, value, Real("$TEXTSIZE", 40, 2.5));
             }
         }
 

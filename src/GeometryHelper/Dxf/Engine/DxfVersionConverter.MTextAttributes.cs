@@ -473,6 +473,7 @@ namespace GeometryHelper.Dxf
             // Where the drawing's fonts measure the words, each line is a text left on its baseline where its letters stand,
             // as AutoCAD 2021 saves one: read from texts held by their middle, AutoCAD moved the attribute by half their width.
             mtext.MeasuredIn = _measure?.Invoke();
+            mtext.LaySlants = true;
             double height = mtext.TextHeight;
             List<DxfDBText> lines = mtext.R12Texts(null).OfType<DxfDBText>().ToList();
             List<Group> xdata =
@@ -750,7 +751,7 @@ namespace GeometryHelper.Dxf
             GeoPoint3 ocsLoc = DxfEntity.WorldToOcs(normal, mtext.Location);
             GeoPoint3 ocsDir = DxfEntity.WorldToOcs(
                 normal,
-                new GeoPoint3(mtext.Direction.X, mtext.Direction.Y, mtext.Direction.Z)
+                new GeoPoint3(mtext.ReadingDirection.X, mtext.ReadingDirection.Y, mtext.ReadingDirection.Z)
             );
             double degrees = Math.Atan2(ocsDir.Y, ocsDir.X) * (180.0 / Math.PI) + 0.0;
             int attachment = (int)mtext.Attachment;

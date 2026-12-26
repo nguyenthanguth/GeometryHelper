@@ -33,6 +33,16 @@ namespace GeometryHelper.Dxf
         private double _gapBottom;
         private double _gapTop;
 
+        // The least x of the first letter's ink and the greatest of the last one's, which box a TEXT of a TrueType font and give
+        // the width of its words; not a number where the line begins with a stack or a tab.
+        private double _firstLeft = double.NaN;
+        private double _lastRight;
+
+        // The greatest x of the first letter's ink, and whether tracking moved a letter of a TrueType font, which can put the
+        // right of the words left of their left.
+        private double _firstRight = double.NaN;
+        private bool _tracked;
+
         // Where the pen stood at the start of the last word, and the ink of its letters, for where an MTEXT wraps; the last letter.
         private double _fitPen;
         private bool _fitInked;
@@ -59,6 +69,9 @@ namespace GeometryHelper.Dxf
             _vertical = vertical;
             _slant = vertical ? slant : 0.0;
         }
+
+        /// <summary>Whether the line's font is a TrueType font.</summary>
+        internal bool IsTrueType => _font is DxfTrueTypeFont;
 
         /// <summary>The pen's place along x after the last letter.</summary>
         internal double Advance { get; private set; }
@@ -114,7 +127,9 @@ namespace GeometryHelper.Dxf
             double slant = 0.0
         )
         {
-            DxfFont.Glyph glyph = _font.GlyphOf(number, _vertical);
+            // A TEXT's letter the font has not may be one of a font Windows links to it.
+            DxfFont.Glyph glyph =
+                !strict && _font is DxfTrueTypeFont face ? face.TextGlyphOf(number) : _font.GlyphOf(number, _vertical);
 
             if (glyph == null)
             {
@@ -181,6 +196,22 @@ namespace GeometryHelper.Dxf
             // A slanted letter of TrueType, whose ink is two corners of its box, slants all four of them.
             int corners = slant != 0.0 && font is DxfTrueTypeFont ? 2 : 1;
 
+            double left = double.PositiveInfinity;
+            double right = double.NegativeInfinity;
+
+            // Tracking (\T) moves a TrueType letter's ink and its pen on by a share of the font's average width, as AutoCAD
+            // 2021 spreads it, in whole units of the font (\\T0.8 of Arial's 904 is 180, of Tahoma's 920 is 184: a share a
+            // hair off a whole one in binary is the whole one), not by a share of the letter's own advance as an SHX letter's.
+            double spread = 0.0;
+
+            if (track != 1.0 && font is DxfTrueTypeFont tracked)
+            {
+                double units = (track - 1.0) * tracked.AverageWidth;
+                double whole = Math.Round(units);
+                spread = (Math.Abs(units - whole) < 1E-6 ? whole : Math.Truncate(units)) * across;
+                _tracked = true;
+            }
+
             for (int k = 0; k < glyph.Xs.Length * corners; k++)
             {
                 int at = k / corners;
@@ -188,7 +219,13 @@ namespace GeometryHelper.Dxf
                 double x = Advance + (across * glyph.Xs[at]);
                 double y = _vertical ? AdvanceY + (scale * glyph.Ys[up]) : scale * glyph.Ys[up];
                 x += slant * scale * glyph.Ys[up];
+
+                // The right of the ink alone is moved by the spread, and can end up left of the left.
+                bool ofRight = spread != 0.0 && at == glyph.Xs.Length - 1;
+                x += ofRight ? spread : 0.0;
                 Dot(x, y);
+                left = spread == 0.0 || !ofRight ? Math.Min(left, x) : left;
+                right = spread == 0.0 || ofRight ? Math.Max(right, x) : right;
 
                 if (!EndsWithSpace)
                 {
@@ -197,6 +234,15 @@ namespace GeometryHelper.Dxf
                     _fitInked = true;
                 }
             }
+
+            // The first and last letters of TrueType bound the words by their own ink, in a line of any font.
+            if (Count == 1 && font is DxfTrueTypeFont)
+            {
+                _firstLeft = glyph.HasInk ? left : Advance;
+                _firstRight = glyph.HasInk ? right : Advance;
+            }
+
+            _lastRight = glyph.HasInk ? right : Advance;
 
             if (font is DxfShxFont shx && shx.IsBig)
             {
@@ -207,8 +253,8 @@ namespace GeometryHelper.Dxf
             if (!EndsWithSpace && HasInk)
             {
                 _wordsInked = true;
-                _wordsLeft = InkLeft;
-                _wordsRight = InkRight - _overhang;
+                _wordsLeft = double.IsNaN(_firstLeft) ? InkLeft : _firstLeft;
+                _wordsRight = (font is DxfTrueTypeFont ? _lastRight : InkRight) - _overhang;
             }
 
             if (_font is DxfTrueTypeFont && font is DxfTrueTypeFont && glyph.HasInk)
@@ -216,7 +262,10 @@ namespace GeometryHelper.Dxf
                 Words(scale * glyph.Ys[0], scale * glyph.Ys[1]);
             }
 
-            Advance += track == 1.0 ? glyph.Advance * across : glyph.Advance * across * track;
+            Advance +=
+                track == 1.0 ? glyph.Advance * across
+                : font is DxfTrueTypeFont ? (glyph.Advance * across) + spread
+                : glyph.Advance * across * track;
 
             if (_vertical)
             {
@@ -262,7 +311,7 @@ namespace GeometryHelper.Dxf
             _fitRight = _fitInked ? Math.Max(_fitRight, reach) : reach;
             _fitInked = true;
             _wordsInked = true;
-            _wordsLeft = InkLeft;
+            _wordsLeft = double.IsNaN(_firstLeft) ? InkLeft : _firstLeft;
             _wordsRight = InkRight - _overhang;
             _overhang += shape.Overhang;
 
@@ -412,15 +461,16 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The box of a TEXT's words, as AutoCAD 2021's <c>GeometricExtents</c> takes it, upright: the ink's for an SHX font; for
-        /// a TrueType font the ink's up and down, and across from the start of the baseline, or the ink left of it, to the last
-        /// pen, or the ink past it (check F2), Arial "H" 4 high from 0 to 4.035, its advance, though inked from 0.447 to 3.585;
-        /// false for a line of no ink.
+        /// a TrueType font the ink's up and down, and across from the start of the baseline, or the first letter's ink left of it,
+        /// to the last pen, or the last letter's ink past it (check F2), Arial "H" 4 high from 0 to 4.035, its advance, though
+        /// inked from 0.447 to 3.585. The letters between are not asked: Times New Roman's "f" before a combining hook (U+0309)
+        /// reaches past the pen's last place and is not counted. False for a line of no ink.
         /// </summary>
         internal bool Box(out double left, out double right, out double bottom, out double top)
         {
             bool trueType = _font is DxfTrueTypeFont;
-            left = trueType ? Math.Min(0.0, InkLeft) : InkLeft;
-            right = trueType ? Math.Max(Advance, InkRight) : InkRight;
+            left = trueType ? Math.Min(0.0, double.IsNaN(_firstLeft) ? InkLeft : _firstLeft) : InkLeft;
+            right = trueType ? Math.Max(Advance, _lastRight) : InkRight;
             bottom = InkBottom;
             top = InkTop;
             return HasInk;
@@ -443,17 +493,37 @@ namespace GeometryHelper.Dxf
         /// line of spaces alone as wide as they move the pen. romans "A" is 3.048 wide at 4 high, not its advance of 3.238, and
         /// txt "   ABC" 22.667. Of a TrueType font, ink left of the start of the line is not counted (check F1a): Arial "A" 4
         /// high is 3.735 wide, from 0 to its ink's right; nor of a line drawn beside a big font (check F3): whgdtxt.shx's
-        /// "한국어" 4 high 14.083 wide, though inked from -0.208.
+        /// "한국어" 4 high 14.083 wide, though inked from -0.208. Of a TrueType font the ink is the first letter's on the left and
+        /// the last letter's on the right, as <see cref="Box"/> takes them: the letters between are not asked.
         /// </summary>
-        internal double ActualWidth =>
-            AllSpaces ? Advance
-            : !_wordsInked ? 0.0
-            : _wordsRight
-                - (
+        internal double ActualWidth
+        {
+            get
+            {
+                if (AllSpaces)
+                {
+                    return Advance;
+                }
+
+                if (!_wordsInked)
+                {
+                    return 0.0;
+                }
+
+                double left =
                     StartsWithSpace ? 0.0
-                    : (_font is DxfTrueTypeFont && !_stacked) || _besideBig ? Math.Max(0.0, _wordsLeft)
-                    : _wordsLeft
-                );
+                    : ((_font is DxfTrueTypeFont || !double.IsNaN(_firstLeft)) && !_stacked) || _besideBig
+                        ? Math.Max(0.0, _wordsLeft)
+                    : _wordsLeft;
+
+                // Letters tracked close together can put their right left of their left: AutoCAD 2021 takes the box of the two,
+                // Arial "\T0.75;I" 100 high 2.18 wide.
+                return _tracked && !double.IsNaN(_firstRight)
+                    ? Math.Max(_wordsRight, left)
+                        - Math.Min(StartsWithSpace ? _wordsRight : Math.Min(_wordsRight, _firstRight), left)
+                    : _wordsRight - left;
+            }
+        }
 
         /// <summary>
         /// The height of an MTEXT of this one line, as AutoCAD 2021's <c>ActualHeight</c>: from the lower of the baseline and the
@@ -498,7 +568,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal double WordsStart =>
             AllSpaces || !_wordsInked || StartsWithSpace ? 0.0
-            : _font is DxfTrueTypeFont || _besideBig ? Math.Max(0.0, _wordsLeft)
+            : _font is DxfTrueTypeFont || !double.IsNaN(_firstLeft) || _besideBig ? Math.Max(0.0, _wordsLeft)
             : _wordsLeft;
     }
 }
