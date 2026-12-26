@@ -294,8 +294,18 @@ mirrors or scales it (an entity 1 to the right and 2 up of a block turned by 45 
 up). Where that is not worked out the set is refused with `NotSupportedException`, naming it, and nothing is written: a
 block with an array or a HATCH, two actions of different kinds on an entity, a shape that is not the one the values
 give, moved (words turned in the block are such a shape), or words a flip takes that the drawing's fonts do not measure in
-a block otherwise drawn off. A block with constraints is solved as before, and an INSERT that keeps no values, as a clone made without
-its dictionaries, is drawn from them.
+a block otherwise drawn off. Refused too in a block drawn off: one with constraints, one holding more or fewer entities
+than its definition gives, one whose base point the set moves, and an INSERT that keeps no values of its own. An anonymous
+block whose definition was changed in memory and not yet saved by `UpdateAnonymousBlocks` is drawn from the values.
+
+Every set is laid on the drawn block as the change it makes, as AutoCAD 2021 lays it: a scale by the ratio of the new value
+to the old about its base point, a turn by the difference of the angles, a move or a stretch by the difference of the
+places. So where an entity takes two actions that do not commute, such as a scale and a turn about different points, what
+is drawn depends on the order of the sets: a circle at (52, 104) scaled and then turned by AutoCAD and by the library
+alike. `UpdateAnonymousBlocks` draws from the values anew, with no history.
+
+A clone of a dynamic INSERT (`Clone` appended, `WblockCloneObjects`) keeps the values the INSERT saved, as AutoCAD's COPY,
+WBLOCK and INSERT keep them: its properties read as the original's and a set on it draws as AutoCAD draws it.
 
 No two dimensions of the drawing name one `*D` block through this: as AutoCAD 2021 writes them, a dimension of the
 block's constraints (on `*ADSK_CONSTRAINTS`) is copied hidden, with no block, and any other copy has a block of its own,

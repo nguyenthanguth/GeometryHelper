@@ -6,6 +6,26 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A set on a dynamic block is laid on the drawn block as the change it makes, as AutoCAD 2021 lays it: a scale
+  by the ratio of the values, a turn by the difference of the angles, a move or a stretch by the difference of the places.
+  An entity under both a scale and a rotate, or a move or stretch with either, came out up to tens of millimetres from
+  AutoCAD's with nothing said.
+
+- **FIXED.** A clone of a dynamic INSERT (`Clone` appended, `WblockCloneObjects`) keeps the values it saved, as AutoCAD's
+  COPY and WBLOCK keep them: its properties read as the original's and a set on it draws as AutoCAD draws it.
+
+- **CHANGED.** A set on a dynamic block drawn otherwise than its values say is refused with `NotSupportedException` where
+  it was drawn anew with nothing said: a block with constraints, one of another number of entities than its definition,
+  one whose base point the set moves, and an INSERT that keeps no values. A definition changed in memory is drawn from the
+  values.
+
+- **FIXED.** An aligned or fitted TEXT, ATTDEF or ATTRIB of a DXF whose stored angle is not that of its two points has the
+  angle of the points, as AutoCAD 2021 gives it on opening; a DWG written of it holds it too. A DWG's own angle is kept.
+
+- **CHANGED.** A mirror with no fonts keeps a TEXT, ATTDEF or ATTRIB readable where no width is needed: across its
+  baseline however it is held, and across its upright where it is centred on a point or held by the right of its top,
+  middle or bottom. They were mirrored with their words backwards.
+
 - **FIXED.** A letter of an SHX font that `\T` draws in, before a letter of another spread, is spread by 1, as
   AutoCAD 2021 measures it: `AB{\T0.8;CD}EF` in txt.shx 100 high is 546.67 wide, not 526.67.
 

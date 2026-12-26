@@ -1847,7 +1847,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Copies an object of a dictionary, and a dictionary's entries in their order, into another dictionary under a name.</summary>
-        private static void CopyEntry(DxfDBDictionary owner, string name, DxfDBObject value)
+        private static void CopyEntry(DxfDBDictionary owner, string name, DxfDBObject value) =>
+            Write(owner, name, Held(value));
+
+        /// <summary>What an object of a dictionary holds, and a dictionary's entries in their order.</summary>
+        private static HeldEntry Held(DxfDBObject value)
         {
             IReadOnlyList<DxfTypedValue> groups = value.Item.File.GroupsOf(value.Item);
             int start = 0;
@@ -1858,24 +1862,96 @@ namespace GeometryHelper.Dxf
             }
 
             var dictionary = value as DxfDBDictionary;
-            DxfItem made = owner.Add(name, value.Item.Type, b =>
+            var held = new HeldEntry { Type = value.Item.Type };
+
+            // A dictionary's entries are held by themselves.
+            for (int i = start; i < groups.Count && !(dictionary != null && groups[i].TypeCode == 3); i++)
             {
-                // A dictionary's entries are added after it, each copied.
-                for (int i = start; i < groups.Count && !(dictionary != null && groups[i].TypeCode == 3); i++)
-                {
-                    b.Group(groups[i].TypeCode, groups[i].Value);
-                }
-            });
+                held.Groups.Add(groups[i]);
+            }
 
             if (dictionary != null)
             {
-                var copy = (DxfDBDictionary)DxfDBObject.OfObject(made);
+                held.Entries = new List<KeyValuePair<string, HeldEntry>>();
 
                 foreach (DxfDBDictionaryEntry entry in dictionary)
                 {
-                    CopyEntry(copy, entry.Key, entry.Value);
+                    held.Entries.Add(new KeyValuePair<string, HeldEntry>(entry.Key, Held(entry.Value)));
                 }
             }
+
+            return held;
+        }
+
+        private static void Write(DxfDBDictionary owner, string name, HeldEntry held)
+        {
+            DxfItem made = owner.Add(name, held.Type, b =>
+            {
+                foreach (DxfTypedValue group in held.Groups)
+                {
+                    b.Group(group.TypeCode, group.Value);
+                }
+            });
+
+            if (held.Entries != null)
+            {
+                var copy = (DxfDBDictionary)DxfDBObject.OfObject(made);
+
+                foreach (KeyValuePair<string, HeldEntry> entry in held.Entries)
+                {
+                    Write(copy, entry.Key, entry.Value);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Holds on a copy in no file what the INSERT of a dynamic block is set to, as AutoCAD 2021's COPY, deep clone and
+        /// WblockCloneObjects keep it, until the copy is added to a drawing (<see cref="WriteCopiedRepresentation"/>).
+        /// </summary>
+        private protected override void Copied(DxfEntity original)
+        {
+            DxfItem source = original.Item;
+
+            Item.CopiedRepresentation = source.CopiedRepresentation
+                ?? (
+                    original.IsResident
+                    && source.File.ExtensionDictionaryOf(source) != null
+                    && DxfDynamicProperties.Entry(original.ExtensionDictionary, RepresentationEntry)
+                        is DxfDBObject value
+                        ? Held(value)
+                        : null
+                );
+        }
+
+        /// <summary>
+        /// Writes what a copy just added to the drawing of its original was set to: the entry AcDbBlockRepresentation of its
+        /// extension dictionary, by which its properties read as the original's. A copy added to another drawing is given none
+        /// here: its dynamic block is not brought by it.
+        /// </summary>
+        /// <param name="held">What the copy carried, taken from it before it was added; null for none.</param>
+        internal void WriteCopiedRepresentation(HeldEntry held)
+        {
+            if (held == null || !Item.File.KeepsDynamicBlocks)
+            {
+                return;
+            }
+
+            CreateExtensionDictionary();
+
+            if (DxfDynamicProperties.Entry(ExtensionDictionary, RepresentationEntry) == null)
+            {
+                Write(ExtensionDictionary, RepresentationEntry, held);
+            }
+        }
+
+        private const string RepresentationEntry = "AcDbBlockRepresentation";
+
+        /// <summary>An object of an extension dictionary held in no file.</summary>
+        internal sealed class HeldEntry
+        {
+            internal string Type;
+            internal readonly List<DxfTypedValue> Groups = new List<DxfTypedValue>();
+            internal List<KeyValuePair<string, HeldEntry>> Entries;
         }
 
         private const string FilterEntry = "ACAD_FILTER";

@@ -295,13 +295,14 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        // A DXF of R2000 and later with a justified text at one point for both (not one read from a DWG, which AutoCAD takes
-        // as it stands): the texts are placed in a copy, so that the caller's drawing is not changed.
+        // A DXF of R2000 and later with a text AutoCAD would work out on opening it, justified at one point for both or aligned
+        // or fitted at another angle than its points' (not one read from a DWG, which AutoCAD takes as it stands): the texts
+        // are placed in a copy, so that the caller's drawing is not changed.
         private static DxfDatabase WithTextsPlaced(DxfDatabase database, DxfDatabase whole)
         {
             DxfFile file = whole.File;
 
-            if (database.File.FromDwg || file.IsDetached || !file.Supports(1015) || !file.HoldsTextsAtEqualPoints())
+            if (database.File.FromDwg || file.IsDetached || !file.Supports(1015) || !file.HoldsTextsToWorkOut())
             {
                 return whole;
             }
@@ -311,8 +312,9 @@ namespace GeometryHelper.Dwg
             return copy;
         }
 
-        // A DXF of R12 may give a justified text its second point for its first too, which AutoCAD 2021 works out on opening a
-        // DXF and takes as it stands from a DWG: the text is placed about its second point where the fonts measure it.
+        // What AutoCAD 2021 works out on opening a DXF and takes as it stands from a DWG: a DXF of R12 may give a justified
+        // text its second point for its first too, which is placed about its second point where the fonts measure it, and an
+        // aligned or fitted text takes the angle of its points.
         private static void PlaceTexts(DxfDatabase database, string fonts)
         {
             database.FontSearchPath = fonts;
@@ -323,13 +325,13 @@ namespace GeometryHelper.Dwg
                 {
                     if (entity is DxfDBText text)
                     {
-                        text.RealignWherePointsMeet();
+                        text.RealignAsADxfOpens();
                     }
                     else if (entity is DxfBlockReference insert)
                     {
                         foreach (DxfAttributeReference attribute in insert.AttributeCollection)
                         {
-                            attribute.RealignWherePointsMeet();
+                            attribute.RealignAsADxfOpens();
                         }
                     }
                 }

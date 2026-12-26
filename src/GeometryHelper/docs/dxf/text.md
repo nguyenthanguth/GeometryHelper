@@ -27,10 +27,11 @@ db.ModelSpace.AppendEntity(text);   // Position (94.667, 50, 0): the ink of "ABC
   in a space, so that romans "A " centres on 0 to 7.429), up by the height, half of it or the font's depth below its
   baseline. An aligned text takes its height from its two points, a fitted one its width factor: "ABC" of txt.shx aligned
   on two points 30 apart is 11.25 high. The `Rotation` of an aligned or fitted text is that of the line from its first
-  point to its second, whatever its record says: points (0, 0) and (40, 10) give 14.04 degrees, 104.04 in a vertical
-  style, 194.04 written backwards, and 0 where the two points are one. AutoCAD 2021 works it out so on reading a DXF and
-  keeps the angle a DWG stores; the library keeps the stored angle of both, and works it out where there is none or where
-  a point, the justification or `IsMirroredInX` is set. An annotative one is put so at every context. Its `GeometricExtents` are the ink of
+  point to its second: points (0, 0) and (40, 10) give 14.04 degrees, 104.04 in a vertical style, 194.04 written
+  backwards, and 0 where the two points are one. AutoCAD 2021 works it out so on reading a DXF, whatever the record says,
+  and keeps the angle a DWG stores; so does the library, and a DWG written of a DXF holds the angle of the points. The
+  height and the width factor AutoCAD also works out on opening a DXF need the fonts, and are left as stored until the
+  text is changed. An annotative one is put so at every context. Its `GeometricExtents` are the ink of
   its words, the corners slanted by its oblique: "A" 4 high slanted 15 degrees reaches 3.738. A TEXT of a vertical SHX style
   (`IsVertical`, group 70 bit 4) applies SHX opcode 14 commands, stacks its letters downwards along their vertical pen
   advance, and slants its ink points directly when obliqued ("AB1" of txt.shx 10 high at the origin boxes from (-3.333, -40)
@@ -56,10 +57,12 @@ db.ModelSpace.AppendEntity(text);   // Position (94.667, 50, 0): the ink of "ABC
   One held by its middle (72 of 4) turned across its upright keeps its second point mirrored and its first where the mirror
   alone takes it ((26, 43.5) held at (30, 45) becomes (54, 43.5) held at (50, 45)), as AutoCAD 2021 leaves it. An annotative
   text turns each of its contexts over so, each by the words at the height of its scale: "ABC" at 1:1 and 1:2 (3 and 6 high)
-  across x = 40 stands at 52 and 44, their ink 8 and 16 wide. Where no font measures the ink the turn-over needs (and a
-  text held by its ends or its middle across its upright needs none), or it is written backwards or upside down, an
-  attribute of several lines, or of 72 of 3, 4 or 5 with a vertical mode, it is mirrored in its plane as before, its normal
-  turned over and its words backwards. An MTEXT stays readable under a mirror without a font: held by its top left and
+  across x = 40 stands at 52 and 44, their ink 8 and 16 wide. With no font to measure it a text still reads rightly where no
+  width is needed: across its baseline, turned about the middle of its height; and across its upright where it is held by
+  its ends or its middle, centred on a point, or by the right of its top, middle or bottom ("ABC" centred on (30, 45) from
+  (26, 45) across x = 40 stands at (46, 45) held at (50, 45), as AutoCAD 2021 gives it). One aligned left across its
+  upright, and one unmeasured in a vertical style, backwards or upside down, is mirrored in its plane, its normal turned
+  over and its words backwards, as are an attribute of several lines and one of 72 of 3, 4 or 5 with a vertical mode. An MTEXT stays readable under a mirror without a font: held by its top left and
   mirrored across x = 40 it reads along its direction held by its top right, across y = 30 held by its bottom left, the
   contexts of an annotative one held by the other side too.
 - A text moved by `TransformBy` (an attribute `SetAttributeFromBlock` places by its INSERT's `BlockTransform` too) that is

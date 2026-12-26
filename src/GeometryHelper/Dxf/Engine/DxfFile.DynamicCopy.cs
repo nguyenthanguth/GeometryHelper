@@ -136,6 +136,26 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            // A block the other drawing holds drawn otherwise than its values give is drawn so here too, and the next set lays
+            // its change on it.
+            foreach (KeyValuePair<string, List<string>> made in copies.Blocks)
+            {
+                if (
+                    origin.BlocksLeftOtherwise.Count > 0
+                    && source.BlockTable.Has(made.Key)
+                    && origin.BlocksLeftOtherwise.Contains(source.BlockTable[made.Key].Handle)
+                )
+                {
+                    foreach (string name in made.Value)
+                    {
+                        if (target.BlockTable.Has(name))
+                        {
+                            BlocksLeftOtherwise.Add(target.BlockTable[name].Handle);
+                        }
+                    }
+                }
+            }
+
             // The block records of the other drawing by handle, each with the record here its pointers name (the copy of an
             // anonymous block, which the call copies once); and those of its dynamic blocks with the record here dynamic in its place.
             // WblockCloneObjects, which may copy one INSERT at a time from a drawing of thousands of blocks, gives those its

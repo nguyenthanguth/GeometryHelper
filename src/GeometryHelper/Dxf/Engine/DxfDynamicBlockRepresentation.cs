@@ -194,6 +194,7 @@ namespace GeometryHelper.Dxf
             }
 
             string shownBefore = state;
+            var usersBefore = new Dictionary<string, object>(users, StringComparer.Ordinal);
             Param asked = block.Parameters.Find(p => p.Id == node);
             Looked lookup = block.Lookups.Find(l => l.Id == node);
             User given = block.Users.Find(u => u.Id == node);
@@ -528,7 +529,7 @@ namespace GeometryHelper.Dxf
                     - Standing(block, before, values)
                     + (flipped?.Transform(carriedBase) ?? carriedBase)
             );
-            List<OwnOffset> own = OwnState(insert, dynamic, block, before, values);
+            List<OwnOffset> own = OwnState(insert, dynamic, block, before, values, usersBefore);
             Write(insert, dynamic, block, values, state, labels, users, solution, false, node, own);
             KeepOwnState(insert, own);
 
@@ -2995,6 +2996,24 @@ namespace GeometryHelper.Dxf
                     turned = now.IsEqualTo(then, Exactly)
                         ? GeoTransform3.Identity
                         : now.Multiply(then.Inverse(Tolerance.Default));
+
+                    // The ATTRIB goes by what the change does from where it stands, which where two actions do not commute
+                    // is not from one set of values to the other (see OwnState). A polar stretch, and an action that takes a
+                    // parameter along, are taken by the values.
+                    if (
+                        !turned.IsIdentity(Exactly)
+                        && !block.Actions.Exists(a =>
+                            a.Kind == ActionKind.PolarStretch || (a.Kind != ActionKind.Flip && a.Carried.Count > 0)
+                        )
+                    )
+                    {
+                        GeoTransform3 done = Changes(block, entity.Handle, before, values);
+
+                        if (!done.IsEqualTo(turned, Tolerance.Default))
+                        {
+                            turned = done;
+                        }
+                    }
                 }
                 else if (locked)
                 {
@@ -5040,7 +5059,9 @@ namespace GeometryHelper.Dxf
             Block block,
             List<BlockAction> stretches,
             Dictionary<string, double[]> values,
-            Dictionary<string, DxfEntity> copyOf
+            Dictionary<string, DxfEntity> copyOf,
+            Dictionary<string, double[]> from = null,
+            GeoTransform3 over = null
         )
         {
             // The moves of each entity's points, by the entity's handle and the point's index; summed in the order of the graph.
@@ -5052,6 +5073,23 @@ namespace GeometryHelper.Dxf
                 double[] change = Change(block, stretch, values);
                 double dx = change[0];
                 double dy = change[1];
+
+                // From values given, only what the stretch's own parameter changed since them.
+                if (from != null)
+                {
+                    var was = new Dictionary<string, double[]>(values, StringComparer.Ordinal)
+                    {
+                        [stretch.Parameter] = from[stretch.Parameter],
+                    };
+                    double[] done = Change(block, stretch, was);
+                    dx -= done[0];
+                    dy -= done[1];
+
+                    // The move of a flipped entity is flipped with it.
+                    GeoVector3 gone = over.Transform(new GeoVector3(dx, dy, 0.0));
+                    dx = gone.X;
+                    dy = gone.Y;
+                }
 
                 foreach (KeyValuePair<string, List<int>> held in stretch.Held)
                 {
@@ -5097,6 +5135,7 @@ namespace GeometryHelper.Dxf
                 {
                     moves[handle].TryGetValue(0, out double[] start);
                     moves[handle].TryGetValue(1, out double[] end);
+
                     Bend(arc, start ?? new double[2], end ?? new double[2]);
                     continue;
                 }

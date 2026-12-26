@@ -13,6 +13,11 @@ namespace GeometryHelper.Dxf
         // leaves the width drawn 70, and every entity of a block drawn (1, 2) off stays off, turned, mirrored or scaled by
         // what the change turns, mirrors or scales. The same is done here: the difference of each entity drawn from the one
         // the values before give is kept on the one the values now give.
+        //
+        // So of a block drawn as its values say too, where two actions of an entity do not commute: a circle scaled about one
+        // point and turned about another stands, after Width 130 and then 90 degrees, elsewhere than after the two in the
+        // other order, and AutoCAD 2021 changed what was drawn. Each entity drawn is taken by what the change does to it, and
+        // what that differs by from the block drawn anew is kept on the latter.
 
         /// <summary>How an entity of an anonymous block differs from the one the values it was read with give.</summary>
         private sealed class OwnOffset
@@ -25,6 +30,9 @@ namespace GeometryHelper.Dxf
 
             /// <summary>How much greater the radius of a circle is.</summary>
             internal double Radius;
+
+            /// <summary>The turn and move of words turned from how the values give them.</summary>
+            internal GeoTransform3 Turned;
         }
 
         /// <summary>
@@ -38,25 +46,14 @@ namespace GeometryHelper.Dxf
             DxfBlockTableRecord dynamic,
             Block block,
             Dictionary<string, double[]> before,
-            Dictionary<string, double[]> values
+            Dictionary<string, double[]> values,
+            Dictionary<string, object> users
         )
         {
             var found = new List<OwnOffset>();
             DxfBlockTableRecord anonymous = insert.AnonymousBlockTableRecord;
 
-            // A block of constraints is solved from its entities as they are drawn: left to the solver. An INSERT that keeps no
-            // values of its own, as a clone made without its dictionaries, says nothing the block could be told against. A base
-            // point moved by its grip, and a flip or a stretch that moves it, are not told either.
-            if (
-                anonymous == null
-                || block.Constraints != null
-                || DxfDynamicProperties.Saved(insert).Count == 0
-                || !Still(Anchor(block, before))
-                || block.Parameters.Exists(parameter =>
-                    parameter.ShiftOf(before[parameter.Id]) is double[] shift
-                    && Array.Exists(shift, by => Math.Abs(by) > Tolerance.Default.EqualPoint)
-                )
-            )
+            if (anonymous == null)
             {
                 return found;
             }
@@ -65,32 +62,51 @@ namespace GeometryHelper.Dxf
             var drawn = new List<DxfEntity>(anonymous);
             bool arrayed = block.Actions.Exists(action => action.Kind == ActionKind.Array);
 
-            // A block that holds other entities than the definition, as one made before the definition was edited, is not
-            // one the values can be told against. An array adds copies among them.
-            if (!arrayed)
-            {
-                if (drawn.Count != sources.Count)
-                {
-                    return found;
-                }
-
-                for (int i = 0; i < sources.Count; i++)
-                {
-                    if (drawn[i].GetType() != sources[i].GetType())
-                    {
-                        return found;
-                    }
-                }
-            }
-
             // Only a block as the file holds it is one AutoCAD can have left otherwise, or one written here with what it was
             // left by: another written since the file was read was drawn from values, or put under the INSERT by the caller,
-            // and is drawn anew as it always was.
+            // and is taken as drawn from them. So is every block of a definition changed since the file was read, which
+            // UpdateAnonymousBlocks draws them anew of.
+            bool held =
+                insert.Item.File.BlocksLeftOtherwise.Contains(anonymous.Handle)
+                || (!drawn.Exists(Written) && !sources.Exists(Written));
+
+            // Asked only where something is drawn otherwise: a block other INSERTs place too, as AutoCAD's COPY leaves them,
+            // is told where they all keep the same values; one of another's values is drawn from those, not from these.
+            bool? told = null;
+            bool Told() =>
+                (told ?? (told = insert.Item.File.PlacedOnlyBy(anonymous, insert) || AllKeep(anonymous, insert))).Value;
+
+            // A block that holds other entities than the definition, one added to the anonymous block or erased from it, is
+            // one AutoCAD 2021 changes as it stands: the entity added stays, the one erased stays erased. An array adds
+            // copies among them.
             if (
-                !insert.Item.File.BlocksLeftOtherwise.Contains(anonymous.Handle)
-                && drawn.Exists(entity => entity.Item.First < 0 || entity.Item.Piece != null)
+                !arrayed
+                && (
+                    drawn.Count != sources.Count
+                    || drawn.Zip(sources, (one, source) => one.GetType() != source.GetType()).Any(other => other)
+                )
             )
             {
+                if (held && Told())
+                {
+                    throw Unworked(insert, "its anonymous block holds other entities than the definition of the block");
+                }
+
+                return found;
+            }
+
+            // A block of constraints is solved from its entities as they are drawn: told against what the values before give,
+            // and refused where it stands otherwise.
+            if (block.Constraints != null)
+            {
+                if (held && ConstrainedOtherwise(dynamic, drawn, before, users) && Told())
+                {
+                    throw Unworked(
+                        insert,
+                        "the block has constraints, which are solved from the entities as they are drawn"
+                    );
+                }
+
                 return found;
             }
 
@@ -99,26 +115,81 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfEntity source in sources)
             {
-                DxfEntity copy = source.Clone() as DxfEntity;
+                DxfEntity copy = Copied(source);
                 expected.Add(copy);
                 copyOf[source.Handle] = copy;
             }
 
             Act(block, before, copyOf);
 
-            // Asked only where something is drawn otherwise: a block other INSERTs place too, as AutoCAD's COPY leaves them,
-            // is told where they all keep the same values; one of another's values is drawn from those, not from these.
-            bool? told = null;
-            bool Told() =>
-                (told ?? (told = insert.Item.File.PlacedOnlyBy(anonymous, insert) || AllKeep(anonymous, insert))).Value;
+            // The anonymous block of a base point moved, or flipped, is drawn about it: told in the definition's own place.
+            GeoVector3 anchor = Anchor(block, before);
+            bool shifted =
+                !Still(anchor)
+                || block.Parameters.Exists(parameter =>
+                    parameter.ShiftOf(before[parameter.Id]) is double[] shift
+                    && Array.Exists(shift, by => Math.Abs(by) > Tolerance.Default.EqualPoint)
+                );
+
+            // The copies of an array about a base point moved are not told.
+            if (arrayed && shifted)
+            {
+                return found;
+            }
+
+            if (!Still(anchor))
+            {
+                var there = new List<DxfEntity>(drawn.Count);
+
+                foreach (DxfEntity entity in drawn)
+                {
+                    DxfEntity copy = Copied(entity);
+                    copy.TransformBy(GeoTransform3.Translation(anchor));
+                    there.Add(copy);
+                }
+
+                drawn = there;
+            }
 
             bool unmeasured = false;
 
+            // What the values now give, to tell what the change does to what is drawn against.
+            var anew = new List<DxfEntity>(sources.Count);
+            var anewOf = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity source in sources)
+            {
+                DxfEntity copy = Copied(source);
+                anew.Add(copy);
+                anewOf[source.Handle] = copy;
+            }
+
+            Act(block, values, anewOf);
+            bool off = false;
+
+            // Where an action takes a parameter along, or a polar parameter is set, what the values give turns and moves in
+            // ways a change of the entity alone does not tell: there only what the drawn block differs by is taken along.
+            bool carries =
+                block.Actions.Exists(action => action.Kind != ActionKind.Flip && action.Carried.Count > 0)
+                || block.Parameters.Exists(parameter =>
+                    parameter is Polar && !before[parameter.Id].SequenceEqual(values[parameter.Id])
+                );
+
             for (int i = 0; i < sources.Count; i++)
             {
-                // An attribute definition is placed by its words anew, a dimension by its picture and a HATCH by what it
-                // follows: none is told.
-                if (expected[i] is DxfAttributeDefinition || expected[i] is DxfDimension || expected[i] is DxfHatch)
+                // A dimension is placed by its picture and a HATCH by what it follows, an attribute definition that a flip
+                // takes by its words anew and one not locked in the block stays: none is told.
+                if (
+                    expected[i] is DxfDimension
+                    || expected[i] is DxfHatch
+                    || (
+                        expected[i] is DxfAttributeDefinition definition
+                        && (
+                            !definition.LockPositionInBlock
+                            || block.Actions.Exists(a => a.Kind == ActionKind.Flip && Holds(a, sources[i].Handle))
+                        )
+                    )
+                )
                 {
                     continue;
                 }
@@ -131,11 +202,13 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                DxfEntity stands = expected[i];
+
                 if (arrayed)
                 {
                     DxfEntity wanted = expected[i];
 
-                    if (drawn.Exists(one => one.GetType() == wanted.GetType() && !Differs(one, wanted, out _)))
+                    if (!held || drawn.Exists(one => one.GetType() == wanted.GetType() && !Differs(one, wanted, out _)))
                     {
                         continue;
                     }
@@ -148,23 +221,54 @@ namespace GeometryHelper.Dxf
                     throw Unworked(insert, "the block has an array, whose copies follow what is drawn");
                 }
 
-                if (!Differs(drawn[i], expected[i], out OwnOffset off))
+                if (held && Differs(drawn[i], expected[i], out _))
+                {
+                    if (!Told())
+                    {
+                        return new List<OwnOffset>();
+                    }
+
+                    stands = drawn[i];
+                    off = true;
+
+                    if (PolarStretched(block, sources[i].Handle, before, values))
+                    {
+                        throw Unworked(insert, "a polar stretch changes one of its entities");
+                    }
+                }
+                else if (PolarStretched(block, sources[i].Handle, before, values))
                 {
                     continue;
                 }
 
-                if (!Told())
+                var moved = stands.Clone() as DxfEntity;
+                ChangeDrawn(block, sources[i].Handle, before, values, moved);
+                DxfEntity against = anew[i];
+
+                if (carries)
                 {
-                    return new List<OwnOffset>();
+                    against = expected[i].Clone() as DxfEntity;
+                    ChangeDrawn(block, sources[i].Handle, before, values, against);
                 }
 
-                if (off == null)
+                if (!Differs(moved, against, out OwnOffset by))
+                {
+                    continue;
+                }
+
+                // Words that a flip takes are read the other way round after a turn than the values give them.
+                if (by == null && Flips(block, sources[i].Handle))
+                {
+                    by = TurnedWords(moved, against);
+                }
+
+                if (by == null)
                 {
                     throw Unworked(insert, "its " + drawn[i].GetType().Name + " is not the shape the values give");
                 }
 
-                off.Index = i;
-                found.Add(off);
+                by.Index = i;
+                found.Add(by);
             }
 
             if (found.Count == 0)
@@ -177,9 +281,16 @@ namespace GeometryHelper.Dxf
                 throw Unworked(insert, "its flipped words are not measured by the drawing's fonts");
             }
 
-            if (!Still(Anchor(block, values)))
+            // What AutoCAD 2021 draws of these was not measured.
+            if (off && (shifted || !Still(Anchor(block, values))))
             {
                 throw Unworked(insert, "the base point of the block moves");
+            }
+
+            // AutoCAD 2021 gives an INSERT of an anonymous block that keeps no values no properties at all.
+            if (off && DxfDynamicProperties.Saved(insert).Count == 0)
+            {
+                throw Unworked(insert, "it keeps no values of its own, as a copy made without its dictionaries");
             }
 
             foreach (DxfEntity source in sources)
@@ -193,12 +304,220 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            foreach (OwnOffset off in found)
+            return found;
+        }
+
+        /// <summary>Whether an entity is one written since the file was read, or made in code.</summary>
+        private static bool Written(DxfEntity entity) => entity.Item.First < 0 || entity.Item.Piece != null;
+
+        /// <summary>
+        /// Whether an entity of a constrained block's anonymous block stands other than what the values give it, solved as a
+        /// set solves them; not told where the values are not solved.
+        /// </summary>
+        private static bool ConstrainedOtherwise(
+            DxfBlockTableRecord dynamic,
+            List<DxfEntity> drawn,
+            Dictionary<string, double[]> before,
+            Dictionary<string, object> users
+        )
+        {
+            // A block of its own: a solution places the points of the parameters it is solved on.
+            Block block = Block.Of(dynamic);
+            DxfBlockConstraints.Solution solution;
+
+            try
             {
-                LayOn(insert, block, sources[off.Index].Handle, before, values, off);
+                solution = Solve(block, before, users, dynamic);
+            }
+            catch (NotSupportedException)
+            {
+                return false;
             }
 
-            return found;
+            var sources = new List<DxfEntity>(dynamic);
+            var copyOf = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
+            var expected = new List<DxfEntity>(sources.Count);
+
+            foreach (DxfEntity source in sources)
+            {
+                DxfEntity copy = Copied(source);
+                expected.Add(copy);
+                copyOf[source.Handle] = copy;
+            }
+
+            solution?.Write(Own(dynamic), copyOf);
+            Act(block, before, copyOf);
+
+            for (int i = 0; i < sources.Count; i++)
+            {
+                if (
+                    !(expected[i] is DxfDimension || expected[i] is DxfHatch || expected[i] is DxfAttributeDefinition)
+                    && Differs(drawn[i], expected[i], out _)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>A loose copy of an entity of the definition, as the anonymous block's stands before the actions work.</summary>
+        private static DxfEntity Copied(DxfEntity source)
+        {
+            var copy = source.Clone() as DxfEntity;
+            (copy as DxfAttributeDefinition)?.Realign();
+            return copy;
+        }
+
+        /// <summary>
+        /// What the change does to a point an entity holds, as <see cref="ChangeDrawn"/> does it to the entity: the turn, scale and
+        /// move of an entity its actions take whole.
+        /// </summary>
+        private static GeoTransform3 Changes(
+            Block block,
+            string handle,
+            Dictionary<string, double[]> before,
+            Dictionary<string, double[]> values
+        )
+        {
+            GeoPoint3 At(double x, double y)
+            {
+                var point = new DxfDBPoint { Position = new GeoPoint3(x, y, 0.0) };
+                ChangeDrawn(block, handle, before, values, point);
+                return point.Position;
+            }
+
+            GeoPoint3 origin = At(0.0, 0.0);
+            GeoVector3 x = origin.GetVectorTo(At(1.0, 0.0));
+            GeoVector3 y = origin.GetVectorTo(At(0.0, 1.0));
+            double size = x.Length;
+
+            // Turned by the angle x went to and scaled alike along both, as every action but a flip takes a block's plane.
+            return GeoTransform3
+                .Translation(origin.ToVector())
+                .Multiply(
+                    GeoTransform3.RotationAxis(
+                        new GeoPoint3(0.0, 0.0, 0.0),
+                        new GeoVector3(0.0, 0.0, 1.0),
+                        Math.Atan2(x.Y, x.X)
+                    )
+                )
+                .Multiply(GeoTransform3.Scaling(new GeoPoint3(0.0, 0.0, 0.0), size))
+                .Multiply(
+                    x.X * y.Y - x.Y * y.X < 0.0
+                        ? GeoTransform3.Mirror(
+                            new GeoPlane3(new GeoPoint3(0.0, 0.0, 0.0), new GeoVector3(0.0, 1.0, 0.0))
+                        )
+                        : GeoTransform3.Identity
+                );
+        }
+
+        /// <summary>Whether a flip of the block takes an entity.</summary>
+        private static bool Flips(Block block, string handle) =>
+            block.Actions.Exists(action => action.Kind == ActionKind.Flip && Holds(action, handle));
+
+        /// <summary>Whether a polar stretch of an entity follows a parameter the change sets.</summary>
+        private static bool PolarStretched(
+            Block block,
+            string handle,
+            Dictionary<string, double[]> before,
+            Dictionary<string, double[]> values
+        ) =>
+            block.Actions.Exists(action =>
+                action.Kind == ActionKind.PolarStretch
+                && Holds(action, handle)
+                && !before[action.Parameter].SequenceEqual(values[action.Parameter])
+            );
+
+        /// <summary>
+        /// Does to an entity drawn what the change does to it, as AutoCAD 2021 does: each action whose parameter is set moves,
+        /// turns or scales it by no more than the parameter changed, in the order of the actions, from where it stands. A flip
+        /// stays the last of them, so what is done to a flipped entity is done over the line: a circle flipped over y = x and
+        /// then moved 35 up by the block's own reckoning goes 35 along x, and words kept readable turn from how they stand.
+        /// </summary>
+        private static void ChangeDrawn(
+            Block block,
+            string handle,
+            Dictionary<string, double[]> before,
+            Dictionary<string, double[]> values,
+            DxfEntity entity
+        )
+        {
+            var one = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase) { [handle] = entity };
+            var stretches = new List<BlockAction>();
+            List<BlockAction> flips = block.Actions.FindAll(a => a.Kind == ActionKind.Flip && Holds(a, handle));
+
+            GeoTransform3 Flips(Dictionary<string, double[]> at)
+            {
+                GeoTransform3 all = GeoTransform3.Identity;
+
+                foreach (BlockAction flip in flips)
+                {
+                    Param line = block.Parameters.Find(p => p.Id == flip.Parameter);
+
+                    if (Transform(block, line, flip, at) is GeoTransform3 mirror)
+                    {
+                        all = mirror.Multiply(all);
+                    }
+                }
+
+                return all;
+            }
+
+            GeoTransform3 over = Flips(before);
+
+            if (!over.TryGetInverse(out GeoTransform3 under, Tolerance.Default))
+            {
+                return;
+            }
+
+            foreach (BlockAction action in Ordered(block))
+            {
+                if (
+                    action.Kind == ActionKind.Array
+                    || action.Kind == ActionKind.PolarStretch
+                    || action.Kind == ActionKind.Flip
+                )
+                {
+                    continue;
+                }
+
+                if (action.Kind == ActionKind.Stretch)
+                {
+                    stretches.Add(action);
+                    continue;
+                }
+
+                Stretch(block, stretches, values, one, before, over);
+                stretches.Clear();
+
+                if (!Holds(action, handle) || before[action.Parameter].SequenceEqual(values[action.Parameter]))
+                {
+                    continue;
+                }
+
+                Param parameter = block.Parameters.Find(p => p.Id == action.Parameter);
+                var was = new Dictionary<string, double[]>(values, StringComparer.Ordinal)
+                {
+                    [action.Parameter] = before[action.Parameter],
+                };
+                GeoTransform3 old = Transform(block, parameter, action, was) ?? GeoTransform3.Identity;
+                GeoTransform3 fresh = Transform(block, parameter, action, values) ?? GeoTransform3.Identity;
+
+                // Scaled to nothing, what is drawn cannot be taken back.
+                if (old.TryGetInverse(out GeoTransform3 back, Tolerance.Default))
+                {
+                    entity.TransformBy(over.Multiply(fresh.Multiply(back)).Multiply(under));
+                }
+            }
+
+            Stretch(block, stretches, values, one, before, over);
+
+            if (flips.Exists(flip => values[flip.Parameter][0] != before[flip.Parameter][0]))
+            {
+                entity.TransformBy(Flips(values).Multiply(under));
+            }
         }
 
         /// <summary>Whether every INSERT that places a block keeps the values the one given keeps.</summary>
@@ -253,81 +572,6 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Turns, mirrors or scales a difference as the change does the entity it is on.</summary>
-        private static void LayOn(
-            DxfBlockReference insert,
-            Block block,
-            string handle,
-            Dictionary<string, double[]> before,
-            Dictionary<string, double[]> values,
-            OwnOffset off
-        )
-        {
-            GeoTransform3 turned = null;
-            int moved = 0;
-
-            foreach (BlockAction action in block.Actions)
-            {
-                if (action.Kind == ActionKind.Array || !Holds(action, handle))
-                {
-                    continue;
-                }
-
-                Param parameter = block.Parameters.Find(p => p.Id == action.Parameter);
-                double[] was = before[parameter.Id];
-                double[] now = values[parameter.Id];
-                bool changed = false;
-
-                for (int k = 0; k < was.Length && k < now.Length; k++)
-                {
-                    changed |= was[k] != now[k];
-                }
-
-                if (!changed)
-                {
-                    continue;
-                }
-
-                if (action.Kind == ActionKind.Stretch || action.Kind == ActionKind.Move)
-                {
-                    moved++;
-                    continue;
-                }
-
-                if (action.Kind == ActionKind.PolarStretch || turned != null)
-                {
-                    throw Unworked(insert, "two actions, or a polar stretch, change one of its entities");
-                }
-
-                GeoTransform3 old = Transform(block, parameter, action, before) ?? GeoTransform3.Identity;
-                GeoTransform3 fresh = Transform(block, parameter, action, values) ?? GeoTransform3.Identity;
-
-                if (!old.TryGetInverse(out GeoTransform3 back, Tolerance.Default))
-                {
-                    throw Unworked(insert, "a scale to nothing changes one of its entities");
-                }
-
-                turned = fresh.Multiply(back);
-            }
-
-            if (turned == null)
-            {
-                return;
-            }
-
-            if (moved > 0)
-            {
-                throw Unworked(insert, "a stretch or a move changes an entity a turn, a flip or a scale changes too");
-            }
-
-            for (int k = 0; k < off.By.Length; k++)
-            {
-                off.By[k] = turned.Transform(off.By[k]);
-            }
-
-            off.Radius *= turned.Transform(new GeoVector3(1.0, 0.0, 0.0)).Length;
-        }
-
         private static NotSupportedException Unworked(DxfBlockReference insert, string why) =>
             new NotSupportedException(
                 "The INSERT "
@@ -369,6 +613,24 @@ namespace GeometryHelper.Dxf
                     off = centre;
                     return centre.By[0].Length > near || Math.Abs(centre.Radius) > near;
 
+                // An arc is told by its ends: the box of one nearly closed does not show how far it is turned.
+                case DxfArc arc:
+                    var bow = (DxfArc)expected;
+                    GeoVector3 gone = bow.Center.GetVectorTo(arc.Center);
+                    off = new OwnOffset { By = new[] { gone } };
+
+                    if (
+                        Math.Abs(arc.Radius - bow.Radius) > near
+                        || (bow.StartPoint + gone).DistanceTo(arc.StartPoint) > near
+                        || (bow.EndPoint + gone).DistanceTo(arc.EndPoint) > near
+                    )
+                    {
+                        off = null;
+                        return true;
+                    }
+
+                    return gone.Length > near;
+
                 case DxfPolyline polyline:
                     var shape = (DxfPolyline)expected;
 
@@ -395,6 +657,14 @@ namespace GeometryHelper.Dxf
 
                     off = new OwnOffset { By = vertices };
                     return differs;
+
+                // An attribute definition has no box: it is told by its point and its angle.
+                case DxfAttributeDefinition definition:
+                    var defined = (DxfAttributeDefinition)expected;
+                    GeoVector3 away = defined.Position.GetVectorTo(definition.Position);
+                    bool turnedFrom = Math.Abs(Math.IEEERemainder(definition.Rotation - defined.Rotation, Turn)) > 1E-6;
+                    off = turnedFrom ? null : new OwnOffset { By = new[] { away } };
+                    return turnedFrom || away.Length > near;
 
                 default:
                     // Words turned are told by their angle: a box need not show it, and none does where no font measures them.
@@ -426,6 +696,36 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// Words standing where the expected ones turned about their point and moved would: null where they are not those.
+        /// </summary>
+        private static OwnOffset TurnedWords(DxfEntity drawn, DxfEntity expected)
+        {
+            if (!(Point(expected) is GeoPoint3 at))
+            {
+                return null;
+            }
+
+            GeoTransform3 turned = GeoTransform3
+                .Translation(at.GetVectorTo(Point(drawn).Value))
+                .Multiply(
+                    GeoTransform3.RotationAxis(
+                        at,
+                        new GeoVector3(0.0, 0.0, 1.0),
+                        Angle(drawn).Value - Angle(expected).Value
+                    )
+                );
+            var tried = expected.Clone() as DxfEntity;
+            tried.TransformBy(turned);
+            return Differs(tried, drawn, out _) ? null : new OwnOffset { Turned = turned };
+        }
+
+        /// <summary>The point a TEXT or an MTEXT stands at; null of any other entity.</summary>
+        private static GeoPoint3? Point(DxfEntity entity) =>
+            entity is DxfDBText text ? text.Position
+            : entity is DxfMText lines ? lines.Location
+            : (GeoPoint3?)null;
+
         /// <summary>The angle the words of a TEXT or an MTEXT are turned to; null of any other entity.</summary>
         private static double? Angle(DxfEntity entity) =>
             entity is DxfDBText text ? text.Rotation
@@ -435,6 +735,12 @@ namespace GeometryHelper.Dxf
         /// <summary>Lays on a copy what the entity it stands for differed by.</summary>
         private static void Keep(DxfEntity copy, OwnOffset off)
         {
+            if (off.Turned != null)
+            {
+                copy.TransformBy(off.Turned);
+                return;
+            }
+
             switch (copy)
             {
                 case DxfLine line:

@@ -553,6 +553,22 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// What a copy in no file of an INSERT of a dynamic block carries of the values its original is set to, until the copy
+        /// is added to a drawing; null for any other item.
+        /// </summary>
+        internal DxfBlockReference.HeldEntry CopiedRepresentation
+        {
+            get => _extras == null ? null : _extras.CopiedRepresentation;
+            set
+            {
+                if (value != null || _extras != null)
+                {
+                    Extra().CopiedRepresentation = value;
+                }
+            }
+        }
+
+        /// <summary>
         /// The contexts of the scales a copy in no file carries of its original, each the name of its entry and a copy of its
         /// record held in no file, in the order of the original's dictionary, until the copy is added to a drawing; null for an
         /// item that carries none.
@@ -791,6 +807,7 @@ namespace GeometryHelper.Dxf
             internal bool CarryingFollowers;
             internal DxfFileBlock OriginBlock;
             internal List<KeyValuePair<string, DxfItem>> CopiedContexts;
+            internal DxfBlockReference.HeldEntry CopiedRepresentation;
             internal string KeptImageDef;
             internal bool? PlacedInSpace;
             internal DxfFile.Piece Piece;
