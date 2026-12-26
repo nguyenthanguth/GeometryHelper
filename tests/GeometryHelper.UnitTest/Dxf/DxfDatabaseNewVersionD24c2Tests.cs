@@ -71,7 +71,8 @@ namespace GeometryHelper.UnitTest.Dxf
             var records = Records(text);
             var classes = OfType(text, "CLASS");
 
-            Assert.Equal(3, classes.Count);
+            // A new drawing of R2004 keeps the size of polysolids in two DICTIONARYVARs, its header having no variable of it.
+            Assert.Equal(version == "AC1018" ? 4 : 3, classes.Count);
 
             foreach (List<KeyValuePair<int, string>> c in classes)
             {
@@ -80,7 +81,10 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal(records.Count(r => r.Key == name).ToString(CultureInfo.InvariantCulture), Value(c, 91));
             }
 
-            Assert.Equal(new[] { "1", "1", "2" }, classes.Select(c => Value(c, 91)));
+            Assert.Equal(
+                version == "AC1018" ? new[] { "1", "1", "2", "2" } : new[] { "1", "1", "2" },
+                classes.Select(c => Value(c, 91))
+            );
         }
 
         [Theory]

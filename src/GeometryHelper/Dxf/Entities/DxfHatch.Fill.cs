@@ -17,8 +17,10 @@ namespace GeometryHelper.Dxf
         /// has its SOLIDs on the extrusion (-0.577, -0.577, -0.577)). A bulge, an arc and an ellipse are cut into the chords
         /// <see cref="Edge.Chords(double, double)"/> counts. A loop flagged <see cref="DxfHatchLoopTypes.NotClosed"/> is filled by
         /// nothing and cuts nothing out, as AutoCAD 2021 writes one: a rectangle 400 by 200 with a loose square 100 by 100 in it
-        /// is filled 80 000 square units, and a HATCH of loose loops alone gives nothing. Beside a loose loop the outer style and the
-        /// one ignoring islands fill the loops they take by their flags, as <see cref="Explode"/> says, by the even-odd rule.
+        /// is filled 80 000 square units, and a HATCH of loose loops alone gives nothing. The outer style and the one ignoring
+        /// islands fill the loops they take by their flags, as <see cref="Explode"/> says, by the even-odd rule. A loop of a
+        /// polyline that is not closed and not flagged so is filled without its last vertex, as AutoCAD 2021 fills one: the
+        /// vertices (50, 50), (150, 50), (150, 150), (50, 150) give the triangle of the first three, 5 000 square units.
         /// </summary>
         /// <returns>The SOLIDs, then the LINEs, in no file.</returns>
         /// <exception cref="InvalidOperationException">Thrown when a loop has an edge that is no shape.</exception>
@@ -46,16 +48,13 @@ namespace GeometryHelper.Dxf
                 outlines[i] = loop.Outline(true);
             }
 
-            // Left out: the loose loops, and beside one those the style does not take by their flags, where any is flagged so.
+            // Left out: the loose loops and, beside the normal style, those the style does not take by their flags.
             DxfHatchStyle style = HatchStyle;
             const int notClosed = (int)DxfHatchLoopTypes.NotClosed;
             int wanted = style == DxfHatchStyle.Outer ? 17 : 1;
-            bool byFlags =
-                style != DxfHatchStyle.Normal
-                && Array.Exists(flags, f => (f & notClosed) != 0)
-                && Array.Exists(flags, f => (f & wanted) != 0);
-            bool[] leftOut = Array.ConvertAll(flags, f => (f & notClosed) != 0 || (byFlags && (f & wanted) == 0));
-            bool evenOdd = style == DxfHatchStyle.Normal || byFlags;
+            bool[] leftOut = Array.ConvertAll(flags, f =>
+                (f & notClosed) != 0 || (style != DxfHatchStyle.Normal && (f & wanted) == 0)
+            );
 
             for (int i = 0; i < count; i++)
             {
@@ -70,7 +69,7 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < count; i++)
             {
-                if (leftOut[i] || (evenOdd ? depths[i] % 2 != 0 : depths[i] != 0))
+                if (leftOut[i] || depths[i] % 2 != 0)
                 {
                     continue;
                 }
@@ -82,7 +81,6 @@ namespace GeometryHelper.Dxf
                     if (
                         !leftOut[j]
                         && depths[j] == depths[i] + 1
-                        && (evenOdd || (style == DxfHatchStyle.Outer && depths[j] == 1))
                         && Within(snapshot.Outlines[j], snapshot.Outlines[i], tolerance)
                     )
                     {

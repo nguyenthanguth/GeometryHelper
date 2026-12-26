@@ -771,6 +771,19 @@ namespace GeometryHelper.Dwg
         public List<KeyValuePair<int, string>> Header(string name) =>
             _header.TryGetValue(name, out List<KeyValuePair<int, string>> groups) ? groups : null;
 
+        /// <summary>Gives the header the variable <paramref name="name"/> where it has none.</summary>
+        public void SayWhereSilent(string name, int code, int value)
+        {
+            if (!_header.ContainsKey(name))
+            {
+                _header[name] = new List<KeyValuePair<int, string>>
+                {
+                    new KeyValuePair<int, string>(code, value.ToString(CultureInfo.InvariantCulture)),
+                };
+                HeaderNames.Add(name);
+            }
+        }
+
         /// <summary>The first value of the header variable <paramref name="name"/>; <paramref name="otherwise"/> where the file has none.</summary>
         public string HeaderText(string name, string otherwise)
         {

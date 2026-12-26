@@ -58,6 +58,7 @@ namespace GeometryHelper.Dwg
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
+            out IReadOnlyList<Dxf.DxfUnread> unread,
             out int isolines,
             out Dictionary<ulong, DwgMTextSize> textSizes,
             IList<string> supportFolders
@@ -71,6 +72,7 @@ namespace GeometryHelper.Dwg
                     out skippedHandles,
                     out rawObjects,
                     out brokenObjects,
+                    out unread,
                     out isolines,
                     out textSizes,
                     true,

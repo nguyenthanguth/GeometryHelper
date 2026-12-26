@@ -23,6 +23,46 @@ DWG of R2013 and later.
 - **CHANGED.** The blue of a new gradient (`SetGradient`) is the index colour 5, as AutoCAD 2021 writes it (63 beside 421):
   its colour reads by the index.
 
+**CHANGED.** A DXF whose header leaves a variable out is read with the value AutoCAD 2021 gives on opening it, that of its
+imperial drawing: `Measurement` English (it was Metric), `Dimdsep` a point (it was a comma), the dimension sizes 0.18 (they
+were ISO-25's 2.5), `Dimstyle` Standard, `PsolWidth` 0.25 and `PsolHeight` 4. `HideText` is 0 before R2004 and 1 from then
+on; `DimAssoc` is what `$DIMASO` says where that is given, else 1 before R2004 and 2 from then on (it was 2 and 1
+everywhere). A drawing of R2000 or R2004 that keeps them, or the size of polysolids, in a DICTIONARYVAR is read from there.
+`DwgWriter` writes of such a drawing what it reads, not the values of a new metric one.
+
+- **CHANGED.** A drawing made by `new DxfDatabase(version)` says in its file that it is metric: `$MEASUREMENT` 1,
+  `$HIDETEXT` 1, `$DIMASSOC` 2, `$PSOLWIDTH` 5 and `$PSOLHEIGHT` 80, in a DICTIONARYVAR where AutoCAD keeps them so before
+  R2007. Saved and read again it is the drawing made, and AutoCAD 2021 opens it as one of millimetres, where it opened it as
+  one of inches.
+
+- **NEW.** `DxfDatabase.Unread` lists what the reading of a drawing left out or mended, one `DxfUnread` (kind, handle,
+  reason) each: the broken and unread objects of a DWG, and what `Recover` fixed or lost.
+
+- **NEW.** `DxfRepairKind` gains `BrokenExtendedDataHandle` and `BrokenHatchAssociation`.
+
+- **FIXED.** A damaged DXF recovered and saved passes AutoCAD 2021's AUDIT where it had errors, or aborted or hung
+  AutoCAD: dangling handles of extended data, owners that are none, hatches that follow lost objects, a second ENDBLK,
+  doubled nodes of an evaluation graph, an entry pointing at the named object dictionary, and vertices and attributes
+  that follow no entity. A dynamic block record with no BLOCK no longer throws a `NullReferenceException`. Of 72 files
+  saved from 18 damaged ones, AUDIT finds 0 errors in all.
+
+- **FIXED.** `Purge` of a drawing with no block table threw, and so did a clone of a text or attribute whose style has no
+  name.
+
+- **FIXED.** A state kept for undo joins the records written since the last: 200 edits on a drawing of 30,000 lines
+  allocate 49 MB, not 835 MB, and collect the oldest generation no more (17 times before). The file saved is the same byte
+  for byte.
+
+- **FIXED.** Two tables or two dimensions that share the block they are drawn by no longer change each other's picture:
+  a table turned or scaled, and a dimension moved, is given a block of its own. A block an INSERT places too is moved where
+  it is, as AutoCAD 2021 draws it anew there.
+
+- **FIXED.** The hatch styles `Outer` and `Ignore` take the loops by their flags, as AutoCAD 2021 does.
+
+- **FIXED.** In a TrueType MTEXT a run of another look begins where the letter before it is inked to, where that is past
+  the pen (Arial's A, italic letters), and letters narrow enough to be turned about by `\T` are placed and measured as
+  AutoCAD 2021 does.
+
 **NEW.** The faces of a 3DSOLID, a BODY, a REGION or a surface, read only: `DxfUnknownEntity.GetBodyFaces` gives each face's
 surface (plane, cylinder, cone, sphere, torus or B-spline) with its numbers, its sense and its loops of curves
 (`DxfBodyFace`, `DxfBodyFaces`, `DxfSurfaceKind`, `DxfNurbsSurface`).

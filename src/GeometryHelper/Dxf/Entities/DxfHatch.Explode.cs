@@ -17,9 +17,9 @@ namespace GeometryHelper.Dxf
         /// the <see cref="HatchStyle"/> fills: every loop in the normal style; in the outer style those flagged external or
         /// outermost (1 or 16 of their type), and ignoring islands those flagged external, as AutoCAD 2021 and ezdxf take them,
         /// so that a square in the outer style round a circle of radius 7 and one of radius 3 in it, both flagged outermost, is
-        /// hatched inside the smaller circle too, as AutoCAD's <c>Explode</c> hatches it; where no loop is so flagged, by how deep
-        /// each lies among the others as <see cref="Area"/> counts it, the outermost and those just inside them in the outer
-        /// style, the outermost alone ignoring islands. Lines, arcs, ellipses and splines of a loop are cut where they are
+        /// hatched inside the smaller circle too, as AutoCAD's <c>Explode</c> hatches it; where no loop is so flagged, those two
+        /// styles draw nothing, as AutoCAD draws nothing there, whatever lies inside what (which <see cref="Area"/> goes by,
+        /// as AutoCAD's <c>Area</c> does). Lines, arcs, ellipses and splines of a loop are cut where they are
         /// crossed, an arc and an ellipse exactly, a spline to the bit within each sixteenth of a span of its knots; a dot that
         /// falls on a loop where its line crosses it is kept, but a line of the pattern that runs along a straight edge of a loop
         /// gives nothing along it, as AutoCAD gives nothing there: a square 30 by 20 filled with DOTS from its corner, the dots
@@ -284,26 +284,14 @@ namespace GeometryHelper.Dxf
             double tolerance = Tolerance.Default.EqualPoint;
             var loops = new List<List<PatternCurve>>();
 
-            if (style != DxfHatchStyle.Normal)
-            {
-                Measured(snapshot);
-            }
-
-            // The loops the style takes by their flags, external (1) or outermost (16), where any is flagged so.
+            // Beside the normal style, the loops the style takes are those flagged external (1), or outermost (16) too.
             int wanted = style == DxfHatchStyle.Outer ? 17 : 1;
-            bool flagged =
-                style != DxfHatchStyle.Normal && snapshot.Loops.Exists(l => (LoopData.Read(l).Flags & wanted) != 0);
 
             for (int i = 0; i < snapshot.Loops.Count; i++)
             {
                 LoopData loop = LoopData.Read(snapshot.Loops[i]);
 
-                if (
-                    flagged
-                        ? (loop.Flags & wanted) == 0
-                        : style != DxfHatchStyle.Normal
-                            && Depth(snapshot, i, tolerance) > (style == DxfHatchStyle.Outer ? 1 : 0)
-                )
+                if (style != DxfHatchStyle.Normal && (loop.Flags & wanted) == 0)
                 {
                     continue;
                 }

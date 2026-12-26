@@ -18,7 +18,17 @@ namespace GeometryHelper.UnitTest.Dxf
     {
         internal static DxfDatabase Metric(string version = "AC1032")
         {
-            var db = new DxfDatabase(version);
+            // The writer's empty drawing, which new DxfDatabase(version) makes its own by saying it is metric (header variables,
+            // before R2007 DICTIONARYVARs too, which take handles): the bytes pinned were made without that.
+            DxfDatabase db = DxfDatabase.Parse(
+                (string)
+                    typeof(DxfDatabase)
+                        .GetMethod(
+                            "Empty",
+                            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static
+                        )
+                        .Invoke(null, new object[] { version })
+            );
             db.SetHeader("$MEASUREMENT", new DxfTypedValue(70, "1"));
 
             if (db.TableStyleDictionary == null)

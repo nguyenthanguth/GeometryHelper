@@ -667,7 +667,7 @@ namespace GeometryHelper.Dxf
                         return new List<Run>();
                     }
 
-                    pen = before.Advance;
+                    pen = look.Stack == null && !stacked ? before.RunEnd : before.Advance;
 
                     // A TrueType line sets a stack and what follows it where the ink of the letters before it ends where that is
                     // past their pen (Arial's A is inked to 1369 units and moves the pen 1366): the stack begins at the ink.
@@ -893,7 +893,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether two letters are of one look: of one height, width, spread, hold, lines and colour; the line through them is none where R12 draws it as LINEs of its own.</summary>
-        private static bool SameLook(DxfFonts.Letter a, DxfFonts.Letter b, bool strikes) =>
+        internal static bool SameLook(in DxfFonts.Letter a, in DxfFonts.Letter b, bool strikes) =>
             a.Stack == null
             && b.Stack == null
             && a.Height == b.Height

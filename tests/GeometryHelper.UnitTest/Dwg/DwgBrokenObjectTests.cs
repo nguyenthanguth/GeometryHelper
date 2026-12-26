@@ -31,6 +31,19 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
+        public void ABrokenObject_IsListedAmongWhatTheReadingLeftOut()
+        {
+            byte[] dwg = WithABrokenLine();
+
+            DxfUnread broken = Assert.Single(DwgReader.Open(new MemoryStream(dwg)).Unread, u => u.ObjectType == "LINE");
+
+            Assert.NotNull(broken.Handle);
+            Assert.StartsWith("a broken object was left out: ", broken.Reason);
+            DxfDatabase recovered = DwgReader.Recover(new MemoryStream(dwg), out _);
+            Assert.Equal(broken.Handle, Assert.Single(recovered.Unread, u => u.ObjectType == "LINE").Handle);
+        }
+
+        [Fact]
         public void ABrokenObject_IsNamedOnTheDrawingAndWhereverItIsLeftOut()
         {
             DxfDatabase db = DwgReader.Open(new MemoryStream(WithABrokenLine()));

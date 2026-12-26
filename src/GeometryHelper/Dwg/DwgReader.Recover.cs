@@ -105,6 +105,7 @@ namespace GeometryHelper.Dwg
                     out HashSet<ulong> skippedHandles,
                     out List<DwgRawObject> rawObjects,
                     out IReadOnlyDictionary<string, int> brokenObjects,
+                    out IReadOnlyList<Dxf.DxfUnread> unread,
                     out int isolines,
                     out Dictionary<ulong, DwgMTextSize> textSizes,
                     options?.SupportFolders
@@ -119,7 +120,16 @@ namespace GeometryHelper.Dwg
                     recovered =>
                     {
                         stop.ThrowIfCancellationRequested();
-                        Carry(recovered, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
+                        Carry(
+                            recovered,
+                            currentColor,
+                            skippedHandles,
+                            rawObjects,
+                            brokenObjects,
+                            unread,
+                            isolines,
+                            textSizes
+                        );
                         KeepTheStandardRecords(recovered, log);
                         ForgetTheLines(log);
                     },
@@ -130,6 +140,7 @@ namespace GeometryHelper.Dwg
                 // After the audit, which takes out of the dictionary the layouts that are not there.
                 MakeTheLayoutsLost(database, log);
                 report = new DxfRepairReport(log.Repairs);
+                database.TakeUnread(report);
                 return database;
             }
             catch (Exception fault)
@@ -162,6 +173,7 @@ namespace GeometryHelper.Dwg
                 out HashSet<ulong> skippedHandles,
                 out List<DwgRawObject> rawObjects,
                 out IReadOnlyDictionary<string, int> brokenObjects,
+                out IReadOnlyList<Dxf.DxfUnread> unread,
                 out int isolines,
                 out Dictionary<ulong, DwgMTextSize> textSizes,
                 options?.SupportFolders
@@ -173,7 +185,7 @@ namespace GeometryHelper.Dwg
             }
 
             DxfDatabase database = DxfDatabase.OpenDwg(dxf, length, stop);
-            Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
+            Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, unread, isolines, textSizes);
             var log = new DwgSalvage(stop);
 
             if (DwgContainer.IsShorterThanItSays(file))
@@ -188,6 +200,7 @@ namespace GeometryHelper.Dwg
 
             database.AuditObjects(true, log.Repairs);
             report = new DxfRepairReport(log.Repairs);
+            database.TakeUnread(report);
             return database;
         }
 
@@ -346,6 +359,7 @@ namespace GeometryHelper.Dwg
             HashSet<ulong> skippedHandles,
             List<DwgRawObject> rawObjects,
             IReadOnlyDictionary<string, int> brokenObjects,
+            IReadOnlyList<DxfUnread> unread,
             int isolines,
             Dictionary<ulong, DwgMTextSize> textSizes
         )
@@ -354,6 +368,7 @@ namespace GeometryHelper.Dwg
             database.File.SetSkippedHandles(skippedHandles);
             database.File.RawObjects = rawObjects;
             database.File.BrokenObjects = brokenObjects;
+            database.File.ReadLosses = unread.Count > 0 ? unread : null;
             database.File.DwgIsolines = isolines;
             database.File.MTextSizes = textSizes;
             DwgMTextSize.Keep(database, textSizes);

@@ -19,6 +19,10 @@ off as `HatchStyle` says: a square 30 by 20 round a circle of radius 5 fills 521
 even-odd rule counts it, a square given twice filling nothing; a HATCH with a loop that is not closed has no area, as in AutoCAD, and `Area` throws. `GetPlane()` is the plane of its normal at its elevation and
 `GeometricExtents` the box of its loops.
 
+With the style `Outer` or `Ignore`, the loops filled and patterned are those their flags say (`External`, `Outermost`), as
+AutoCAD 2021 takes them, however they lie in one another; an open polyline loop flagged neither is filled without its last
+vertex. `Area` goes by how the loops lie, as AutoCAD's does.
+
 ### Patterns
 
 `SetHatchPattern(DxfHatchPatternType.PreDefined, "SOLID")` fills it solid, and any other pattern of AutoCAD's file is
@@ -51,7 +55,8 @@ db.ModelSpace.AppendEntity(hatch);   // one line at 45 degrees, offset (-2.245, 
 ```
 
 - The file is acadiso.pat in a drawing of millimetres and acad.pat in one of inches, as `Measurement` says (a header of
-  no `$MEASUREMENT` is read as millimetres, though AutoCAD 2021 opens such a file as inches), or a file named after the
+  no `$MEASUREMENT` is read as inches, as AutoCAD 2021 opens such a file; a drawing made in code is one of millimetres), or a
+  file named after the
   pattern, `GRID.pat` for GRID: a pattern of AutoCAD's file is looked for in the drawing's file first, a custom one in its
   own file first. Each file is read once, from the first folder that has it, and the first pattern of a name in it is taken,
   whatever its case. The hatch is written of the type of the file the pattern is found in, its name in capitals, as AutoCAD
@@ -417,7 +422,10 @@ drawing: `var picture = new DxfBlockTableRecord { Name = "*D" }; db.BlockTable.A
 number no block, INSERT, dimension or table of the drawing names, and marks it anonymous (`IsAnonymous`, flag 1 of its
 BLOCK), as ezdxf writes the picture of a dimension. A rotated dimension of 100 whose `*D1` holds its dimension line and an
 MTEXT `100` is saved and read back drawn by `*D1` with its two entities; a drawing whose dimensions ezdxf drew as `*D1` to
-`*D11` names the next `*D12`. An anonymous block given as `DimBlock` is marked as the dimension's own, flag 32 of its group
+`*D11` names the next `*D12`. Where two dimensions of a file are drawn by one `*D` block, the one a transform would
+redraw is given a picture of its own, and the other's stays (AutoCAD 2021 gives it a new block where its flag 32 is not
+set, and draws the shared block anew where it is). A `*D` block an INSERT places too is moved where it is, as AutoCAD
+draws it anew there, and the INSERT shows the dimension where it now stands. An anonymous block given as `DimBlock` is marked as the dimension's own, flag 32 of its group
 70, as AutoCAD 2021 writes a DIMLINEAR's 70 as 32, so that `TransformBy` moves the picture with it: the rotated dimension
 of 100 moved by (5, 20) has its dimension line moved by (5, 20) too. The `GeometricExtents` of a dimension is the box of
 that picture where it stands (placed as `Explode()` places it), its points of definition on the layer Defpoints among it, as

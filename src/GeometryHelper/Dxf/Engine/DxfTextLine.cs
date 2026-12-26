@@ -43,6 +43,26 @@ namespace GeometryHelper.Dxf
         private double _firstRight = double.NaN;
         private bool _tracked;
 
+        // Whether no letter but spaces has come since a run of another look began, or the line did.
+        private bool _runBegins = true;
+
+        /// <summary>
+        /// Where the pen stands for a run of another look that follows the letters so far: of a TrueType line, where the last
+        /// letter is inked to where that is past the pen, as AutoCAD 2021 places it (Arial's A is inked to 1370 units of the
+        /// font and moves the pen 1366; its italic f overhangs far more).
+        /// </summary>
+        internal double RunEnd => PastPen ? _lastRight : Advance;
+
+        /// <summary>Whether the last letter of a TrueType line is inked past the pen.</summary>
+        internal bool PastPen => _lastRight > Advance && _font is DxfTrueTypeFont;
+
+        /// <summary>Begins a run of another look: the pen goes to <see cref="RunEnd"/>.</summary>
+        internal void NewRun()
+        {
+            Advance = RunEnd;
+            _runBegins = true;
+        }
+
         // Where the pen stood at the start of the last word, and the ink of its letters, for where an MTEXT wraps; the last letter.
         private double _fitPen;
         private bool _fitInked;
@@ -252,6 +272,10 @@ namespace GeometryHelper.Dxf
 
             _lastRight = glyph.HasInk ? right : Advance;
 
+            // The letter that begins a run is measured by both its sides, which tracking can put the wrong way about.
+            double reach = _runBegins && font is DxfTrueTypeFont ? Math.Max(_lastRight, left) : _lastRight;
+            _runBegins &= EndsWithSpace || !glyph.HasInk;
+
             if (font is DxfShxFont shx && shx.IsBig)
             {
                 _penLow = Math.Min(_penLow, _vertical ? AdvanceY + (scale * glyph.PenBottom) : scale * glyph.PenBottom);
@@ -262,7 +286,7 @@ namespace GeometryHelper.Dxf
             {
                 _wordsInked = true;
                 _wordsLeft = double.IsNaN(_firstLeft) ? InkLeft : _firstLeft;
-                _wordsRight = (font is DxfTrueTypeFont ? _lastRight : InkRight) - _overhang;
+                _wordsRight = (font is DxfTrueTypeFont ? reach : InkRight) - _overhang;
             }
 
             if (_font is DxfTrueTypeFont && font is DxfTrueTypeFont && glyph.HasInk)
@@ -598,11 +622,29 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Where along the line its <see cref="ActualWidth"/> is measured from: its first ink, or the start of the line where it
         /// starts with a space or is of spaces alone, ink left of the start not counted of a TrueType font or beside a big font;
-        /// romans "A" 4 high from 0.190, where AutoCAD 2021 puts the ink of a line of an MTEXT at its left edge.
+        /// romans "A" 4 high from 0.190, where AutoCAD 2021 puts the ink of a line of an MTEXT at its left edge. Where letters
+        /// tracked close put the right of the words or of the first letter left of that, from there, as
+        /// <see cref="ActualWidth"/> takes them: an MTEXT of Arial "\T0.75;i" 9 high draws its letter 0.553 left of its corner,
+        /// not by the 0.835 its ink begins at.
         /// </summary>
-        internal double WordsStart =>
-            AllSpaces || !_wordsInked || StartsWithSpace || RunsRightToLeft ? 0.0
-            : _font is DxfTrueTypeFont || !double.IsNaN(_firstLeft) || _besideBig ? Math.Max(0.0, _wordsLeft)
-            : _wordsLeft;
+        internal double WordsStart
+        {
+            get
+            {
+                if (AllSpaces || !_wordsInked || StartsWithSpace || RunsRightToLeft)
+                {
+                    return 0.0;
+                }
+
+                double left =
+                    _font is DxfTrueTypeFont || !double.IsNaN(_firstLeft) || _besideBig
+                        ? Math.Max(0.0, _wordsLeft)
+                        : _wordsLeft;
+
+                return _tracked && !double.IsNaN(_firstRight)
+                    ? Math.Min(left, Math.Min(_wordsRight, _firstRight))
+                    : left;
+            }
+        }
     }
 }

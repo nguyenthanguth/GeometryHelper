@@ -495,6 +495,13 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentException("The objects hold a null.", parameter);
                 }
 
+                // Model space and paper space are the drawing's own where it has no block table to hold their records, as one
+                // whose tables a damage took.
+                if (value == _model || value == _paper)
+                {
+                    continue;
+                }
+
                 if (!value.IsResident || value.IsErased || value.Item.File != File)
                 {
                     throw new ArgumentException(

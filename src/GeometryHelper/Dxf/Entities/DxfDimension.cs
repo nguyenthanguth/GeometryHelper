@@ -1864,7 +1864,8 @@ namespace GeometryHelper.Dxf
         /// for an ordinate or a non-uniform transformation (left as it is under a uniform transformation of any other kind), the
         /// explicit text rotation (53) kept as it is as AutoCAD 2021 keeps it, and the normal turned; the record written once.
         /// The block that draws the dimension is moved with it where it is the dimension's alone (flag 32 of group 70) and the
-        /// record places it at no point of its own (12): each of its entities moved by the transformation, seen from the system
+        /// record places it at no point of its own (12); one that another dimension draws by too is first copied, so that the
+        /// other keeps its picture; one an INSERT places too is moved where it is, as AutoCAD 2021 draws it anew there: each of its entities moved by the transformation, seen from the system
         /// of the normal, as <see cref="DxfEntity.TransformBy(GeoTransform3)"/> moves one; an entity of a type the library keeps
         /// as it is, or one that cannot hold the move, is left, as ezdxf leaves it.
         /// </summary>
@@ -1886,10 +1887,19 @@ namespace GeometryHelper.Dxf
 
             GeoVector3 normal = Normal;
             var ocs = new DxfOcsTransform(normal, transform);
-            DxfDimGroups g = Own();
-            bool placed = g.Find(12, g.All) >= 0;
+            bool placed = Own().Find(12, Own().All) >= 0;
             bool own = (Kind & 32) != 0;
             DxfBlockTableRecord block = IsResident && own && !placed ? DimBlock : null;
+
+            // A block another dimension draws by too, as a file can say, is left to it: this one is given a copy to move. One an
+            // INSERT places too is moved where it is, as AutoCAD 2021 draws it anew there.
+            if (block != null && Item.File.DrawnByAnotherDimension(block.Name, Handle))
+            {
+                DxfFile.OwnPicture(this);
+                block = DimBlock;
+            }
+
+            DxfDimGroups g = Own();
 
             foreach (KeyValuePair<int, bool> point in OcsPoints(g))
             {

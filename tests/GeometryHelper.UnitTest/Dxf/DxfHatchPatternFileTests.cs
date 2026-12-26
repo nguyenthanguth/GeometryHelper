@@ -488,7 +488,8 @@ namespace GeometryHelper.UnitTest.Dxf
                         folder =>
                         {
                             // Written with no folders, GHZ of no lines; with another file, XI of its lines.
-                            var made = new DxfDatabase("AC1032");
+                            // Of millimetres, and saying so: a header that says nothing is read as inches.
+                            var made = new DxfDatabase("AC1032") { Measurement = DxfMeasurementValue.Metric };
                             string none = Hatch(made, "GHZ").Handle;
                             made.PatternSearchPath = other;
                             string held = Hatch(made, "XI").Handle;

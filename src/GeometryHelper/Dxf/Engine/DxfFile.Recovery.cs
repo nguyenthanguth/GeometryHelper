@@ -14,6 +14,9 @@ namespace GeometryHelper.Dxf
         /// <summary>The objects of a source DWG that were broken and left out, how many of each type; null for none.</summary>
         internal IReadOnlyDictionary<string, int> BrokenObjects { get; set; }
 
+        /// <summary>What the reading of the file left out or mended, as <see cref="DxfDatabase.Unread"/> gives it; null for nothing.</summary>
+        internal IReadOnlyList<DxfUnread> ReadLosses { get; set; }
+
         /// <summary>
         /// The objects and entities of a source DWG that are not read: kept as that file holds them, for a DWG saved of the
         /// drawing, or, an entity that cannot be kept, only named where the drawing is saved; null for none.
@@ -283,6 +286,10 @@ namespace GeometryHelper.Dxf
 
             internal string Block { get; set; }
 
+            /// <summary>The layers, linetypes and text styles the vertices and attributes of the entity name, each with the kind a missing one is reported as, in the order of the records.</summary>
+            internal List<KeyValuePair<DxfRepairKind, string>> OfParts { get; } =
+                new List<KeyValuePair<DxfRepairKind, string>>();
+
             /// <summary>Each number found wrong: the record (0 its own, then those that follow it), the index of the group as <see cref="SetValueAt"/> counts it, its code, its text, its kind, and the value it is given.</summary>
             internal List<Tuple<int, int, int, string, DxfRepairKind, string>> Wrong { get; } =
                 new List<Tuple<int, int, int, string, DxfRepairKind, string>>();
@@ -290,7 +297,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Reads an entity for the audit: the layer (8), linetype (6), text style (7 of a text or attribute), dimension style (3 of
-        /// a dimension, leader or tolerance) and block (2 of an INSERT) of its own record, each the first of its code; and the
+        /// a dimension, leader or tolerance) and block (2 of an INSERT) of its own record, each the first of its code; the layer,
+        /// linetype and text style of each vertex and attribute that follows it; and the
         /// groups of a number of its records that are no number or not finite, and the count of a LWPOLYLINE or HATCH that is
         /// not the number of its parts, as <see cref="DxfRecovery"/> reads them.
         /// </summary>
@@ -337,7 +345,7 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    if (r == 0 && !inData)
+                    if (!inData)
                     {
                         if (code == 1001)
                         {
@@ -355,7 +363,14 @@ namespace GeometryHelper.Dxf
                             }
                             else
                             {
-                                Take(audited, type, code, record, start, end, !(stopAtBody && inBody));
+                                if (r == 0)
+                                {
+                                    Take(audited, type, code, record, start, end, !(stopAtBody && inBody));
+                                }
+                                else
+                                {
+                                    TakeOfPart(audited, record, code, start, end);
+                                }
                             }
                         }
                     }
@@ -388,6 +403,22 @@ namespace GeometryHelper.Dxf
             }
 
             return audited;
+        }
+
+        private void TakeOfPart(Audited audited, Rec record, int code, int start, int end)
+        {
+            DxfRepairKind? kind =
+                code == 8 ? DxfRepairKind.MissingLayer
+                : code == 6 ? DxfRepairKind.MissingLinetype
+                : code == 7 && record.Type == "ATTRIB" ? DxfRepairKind.MissingTextStyle
+                : (DxfRepairKind?)null;
+
+            if (kind != null)
+            {
+                audited.OfParts.Add(
+                    new KeyValuePair<DxfRepairKind, string>(kind.Value, DxfReader.NameOf(Text(record, start, end)))
+                );
+            }
         }
 
         private void Take(Audited audited, string type, int code, Rec record, int start, int end, bool common)
@@ -455,6 +486,9 @@ namespace GeometryHelper.Dxf
             var broken = new List<Tuple<DxfItem, int, int, string, string>>();
             HashSet<ulong> handles = null;
 
+            // The named object dictionary, the first object, is held by none: an entry that points at it makes a ring.
+            ulong root = 0;
+
             foreach (Section section in _sections)
             {
                 foreach (Rec record in section.Name == "OBJECTS" ? Inside(section) : new List<Rec>())
@@ -467,6 +501,7 @@ namespace GeometryHelper.Dxf
                     if (handles == null)
                     {
                         handles = LiveHandles();
+                        HandleOf(record, out root);
                     }
 
                     var found = new List<Tuple<DxfItem, int, int, string, string>>();
@@ -494,6 +529,7 @@ namespace GeometryHelper.Dxf
                             !DxfRecovery.TryHex(pointerText, out ulong pointed)
                             || pointed == 0
                             || !handles.Contains(pointed)
+                            || pointed == root
                         )
                         {
                             if (pointerIndex == nameIndex + 1)
