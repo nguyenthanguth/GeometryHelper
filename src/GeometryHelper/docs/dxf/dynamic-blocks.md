@@ -91,11 +91,18 @@ in its direction, or whose first arm turns where the two arms stand away from th
 more than one distance, a distance beside a fixed line parallel to the measured one, standing off it, whose length would
 change (a box 50 by 80 with its left side fixed, its right side set 104 high); a distance with a diagonal from the
 corner it keeps to a corner it moves; where the block has more than one distance, a level line hung along the value from
-a corner and going on as a segment no constraint takes; and an angle between two lines that meet others but not each
-other, one of them free at an end. A triangle 100 wide drawn at (-1 000, 0) with its slanted side picked first was
-turned by AutoCAD about its apex, and drawn at the origin about its corner. A block of a constraint or an expression the
-library does not solve is refused with `NotSupportedException`, nothing written, as the paragraph on constraint
-parameters after the block properties tables below sets out.
+a corner and going on as a segment no constraint takes; a distance that takes the middle of a free line held in its way,
+whose ends no distance takes, and would move it along itself, or takes the middle of a line and an end of one as long as
+it (Equal); where the block has more than one distance, a distance that takes the end of a collinear line running on
+outward from the points it measures (a box 100 by 40 with a line 45 long going on below its right side, set 50 high and
+then wide); a distance that takes the end of a line hung in its way, slanting to it, whose other end is fixed, or an end
+of the lines that go along a side from corner to corner a second time; a distance from a line to the end of a line that
+would turn that line end for end; with one distance, a slanting line collinear with another, running on from a corner of
+several lines past the end that stays; and an angle between two lines that meet others but not each other, one of them
+free at an end. A triangle 100 wide drawn at (-1 000, 0) with its slanted side picked first was turned by AutoCAD about
+its apex, and drawn at the origin about its corner. A block of a constraint or an expression the library does not solve
+is refused with `NotSupportedException`, nothing written, as the paragraph on constraint parameters after the block
+properties tables below sets out.
 
 A stretch of such a block also reaches a LEADER, an old 2D POLYLINE of straight segments, a WIPEOUT, an ELLIPSE and a
 HATCH: the held vertices of the first three move, an ellipse and a hatch move whole. A move takes along the parameters,

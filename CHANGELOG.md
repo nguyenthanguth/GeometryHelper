@@ -74,8 +74,15 @@ distance takes the other end; a riser of a stair stretched while another is free
 corner; and an angle whose first arm turns away from the block's origin, or beside a hung line nothing holds in its
 direction; a distance with a diagonal from the corner it keeps to a corner it moves; where the block has more than one
 distance, one beside a fixed line parallel to the measured one whose length would change, or a level line hung along the
-value from a corner and going on as a segment no constraint takes; and an angle between two lines that do not meet, one
-of them free at an end.
+value from a corner and going on as a segment no constraint takes; a distance that takes the middle of a free line held
+in its way, whose ends no distance takes, and would move it along itself, or takes the middle of a line and an end of
+one as long as it (Equal); where the block has more than one distance, a distance that takes the end of a collinear line
+running on outward from the points it measures (a box 100 by 40 with a line 45 long going on below its right side, set
+50 high and then wide); a distance that takes the end of a line hung in its way, slanting to it, whose other end is
+fixed, or an end of the lines that go along a side from corner to corner a second time; a distance from a line to the
+end of a line that would turn that line end for end; with one distance, a slanting line collinear with another, running
+on from a corner of several lines past the end that stays; and an angle between two lines that do not meet, one of them
+free at an end.
 
 **NEW.** An angle constraint is set in a triangle, a parallelogram or an open chain whose standing arm's direction is
 fixed: the other arm turns about the vertex and keeps its length, as AutoCAD 2021 turns it.

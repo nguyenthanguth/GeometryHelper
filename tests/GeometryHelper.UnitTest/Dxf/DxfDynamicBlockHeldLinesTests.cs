@@ -161,6 +161,51 @@ namespace GeometryHelper.UnitTest.Dxf
             Same(expected, block, segments: true);
         }
 
+        // Places AutoCAD 2021 draws otherwise than the lines say, by the values set one after the other: the middle of a free
+        // line moved along it (R245, R414, R520), the middle of a line and an end of one as long (S27, S53, Q353), a line
+        // running on past a measured point with two distances (R35, R547, S15, S548, P449), a slanted hung line fixed at its
+        // far end (S122), a line turned end for end (S145), a second path along a side (S24) and a chain running on from a
+        // corner of a slanted triangle (S330).
+        [Theory]
+        [InlineData("R245", "d1", "185;40")]
+        [InlineData("R35", "d1;d2", "39.96;50")]
+        [InlineData("R414", "d1", "76")]
+        [InlineData("R520", "d1", "60.06;60;60.06;59.94")]
+        [InlineData("R547", "d1;d2", "50.05;100.1")]
+        [InlineData("S15", "d1;d2", "4;20")]
+        [InlineData("S122", "d1", "20")]
+        [InlineData("S145", "d1", "2.5")]
+        [InlineData("S24", "d1", "296")]
+        [InlineData("S27", "d1", "52.149")]
+        [InlineData("S330", "d1", "39.96")]
+        [InlineData("S53", "d1", "52.149")]
+        [InlineData("S548", "d1;d2", "266;95")]
+        [InlineData("P449", "d1;d2", "76;99.9")]
+        [InlineData("Q353", "d1", "30.516")]
+        public void AValueAutoCadDrawsOtherwise_IsRefused_AndNothingWritten(
+            string name,
+            string parameters,
+            string values
+        )
+        {
+            DxfDatabase db = Fixture("refused-hung");
+            DxfBlockTableRecord block = db.BlockTable[name];
+            string[] set = values.Split(';'),
+                of = parameters.Split(';');
+            string before = db.ToText();
+
+            Assert.Throws<NotSupportedException>(() =>
+            {
+                for (int k = 0; k < set.Length; k++)
+                {
+                    before = db.ToText();
+                    string parameter = of[k % of.Length];
+                    block.SetDimensionalConstraint(parameter, parameter, null, set[k]);
+                }
+            });
+            Assert.Equal(before, db.ToText());
+        }
+
         // Forty lines hung in a chain at a corner of a box 100 wide: 176 unknowns, so the system is solved by its equations,
         // not by rotations. The width set 150, every one of them goes 50 along.
         [Fact]

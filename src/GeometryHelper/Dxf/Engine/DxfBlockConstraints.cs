@@ -1949,6 +1949,251 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Refuses the places of a distance that takes geometry which only hangs from the constrained,
+        /// where AutoCAD 2021 was measured to draw otherwise. The middle of a free line held in its way,
+        /// whose ends no distance takes, and moved along itself: AutoCAD stretched the line and left one
+        /// end, by no rule. The middle of a line and an end of one as long as it (GCEQUAL): AutoCAD moved
+        /// the point taken first too. With another distance in the block, the end of a collinear line
+        /// running on outward from the points measured: of a box 100 by 40 with a line 45 long going on
+        /// below its right side, set 50 high and then wide, AutoCAD made the line 35. An end of a line hung
+        /// in its way whose other end is fixed: AutoCAD moved the end across. An end of the lines that go
+        /// from corner to corner along a side a second time: AutoCAD moved the other corner. A line a
+        /// distance from a line to its end would turn end for end: AutoCAD kept its way and moved the
+        /// chain. And, with one distance, a slanting line in one with another (collinear) running on from a
+        /// corner of several lines past the end that stays: of a triangle turned so, a distance set 39.96,
+        /// AutoCAD stretched its first line by what the other end moved.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the value set stands in one of those places.</exception>
+        private void RefuseHung(double[] start, double[] solved)
+        {
+            if (!Apart(start, solved))
+            {
+                return;
+            }
+
+            List<Rule> distances = _rules.FindAll(r => r.Class == "AcDistanceConstraint");
+            HashSet<Node> loose = Loosely();
+            bool Directed(Node line) => _rules.Exists(r => Directs(r) && r.Links.Contains(line));
+
+            // Whether two lines lie on one straight line as the block is drawn.
+            bool InOne(Node one, Node other) =>
+                Across(one, Place(other, 0, start), start) <= Moved
+                && Across(one, Place(other, 1, start), start) <= Moved;
+
+            foreach (Rule rule in distances)
+            {
+                for (int side = 0; side < 2; side++)
+                {
+                    Node taken = rule.Links[side];
+                    Node second = rule.Links[1 - side];
+                    Node line = taken?.Kind == Kind.Point ? taken.Owner : null;
+
+                    if (line?.Kind != Kind.Line)
+                    {
+                        continue;
+                    }
+
+                    if (taken.PointType == 2)
+                    {
+                        double[] way = Chord(line, start);
+                        double[] moved = Minus(Point(taken, solved), Point(taken, start));
+                        Node other = second?.Kind == Kind.Point && second.PointType < 2 ? second.Owner : null;
+
+                        if (
+                            FreeEnd(line, 0)
+                                && FreeEnd(line, 1)
+                                && !distances.Exists(r =>
+                                    r.Links.Exists(n => n?.Kind == Kind.Point && n.Owner == line && n.PointType < 2)
+                                )
+                                && Directed(line)
+                                && Math.Abs(Dot(moved, way)) > Moved * Norm(way)
+                            || other != null && other != line && AsLong(line, other)
+                        )
+                        {
+                            throw Undecided(line);
+                        }
+                    }
+                    else if (taken.PointType < 2)
+                    {
+                        if (
+                            distances.Count > 1
+                                && (loose.Contains(line) || FreeEnd(line, 1 - taken.PointType))
+                                && _rules.Exists(r => r.Class == "AcColinearConstraint" && r.Links.Contains(line))
+                                && RunsOn(rule, side)
+                            || Directed(line) && FixedAt(line, 1 - taken.PointType) && Slants(rule, line)
+                            || Doubles(rule, side)
+                        )
+                        {
+                            throw Undecided(line);
+                        }
+                    }
+                }
+            }
+
+            // A line turned end for end by a distance from a line to its end: AutoCAD 2021 kept its way and moved the chain.
+            if (
+                _shapes.Find(line =>
+                    line.Kind == Kind.Line
+                    && distances.Exists(r => ToLine(r) && r.Links.Exists(n => n?.Kind == Kind.Point && n.Owner == line))
+                    && Math.Abs(Sine(Chord(line, start), Chord(line, solved))) <= 1E-6
+                    && Dot(Chord(line, start), Chord(line, solved)) < 0.0
+                )
+                is Node turned
+            )
+            {
+                throw Undecided(turned);
+            }
+
+            // A chain running on from a corner of several lines, in one with a line, past the end of the one slanting distance
+            // that stays: of a triangle turned so, AutoCAD stretched its first line by what the other end moved.
+            if (
+                distances.Count == 1
+                && !_rules.Exists(r =>
+                    (r.Class == "AcHorizontalConstraint" || r.Class == "AcVerticalConstraint") && r.Links.Count == 1
+                )
+                && _shapes.Find(line => line.Kind == Kind.Line && ChainOn(distances[0], line)) is Node chain
+            )
+            {
+                throw Undecided(chain);
+            }
+
+            // Whether Equal ties the two lines, or one of them and a line in one with the other.
+            bool AsLong(Node one, Node other) =>
+                _rules.Exists(r =>
+                    r.Class == "AcEqualLengthConstraint"
+                    && r.Links.Contains(other)
+                    && r.Links.Exists(n => n != other && n.Kind == Kind.Line && (n == one || InOne(n, one)))
+                );
+
+            // The ends of other lines that stand at the end of a line, as the block is drawn.
+            List<KeyValuePair<Node, int>> At(Node line, int end) =>
+                _shapes
+                    .Where(other => other != line && other.Kind == Kind.Line)
+                    .SelectMany(other => new[] { 0, 1 }.Select(two => new KeyValuePair<Node, int>(other, two)))
+                    .Where(met => Length(Place(met.Key, met.Value, start), Place(line, end, start)) <= Moved)
+                    .ToList();
+
+            bool ChainOn(Rule rule, Node line)
+            {
+                bool first = Length(Point(rule.Ends[0], solved), Point(rule.Ends[0], start)) > Moved;
+
+                if (
+                    first == Length(Point(rule.Ends[1], solved), Point(rule.Ends[1], start)) > Moved
+                    || rule.Links.Exists(link => link?.Owner == line || link == line)
+                    || !_rules.Exists(r => r.Class == "AcColinearConstraint" && r.Links.Contains(line))
+                )
+                {
+                    return false;
+                }
+
+                // The way from the end of the distance that moves to the one that stays.
+                double[] outward = Minus(
+                    Point(rule.Ends[first ? 1 : 0], start),
+                    Point(rule.Ends[first ? 0 : 1], start)
+                );
+
+                return new[] { 0, 1 }.Any(end =>
+                {
+                    double[] on = Minus(Place(line, 1 - end, start), Place(line, end, start));
+                    List<KeyValuePair<Node, int>> next = At(line, 1 - end);
+
+                    return Math.Min(Math.Abs(on[0]), Math.Abs(on[1])) > 1E-3 * Norm(on)
+                        && Math.Abs(Sine(on, outward)) <= 1E-6
+                        && Dot(on, outward) > 0.0
+                        && At(line, end).Count >= 3
+                        && next.Count == 1
+                        && At(next[0].Key, 1 - next[0].Value).Count == 1;
+                });
+            }
+
+            bool FixedAt(Node line, int end) =>
+                _rules.Exists(r =>
+                    r.Class == "AcFixedConstraint"
+                    && r.Links.Exists(n => n?.Kind == Kind.Point && n.Owner == line && n.PointType == end)
+                );
+
+            // Whether the line stands neither along the distance nor square to it.
+            bool Slants(Rule rule, Node line)
+            {
+                double[] way = rule.Along ?? Minus(Point(rule.Ends[0], start), Point(rule.Ends[1], start));
+                double[] chord = Chord(line, start);
+
+                return Norm(way) > Moved
+                    && Norm(chord) > Moved
+                    && Math.Abs(Sine(chord, way)) is double sine
+                    && sine > 1E-6
+                    && sine < 1.0 - 1E-9;
+            }
+
+            // Whether the line runs along the distance from the end taken, away from the other point of it.
+            bool RunsOn(Rule rule, int side)
+            {
+                Node taken = rule.Links[side];
+                double[] at = Point(taken, start);
+                double[] apart = Minus(Point(rule.Ends[side], start), Point(rule.Ends[1 - side], start));
+                double[] way = rule.Along ?? apart;
+                double[] on = Minus(Place(taken.Owner, 1 - taken.PointType, start), at);
+
+                return Norm(way) > Moved
+                    && Norm(on) > Moved
+                    && Math.Abs(Sine(on, way)) <= 1E-6
+                    && Dot(on, way) * Dot(apart, way) > 0.0;
+            }
+
+            // Whether the end taken is where a side ends that other lines go along from its one corner to its other.
+            bool Doubles(Rule rule, int side)
+            {
+                Node taken = rule.Links[side];
+                Node piece = taken.Owner;
+                double[] at = Point(taken, start);
+                double[] other = Point(rule.Ends[1 - side], start);
+
+                return _shapes.Exists(whole =>
+                {
+                    if (
+                        whole == piece
+                        || whole.Kind != Kind.Line
+                        || !InOne(whole, piece)
+                        || Across(whole, other, start) <= Moved
+                    )
+                    {
+                        return false;
+                    }
+
+                    double[] from = Place(whole, 0, start);
+                    double[] chord = Chord(whole, start);
+                    double square = Dot(chord, chord);
+
+                    // How far along the side a point of its straight line stands, from 0 at its start to 1 at its end.
+                    double Along(double[] point) => Dot(Minus(point, from), chord) / square;
+
+                    List<Node> pieces = _shapes.FindAll(part =>
+                        part != whole
+                        && part.Kind == Kind.Line
+                        && InOne(whole, part)
+                        && Along(Place(part, 0, start)) is double a
+                        && Along(Place(part, 1, start)) is double b
+                        && Math.Min(a, b) > -1E-9
+                        && Math.Max(a, b) < 1.0 + 1E-9
+                    );
+
+                    // Two pieces or more, as long together as the side, from the one corner to the other.
+                    return pieces.Count > 1
+                        && pieces.Contains(piece)
+                        && (Length(at, from) <= Moved || Length(at, Place(whole, 1, start)) <= Moved)
+                        && new[] { 0, 1 }.All(end =>
+                            pieces.Exists(part =>
+                                new[] { 0, 1 }.Any(two =>
+                                    Length(Place(part, two, start), Place(whole, end, start)) <= Moved
+                                )
+                            )
+                        )
+                        && Math.Abs(pieces.Sum(part => Norm(Chord(part, start))) - Norm(chord)) <= Moved;
+                });
+            }
+        }
+
+        /// <summary>
         /// Refuses an angle set where a line that only hangs would be turned and given another length, or hangs from the end
         /// of an arm that turns and would not turn with it though nothing holds its direction: AutoCAD 2021 kept such a
         /// line's length, and turned it with the arm.
@@ -2540,6 +2785,7 @@ namespace GeometryHelper.Dxf
             RefuseUnheld(start, solved);
             RefuseOpen(start, solved, before, after);
             RefuseFirstArm(start, solved, before, after);
+            RefuseHung(start, solved);
 
             // Nor the length of an arm of an angle where nothing fixes it, nor its direction where no angle changes: AutoCAD 2021
             // kept them where it could, and moved instead other geometry than the library.
