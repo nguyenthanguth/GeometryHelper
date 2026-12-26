@@ -185,7 +185,7 @@ namespace GeometryHelper.Dwg
             steps?.Stage(0.0, 1.0);
 
             // The bytes are the DXF's own from here, made for it alone: no copy of them is made to read them.
-            DxfDatabase database = DxfDatabase.Open(dxf, length, stop);
+            DxfDatabase database = DxfDatabase.OpenDwg(dxf, length, stop);
             Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
             steps?.Done();
             return database;
@@ -331,7 +331,7 @@ namespace GeometryHelper.Dwg
                 out Dictionary<ulong, DwgMTextSize> textSizes,
                 options?.SupportFolders
             );
-            DxfDatabase database = DxfDatabase.Open(dxf, length);
+            DxfDatabase database = DxfDatabase.OpenDwg(dxf, length, CancellationToken.None);
             Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
             return database;
         }

@@ -12,6 +12,36 @@ left out and named, a lost table or model space is made anew. `Open` stays as st
 `WrongCheckSum`, `DamagedMap`, `LostData` and `Rebuilt`. Of 822 damaged copies of drawings of R2000 to R2018, `Open`
 reads 70 and `Recover` opens 808.
 
+**FIXED.** The annotative entities of a drawing AutoCAD saved to a version of R2000 to R2007, DWG or DXF, are put together
+on opening: AutoCAD writes each as an INSERT of an anonymous block holding one copy for each scale, on layers such as
+`0 @ 2`, and an INSERT of an ordinary block with annotative attributes as one INSERT for each scale in such a block.
+`DxfDatabase` gives the entity with its contexts, where it gave the INSERT. A decomposition that does not fit is left as it
+stands and named in a warning: its block drawn by another INSERT too, the INSERT moved, its copies not the same, or an
+attribute in several lines on an ordinary block. `DwgReader.Read` still shows the file as it is written.
+
+**FIXED.** An extruded or swept surface made from an open spline fitted by square roots or even knots goes to R2010 as
+control points and knots, as AutoCAD 2021 writes it. It was left out.
+
+**CHANGED.** A loop of a HATCH whose edges do not meet is hatched as AutoCAD 2021 hatches it, flagged open or not: a line
+with an odd number of crossings leaves out the middle one, and an open polyline is not closed for the pattern.
+
+**FIXED.** `Offset2.Offset` of a polygon, face or polyline with a vertex that is not a finite number throws
+`ArgumentException`, where it threw `OverflowException`.
+
+**CHANGED.** An INSERT of a dynamic block reshaped into a new anonymous block, where the definition holds entities of a
+DWG that are not read, such as a MESH, is logged with them by name (`GeometryHelperLog`, Warn): the new block is without
+them, where AutoCAD 2021 copies them.
+
+**FIXED.** A record of `vlax-ldata-put` that names a layer LAYDEL deleted, or an entity erased, is written to a DWG
+without it, as AutoCAD 2021 writes it, where it was left out whole.
+
+**FIXED.** `DxfVersionConverter.Convert` of a drawing across R2013 leaves out only the histories that hold a spline,
+each by itself, where one spline dropped the histories of every solid.
+
+**CHANGED.** A dimensional constraint of a block of many lines is solved sooner, to the same answers: where the
+equations are all independent they are decomposed by Gram-Schmidt rather than by Jacobi rotations. A width set on a box
+with a chain of 60 lines hung at a corner takes 1.3 s for 4.5 s on .NET Framework 4.8.
+
 **FIXED.** A dynamic property set on thousands of INSERTs no longer grows with the square of their number: the table of
 applications and, on a block with constraints, the header's extents were read at every set. 8 000 INSERTs of a stretched
 block take 4.2 s where they took 6.8 s, 2 000 of a constrained one 4.2 s where they took 18.7 s.
@@ -81,13 +111,21 @@ by the order the lines were made.
 
 **CHANGED.** A value AutoCAD 2021 was measured to work otherwise is refused by name, nothing written, some of which
 15.0.0 set: a distance read from a hung line's end at a corner towards a point left of it or below it (a box 100 wide
-with a line at its top right corner); a hung line ending inside a side whose left or lower end moves; a line hung from
-the end a distance keeps in a figure nothing fixes, where another distance takes the other end; a riser of a stair
-stretched while another is free; an angle of a triangle with a right corner; and an angle whose first arm turns away
-from the block's origin, or beside a hung line nothing holds in its direction; a distance beside a fixed line parallel
-to the measured one whose length would change, or with a diagonal from the corner it keeps to a corner it moves; a level
-line hung along the value from a corner and going on as a segment no constraint takes; and an angle between two lines
-that do not meet, one of them free at an end.
+with a line at its top right corner); a hung line ending inside a side whose left or lower end moves and that no
+distance measures from end to end; a line hung from the end a distance keeps in a figure nothing fixes, where another
+distance takes the other end; a riser of a stair stretched while another is free; an angle of a triangle with a right
+corner; and an angle whose first arm turns away from the block's origin, or beside a hung line nothing holds in its
+direction; a distance with a diagonal from the corner it keeps to a corner it moves; where the block has more than one
+distance, one beside a fixed line parallel to the measured one whose length would change, or a level line hung along the
+value from a corner and going on as a segment no constraint takes; a distance that takes the middle of a free line held
+in its way, whose ends no distance takes, and would move it along itself, or takes the middle of a line and an end of
+one as long as it (Equal); where the block has more than one distance, a distance that takes the end of a collinear line
+running on outward from the points it measures (a box 100 by 40 with a line 45 long going on below its right side, set
+50 high and then wide); a distance that takes the end of a line hung in its way, slanting to it, whose other end is
+fixed, or an end of the lines that go along a side from corner to corner a second time; a distance from a line to the
+end of a line that would turn that line end for end; with one distance, a slanting line collinear with another, running
+on from a corner of several lines past the end that stays; and an angle between two lines that do not meet, one of them
+free at an end.
 
 **NEW.** An angle constraint is set in a triangle, a parallelogram or an open chain whose standing arm's direction is
 fixed: the other arm turns about the vertex and keeps its length, as AutoCAD 2021 turns it.

@@ -161,7 +161,7 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            DxfDatabase database = DxfDatabase.Open(dxf, length, stop);
+            DxfDatabase database = DxfDatabase.OpenDwg(dxf, length, stop);
             Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
             var log = new DwgSalvage(stop);
 

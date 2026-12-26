@@ -87,8 +87,9 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// Gives the curves among the groups of a surface's class the layout of the data of R2013 on, or that of R2010 and
         /// before: they differ for a spline alone, which has flags and the choice of knots from R2013, as AutoCAD 2021
-        /// writes it saved in either. False where one cannot be given it, a spline through fit points by square roots or
-        /// even knots, which R2010 has no room for.
+        /// writes it saved in either. R2010 has no choice of knots: an open spline through fit points by square roots or even
+        /// knots goes to it as the control points and knots of that cubic, as AutoCAD 2021 saves it. False where one cannot
+        /// be given the layout, such a spline that is closed or of another degree.
         /// </summary>
         public static bool Retarget(List<KeyValuePair<int, string>> groups, bool from2013, bool to2013)
         {
@@ -382,6 +383,7 @@ namespace GeometryHelper.Dwg
             int flags = 0;
             int knots = 0;
             int written = scenario;
+            bool refit = false;
 
             if (r2013)
             {
@@ -392,10 +394,11 @@ namespace GeometryHelper.Dwg
                 if (!as2013)
                 {
                     // Before R2013 the fit points are by chord lengths: the flags of the method and of the use of knots
-                    // alone can be left out, with no choice of knots.
-                    written = scenario;
+                    // alone can be left out. With square roots or even knots the spline goes as its control points.
+                    refit = scenario == 2 && (knots == 1 || knots == 2) && (flags & ~9) == 0;
+                    written = refit ? 1 : scenario;
 
-                    if (scenario == 2 && (knots != 0 || (flags & ~9) != 0))
+                    if (scenario == 2 && !refit && (knots != 0 || (flags & ~9) != 0))
                     {
                         throw new FormatException("The knots of a spline have no form before R2013.");
                     }
@@ -417,7 +420,14 @@ namespace GeometryHelper.Dwg
                 to.BitLong(knots);
             }
 
-            to.BitLong(from.BitLong());
+            int degree = from.BitLong();
+            to.BitLong(degree);
+
+            if (refit)
+            {
+                WriteAsControlPoints(from, to, by, degree, knots);
+                return;
+            }
 
             if (scenario == 2)
             {
@@ -461,6 +471,67 @@ namespace GeometryHelper.Dwg
                 {
                     to.BitDouble(from.BitDouble());
                 }
+            }
+        }
+
+        // The data of a spline through fit points, after its degree, written as those of its control points: the cubic the
+        // fit points, tangents and parameterisation give, open, with the knot and point tolerances AutoCAD 2021 writes.
+        private static void WriteAsControlPoints(
+            DwgBitReader from,
+            DwgBitWriter to,
+            Similarity by,
+            int degree,
+            int knots
+        )
+        {
+            from.BitDouble();
+            double[] start = CarryTangent(by, from.Point3(), knots);
+            double[] end = CarryTangent(by, from.Point3(), knots);
+            int fits = Count(from, from.BitLong());
+            var points = new List<GeoPoint3>(fits);
+
+            for (int i = 0; i < fits; i++)
+            {
+                double[] at = Move(by, from.Point3());
+                points.Add(new GeoPoint3(at[0], at[1], at[2]));
+            }
+
+            DxfKnotParameterizationEnum parameters =
+                knots == 1 ? DxfKnotParameterizationEnum.SqrtChord : DxfKnotParameterizationEnum.Uniform;
+
+            if (
+                degree != 3
+                || !DxfNurbsEdit.InterpolateCubic(
+                    points,
+                    new GeoVector3(start[0], start[1], start[2]),
+                    new GeoVector3(end[0], end[1], end[2]),
+                    parameters,
+                    out _,
+                    out List<double> knotValues,
+                    out List<GeoPoint3> controls
+                )
+            )
+            {
+                throw new FormatException("The knots of a spline have no form before R2013.");
+            }
+
+            to.Bit(false);
+            to.Bit(false);
+            to.Bit(false);
+            to.BitDouble(1E-9);
+            to.BitDouble(1E-10);
+            to.BitLong(knotValues.Count);
+            to.BitLong(controls.Count);
+            to.Bit(false);
+
+            foreach (double knot in knotValues)
+            {
+                to.BitDouble(knot);
+            }
+
+            foreach (GeoPoint3 control in controls)
+            {
+                WritePoint(to, new[] { control.X, control.Y, control.Z });
             }
         }
 

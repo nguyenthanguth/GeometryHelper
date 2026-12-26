@@ -283,6 +283,17 @@ AutoCAD writes them, a turn, slant and thickness of 0, a width of 1 and the extr
 (10, 20, 30) of size 2.5, turned 0.3 rad, 0.8 wide, slanted 0.2 rad and 4 thick on the normal (0, 0.6, 0.8) comes out
 as AutoCAD's DXF of it in all six versions.
 
+## Annotative entities of R2000 to R2007
+
+A drawing AutoCAD saves to a version of R2000 to R2007, DWG or DXF, keeps each annotation scale but the default as a copy
+of the entity in an anonymous block, on a layer named for the scale (`0 @ 2`), and writes an INSERT of that block in the
+entity's place. `DwgReader.Open` and `DxfDatabase.Open` put them together as AutoCAD does: the entity comes back under
+the INSERT's handle with its contexts, and the block, the layers and their entries of `ACDB_RECOMPOSE_DATA` are taken
+away. An INSERT of an ordinary block with annotative attributes is put together so too. What does not fit is left as it
+stands, and a warning names its handle: a block another INSERT draws too, an INSERT moved, turned, scaled or mirrored,
+copies with other words or another block, an MTEXT in columns, and an attribute in several lines on an ordinary block.
+`DwgReader.Read` gives the drawing as the file has it, copies and all.
+
 ## OLE frames
 
 An OLE2FRAME, a picture pasted or an object embedded or linked, is read from a DWG of AutoCAD 2000 to 2018 and written to
@@ -346,7 +357,7 @@ to R2000 and back keeps most of them. A body whose data are cut short or broken 
 The history of a solid keeps a spline (the profile of a revolve, a path, a section of a loft) in the bits of its version,
 which R2013 changed. AutoCAD 2021 does not finish opening a drawing of R2007 or R2010 with one of R2018, and reads one of
 R2010 in a drawing of R2018 as a spline of no points: where a drawing that has one goes from one side of R2013 to the
-other, the histories of its solids are left out, and the solids stay.
+other, each history that holds a spline is left out, its solid stays, and the other histories go across.
 
 ## Objects of classes not read
 
@@ -362,6 +373,10 @@ three and do. In any other version it is left out and counted in the writer's Wa
 owner is left out or gone, where the dictionary that owned it no longer names it (a line erased takes the records of its
 extension dictionary with it), and where it holds an object that is not written by a hard handle.
 
+A record of `vlax-ldata-put` that names something not written, such as a layer LAYDEL deleted or a line erased, is not
+left out: it is written without it, as AutoCAD 2021 writes it, and the reference reads as nil there. The values the
+record holds beside it stay.
+
 The history of a solid (the `ACSH_` objects and the evaluation graph the history owns) is kept so, so that a box, a
 cylinder and a sphere united, written back to a DWG, have in AutoCAD 2021 the history they had. A solid the library moves
 or rebuilds names none any more and none is written, and neither is that of a solid erased.
@@ -374,6 +389,8 @@ drawing in the memory: it is not drawn, selected or erased. A layer, linetype or
 object names (its layer, linetype, material and plot style, the styles, blocks and applications its own data and its
 extended data name) is in use: it is not erased or purged while the block that owns the entity is there, and a block or a
 layout erased takes it. Its place in the draw order stays where other entities are moved: it follows the entity it followed.
+An INSERT of a dynamic block reshaped into a new anonymous block is without those of the definition, which are named
+in the log (`GeometryHelperLog`, Warn).
 A surface read from a DWG keeps its associativity where the drawing is written as a DWG of the version read, or of R2013
 or R2018 for one of the two: the actions, parameters and dependencies the DXF does not hold are written back from their
 bytes, and the dictionary entries that name them with them (the surfaces of a drawing of AutoCAD 2000 to 2018 written

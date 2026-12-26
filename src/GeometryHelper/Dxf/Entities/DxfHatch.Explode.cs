@@ -27,9 +27,10 @@ namespace GeometryHelper.Dxf
         /// filled with ANSI31, the one line at 45 degrees 3.175 apart, gives 11 LINEs; the same round a circle of radius 5 about
         /// its middle in the normal style gives 14, the three lines that cross the circle broken in two. The parts run pattern
         /// line by pattern line, then by the index of the line from the base point, the least first, then along the line, each
-        /// from its start along the angle of its pattern line. Where a loop is flagged <see cref="DxfHatchLoopTypes.NotClosed"/>, a
-        /// line with an odd count of crossings leaves the middle one out, as AutoCAD 2021 does: over a rectangle from 0 to 400 with
-        /// loose lines across it at 50, 90 and 150, it is drawn from 0 to 50 and from 150 to 400.
+        /// from its start along the angle of its pattern line. Where a loop is flagged <see cref="DxfHatchLoopTypes.NotClosed"/>, or
+        /// an end of one of its curves meets no other's, a line with an odd count of crossings leaves the middle one out, as
+        /// AutoCAD 2021 does: over a rectangle from 0 to 400 with loose lines across it at 50, 90 and 150, it is drawn from 0 to
+        /// 50 and from 150 to 400.
         /// </summary>
         /// <returns>The entities, in no file, to be added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>.</returns>
         /// <exception cref="NotSupportedException">Thrown for a solid fill and a gradient, which the library does not break; and for
@@ -240,7 +241,7 @@ namespace GeometryHelper.Dxf
         /// more than 2^52 spacings or lengths of dashes from the pattern's base point.</exception>
         private List<Stretches> Stretched(Snapshot snapshot, List<double[]> definitions, out long count)
         {
-            List<List<PatternCurve>> loops = Cutting(snapshot, out bool open);
+            List<List<PatternCurve>> loops = Cutting(snapshot, out bool open, out bool loose);
             int most = new DxfReadOptions().MaxPlacedEntities;
             var sets = new List<Stretches>();
             count = 0;
@@ -249,7 +250,7 @@ namespace GeometryHelper.Dxf
             foreach (double[] definition in definitions)
             {
                 var stretches = new Stretches(definition);
-                stretches.Cut(loops, open, slits, most - count);
+                stretches.Cut(loops, open, loose, slits, most - count);
                 count += stretches.Dashes();
 
                 if (count > most)
@@ -275,9 +276,10 @@ namespace GeometryHelper.Dxf
         /// that a pattern line through a corner crosses the loop there once or not at all.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when a loop has an edge that is no shape.</exception>
-        private List<List<PatternCurve>> Cutting(Snapshot snapshot, out bool open)
+        private List<List<PatternCurve>> Cutting(Snapshot snapshot, out bool open, out bool loose)
         {
             open = false;
+            loose = false;
             DxfHatchStyle style = HatchStyle;
             double tolerance = Tolerance.Default.EqualPoint;
             var loops = new List<List<PatternCurve>>();
@@ -344,20 +346,57 @@ namespace GeometryHelper.Dxf
                 }
 
                 loops.Add(curves);
+
+                // A loop whose curves do not meet end to start is loose, flagged so or not.
                 open |= loop.IsOpen;
+                loose |= curves.Count > 0 && !Closes(curves, tolerance);
             }
 
             return loops;
         }
 
+        // Whether each end of a curve meets an end no other has taken, so that the loop closes in whatever order its curves are
+        // listed and whichever way each runs. AutoCAD 2021 cuts a square of four LINEs, one listed backwards, as a closed one.
+        private static bool Closes(List<PatternCurve> curves, double tolerance)
+        {
+            var ends = new List<GeoPoint2>(curves.Count * 2);
+
+            foreach (PatternCurve curve in curves)
+            {
+                ends.Add(curve.Start);
+                ends.Add(curve.End);
+            }
+
+            ends.Sort((p, q) => p.X != q.X ? p.X.CompareTo(q.X) : p.Y.CompareTo(q.Y));
+            var taken = new bool[ends.Count];
+
+            for (int i = 0; i < ends.Count; i++)
+            {
+                for (int j = i + 1; !taken[i] && j < ends.Count && ends[j].X - ends[i].X <= tolerance; j++)
+                {
+                    if (!taken[j] && ends[i].DistanceTo(ends[j]) <= tolerance)
+                    {
+                        taken[i] = taken[j] = true;
+                    }
+                }
+
+                if (!taken[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// The segments of a loop of a polyline: a line or the arc of its bulge from each vertex to the next, and back to the
-        /// first, closed or not, but for an open one flagged not closed, whose last vertex AutoCAD 2021 joins to nothing.
+        /// first where it is closed: an open one's last vertex AutoCAD 2021 joins to nothing, flagged not closed or not.
         /// </summary>
         private static void Bulged(LoopData loop, List<PatternCurve> curves)
         {
             int n = loop.Vertices.Count;
-            int segments = loop.IsOpen && !loop.Closed ? n - 1 : n;
+            int segments = loop.Closed ? n : n - 1;
 
             for (int i = 0; i < segments && n > 1; i++)
             {
@@ -371,7 +410,7 @@ namespace GeometryHelper.Dxf
                 double chord = Math.Sqrt(dx * dx + dy * dy);
                 double sine = Math.Sin(angle * 0.5);
 
-                if (a[2] == 0.0 || (!loop.Closed && i == n - 1) || chord == 0.0 || sine == 0.0)
+                if (a[2] == 0.0 || chord == 0.0 || sine == 0.0)
                 {
                     curves.Add(PatternCurve.Line(start, end));
                     continue;
@@ -742,14 +781,14 @@ namespace GeometryHelper.Dxf
             /// its two ends, the greatest), whichever way it runs, so that a line through the point two pieces share crosses one of
             /// them; the crossings of each line, by their distance along it from its base point, paired off from the first, two
             /// that meet (<see cref="Meet"/>) joined within one loop, not from one loop into another nor across a slit; the parts of each stretch
-            /// counted, one that gives none not kept. Where a loop is flagged not closed
+            /// counted, one that gives none not kept. Where a loop is flagged not closed or is loose
             /// and a line has an odd count of crossings, the middle one is left out, as AutoCAD 2021 draws it, and a line through the
             /// end of an edge crosses it as <see cref="CrossLoose"/> says.
             /// </summary>
             /// <exception cref="InvalidOperationException">Thrown, before they are worked out, when the crossings would be more than
             /// 32 000 000, which holds them to half a gigabyte, or a line's index is past 2^52, where the next index is no other
             /// number; or when the parts counted pass the bound given.</exception>
-            internal void Cut(List<List<PatternCurve>> loops, bool open, Slits slits, long most)
+            internal void Cut(List<List<PatternCurve>> loops, bool open, bool loose, Slits slits, long most)
             {
                 // Lines on one another, a pattern line whose offset runs along it, are no lines apart: nothing to cut.
                 if (!(Math.Abs(_apart) > 1E-12))
@@ -876,7 +915,7 @@ namespace GeometryHelper.Dxf
                     // From the first crossing in, the second out. Where loose loops leave an odd count, AutoCAD leaves out the
                     // middle crossing: of five, the third. An odd count with every loop closed leaves the last one alone.
                     int first = _from.Count;
-                    int skipped = open && (j - i) % 2 != 0 ? i + (j - i) / 2 : -1;
+                    int skipped = (open || loose) && (j - i) % 2 != 0 ? i + (j - i) / 2 : -1;
 
                     for (int c = i; c < j; c++)
                     {
