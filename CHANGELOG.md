@@ -23,6 +23,34 @@ whose words, height or width changed takes its new measure.
 line taking the second dictionary.
 
 **NEW.** DWF and DGN underlays are read from a DWG and written into one.
+**CHANGED.** The dashes of a HATCH's pattern are laid with far fewer objects made on the way: one delegate for each
+stretch of a line rather than one for each length of the pattern in it.
+
+**NEW.** A dimensional constraint set carries the LINEs and polyline segments hung on a corner it moves, as AutoCAD 2021
+does: a line, a chain or a loop held by nothing but its joins and by Horizontal, Vertical, Parallel, Perpendicular or
+Collinear goes whole with the corner. A line held in the way it runs and moving along itself keeps its far end and is
+stretched: a corner taken from (100, 50) to (150, 50) along a level line to (140, 50) leaves it (150, 50) to (140, 50).
+They were refused by name. A chain to a corner that stays is still refused: AutoCAD moves its middle point or leaves it
+by the order the lines were made.
+
+**CHANGED.** A value AutoCAD 2021 was measured to work otherwise is refused by name, nothing written, some of which
+15.0.0 set: a distance read from a hung line's end at a corner towards a point left of it or below it (a box 100 wide
+with a line at its top right corner); a hung line ending inside a side whose left or lower end moves; a line hung from
+the end a distance keeps in a figure nothing fixes, where another distance takes the other end; a riser of a stair
+stretched while another is free; an angle of a triangle with a right corner; and an angle whose first arm turns away
+from the block's origin, or beside a hung line nothing holds in its direction; a distance beside a fixed line parallel
+to the measured one whose length would change, or with a diagonal from the corner it keeps to a corner it moves; a level
+line hung along the value from a corner and going on as a segment no constraint takes; and an angle between two lines
+that do not meet, one of them free at an end.
+
+**NEW.** An angle constraint is set in a triangle, a parallelogram or an open chain whose standing arm's direction is
+fixed: the other arm turns about the vertex and keeps its length, as AutoCAD 2021 turns it.
+
+**CHANGED.** An angle between two lines nothing joins but a distance from a point of one to a point of the other is
+refused by name: AutoCAD 2021 moved the level line where the library turned the other.
+
+**NEW.** A scale action whose base depends on its parameter and holds an offset is set: AutoCAD 2021 scales about the
+parameter's base point whatever the offset is. A block with offsets (30, 12) and (-20, 7) was refused by name.
 
 **FIXED.** `DxfVersionConverter.Convert` of an ACAD_TABLE to or from R2000 and R2004 keeps the handle of a cell's field
 where the table keeps a TABLECONTENT, or where the text holds the table's records alone: the cell lost its field and was

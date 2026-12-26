@@ -9179,8 +9179,10 @@ namespace GeometryHelper.Dxf
                 }
                 else
                 {
-                    // A scale or a rotate: its base the parameter's base point, dependent on it, of no offset and 1012 nought, as
-                    // AutoCAD 2021 adds 1012 to the parameter's base point (plugin v20).
+                    // A scale or a rotate: its base the parameter's base point, dependent on it, and 1012 nought, as AutoCAD 2021
+                    // adds 1012 to the parameter's base point (plugin v20). A dependent scale works about that point whatever
+                    // offset (1011) it holds: blocks holding (30, 12) and (-20, 7) AutoCAD 2021 scaled about (20, 5), their base
+                    // point. A dependent rotate is worked out of no offset only.
                     bool scale = type == "BLOCKSCALEACTION";
                     action.Kind = scale ? ActionKind.Scale : ActionKind.Rotate;
                     List<DxfTypedValue> basis = DxfDynamicProperties.Section(groups, "AcDbBlockActionWithBasePt");
@@ -9211,9 +9213,7 @@ namespace GeometryHelper.Dxf
                         && offset != null
                         && (
                             !dependent
-                            || Math.Abs(offset[0])
-                                + Math.Abs(offset[1])
-                                + Math.Abs(offset[2])
+                            || (scale ? 0.0 : Math.Abs(offset[0]) + Math.Abs(offset[1]) + Math.Abs(offset[2]))
                                 + Math.Abs(added[0])
                                 + Math.Abs(added[1])
                                 + Math.Abs(added[2])
