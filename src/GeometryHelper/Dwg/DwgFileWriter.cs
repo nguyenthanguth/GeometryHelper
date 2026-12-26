@@ -302,16 +302,13 @@ namespace GeometryHelper.Dwg
 
             // In the order the entities are met.
             var lacking = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (DwgRecord entity in EachEntityRecord())
             {
                 string name = ReferencedLayerOf(entity);
 
-                if (
-                    name.Length > 0
-                    && _drawing.HandleOf("LAYER", name) == 0
-                    && !lacking.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))
-                )
+                if (name.Length > 0 && _drawing.HandleOf("LAYER", name) == 0 && seen.Add(name))
                 {
                     lacking.Add(name);
                 }
