@@ -74,8 +74,12 @@ geometric and dimensional constraints, which the library reads from the block's 
 INSERT's anonymous block as AutoCAD does: `Property(insert, "Width").Value = 1200.0` on AutoCAD's Fluorescent sample, a
 rectangle 1 000 by 500 fixed at its corner, moves its right side to x = 1 200 as AutoCAD 2021 did, to 3E-13 (check D27).
 A shape fixed nowhere keeps the base point of the parameter: Width 1 000 of its Door Elevation keeps the door's left side,
-where Width's base point is (check D27b). A line the constraints leave free to turn, to stretch or to stay is refused by
-name, as AutoCAD 2021 follows no rule found there. A block of a constraint or an expression the library does not
+where Width's base point is (check D27b). LINEs and polyline segments that only their joins and Horizontal, Vertical,
+Parallel, Perpendicular or Collinear hold, hung on a corner that moves, go whole with it; one held in the way it runs and
+moving along itself keeps its far end and is stretched, so that a corner taken from (100, 50) to (150, 50) leaves a level
+line to (140, 50) running from (150, 50) to (140, 50). An angle turns the arm that does not stand, about the vertex, the
+arm keeping its length. A line the constraints leave free to turn, to stretch or to stay is otherwise refused by name, as
+AutoCAD 2021 follows no rule found there. A block of a constraint or an expression the library does not
 solve is refused with `NotSupportedException`, nothing written, as the paragraph on constraint parameters after the block
 properties tables below sets out.
 
