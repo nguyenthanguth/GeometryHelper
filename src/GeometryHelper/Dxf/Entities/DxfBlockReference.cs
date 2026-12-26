@@ -835,6 +835,9 @@ namespace GeometryHelper.Dxf
         /// <see cref="DynamicBlockReferencePropertyCollection"/>.
         /// </summary>
         /// <remarks>
+        /// An INSERT of an anonymous copy that keeps nothing of its own, its extension dictionary with no entry
+        /// AcDbBlockRepresentation, as a copy made without its dictionaries, is no dynamic block's, as AutoCAD 2021 reads it:
+        /// <c>IsDynamicBlock</c> false and no properties, its block drawn as it stands.
         /// <see cref="DynamicBlockReferencePropertyCollection"/> reads the dynamic properties as AutoCAD saved them; a linear,
         /// XY, point, rotation, flip, visibility or lookup property of a block of the actions the library writes, or of the
         /// stretches and moves AutoCAD's Block Editor writes besides, is set by
@@ -844,9 +847,16 @@ namespace GeometryHelper.Dxf
         /// </remarks>
         public bool IsDynamicBlock =>
             !(this is DxfMInsertBlock)
-            && Dynamic(out _) is DxfBlockTableRecord dynamic
+            && Dynamic(out DxfBlockTableRecord anonymous) is DxfBlockTableRecord dynamic
             && dynamic.IsDynamicBlock
-            && ScaledAlike();
+            && ScaledAlike()
+            && Represents(anonymous);
+
+        // Whether the INSERT of an anonymous copy says it stands for the dynamic block: by the entry
+        // AcDbBlockRepresentation of its extension dictionary, without which AutoCAD 2021 reads no dynamic block. One of the
+        // dynamic block itself needs none.
+        private bool Represents(DxfBlockTableRecord anonymous) =>
+            anonymous == null || ExtensionDictionary?.Contains(RepresentationEntry) == true;
 
         /// <summary>Whether the INSERT is scaled alike along its axes, within 1E-9 of the largest; a mirror is scaled alike.</summary>
         private bool ScaledAlike()
@@ -935,7 +945,14 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// </remarks>
         public IReadOnlyList<DxfDynamicBlockReferenceProperty> DynamicBlockReferencePropertyCollection =>
-            DxfDynamicProperties.Of(this, this is DxfMInsertBlock ? null : Dynamic(out _));
+            DxfDynamicProperties.Of(
+                this,
+                !(this is DxfMInsertBlock)
+                && Dynamic(out DxfBlockTableRecord anonymous) is DxfBlockTableRecord dynamic
+                && Represents(anonymous)
+                    ? dynamic
+                    : null
+            );
 
         /// <summary>
         /// Gets the custom grips AutoCAD shows on the INSERT of a dynamic block selected, where its values put them: a new list

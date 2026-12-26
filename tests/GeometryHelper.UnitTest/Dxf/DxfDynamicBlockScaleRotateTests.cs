@@ -125,6 +125,52 @@ namespace GeometryHelper.UnitTest.Dxf
             Near(115, 40, Centre(insert));
         }
 
+        // A polar stretch of another entity has nothing to do with where an ATTRIB goes: as with none, which is AutoCAD 2021's
+        // answer for the scale and the turn of one entity.
+        [Fact]
+        public void AnAttributeUnderATurnAndAScale_GoesAsItsDefinition_BesideAPolarStretchOfAnother()
+        {
+            DxfBlockReference insert = Inserted(b =>
+            {
+                var definition = new DxfAttributeDefinition
+                {
+                    Position = At(40, 80),
+                    Height = 4,
+                    Tag = "T",
+                    TextString = "xy",
+                    LockPositionInBlock = true,
+                };
+                b.AppendEntity(definition);
+                ScaleAndRotate(b, definition);
+                var line = new DxfLine(At(40, 100), At(70, 100));
+                b.AppendEntity(line);
+                DxfBlockPolarParameter polar = b.AddPolarParameter(
+                    "D",
+                    "",
+                    "G",
+                    "",
+                    At(0, 100),
+                    At(60, 100),
+                    20,
+                    null,
+                    null
+                );
+                b.AddPolarStretchAction(
+                    polar,
+                    new GeoPoint2(50, 90),
+                    new GeoPoint2(90, 120),
+                    new DxfEntity[] { line },
+                    new DxfEntity[0]
+                );
+            });
+            insert = Set(insert, "S", 130.0);
+            insert = Set(insert, "A", Quarter);
+            insert = Set(insert, "S", 210.0);
+
+            Near(-71.0769, 180.9231, insert.BlockTableRecord.OfType<DxfAttributeDefinition>().Single().Position);
+            Near(-71.0769, 180.9231, insert.AttributeCollection.Single().Position);
+        }
+
         [Fact]
         public void AnAttributeGoesWithItsDefinition()
         {

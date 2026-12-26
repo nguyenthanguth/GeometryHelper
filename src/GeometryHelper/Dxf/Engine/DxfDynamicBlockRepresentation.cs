@@ -531,7 +531,7 @@ namespace GeometryHelper.Dxf
             );
             List<OwnOffset> own = OwnState(insert, dynamic, block, before, values, usersBefore);
             Write(insert, dynamic, block, values, state, labels, users, solution, false, node, own);
-            KeepOwnState(insert, own);
+            KeepOwnState(insert, dynamic, own);
 
             if (block.Visibility != null && !string.Equals(state, shownBefore, StringComparison.Ordinal))
             {
@@ -2998,12 +2998,15 @@ namespace GeometryHelper.Dxf
                         : now.Multiply(then.Inverse(Tolerance.Default));
 
                     // The ATTRIB goes by what the change does from where it stands, which where two actions do not commute
-                    // is not from one set of values to the other (see OwnState). A polar stretch, and an action that takes a
-                    // parameter along, are taken by the values.
+                    // is not from one set of values to the other (see OwnState). Under a polar stretch of its own definition,
+                    // and in a block with an action that takes a parameter along, it is taken by the values.
                     if (
                         !turned.IsIdentity(Exactly)
                         && !block.Actions.Exists(a =>
-                            a.Kind == ActionKind.PolarStretch || (a.Kind != ActionKind.Flip && a.Carried.Count > 0)
+                            a.Kind == ActionKind.PolarStretch
+                                ? Holds(a, entity.Handle)
+                                    || a.Turned.Exists(h => DxfDatabase.SameHandle(h, entity.Handle))
+                                : a.Kind != ActionKind.Flip && a.Carried.Count > 0
                         )
                     )
                     {
@@ -3499,7 +3502,10 @@ namespace GeometryHelper.Dxf
 
             foreach (OwnOffset off in offsets ?? Enumerable.Empty<OwnOffset>())
             {
-                Keep(copies[off.Index], off);
+                if (off.Added == null && !off.Erased)
+                {
+                    Keep(copies[off.Index], off);
+                }
             }
 
             // A dimension that names no block is a dimension of the block's constraints, which AutoCAD keeps hidden in its own
@@ -3528,6 +3534,24 @@ namespace GeometryHelper.Dxf
 
             FollowBoundaries(block, state, sources, copyOf, dynamic.Name);
             Copy(block, values, Arrayed(insert, block, values, set), copyOf, database, anonymous, spare);
+
+            // What the anonymous block held that the definition does not give, and what it had erased.
+            foreach (OwnOffset off in offsets ?? Enumerable.Empty<OwnOffset>())
+            {
+                if (off.Erased)
+                {
+                    copies[off.Index].Erase();
+                }
+                else if (off.Added != null)
+                {
+                    if (off.Index >= 0 && block.Visibility?.Governed.Contains(sources[off.Index].Handle) == true)
+                    {
+                        off.Added.Visible = copies[off.Index].Visible;
+                    }
+
+                    anonymous.AppendEntity(off.Added);
+                }
+            }
 
             // Those no dimension copied took, as of the columns an array no longer draws.
             foreach (DxfBlockTableRecord picture in spare ?? Enumerable.Empty<DxfBlockTableRecord>())

@@ -833,6 +833,11 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.False(bolt.IsDynamicBlock);
                 Assert.Same(again.BlockTable["BOLT"], bolt.DynamicBlockTableRecord);
                 Assert.Null(bolt.AnonymousBlockTableRecord);
+                // Without the entry AcDbBlockRepresentation AutoCAD 2021 reads no dynamic block; the tag still names it.
+                Assert.False(frame.IsDynamicBlock);
+                Assert.Empty(frame.DynamicBlockReferencePropertyCollection);
+                frame.CreateExtensionDictionary();
+                frame.ExtensionDictionary.SetAt("AcDbBlockRepresentation", new DxfDBDictionary());
                 Assert.True(frame.IsDynamicBlock);
                 Assert.Same(again.BlockTable["BOLT"], frame.DynamicBlockTableRecord);
                 Assert.Same(again.BlockTable["FRAME"], frame.AnonymousBlockTableRecord);

@@ -33,7 +33,8 @@ namespace GeometryHelper.UnitTest.Dxf
             var set = new DxfBlockReference(new GeoPoint3(0, 200, 0), block);
             db.ModelSpace.AppendEntity(set);
             Width(set).Value = 200.0;
-            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 400, 0), set.AnonymousBlockTableRecord));
+            // A second INSERT of the same *U, as AutoCAD's COPY leaves it, with its entry.
+            db.ModelSpace.AppendEntity(set.GetTransformedCopy(GeoTransform3.Translation(new GeoVector3(0, 200, 0))));
             return db;
         }
 

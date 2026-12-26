@@ -14,18 +14,23 @@ namespace GeometryHelper.UnitTest.Dxf
         private static GeoPoint3 At(double x, double y) => new GeoPoint3(x, y, 0);
 
         // A circle S scales about (0, 0) and A turns about (0, 60).
-        private static DxfBlockReference Inserted()
+        private static DxfDatabase Holding(double x)
         {
             var db = new DxfDatabase("AC1032");
             var block = new DxfBlockTableRecord { Name = "B" };
             db.BlockTable.Add(block);
-            var circle = new DxfCircle(At(40, 80), new GeoVector3(0, 0, 1), 3);
+            var circle = new DxfCircle(At(x, 80), new GeoVector3(0, 0, 1), 3);
             block.AppendEntity(circle);
             DxfBlockLinearParameter size = block.AddLinearParameter("S", "", At(0, 0), At(100, 0), -20, null);
             block.AddScaleAction(size, new DxfEntity[] { circle });
             DxfBlockRotationParameter angle = block.AddRotationParameter("A", "", At(0, 60), 30, 0);
             block.AddRotateAction(angle, new DxfEntity[] { circle });
-            db = DxfDatabase.Parse(db.ToText());
+            return DxfDatabase.Parse(db.ToText());
+        }
+
+        private static DxfBlockReference Inserted()
+        {
+            DxfDatabase db = Holding(40);
             var insert = new DxfBlockReference(At(0, 0), db.BlockTable["B"]);
             db.ModelSpace.AppendEntity(insert);
             Set(insert, "S", 130.0);
@@ -91,15 +96,40 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(130.0, (double)Property(copy, "S").Value, 9);
         }
 
+        // The other drawing keeps its own block B, its circle elsewhere: what was brought is changed as it is drawn, as
+        // AutoCAD 2021 changed it after WblockCloneObjects, not drawn anew from the other block.
+        [Fact]
+        public void ACopyIntoADrawingWithAnotherBlockOfTheName_IsChangedAsItIsDrawn()
+        {
+            DxfBlockReference insert = Inserted();
+            DxfDatabase other = Holding(60);
+
+            insert.Item.File.Database.WblockCloneObjects(new DxfEntity[] { insert }, other.ModelSpace);
+            DxfBlockReference copy = other.ModelSpace.OfType<DxfBlockReference>().Single();
+            Set(copy, "A", System.Math.PI / 2);
+
+            Near(-44, 112, Centre(copy));
+        }
+
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void ABlockLeftByItsSetsAndCopiedIntoAnotherDrawing_IsSetAsItWas(bool wholeDrawing)
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void ABlockLeftByItsSetsAndCopiedIntoAnotherDrawing_IsSetAsItWas(bool wholeDrawing, bool saved)
         {
             DxfBlockReference insert = Inserted();
             Set(insert, "A", System.Math.PI / 2);
             Set(insert, "S", 210.0);
             Near(-71.0769, 180.9231, Centre(insert));
+
+            if (saved)
+            {
+                // As read from a file, none of its blocks written since.
+                DxfDatabase read = DxfDatabase.Parse(insert.Item.File.Database.ToText());
+                insert = read.ModelSpace.OfType<DxfBlockReference>().Single();
+            }
+
             var other = new DxfDatabase("AC1032");
 
             if (wholeDrawing)

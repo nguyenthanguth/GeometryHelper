@@ -353,14 +353,14 @@ namespace GeometryHelper.Dxf
         // The angle (group 50, in degrees) of an aligned or fitted text is that of the line from its first point to its second,
         // a quarter turn more in a vertical style and half a turn more written backwards, as AutoCAD 2021 gives it whatever the
         // record says: points 40 along and 10 up give 14.04, 104.04 in a vertical style and 194.04 backwards; points that are
-        // one give 0. Null for any other text, and where the record lacks a point.
+        // one give 0. AutoCAD 2021 reads such a text with no vertical mode, whatever its group 73 says. Null for any other
+        // text, and where the record lacks a point.
         private double? DegreesAlongPoints()
         {
             int horizontal = TextInt(72, 0);
 
             if (
                 (horizontal != 3 && horizontal != 5)
-                || TextInt(VerticalCode, 0) != 0
                 || !(TextPoint(10) is GeoPoint3 first)
                 || !(TextPoint(11) is GeoPoint3 second)
             )
@@ -368,6 +368,11 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
+            return DegreesAlong(first, second, IsMirroredInX, TextStyleName);
+        }
+
+        private double DegreesAlong(GeoPoint3 first, GeoPoint3 second, bool backwards, string style)
+        {
             if (first.DistanceTo(second) <= Tolerance.Default.EqualPoint)
             {
                 return 0.0;
@@ -375,12 +380,12 @@ namespace GeometryHelper.Dxf
 
             double radians = Math.Atan2(second.Y - first.Y, second.X - first.X);
 
-            if (TextStyle?.IsVertical == true)
+            if (TextStyleNamed(style)?.IsVertical == true)
             {
                 radians += Math.PI / 2.0;
             }
 
-            return DxfOcsTransform.Degrees(IsMirroredInX ? radians + Math.PI : radians);
+            return DxfOcsTransform.Degrees(backwards ? radians + Math.PI : radians);
         }
 
         private void TurnAlongPoints()
@@ -400,19 +405,51 @@ namespace GeometryHelper.Dxf
         // record of a text of a DXF says another, which AutoCAD 2021 works out anew on opening it (of a DWG it keeps it).
         private double TextDegrees()
         {
-            double held = TextDouble(50, double.NaN);
+            double held;
+
+            // One walk over the record: a drawing is asked the angle of each of its texts, and reading the justification and
+            // the points one by one after the angle took half as long again.
+            if (!IsAttribute && Item.File.TryTextGroups(Item, out DxfFile.TextGroups g))
+            {
+                held = (g.Have & DxfFile.TextGroups.HasDegrees) != 0 ? g.Degrees : double.NaN;
+                const int first = DxfFile.TextGroups.HasX | DxfFile.TextGroups.HasY | DxfFile.TextGroups.HasZ;
+                const int second =
+                    DxfFile.TextGroups.HasAlignedX | DxfFile.TextGroups.HasAlignedY | DxfFile.TextGroups.HasAlignedZ;
+                bool asHeld =
+                    g.Horizontal != 3 && g.Horizontal != 5
+                    || (g.Have & first) == 0
+                    || (g.Have & second) == 0
+                    || (!double.IsNaN(held) && (!IsResident || Item.File.FromDwg));
+
+                return asHeld
+                    ? (double.IsNaN(held) ? 0.0 : held)
+                    : Chosen(
+                        held,
+                        DegreesAlong(
+                            new GeoPoint3(g.X, g.Y, g.Z),
+                            new GeoPoint3(g.AlignedX, g.AlignedY, g.AlignedZ),
+                            (g.Mirror & 2) != 0,
+                            string.IsNullOrEmpty(g.Style) ? "Standard" : DxfReader.NameOf(g.Style)
+                        )
+                    );
+            }
+
+            held = TextDouble(50, double.NaN);
 
             if (!double.IsNaN(held) && (!IsResident || Item.File.FromDwg))
             {
                 return held;
             }
 
-            if (!(DegreesAlongPoints() is double along))
-            {
-                return double.IsNaN(held) ? 0.0 : held;
-            }
+            return DegreesAlongPoints() is double along ? Chosen(held, along)
+                : double.IsNaN(held) ? 0.0
+                : held;
 
-            return !double.IsNaN(held) && Math.Abs(Math.IEEERemainder(along - held, 360.0)) <= 1E-9 ? held : along;
+            // The angle as written where it says what the points say, to the bit.
+            double Chosen(double written, double points) =>
+                !double.IsNaN(written) && Math.Abs(Math.IEEERemainder(points - written, 360.0)) <= 1E-9
+                    ? written
+                    : points;
         }
 
         /// <summary><see cref="Realign"/> for a text in no file, measured in the fonts and the style of a drawing.</summary>

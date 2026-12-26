@@ -14,10 +14,19 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **FIXED.** A clone of a dynamic INSERT (`Clone` appended, `WblockCloneObjects`) keeps the values it saved, as AutoCAD's
   COPY and WBLOCK keep them: its properties read as the original's and a set on it draws as AutoCAD draws it.
 
+- **FIXED.** A dynamic block whose anonymous block holds other entities than its definition gives is changed as it stands,
+  as AutoCAD 2021 changes it: each entity is told by its tag, one erased stays erased, one added stays as it is.
+
+- **FIXED.** A copy of a dynamic INSERT into another drawing is changed as it was drawn there, not drawn anew from that
+  drawing's block of the name or from the values.
+
+- **CHANGED.** An INSERT of an anonymous block with no entry AcDbBlockRepresentation in its extension dictionary is no
+  dynamic block, as AutoCAD 2021 reads it: `IsDynamicBlock` false and no properties. Copy an INSERT by `Clone` to keep it
+  dynamic.
+
 - **CHANGED.** A set on a dynamic block drawn otherwise than its values say is refused with `NotSupportedException` where
-  it was drawn anew with nothing said: a block with constraints, one of another number of entities than its definition,
-  one whose base point the set moves, and an INSERT that keeps no values. A definition changed in memory is drawn from the
-  values.
+  it was drawn anew with nothing said: a block with constraints, one whose base point the set moves, and one with a
+  polyline of another number of vertices. A definition changed in memory is drawn from the values.
 
 - **FIXED.** An aligned or fitted TEXT, ATTDEF or ATTRIB of a DXF whose stored angle is not that of its two points has the
   angle of the points, as AutoCAD 2021 gives it on opening; a DWG written of it holds it too. A DWG's own angle is kept.

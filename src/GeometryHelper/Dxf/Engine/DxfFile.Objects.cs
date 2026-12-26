@@ -1223,7 +1223,6 @@ namespace GeometryHelper.Dxf
                 // Its angle may be off; one of a vertical style, a quarter turn on, is looked at again by the text itself.
                 double along = DxfOcsTransform.Degrees(Math.Atan2(at[4] - at[1], at[3] - at[0]));
                 return second
-                    && vertical == 0
                     && !(Math.Abs(Math.IEEERemainder(along + (mirrored == 0 ? 0.0 : 180.0) - angle, 360.0)) <= 1E-9);
             }
 

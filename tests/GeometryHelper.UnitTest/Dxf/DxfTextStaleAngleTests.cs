@@ -11,7 +11,7 @@ namespace GeometryHelper.UnitTest.Dxf
         // AutoCAD 2021's angle of a text between (0, 0) and (40, 10): atan(1/4), and half a turn more written backwards.
         private const double Along = 0.24497866312686415;
 
-        private static string Drawing(int align, int flags, string angle) =>
+        private static string Drawing(int align, int flags, string angle, int vertical = 0) =>
             "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1027\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nTEXT\n5\n100\n100\nAcDbEntity\n8\n0\n"
             + "100\nAcDbText\n10\n0\n20\n0\n30\n0\n40\n5\n1\nABC\n50\n"
             + angle
@@ -19,7 +19,9 @@ namespace GeometryHelper.UnitTest.Dxf
             + (flags == 0 ? string.Empty : "71\n" + flags + "\n")
             + "72\n"
             + align
-            + "\n11\n40\n21\n10\n31\n0\n100\nAcDbText\n0\nENDSEC\n0\nEOF\n";
+            + "\n11\n40\n21\n10\n31\n0\n100\nAcDbText\n73\n"
+            + vertical
+            + "\n0\nENDSEC\n0\nEOF\n";
 
         private static DxfDBText Only(DxfDatabase database) =>
             Assert.IsType<DxfDBText>(Assert.Single(database.ModelSpace));
@@ -33,6 +35,22 @@ namespace GeometryHelper.UnitTest.Dxf
         public void AStaleAngleOfADxfIsThatOfThePoints(int align, int flags, string angle, double expected)
         {
             Assert.Equal(expected, Only(DxfDatabase.Parse(Drawing(align, flags, angle))).Rotation, 9);
+        }
+
+        // AutoCAD 2021 reads an aligned or fitted text with no vertical mode, whatever its group 73 says.
+        [Theory]
+        [InlineData(3, 1)]
+        [InlineData(5, 3)]
+        public void AStaleAngleWithAVerticalModeIsThatOfThePointsToo(int align, int vertical)
+        {
+            DxfDatabase database = DxfDatabase.Parse(Drawing(align, 0, "50", vertical));
+            var written = new MemoryStream();
+
+            DwgWriter.Write(database, written, "AC1027");
+            written.Position = 0;
+
+            Assert.Equal(Along, Only(database).Rotation, 9);
+            Assert.Equal(Along, Only(DwgReader.Open(written)).Rotation, 9);
         }
 
         [Fact]

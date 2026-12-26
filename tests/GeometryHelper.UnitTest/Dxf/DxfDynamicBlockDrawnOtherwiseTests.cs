@@ -55,7 +55,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
-        public void AnEntityAddedOrErased_IsRefused(bool added)
+        public void AnEntityAddedOrErased_StaysSo(bool added)
         {
             DxfBlockReference insert = Drawn(anonymous =>
             {
@@ -69,18 +69,59 @@ namespace GeometryHelper.UnitTest.Dxf
                 }
             });
 
-            Refused(insert, "other entities than the definition");
+            Set(insert, 150.0);
+
+            DxfEntity[] drawn = insert.BlockTableRecord.ToArray();
+            Assert.Equal(added ? 3 : 1, drawn.Length);
+            Assert.Equal(150.0, ((DxfLine)drawn[0]).EndPoint.X, 9);
+
+            // And the next set, in the same drawing and after saving it, keeps them so.
+            DxfBlockReference again = Insert(DxfDatabase.Parse(insert.Item.File.Database.ToText()));
+            Set(again, 170.0);
+            Assert.Equal(added ? 3 : 1, again.BlockTableRecord.Count());
         }
 
         [Fact]
-        public void ABlockOffThatKeepsNoValues_IsRefused()
+        public void APolylineOfTheBlockWithAVertexMore_IsRefused()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "P" };
+            db.BlockTable.Add(block);
+            var shape = new DxfPolyline();
+            shape.AddVertexAt(0, new GeoPoint2(0, 0), 0, 0, 0);
+            shape.AddVertexAt(1, new GeoPoint2(100, 0), 0, 0, 0);
+            block.AppendEntity(shape);
+            DxfBlockLinearParameter width = block.AddLinearParameter("W", "", At(0, 0), At(100, 0), -20, null);
+            block.AddStretchAction(width, new GeoPoint2(80, -10), new GeoPoint2(110, 60), new DxfEntity[] { shape });
+            db = DxfDatabase.Parse(db.ToText());
+            db.ModelSpace.AppendEntity(new DxfBlockReference(At(0, 0), db.BlockTable["P"]));
+            Set(Insert(db), 130.0);
+            Insert(db).BlockTableRecord.OfType<DxfPolyline>().Single().AddVertexAt(2, new GeoPoint2(0, 25), 0, 0, 0);
+
+            Refused(Insert(DxfDatabase.Parse(db.ToText())), "is not the shape the values give");
+        }
+
+        [Fact]
+        public void AnInsertThatKeepsNoEntry_IsNoDynamicBlock()
         {
             DxfBlockReference insert = Drawn(
                 anonymous => anonymous.OfType<DxfCircle>().Single().Center = At(21, 82),
                 keepsValues: false
             );
 
-            Refused(insert, "keeps no values of its own");
+            Assert.False(insert.IsDynamicBlock);
+            Assert.Empty(insert.DynamicBlockReferencePropertyCollection);
+        }
+
+        [Fact]
+        public void AnInsertWhoseEntryKeepsNoValues_IsStillADynamicBlock()
+        {
+            DxfBlockReference insert = Drawn(_ => { });
+            var entry = (DxfDBDictionary)
+                insert.ExtensionDictionary.First(x => x.Key == "AcDbBlockRepresentation").Value;
+            entry.Remove("AppDataCache");
+
+            Assert.True(Insert(DxfDatabase.Parse(insert.Item.File.Database.ToText())).IsDynamicBlock);
         }
 
         [Fact]
@@ -92,6 +133,23 @@ namespace GeometryHelper.UnitTest.Dxf
             Set(insert, 150.0);
 
             Assert.Equal(9.0, insert.BlockTableRecord.OfType<DxfCircle>().Single().Radius, 9);
+        }
+
+        // A block this drawing has kept as drawn otherwise, its definition then changed and not yet saved by
+        // UpdateAnonymousBlocks: what it kept says nothing of the new definition.
+        [Fact]
+        public void ADefinitionChangedAfterASetOnABlockDrawnOff_IsDrawnFromTheValues()
+        {
+            DxfBlockReference insert = Drawn(anonymous => anonymous.OfType<DxfCircle>().Single().Center = At(21, 82));
+            Set(insert, 150.0);
+            Assert.Equal(21.0, insert.BlockTableRecord.OfType<DxfCircle>().Single().Center.X, 9);
+            insert.Item.File.Database.BlockTable["R"].OfType<DxfCircle>().Single().Radius = 9;
+
+            Set(insert, 170.0);
+
+            DxfCircle circle = insert.BlockTableRecord.OfType<DxfCircle>().Single();
+            Assert.Equal(9.0, circle.Radius, 9);
+            Assert.Equal(20.0, circle.Center.X, 9);
         }
 
         [Fact]

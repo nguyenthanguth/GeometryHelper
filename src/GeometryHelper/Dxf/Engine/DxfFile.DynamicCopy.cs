@@ -136,26 +136,6 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            // A block the other drawing holds drawn otherwise than its values give is drawn so here too, and the next set lays
-            // its change on it.
-            foreach (KeyValuePair<string, List<string>> made in copies.Blocks)
-            {
-                if (
-                    origin.BlocksLeftOtherwise.Count > 0
-                    && source.BlockTable.Has(made.Key)
-                    && origin.BlocksLeftOtherwise.Contains(source.BlockTable[made.Key].Handle)
-                )
-                {
-                    foreach (string name in made.Value)
-                    {
-                        if (target.BlockTable.Has(name))
-                        {
-                            BlocksLeftOtherwise.Add(target.BlockTable[name].Handle);
-                        }
-                    }
-                }
-            }
-
             // The block records of the other drawing by handle, each with the record here its pointers name (the copy of an
             // anonymous block, which the call copies once); and those of its dynamic blocks with the record here dynamic in its place.
             // WblockCloneObjects, which may copy one INSERT at a time from a drawing of thousands of blocks, gives those its
@@ -261,6 +241,7 @@ namespace GeometryHelper.Dxf
             DxfDatabase target = Database;
             var units = new List<Unit>();
             var none = new Dictionary<ulong, string>();
+            var shapes = new Dictionary<ulong, long>();
 
             // Each copy of a block that is dynamic, or stands for one that is dynamic here.
             foreach (DxfBlockTableRecord block in blocks)
@@ -276,9 +257,29 @@ namespace GeometryHelper.Dxf
                 bool definition = dynamic.ContainsKey(handle);
                 string stood = definition ? null : origin.Represented(block.Item);
 
-                if (!definition && (stood == null || !TryHex(stood, out ulong of) || !dynamic.ContainsKey(of)))
+                ulong stoodFor = 0;
+
+                if (!definition && (stood == null || !TryHex(stood, out stoodFor) || !dynamic.ContainsKey(stoodFor)))
                 {
                     continue;
+                }
+
+                // What a copy of an anonymous block is drawn like is what the other drawing drew, which its definition here may
+                // give otherwise: a set changes what was brought, as AutoCAD 2021 changes it, rather than drawing it anew.
+                if (!definition && target.BlockTable.ByHandle(dynamic[stoodFor]) is DxfBlockTableRecord standing)
+                {
+                    if (!shapes.TryGetValue(stoodFor, out long shape))
+                    {
+                        shapes.Add(stoodFor, shape = DxfDynamicBlockRepresentation.ShapeOf(standing));
+                    }
+
+                    foreach (string name in names)
+                    {
+                        if (target.BlockTable.Has(name))
+                        {
+                            BlocksLeftOtherwise[target.BlockTable[name].Handle] = shape;
+                        }
+                    }
                 }
 
                 var data = new List<DxfTypedValue>();

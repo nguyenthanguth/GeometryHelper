@@ -33,6 +33,105 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The turn and move of words turned from how the values give them.</summary>
             internal GeoTransform3 Turned;
+
+            /// <summary>Whether no entity is drawn for this one of the block: erased from the anonymous block, it stays so.</summary>
+            internal bool Erased;
+
+            /// <summary>
+            /// An entity drawn that stands for none alone: one added to the anonymous block, as it is, or a second of an entity
+            /// of the block, changed as that one is. <see cref="Index"/> is then that one's, or -1.
+            /// </summary>
+            internal DxfEntity Added;
+        }
+
+        // The number AutoCAD tags an entity of a dynamic block with (AcDbBlockRepETag), which its copy in an anonymous block
+        // keeps: by it AutoCAD 2021 tells what each entity drawn is, one erased staying erased, one added staying as it is and
+        // a second of one tag changed as the first. Null where the entity has none.
+        private static string TagOf(DxfEntity entity)
+        {
+            foreach (
+                DxfTypedValue group in entity.GetXDataForApplication("AcDbBlockRepETag")
+                    ?? (IReadOnlyList<DxfTypedValue>)new DxfTypedValue[0]
+            )
+            {
+                if (group.TypeCode == 1071)
+                {
+                    return group.Value?.Trim();
+                }
+            }
+
+            return null;
+        }
+
+        // The entity drawn for each of the block's, null where none is; the others drawn, each with the index of the one whose
+        // tag it holds, or -1. By their places where the block's entities are not each tagged apart, then null where the block
+        // drawn holds another number or other kinds than the block.
+        private static DxfEntity[] Matched(
+            List<DxfEntity> sources,
+            List<DxfEntity> drawn,
+            List<KeyValuePair<int, DxfEntity>> others
+        )
+        {
+            var tags = new Dictionary<string, int>(StringComparer.Ordinal);
+
+            for (int i = 0; i < sources.Count && tags != null; i++)
+            {
+                string tag = TagOf(sources[i]);
+
+                if (tag == null || tags.ContainsKey(tag))
+                {
+                    tags = null;
+                }
+                else
+                {
+                    tags.Add(tag, i);
+                }
+            }
+
+            var matched = new DxfEntity[sources.Count];
+
+            if (tags == null)
+            {
+                if (drawn.Count != sources.Count)
+                {
+                    return null;
+                }
+
+                for (int i = 0; i < sources.Count; i++)
+                {
+                    if (drawn[i].GetType() != sources[i].GetType())
+                    {
+                        return null;
+                    }
+
+                    matched[i] = drawn[i];
+                }
+
+                return matched;
+            }
+
+            foreach (DxfEntity entity in drawn)
+            {
+                string tag = TagOf(entity);
+                int at = tag != null && tags.TryGetValue(tag, out int found) ? found : -1;
+
+                if (at >= 0 && entity.GetType() != sources[at].GetType())
+                {
+                    return null;
+                }
+
+                if (at >= 0 && matched[at] == null)
+                {
+                    matched[at] = entity;
+                }
+                else
+                {
+                    others.Add(new KeyValuePair<int, DxfEntity>(at, entity));
+                }
+            }
+
+            // None of the block's tags drawn says nothing of what the entities drawn are.
+            return Array.TrueForAll(matched, one => one == null) && sources.Count > 0 ? null : matched;
         }
 
         /// <summary>
@@ -66,9 +165,9 @@ namespace GeometryHelper.Dxf
             // left by: another written since the file was read was drawn from values, or put under the INSERT by the caller,
             // and is taken as drawn from them. So is every block of a definition changed since the file was read, which
             // UpdateAnonymousBlocks draws them anew of.
-            bool held =
-                insert.Item.File.BlocksLeftOtherwise.Contains(anonymous.Handle)
-                || (!drawn.Exists(Written) && !sources.Exists(Written));
+            bool held = insert.Item.File.BlocksLeftOtherwise.TryGetValue(anonymous.Handle, out long shape)
+                ? shape == ShapeOf(dynamic)
+                : !drawn.Exists(Written) && !sources.Exists(Written);
 
             // Asked only where something is drawn otherwise: a block other INSERTs place too, as AutoCAD's COPY leaves them,
             // is told where they all keep the same values; one of another's values is drawn from those, not from these.
@@ -79,27 +178,33 @@ namespace GeometryHelper.Dxf
             // A block that holds other entities than the definition, one added to the anonymous block or erased from it, is
             // one AutoCAD 2021 changes as it stands: the entity added stays, the one erased stays erased. An array adds
             // copies among them.
-            if (
-                !arrayed
-                && (
-                    drawn.Count != sources.Count
-                    || drawn.Zip(sources, (one, source) => one.GetType() != source.GetType()).Any(other => other)
-                )
-            )
+            var others = new List<KeyValuePair<int, DxfEntity>>();
+            DxfEntity[] matched = arrayed ? null : Matched(sources, drawn, others);
+            bool changed = !arrayed && (matched == null || others.Count > 0 || Array.IndexOf(matched, null) >= 0);
+
+            if (changed)
             {
-                if (held && Told())
+                if (!held || !Told())
+                {
+                    return found;
+                }
+
+                // A dimension's picture goes with the entities written anew.
+                if (
+                    matched == null
+                    || block.Constraints != null
+                    || others.Exists(other => other.Value is DxfDimension || other.Value is DxfHatch)
+                )
                 {
                     throw Unworked(insert, "its anonymous block holds other entities than the definition of the block");
                 }
-
-                return found;
             }
 
             // A block of constraints is solved from its entities as they are drawn: told against what the values before give,
             // and refused where it stands otherwise.
             if (block.Constraints != null)
             {
-                if (held && ConstrainedOtherwise(dynamic, drawn, before, users) && Told())
+                if (held && ConstrainedOtherwise(dynamic, matched?.ToList() ?? drawn, before, users) && Told())
                 {
                     throw Unworked(
                         insert,
@@ -137,35 +242,52 @@ namespace GeometryHelper.Dxf
                 return found;
             }
 
-            if (!Still(anchor))
+            if (!Still(anchor) && !arrayed)
             {
-                var there = new List<DxfEntity>(drawn.Count);
-
-                foreach (DxfEntity entity in drawn)
+                DxfEntity There(DxfEntity entity)
                 {
+                    if (entity == null)
+                    {
+                        return null;
+                    }
+
                     DxfEntity copy = Copied(entity);
                     copy.TransformBy(GeoTransform3.Translation(anchor));
-                    there.Add(copy);
+                    return copy;
                 }
 
-                drawn = there;
+                matched = Array.ConvertAll(matched, There);
+                others = others.ConvertAll(other => new KeyValuePair<int, DxfEntity>(other.Key, There(other.Value)));
             }
 
             bool unmeasured = false;
 
-            // What the values now give, to tell what the change does to what is drawn against.
-            var anew = new List<DxfEntity>(sources.Count);
+            // What the values now give, to tell what the change does to what is drawn against: of the entities an action
+            // works on, as none of the others is changed.
+            var anew = new DxfEntity[sources.Count];
             var anewOf = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (DxfEntity source in sources)
+            for (int i = 0; i < sources.Count; i++)
             {
-                DxfEntity copy = Copied(source);
-                anew.Add(copy);
-                anewOf[source.Handle] = copy;
+                string handle = sources[i].Handle;
+
+                if (
+                    block.Actions.Exists(action =>
+                        Holds(action, handle)
+                        || (
+                            action.Kind == ActionKind.PolarStretch
+                            && action.Turned.Exists(h => DxfDatabase.SameHandle(h, handle))
+                        )
+                    )
+                )
+                {
+                    anew[i] = Copied(sources[i]);
+                    anewOf[handle] = anew[i];
+                }
             }
 
             Act(block, values, anewOf);
-            bool off = false;
+            bool off = changed;
 
             // Where an action takes a parameter along, or a polar parameter is set, what the values give turns and moves in
             // ways a change of the entity alone does not tell: there only what the drawn block differs by is taken along.
@@ -177,6 +299,12 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < sources.Count; i++)
             {
+                if (!arrayed && matched[i] == null)
+                {
+                    found.Add(new OwnOffset { Index = i, Erased = true });
+                    continue;
+                }
+
                 // A dimension is placed by its picture and a HATCH by what it follows, an attribute definition that a flip
                 // takes by its words anew and one not locked in the block stays: none is told.
                 if (
@@ -221,14 +349,14 @@ namespace GeometryHelper.Dxf
                     throw Unworked(insert, "the block has an array, whose copies follow what is drawn");
                 }
 
-                if (held && Differs(drawn[i], expected[i], out _))
+                if (held && Differs(matched[i], expected[i], out _))
                 {
                     if (!Told())
                     {
                         return new List<OwnOffset>();
                     }
 
-                    stands = drawn[i];
+                    stands = matched[i];
                     off = true;
 
                     if (PolarStretched(block, sources[i].Handle, before, values))
@@ -236,14 +364,14 @@ namespace GeometryHelper.Dxf
                         throw Unworked(insert, "a polar stretch changes one of its entities");
                     }
                 }
-                else if (PolarStretched(block, sources[i].Handle, before, values))
+                else if (anew[i] == null || PolarStretched(block, sources[i].Handle, before, values))
                 {
                     continue;
                 }
 
                 var moved = stands.Clone() as DxfEntity;
                 ChangeDrawn(block, sources[i].Handle, before, values, moved);
-                DxfEntity against = anew[i];
+                DxfEntity against = anew[i] ?? Copied(sources[i]);
 
                 if (carries)
                 {
@@ -264,11 +392,29 @@ namespace GeometryHelper.Dxf
 
                 if (by == null)
                 {
-                    throw Unworked(insert, "its " + drawn[i].GetType().Name + " is not the shape the values give");
+                    throw Unworked(insert, "its " + matched[i].GetType().Name + " is not the shape the values give");
                 }
 
                 by.Index = i;
                 found.Add(by);
+            }
+
+            // The others drawn, in their order: a second of an entity of the block is changed as that one is.
+            foreach (KeyValuePair<int, DxfEntity> other in others)
+            {
+                var added = other.Value.Clone() as DxfEntity;
+
+                if (other.Key >= 0)
+                {
+                    if (PolarStretched(block, sources[other.Key].Handle, before, values))
+                    {
+                        throw Unworked(insert, "a polar stretch changes one of its entities");
+                    }
+
+                    ChangeDrawn(block, sources[other.Key].Handle, before, values, added);
+                }
+
+                found.Add(new OwnOffset { Index = other.Key, Added = added });
             }
 
             if (found.Count == 0)
@@ -287,12 +433,6 @@ namespace GeometryHelper.Dxf
                 throw Unworked(insert, "the base point of the block moves");
             }
 
-            // AutoCAD 2021 gives an INSERT of an anonymous block that keeps no values no properties at all.
-            if (off && DxfDynamicProperties.Saved(insert).Count == 0)
-            {
-                throw Unworked(insert, "it keeps no values of its own, as a copy made without its dictionaries");
-            }
-
             foreach (DxfEntity source in sources)
             {
                 if (source is DxfHatch)
@@ -305,6 +445,30 @@ namespace GeometryHelper.Dxf
             }
 
             return found;
+        }
+
+        /// <summary>A number of the records of a block's entities, which another number says were changed.</summary>
+        internal static long ShapeOf(DxfBlockTableRecord block)
+        {
+            unchecked
+            {
+                long shape = 1469598103934665603L;
+
+                foreach (DxfEntity entity in block)
+                {
+                    foreach (DxfTypedValue group in entity.Item.File.GroupsOf(entity.Item))
+                    {
+                        shape = (shape ^ group.TypeCode) * 1099511628211L;
+
+                        foreach (char letter in group.Value ?? string.Empty)
+                        {
+                            shape = (shape ^ letter) * 1099511628211L;
+                        }
+                    }
+                }
+
+                return shape;
+            }
         }
 
         /// <summary>Whether an entity is one written since the file was read, or made in code.</summary>
@@ -557,14 +721,14 @@ namespace GeometryHelper.Dxf
         /// Keeps that the block an INSERT now places was written drawn otherwise than its values give, so that the next set
         /// lays its change on it too.
         /// </summary>
-        private static void KeepOwnState(DxfBlockReference insert, List<OwnOffset> offsets)
+        private static void KeepOwnState(DxfBlockReference insert, DxfBlockTableRecord dynamic, List<OwnOffset> offsets)
         {
-            HashSet<string> kept = insert.Item.File.BlocksLeftOtherwise;
+            Dictionary<string, long> kept = insert.Item.File.BlocksLeftOtherwise;
             string handle = insert.BlockTableRecord.Handle;
 
             if (offsets.Count > 0)
             {
-                kept.Add(handle);
+                kept[handle] = ShapeOf(dynamic);
             }
             else
             {
