@@ -1208,8 +1208,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Picks the records the version cannot hold, and the tables it holds in another form: the visual styles unless the
-        /// versions both are R2013 or later, whose form is one; the history of a solid before R2007 and the context data of a
-        /// text before R2010; a body in binary before R2013; and a table on the other side of R2007.
+        /// versions both are R2013 or later, whose form is one; the history of a solid before R2007; a body in binary before
+        /// R2013; and a table on the other side of R2007.
         /// </summary>
         private void Plan()
         {
@@ -1262,7 +1262,6 @@ namespace GeometryHelper.Dxf
                     }
                     else if (
                         (histories && type.StartsWith("ACSH_", StringComparison.Ordinal))
-                        || (_target < 1024 && type == "ACDB_TEXTOBJECTCONTEXTDATA_CLASS")
                         || (_target < 1027 && Bodies.Contains(type) && IsBinaryBody(record))
                     )
                     {

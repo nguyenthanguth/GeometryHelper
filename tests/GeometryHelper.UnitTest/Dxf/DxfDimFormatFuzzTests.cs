@@ -84,5 +84,30 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(expected + "\u00B0", dim.FormatMeasurement(degrees * Math.PI / 180.0, string.Empty));
         }
+
+        // At seven places and more AutoCAD 2021 takes an angle as it is: 1E-10 radians is 5.7E-9 degrees, more than half of
+        // the eighth place, and 45 degrees would be written 45.00000001.
+        [Theory]
+        [InlineData(0, 45.0, 8, "45.00000000\u00B0")]
+        [InlineData(0, 90.0, 8, "90.00000000\u00B0")]
+        [InlineData(0, 30.0, 7, "30.0000000\u00B0")]
+        [InlineData(0, 44.999999994, 8, "44.99999999\u00B0")]
+        [InlineData(2, 45.0, 8, "50.00000000g")]
+        [InlineData(1, 45.0, 8, "45\u00B00'0.0000\"")]
+        public void AnAngleOfSevenPlacesOrMore_TakesNoStep(int units, double degrees, int places, string expected)
+        {
+            var db = DxfDatabase.Parse(DxfDimensionDrawings.R2018);
+            DxfPoint3AngularDimension dim = ByHandle<DxfPoint3AngularDimension>(db, "99");
+            dim.Dimaunit = units;
+            dim.Dimadec = places;
+            dim.Dimazin = 0;
+            dim.Dimpost = string.Empty;
+            dim.Dimdsep = '.';
+            dim.Dimtol = false;
+            dim.Dimlim = false;
+            dim.Dimtolj = 0;
+
+            Assert.Equal(expected, dim.FormatMeasurement(degrees * Math.PI / 180.0, string.Empty));
+        }
     }
 }

@@ -602,35 +602,35 @@ namespace GeometryHelper.Dwg
                 case "BREAKDATA":
                     return WriteBreakData;
                 case "ACDB_TEXTOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteTextObjectContextData : (Action)null;
+                    return WriteTextObjectContextData;
                 case "ACDB_MTEXTOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteMTextObjectContextData : (Action)null;
+                    return WriteMTextObjectContextData;
                 case "ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteMTextAttributeObjectContextData : (Action)null;
+                    return WriteMTextAttributeObjectContextData;
                 case "ACDB_BLKREFOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteBlockReferenceObjectContextData : (Action)null;
+                    return WriteBlockReferenceObjectContextData;
                 case "ACDB_HATCHSCALECONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteHatchScaleObjectContextData : (Action)null;
+                    return WriteHatchScaleObjectContextData;
                 case "ACDB_HATCHVIEWCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteHatchViewObjectContextData : (Action)null;
+                    return WriteHatchViewObjectContextData;
                 case "ACDB_MLEADEROBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteMLeaderObjectContextData : (Action)null;
+                    return WriteMLeaderObjectContextData;
                 case "ACDB_LEADEROBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteLeaderObjectContextData : (Action)null;
+                    return WriteLeaderObjectContextData;
                 case "ACDB_FCFOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteFcfObjectContextData : (Action)null;
+                    return WriteFcfObjectContextData;
                 case "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteAlignedDimensionObjectContextData : (Action)null;
+                    return WriteAlignedDimensionObjectContextData;
                 case "ACDB_RADIMOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteRadialDimensionObjectContextData : (Action)null;
+                    return WriteRadialDimensionObjectContextData;
                 case "ACDB_DMDIMOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteDiametricDimensionObjectContextData : (Action)null;
+                    return WriteDiametricDimensionObjectContextData;
                 case "ACDB_ANGDIMOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteAngularDimensionObjectContextData : (Action)null;
+                    return WriteAngularDimensionObjectContextData;
                 case "ACDB_ORDDIMOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteOrdinateDimensionObjectContextData : (Action)null;
+                    return WriteOrdinateDimensionObjectContextData;
                 case "ACDB_RADIMLRGOBJECTCONTEXTDATA_CLASS":
-                    return R2010Plus ? WriteRadialDimensionLargeObjectContextData : (Action)null;
+                    return WriteRadialDimensionLargeObjectContextData;
                 case "ARC_DIMENSION":
                     return WriteArcDimension;
                 case "LARGE_RADIAL_DIMENSION":

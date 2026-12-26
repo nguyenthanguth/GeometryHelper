@@ -955,6 +955,22 @@ namespace GeometryHelper.Dxf
             Set(element.Item, "AcDbBlockAction", 1030, Real(at.Z));
         }
 
+        /// <summary>
+        /// Sets where a linear parameter's distance is measured from, as BPARAMETER's Base option does (177): its start point,
+        /// the default, or the midpoint between its two points, so that a value set on an INSERT moves both ends, each by
+        /// half: a distance of 100 set to 140 moves the base point 20 back and the end point 20 on.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the element is not a linear parameter.</exception>
+        internal static void SetBaseLocation(DxfBlockElement element, bool midpoint)
+        {
+            if (element.Kind != DxfBlockElementKind.Linear)
+            {
+                throw new NotSupportedException("Only a linear parameter takes a base location here.");
+            }
+
+            Set(element.Item, "AcDbBlock2PtParameter", 177, midpoint ? "1" : "0");
+        }
+
         /// <summary>Sets whether the parameter's property shows in the Properties palette of an INSERT (280).</summary>
         internal static void SetShowProperties(DxfBlockElement element, bool show) =>
             Set(element.Item, "AcDbBlockParameter", 280, show ? "1" : "0");

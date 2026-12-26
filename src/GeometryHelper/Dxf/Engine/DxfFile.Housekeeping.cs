@@ -121,7 +121,13 @@ namespace GeometryHelper.Dxf
         /// <c>$TEXTSTYLE</c>, <c>$DIMSTYLE</c>, <c>$DIMBLK</c>, <c>$CMLSTYLE</c> and their kin). Apart from the counts, every
         /// handle a pointer names, soft or hard, as <see cref="PointedAt"/> finds one.
         /// </summary>
-        internal Uses CountUses()
+        internal Uses CountUses() => CountUses(null, null);
+
+        /// <summary>
+        /// As <see cref="CountUses()"/>, what the records other than some refer to: those of the blocks of the names given, BLOCK to
+        /// ENDBLK, and those of the handles given are passed over. The header and what is not read count as before.
+        /// </summary>
+        internal Uses CountUses(HashSet<string> blocks, HashSet<ulong> records)
         {
             var uses = new Uses();
             HashSet<ulong> layerStates = LayerStateRecords();
@@ -140,9 +146,26 @@ namespace GeometryHelper.Dxf
                 }
 
                 bool entities = section.Name == "ENTITIES" || section.Name == "BLOCKS";
+                string block = null;
 
                 foreach (Rec record in Inside(section))
                 {
+                    if (records != null)
+                    {
+                        if (section.Name == "BLOCKS" && record.Type == "BLOCK")
+                        {
+                            block = DxfReader.NameOf(Record(record).Text(2) ?? string.Empty).Trim();
+                        }
+
+                        if (
+                            (block != null && blocks.Contains(block))
+                            || (HandleOf(record, out ulong own) && records.Contains(own))
+                        )
+                        {
+                            continue;
+                        }
+                    }
+
                     List<Pair> pairs = PairsOf(record);
                     int data = DataAt(record, pairs);
                     string type = record.Type;
@@ -299,7 +322,7 @@ namespace GeometryHelper.Dxf
             return handles;
         }
 
-        /// <summary>The table whose record a group names by name, as <see cref="CountUses"/> counts them; null for a group that names none.</summary>
+        /// <summary>The table whose record a group names by name, as <see cref="CountUses()"/> counts them; null for a group that names none.</summary>
         private static string NamedTable(bool entity, string type, int code)
         {
             switch (code)

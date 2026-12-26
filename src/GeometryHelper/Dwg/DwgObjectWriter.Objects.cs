@@ -1010,7 +1010,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// Writes an ACDB_TEXTOBJECTCONTEXTDATA_CLASS object (R2010+): context version (70), isDefault (290), scale
+        /// Writes an ACDB_TEXTOBJECTCONTEXTDATA_CLASS object: context version (70), isDefault (290), scale
         /// soft-pointer handle (340), horizontal mode (70), rotation in radians (50), and insertion/alignment 2RD points.
         /// </summary>
         private void WriteTextObjectContextData() =>
@@ -1104,6 +1104,12 @@ namespace GeometryHelper.Dwg
             }
 
             H(4, 0);
+
+            if (!R2004Plus)
+            {
+                H(3, 0);
+            }
+
             List<KeyValuePair<int, string>> embedded =
                 embeddedAt < 0
                     ? new List<KeyValuePair<int, string>>(0)
@@ -1218,7 +1224,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// Writes an ACDB_FCFOBJECTCONTEXTDATA_CLASS object (R2010+): the context header, then the point of the frame (10) and
+        /// Writes an ACDB_FCFOBJECTCONTEXTDATA_CLASS object: the context header, then the point of the frame (10) and
         /// the way its text runs (11) at the scale.
         /// </summary>
         private void WriteFcfObjectContextData()

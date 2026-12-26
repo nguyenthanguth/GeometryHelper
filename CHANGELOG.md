@@ -9,12 +9,32 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 **CHANGED.** The dashes of a HATCH's pattern are laid with far fewer objects made on the way: one delegate for each
 stretch of a line rather than one for each length of the pattern in it.
 
+**FIXED.** `DxfVersionConverter.Convert` of an ACAD_TABLE to or from R2000 and R2004 keeps the handle of a cell's field
+where the table keeps a TABLECONTENT, or where the text holds the table's records alone: the cell lost its field and was
+left empty. AutoCAD 2021 writes such a cell of R2000 with the handle, and audits the library's with 0 errors.
+
+**FIXED.** A DWG of R2000, R2004 or R2007 keeps the annotation scales of its annotative objects: the context data of text,
+mtext, attributes, block references, hatches, leaders, multileaders, tolerances and the dimensions were written from R2010
+only, and a drawing of an earlier version saved in that version left them out. A drawing of R2000 with an annotative hatch
+lost 48 of them. A TEXT's context, left out of a drawing saved down below R2010, is kept too, as AutoCAD 2021 keeps it
+saving a DWG of R2000. AutoCAD 2021 opens the DWG and DXF of R2000, R2004 and R2007 so written with AUDIT 0, and reads
+the 34 contexts of 15 classes of a drawing of R2018 saved down as they were.
+
+**CHANGED.** The DIMSTYLE table's own list holds the six newest styles, as AutoCAD 2021 keeps it: a style put first takes
+out the seventh where the list then has more than six. A new drawing with the styles L1 to L8 added lists L8 to L3, where
+it listed all of them and ISO-25; a longer list read from a file keeps its length.
+
 **FIXED.** A multiline ATTRIB under a mirrored INSERT (`SetAttributeFromBlock`, `TransformBy`) is turned over as AutoCAD
 2021 turns it, its normal +Z kept and its words read the right way; a justified leaning single-line one under an unevenly
 scaled INSERT too. Of 1 904 attributes 202 differed from AutoCAD and 10 threw; none does.
 
+**FIXED.** A multiline ATTRIB filled by `SetAttributeFromBlock` keeps the width its definition has against the height of
+its letters, as AutoCAD 2021 keeps it: 30 wide and 5 high stays 30 wide on an INSERT scaled (2, 1, 1) and is 90 wide on
+one scaled (1, 3, 1). It was 60 and 30, and under a mirrored INSERT 30 both times.
+
 **FIXED.** `DxfDimFormat` rounds a half as AutoCAD 2021 does: a length within 1E-10 of one (relative below 1) is taken
-as the half, 2.675 to two places "2.68".
+as the half, 2.675 to two places "2.68". An angle takes its
+step of 1E-10 radians up to six places; at seven and more it is written as it is.
 
 **CHANGED.** The header variables a drawing does not hold read as AutoCAD 2021 shows them: `XCLIPFRAME` 2 (it was 1),
 `STEPSIZE` 6, `STEPSPERSEC` 2, `DGNFRAME` 0, `INTERFERECOLOR` red.

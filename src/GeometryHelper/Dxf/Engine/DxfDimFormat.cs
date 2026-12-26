@@ -115,7 +115,7 @@ namespace GeometryHelper.Dxf
                 primary = FormatWithTolerance(
                     formatAngle,
                     formatAngle,
-                    FuzzedAngle(measurement),
+                    FuzzedAngle(measurement, places),
                     tp * toRad,
                     tm * toRad,
                     tol,
@@ -321,11 +321,14 @@ namespace GeometryHelper.Dxf
         private static double Fuzzed(double value) => value + Math.Sign(value) * 1E-10 * Math.Min(1.0, Math.Abs(value));
 
         /// <summary>
-        /// An angle in radians as AutoCAD 2021 rounds it in a dimension's words: 1E-10 radians further from nought, and by one
-        /// part in 1E10 under one degree, whatever units it is written in.
+        /// An angle in radians as AutoCAD 2021 rounds it in a dimension's words: up to six places, 1E-10 radians further from
+        /// nought, and by one part in 1E10 under one degree, whatever units it is written in; at seven places and more as it is,
+        /// 45 degrees at eight places being 45.00000000.
         /// </summary>
-        private static double FuzzedAngle(double radians) =>
-            Math.Abs(radians) < Math.PI / 180.0 ? radians * (1.0 + 1E-10) : radians + Math.Sign(radians) * 1E-10;
+        private static double FuzzedAngle(double radians, int places) =>
+            places > 6 ? radians
+            : Math.Abs(radians) < Math.PI / 180.0 ? radians * (1.0 + 1E-10)
+            : radians + Math.Sign(radians) * 1E-10;
 
         /// <summary>
         /// Formats a measurement together with its tolerance or limits, optional kind prefix and prefix/suffix as AutoCAD 2021

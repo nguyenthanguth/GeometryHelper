@@ -540,11 +540,11 @@ namespace GeometryHelper.UnitTest.Dxf
         public void VC11_UnpointWith999CommentsBetweenPairedGroups_RemovesBothGroupsCleanly()
         {
             // R2018 drawing with a DICTIONARY entry (3 + 999 + 350) and SORTENTSTABLE entry (331 + 999 + 5) pointing to
-            // an object dropped below R2010 (ACDB_TEXTOBJECTCONTEXTDATA_CLASS).
+            // an object dropped below R2007 (ACSH_HISTORY_CLASS, the history of a solid).
             string dxf = Dxf(
                 "AC1032",
                 entities: "",
-                objects: G(0, "ACDB_TEXTOBJECTCONTEXTDATA_CLASS", 5, "500", 100, "AcDbObjectContextData")
+                objects: G(0, "ACSH_HISTORY_CLASS", 5, "500", 100, "AcDbShHistory")
                     + G(
                         0,
                         "DICTIONARY",
