@@ -973,20 +973,20 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void AnMTextOfNoDirection_ReadsAlongTheWorldsXAxisPutIntoItsPlane_AsAutoCadReadsIt()
         {
-            // AutoCAD 2021 (mirror-3 GHM3A), as normal, its Rotation and the direction it reads along: no 11 is read as the
-            // world's x axis, turned from the x axis of the plane's system; the normal (0, 0, -1), whose x axis is the world's
-            // -x, reads along (1, 0, 0) turned 180 degrees, not along (-1, 0, 0). Where the plane holds no part of the world's x
-            // axis, along the plane's x axis, turned nought.
+            // AutoCAD 2021, on nine normals, from a DXF and from entmake, as normal and Rotation: its Direction is the world's x
+            // axis (1, 0, 0) whatever the normal, off the plane or not, and the words are drawn (exploded) along that axis put into
+            // the plane and turned by its Rotation; the normal (0, 0, -1), whose x axis is the world's -x, is turned 180 degrees.
+            // Where the plane holds no part of the world's x axis, they read along the plane's x axis, turned nought.
             object[][] cases =
             {
-                new object[] { new GeoVector3(0, 0, 1), 0.0, new GeoVector3(1, 0, 0) },
-                new object[] { new GeoVector3(0, 0, -1), Math.PI, new GeoVector3(1, 0, 0) },
-                new object[] { new GeoVector3(0, 1, 0), Math.PI, new GeoVector3(1, 0, 0) },
-                new object[] { new GeoVector3(0, -1, 0), 0.0, new GeoVector3(1, 0, 0) },
-                new object[] { new GeoVector3(0, 0.6, 0.8), Math.PI, new GeoVector3(1, 0, 0) },
-                new object[] { new GeoVector3(0.6, 0, -0.8), Math.PI / 2.0, new GeoVector3(0.8, 0, 0.6) },
-                new object[] { new GeoVector3(1, 0, 0), 0.0, new GeoVector3(0, 1, 0) },
-                new object[] { new GeoVector3(-1, 0, 0), 0.0, new GeoVector3(0, -1, 0) },
+                new object[] { new GeoVector3(0, 0, 1), 0.0 },
+                new object[] { new GeoVector3(0, 0, -1), Math.PI },
+                new object[] { new GeoVector3(0, 1, 0), Math.PI },
+                new object[] { new GeoVector3(0, -1, 0), 0.0 },
+                new object[] { new GeoVector3(0, 0.6, 0.8), Math.PI },
+                new object[] { new GeoVector3(0.6, 0, -0.8), Math.PI / 2.0 },
+                new object[] { new GeoVector3(1, 0, 0), 0.0 },
+                new object[] { new GeoVector3(-1, 0, 0), 0.0 },
             };
 
             foreach (object[] c in cases)
@@ -994,13 +994,43 @@ namespace GeometryHelper.UnitTest.Dxf
                 DxfMText mtext = WithoutDirection((GeoVector3)c[0]);
 
                 Assert.True(Math.Abs((double)c[1] - mtext.Rotation) < 1E-12, c[0] + ": " + mtext.Rotation);
-                Near((GeoVector3)c[2], mtext.Direction);
+                Near(new GeoVector3(1, 0, 0), mtext.Direction);
             }
 
             // An angle and no direction: the plane's x axis turned by it, as before (GHM3A negZ-a30).
             DxfMText turned = WithoutDirection(new GeoVector3(0, 0, -1), "30");
             Near(new GeoVector3(-Math.Sqrt(3.0) / 2.0, 0.5, 0), turned.Direction);
             Assert.True(Math.Abs(Math.PI / 6.0 - turned.Rotation) < 1E-12);
+        }
+
+        [Fact]
+        public void AnMTextWhoseDirectionLeavesItsPlane_IsDrawnAlongItPutIntoThePlane_AsAutoCadExplodesIt()
+        {
+            // AutoCAD 2021 exploded: on the normal (0.6, 0, -0.8) an MTEXT of the direction (1, 0, 0), written or not, gives a TEXT
+            // turned 90 degrees in that plane, reading along (0.8, 0, 0.6), and one of (0, 0.707, 0.707) a TEXT turned 0.54042.
+            foreach (GeoVector3? given in new GeoVector3?[] { null, new GeoVector3(1, 0, 0), new GeoVector3(0, 1, 1) })
+            {
+                DxfMText mtext = WithoutDirection(new GeoVector3(0.6, 0, -0.8));
+
+                if (given != null)
+                {
+                    mtext.Direction = given.Value;
+                }
+
+                double turn = given != null && given.Value.Y != 0 ? 0.54042 : Math.PI / 2.0;
+                DxfDBText text = Assert.Single(mtext.Explode().OfType<DxfDBText>());
+
+                Assert.True(Math.Abs(turn - mtext.Rotation) < 1E-5, given + ": " + mtext.Rotation);
+                Assert.True(Math.Abs(turn - text.Rotation) < 1E-5, given + ": " + text.Rotation);
+            }
+
+            // Of no direction, its Direction is (1, 0, 0), off the plane, and its box is still laid along (0.8, 0, 0.6): held
+            // at its top right instead of its top left, 10 wide, it moves 10 along that.
+            DxfMText held = WithoutDirection(new GeoVector3(0.6, 0, -0.8));
+            held.Width = 10.0;
+            GeoPoint3 at = held.Location;
+            held.SetAttachmentMovingLocation(DxfAttachmentPoint.TopRight);
+            Near(new GeoVector3(8, 0, 6), held.Location - at);
         }
 
         [Fact]

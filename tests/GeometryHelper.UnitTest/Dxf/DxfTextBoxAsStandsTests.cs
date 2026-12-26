@@ -90,6 +90,9 @@ namespace GeometryHelper.UnitTest.Dxf
         // Kept between 0.75 and 4, as AutoCAD keeps it.
         [InlineData(@"\T10;AA", 42.1)]
         [InlineData(@"\T0.1;AA", 9.6)]
+        // One written with an x multiplies the tracking there is, as AutoCAD 2021: 2 then 0.75x is 1.5.
+        [InlineData(@"\T0.8x;AA", 10.1)]
+        [InlineData(@"\T2;\T0.75x;AA", 17.1)]
         public void AnMTextIsTrackedByTheAverageWidthOfItsFont(string words, double width) =>
             In(db =>
             {

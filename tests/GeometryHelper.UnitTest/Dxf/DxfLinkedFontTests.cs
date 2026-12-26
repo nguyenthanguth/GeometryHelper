@@ -93,6 +93,29 @@ namespace GeometryHelper.UnitTest.Dxf
             In("Ebrima", db => Assert.Equal(8.0, Text(db, "%%c").GeometricExtents.Max.X, 9));
         }
 
+        [Theory]
+        // Tahoma's U+2605 AutoCAD 2021 draws 94.43 wide at 100, not MS UI Gothic's full em; Segoe UI's U+8BF4 is that of a
+        // scaled entry, and its U+2023 that of tahoma.ttf, whose line is higher than its em. None is measured.
+        [InlineData("Tahoma", "\u2605")]
+        [InlineData("Segoe UI", "\u8BF4")]
+        [InlineData("Segoe UI", "\u2023")]
+        public void ALetterAutoCadDrawsOtherwiseThanTheLinkedFontHasItIsNotMeasured(string family, string words)
+        {
+            In(family, db => Assert.Equal(0.0, Text(db, words).GeometricExtents.Max.X, 9));
+        }
+
+        [Fact]
+        public void ATextTakesAChineseLetterFromTheFontLinkedToItsFamily()
+        {
+            if (!Linked)
+            {
+                return;
+            }
+
+            // MS UI Gothic's U+4E2D, an em wide: 10 at 7 high of an em of 1000 and an A 700 high.
+            In("Tahoma", db => Assert.Equal(10.0, Text(db, "\u4E2D").GeometricExtents.Max.X, 9));
+        }
+
         [Fact]
         public void AnMTextKeepsTheFontsSlashedO()
         {

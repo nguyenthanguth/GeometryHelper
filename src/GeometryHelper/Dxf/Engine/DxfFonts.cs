@@ -101,9 +101,11 @@ namespace GeometryHelper.Dxf
             }
 
             string bigName = style.BigFontFileName.Trim();
-            DxfFont font = Find(style.FileName);
+            // A style of no file but a typeface AutoCAD 2021 draws in that face, as one whose file is missing.
+            bool unnamed = style.FileName.Trim().Length == 0 && style.Font.TypeFace.Length > 0;
+            DxfFont font = unnamed ? null : Find(style.FileName);
 
-            if (font == null && IsMissing(style.FileName))
+            if (font == null && (unnamed || IsMissing(style.FileName)))
             {
                 return style.IsVertical ? null : InPlaceOf(style.FileName, style.Font);
             }
@@ -370,7 +372,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The TrueType face AutoCAD 2021 draws a style in whose file it does not find: that of the style's typeface, bold and
+        /// The TrueType face AutoCAD 2021 draws a style in that names no file, or one it does not find: that of the style's typeface, bold and
         /// italic as it says, whatever the file's name (nosuch.shx of the typeface Times New Roman is drawn in times.ttf); else,
         /// for a style of no typeface, the family the file is named after ("Times New Roman.ttf", "Arial Black.ttf" for
         /// ariblk.ttf, "Courier New" of no extension). Null where the folders have no such face, or one of symbols: AutoCAD then
@@ -1433,7 +1435,7 @@ namespace GeometryHelper.Dxf
                         int end = words.IndexOf(';', i);
                         string value = end < 0 ? string.Empty : words.Substring(i + 2, end - i - 2).Trim();
                         bool times =
-                            (code == 'H' || (code == 'W' && cell != null))
+                            (code == 'H' || code == 'T' || (code == 'W' && cell != null))
                             && value.EndsWith("x", StringComparison.OrdinalIgnoreCase);
 
                         if (
@@ -1462,8 +1464,9 @@ namespace GeometryHelper.Dxf
                         }
                         else if (code == 'T')
                         {
-                            // AutoCAD 2021 keeps the tracking between 0.75 and 4, whatever the words ask for.
-                            track = v > 0.0 ? Math.Min(4.0, Math.Max(0.75, v)) : v;
+                            // AutoCAD 2021 keeps the tracking between 0.75 and 4, whatever the words ask for; one written with
+                            // an x multiplies the tracking there is, 1.2 and then 0.8x being 0.96.
+                            track = Math.Min(4.0, Math.Max(0.75, times ? track * v : v));
                         }
                         else if (v == 0.0 || v == 1.0 || v == 2.0)
                         {

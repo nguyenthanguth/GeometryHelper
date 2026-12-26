@@ -52,11 +52,13 @@ namespace GeometryHelper.Dxf
         }
 
         // The letters AutoCAD 2021 was measured to take from a linked font: symbols, the ideographs and kana of Chinese and
-        // Japanese and their full-width forms. It draws Thai, Hebrew and Tahoma's Korean from other fonts than the list's.
+        // Japanese and their full-width forms. It draws Thai, Hebrew and Tahoma's Korean, the bracketed Korean of U+3200 to
+        // U+327F among it, from other fonts than the list's.
         private static bool IsLinkedFor(int number) =>
             (number >= 0x2000 && number <= 0x2BFF)
             || (number >= 0x2E80 && number <= 0x312F)
-            || (number >= 0x3190 && number <= 0x9FFF)
+            || (number >= 0x3190 && number <= 0x31FF)
+            || (number >= 0x3280 && number <= 0x9FFF)
             || (number >= 0xF900 && number <= 0xFAFF)
             || (number >= 0xFF00 && number <= 0xFF60);
 
@@ -91,6 +93,19 @@ namespace GeometryHelper.Dxf
 
                 if (found > 0)
                 {
+                    // AutoCAD 2021 draws these at another size or from elsewhere, by rules not measured: a letter of a scaled
+                    // entry (Segoe UI's U+8BF4, of its "MSJH.TTC,...,128,96", 149.93 wide at 100, not 142.82), one of a face
+                    // whose line is not as high as its em (Segoe UI's U+2023, of its linked tahoma.ttf, 53.77 wide, not 64.92),
+                    // and a symbol as wide as the linked font's em (Tahoma's U+2605 94.43 wide, not MS UI Gothic's 137.54).
+                    if (
+                        entry.Split(',').Length > 2
+                        || linked._cell > linked._em
+                        || (number < 0x2E80 && linked.Letter(found).Advance >= linked._em)
+                    )
+                    {
+                        return false;
+                    }
+
                     face = linked;
                     index = found;
                     return true;

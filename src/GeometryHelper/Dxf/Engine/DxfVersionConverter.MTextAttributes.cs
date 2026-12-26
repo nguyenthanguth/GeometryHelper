@@ -751,7 +751,7 @@ namespace GeometryHelper.Dxf
             GeoPoint3 ocsLoc = DxfEntity.WorldToOcs(normal, mtext.Location);
             GeoPoint3 ocsDir = DxfEntity.WorldToOcs(
                 normal,
-                new GeoPoint3(mtext.Direction.X, mtext.Direction.Y, mtext.Direction.Z)
+                new GeoPoint3(mtext.ReadingDirection.X, mtext.ReadingDirection.Y, mtext.ReadingDirection.Z)
             );
             double degrees = Math.Atan2(ocsDir.Y, ocsDir.X) * (180.0 / Math.PI) + 0.0;
             int attachment = (int)mtext.Attachment;

@@ -54,6 +54,7 @@ namespace GeometryHelper.Dxf
         private readonly string[] _families;
         private readonly int _style;
         private readonly int _em;
+        private readonly int _cell;
         private readonly Dictionary<int, Glyph> _glyphs = new Dictionary<int, Glyph>();
         private double _above;
 
@@ -75,6 +76,7 @@ namespace GeometryHelper.Dxf
             _families = tables.Families;
             _style = tables.Style;
             _em = tables.Em;
+            _cell = tables.Cell;
             AverageWidth = tables.Average;
             Below = tables.Descent;
             IsCollection = tables.Collection;
@@ -286,6 +288,9 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
+            double os2Descent = Table(bytes, at, count, "OS/2", 78, out int os2, out _)
+                ? U16(bytes, os2 + 76)
+                : double.NaN;
             var tables = new Tables
             {
                 Metrics = hmtx,
@@ -297,12 +302,14 @@ namespace GeometryHelper.Dxf
                 Glyf = glyf,
                 GlyfEnd = glyf + glyfLength,
                 MapEnd = cmap + cmapLength,
-                Descent = Table(bytes, at, count, "OS/2", 78, out int os2, out _) ? U16(bytes, os2 + 76) : double.NaN,
+                Descent = os2Descent,
                 Families = Table(bytes, at, count, "name", 6, out int name, out int nameLength)
                     ? Families(bytes, name, nameLength)
                     : new string[0],
                 Style = U16(bytes, head + 44),
                 Em = U16(bytes, head + 18),
+                // The height of a line as Windows takes it, usWinAscent and usWinDescent.
+                Cell = double.IsNaN(os2Descent) ? 0 : U16(bytes, os2 + 74) + U16(bytes, os2 + 76),
                 Average = Table(bytes, at, count, "OS/2", 4, out int metrics, out _)
                     ? S16(bytes, metrics + 2)
                     : double.NaN,
@@ -757,6 +764,8 @@ namespace GeometryHelper.Dxf
             internal int Style { get; set; }
 
             internal int Em { get; set; }
+
+            internal int Cell { get; set; }
 
             internal double Average { get; set; }
 
