@@ -22,6 +22,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   (`BorrowFonts(path, true)`) gets only AutoCAD's own SHX names ("txt", "romans") left unmeasured: "Tahoma" or "arial"
   with no extension is measured in the family, as AutoCAD 2021 draws it.
 
+**NEW.** `DwgReader.Recover(path, out report)`, and the same of a stream, opens a damaged DWG as AutoCAD's RECOVER does,
+with a `DxfRepairReport` of what was found: a lost header or map is read from its copy or walked over, a broken object is
+left out and named, a lost table, space or layout is made anew, and a data page of R2007 with a few wrong bytes is mended
+by its parity. `Open` stays as strict. `DxfRepairKind` gains
+`WrongCheckSum`, `DamagedMap`, `LostData` and `Rebuilt`. Of 822 damaged copies of drawings of R2000 to R2018, `Open`
+reads 70 and `Recover` opens 808.
+
 - **FIXED.** A letter of an SHX font that `\T` draws in, before a letter of another spread, is spread by 1, as
   AutoCAD 2021 measures it: `AB{\T0.8;CD}EF` in txt.shx 100 high is 546.67 wide, not 526.67.
 
