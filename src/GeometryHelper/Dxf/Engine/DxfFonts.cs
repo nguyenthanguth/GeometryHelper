@@ -65,9 +65,13 @@ namespace GeometryHelper.Dxf
         private readonly HashSet<string> _said = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly object _lock = new object();
 
+        // Whether a font name of no extension is an SHX font's alone, so that no family is looked for by it.
+        private readonly bool _bareNamesAreShx;
+
         /// <summary>The fonts of the folders of a search path, separated by semicolons, those of no name passed over.</summary>
-        internal DxfFonts(string searchPath)
+        internal DxfFonts(string searchPath, bool bareNamesAreShx = false)
         {
+            _bareNamesAreShx = bareNamesAreShx;
             var folders = new List<string>();
 
             foreach (string folder in searchPath.Split(';'))
@@ -391,8 +395,11 @@ namespace GeometryHelper.Dxf
                 int dot = name.LastIndexOf('.');
                 string extension = dot < 0 ? string.Empty : name.Substring(dot);
 
-                // A missing SHX font is not looked for by its name.
-                if (extension.Equals(".shx", StringComparison.OrdinalIgnoreCase))
+                // A missing SHX font is not looked for by its name, nor one of no extension where the caller takes such for SHX.
+                if (
+                    extension.Equals(".shx", StringComparison.OrdinalIgnoreCase)
+                    || (_bareNamesAreShx && extension.Length == 0)
+                )
                 {
                     return null;
                 }
@@ -833,7 +840,7 @@ namespace GeometryHelper.Dxf
                         numbers[k + taken - 1],
                         drawn[k].Width,
                         drawn[k].Height,
-                        drawn[k].Track,
+                        TrackOf(drawn, k, k + taken, from),
                         drawn[k].Marks
                     );
                 }
@@ -1678,7 +1685,7 @@ namespace GeometryHelper.Dxf
                             letter.Number,
                             letter.Width,
                             letter.Height,
-                            letter.Track,
+                            TrackOf(letters, k, k + 1, letter.Font),
                             letter.Marks,
                             letter.Slant
                         );
@@ -1691,7 +1698,7 @@ namespace GeometryHelper.Dxf
                                 letter.Width,
                                 letter.Height,
                                 true,
-                                letter.Track,
+                                TrackOf(letters, k, k + 1, font),
                                 letter.Marks,
                                 letter.Slant
                             )
@@ -1719,6 +1726,24 @@ namespace GeometryHelper.Dxf
             }
 
             return Drawn(line, font, big, numbers, drawn, 1.0, height, false) ? line : null;
+        }
+
+        // What letter k of a line's letters is spread by. AutoCAD 2021 spreads a letter of a font of shapes that is drawn in
+        // under 1 by 1 where the next letter's spread is another: AB{\T0.8;CD}EF in txt.shx 100 high is 546.67 wide, not
+        // the 526.67 of C and D both drawn in, and A{\T0.8;B}C{\T0.8;D}E is 466.67 wide, as if none were. A TrueType
+        // font's letters keep their own, and so does a letter drawn out. The next letter may be past the letters measured:
+        // a line is laid out run by run, each placed where the letters before it end.
+        private static double TrackOf(List<Letter> letters, int k, int next, DxfFont font)
+        {
+            double track = letters[k].Track;
+            return
+                track < 1.0
+                && font is DxfShxFont
+                && next < letters.Count
+                && !letters[next].IsParagraph
+                && Math.Abs(letters[next].Track - track) > 1E-12
+                ? 1.0
+                : track;
         }
 
         /// <summary>The number of a sign of %%c, %%d or %%p in a font: U+2205, U+00B0 and U+00B1 of a unifont, 129, 127 and 128 of a font of shapes, and of a TrueType font U+2205 where it has one and U+00D8 where it has not, as AutoCAD 2021 draws them (checks F1a and F2: Arial's U+00D8, isocpeur.ttf's U+2205).</summary>

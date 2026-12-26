@@ -84,7 +84,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                IReadOnlyList<DxfTypedValue> groups = node.Groups;
+                IReadOnlyList<DxfTypedValue> groups = node.SubclassGroups;
                 string id = Text(Section(groups, "AcDbEvalExpr"), 90)?.Trim();
                 IReadOnlyList<DxfTypedValue> cache =
                     id != null && saved.TryGetValue(id, out DxfXrecord record) ? record.Data : null;
@@ -190,7 +190,7 @@ namespace GeometryHelper.Dxf
             for (int t = tables.Count - 1; t >= 0; t--)
             {
                 int at = tables[t].Key;
-                DxfPropertiesTable table = DxfPropertiesTable.Of(tables[t].Value.Groups);
+                DxfPropertiesTable table = DxfPropertiesTable.Of(tables[t].Value.SubclassGroups);
 
                 if (table == null)
                 {
@@ -198,7 +198,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                string id = Text(Section(tables[t].Value.Groups, "AcDbEvalExpr"), 90)?.Trim();
+                string id = Text(Section(tables[t].Value.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim();
                 short row = (short)table.Row(column => Now(column, given, nodes, scale));
                 properties[at] = new DxfDynamicBlockReferenceProperty(
                     table.Name,
@@ -231,7 +231,7 @@ namespace GeometryHelper.Dxf
                     }
 
                     string type = nodes
-                        .Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == column.Node)
+                        .Find(n => Text(Section(n.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim() == column.Node)
                         ?.Type;
                     int part =
                         column.Connection == "UpdatedY"
@@ -279,7 +279,7 @@ namespace GeometryHelper.Dxf
             }
 
             DxfItem found = nodes.Find(n => n.Type == "BLOCKPROPERTIESTABLE");
-            DxfPropertiesTable table = found == null ? null : DxfPropertiesTable.Of(found.Groups);
+            DxfPropertiesTable table = found == null ? null : DxfPropertiesTable.Of(found.SubclassGroups);
 
             if (table == null)
             {
@@ -293,7 +293,7 @@ namespace GeometryHelper.Dxf
             {
                 DxfItem node = column.IsAttribute
                     ? null
-                    : nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == column.Node);
+                    : nodes.Find(n => Text(Section(n.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim() == column.Node);
                 columns.Add(Column(block, column, node, elements, file));
             }
 
@@ -359,7 +359,7 @@ namespace GeometryHelper.Dxf
             if (constraint)
             {
                 set = DxfBlockAuthoring.ValueSetOf(
-                    Section(node.Groups, ConstraintSubclass(node.Type)),
+                    Section(node.SubclassGroups, ConstraintSubclass(node.Type)),
                     96,
                     141,
                     175,
@@ -375,7 +375,7 @@ namespace GeometryHelper.Dxf
             {
                 states = new List<string>();
 
-                foreach (DxfTypedValue state in Section(node.Groups, "AcDbBlockVisibilityParameter"))
+                foreach (DxfTypedValue state in Section(node.SubclassGroups, "AcDbBlockVisibilityParameter"))
                 {
                     if (state.TypeCode == 303)
                     {
@@ -385,7 +385,7 @@ namespace GeometryHelper.Dxf
             }
             else if (node?.Type == "BLOCKUSERPARAMETER")
             {
-                string type = Text(Section(node.Groups, "AcDbBlockUserParameter"), 170)?.Trim();
+                string type = Text(Section(node.SubclassGroups, "AcDbBlockUserParameter"), 170)?.Trim();
                 text = type == "5";
                 angle = type == "4";
             }
@@ -410,7 +410,7 @@ namespace GeometryHelper.Dxf
         /// <summary>The name of the property a column of a block properties table sets, of its parameter's node and connection.</summary>
         private static string ColumnName(DxfItem node, string connection, DxfFile file)
         {
-            IReadOnlyList<DxfTypedValue> groups = node.Groups;
+            IReadOnlyList<DxfTypedValue> groups = node.SubclassGroups;
 
             switch (node.Type)
             {
@@ -462,7 +462,9 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            string type = nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == column.Node)?.Type;
+            string type = nodes
+                .Find(n => Text(Section(n.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim() == column.Node)
+                ?.Type;
             int part;
 
             switch (column.Connection)
@@ -803,7 +805,7 @@ namespace GeometryHelper.Dxf
                 if (!heads.TryGetValue(to, out List<DxfTypedValue> head))
                 {
                     // What the action carries stands in its head (91); the parameter it follows in the first 92 after it.
-                    IReadOnlyList<DxfTypedValue> groups = action.Groups;
+                    IReadOnlyList<DxfTypedValue> groups = action.SubclassGroups;
                     head = Section(groups, "AcDbBlockAction").FindAll(g => g.TypeCode == 91);
                     head.Insert(
                         0,
@@ -1135,7 +1137,7 @@ namespace GeometryHelper.Dxf
             {
                 if (node.Type == "BLOCKLOOKUPPARAMETER")
                 {
-                    named.Add(Text(Section(node.Groups, "AcDbBlockLookUpParameter"), 94)?.Trim());
+                    named.Add(Text(Section(node.SubclassGroups, "AcDbBlockLookUpParameter"), 94)?.Trim());
                 }
             }
 
@@ -1145,11 +1147,11 @@ namespace GeometryHelper.Dxf
             {
                 if (
                     node.Type == "BLOCKLOOKUPACTION"
-                    && !named.Contains(Text(Section(node.Groups, "AcDbEvalExpr"), 90)?.Trim())
-                    && LooksUp(node.Groups, id)
+                    && !named.Contains(Text(Section(node.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim())
+                    && LooksUp(node.SubclassGroups, id)
                 )
                 {
-                    chained.Add(Section(node.Groups, "AcDbBlockLookupAction"));
+                    chained.Add(Section(node.SubclassGroups, "AcDbBlockLookupAction"));
                 }
             }
 
@@ -1199,7 +1201,8 @@ namespace GeometryHelper.Dxf
         private static string Led(List<DxfItem> nodes, Dictionary<string, DxfXrecord> saved)
         {
             DxfItem visibility = nodes.Find(n => n.Type == "BLOCKVISIBILITYPARAMETER");
-            string state = visibility == null ? null : Text(Section(visibility.Groups, "AcDbEvalExpr"), 90)?.Trim();
+            string state =
+                visibility == null ? null : Text(Section(visibility.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim();
 
             if (state == null || saved.ContainsKey(state))
             {
@@ -1213,10 +1216,11 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                string id = Text(Section(parameter.Groups, "AcDbEvalExpr"), 90)?.Trim();
-                string action = Text(Section(parameter.Groups, "AcDbBlockLookUpParameter"), 94)?.Trim();
+                string id = Text(Section(parameter.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim();
+                string action = Text(Section(parameter.SubclassGroups, "AcDbBlockLookUpParameter"), 94)?.Trim();
                 DxfItem own = nodes.Find(n =>
-                    n.Type == "BLOCKLOOKUPACTION" && Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == action
+                    n.Type == "BLOCKLOOKUPACTION"
+                    && Text(Section(n.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim() == action
                 );
                 List<List<DxfTypedValue>> chained = id == null ? null : Chained(nodes, id);
 
@@ -1225,7 +1229,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                var tables = new List<List<DxfTypedValue>> { Section(own.Groups, "AcDbBlockLookupAction") };
+                var tables = new List<List<DxfTypedValue>> { Section(own.SubclassGroups, "AcDbBlockLookupAction") };
                 tables.AddRange(chained);
                 LookupTableRead read = tables.Select(LookupTable).FirstOrDefault(r => r.IsWhole && ReadsState(r));
                 int column = read?.Columns.FindIndex(c => c.LookedUp && c.Node == id) ?? -1;
@@ -1249,7 +1253,7 @@ namespace GeometryHelper.Dxf
 
                     string cell = read.Cells[row * read.Width + states].Trim();
 
-                    foreach (DxfTypedValue group in Section(visibility.Groups, "AcDbBlockVisibilityParameter"))
+                    foreach (DxfTypedValue group in Section(visibility.SubclassGroups, "AcDbBlockVisibilityParameter"))
                     {
                         if (
                             group.TypeCode == 303
@@ -1406,10 +1410,10 @@ namespace GeometryHelper.Dxf
             {
                 if (
                     node.Type == "BLOCKLOOKUPACTION"
-                    && Text(Section(node.Groups, "AcDbEvalExpr"), 90)?.Trim() == action
+                    && Text(Section(node.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim() == action
                 )
                 {
-                    table = Section(node.Groups, "AcDbBlockLookupAction");
+                    table = Section(node.SubclassGroups, "AcDbBlockLookupAction");
                     break;
                 }
             }
@@ -1617,14 +1621,16 @@ namespace GeometryHelper.Dxf
                 string node = described.Node;
                 string connection = described.Connection;
                 DxfItem parameter =
-                    node == null ? null : nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == node);
+                    node == null
+                        ? null
+                        : nodes.Find(n => Text(Section(n.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim() == node);
                 IReadOnlyList<DxfTypedValue> cache =
                     node != null && saved.TryGetValue(node, out DxfXrecord record) ? record.Data : null;
 
                 if (
                     (parameter?.Type == "BLOCKLINEARPARAMETER" || parameter?.Type == "BLOCKPOLARPARAMETER")
                     && connection == "UpdatedDistance"
-                    && TwoPoints(parameter.Groups, cache, out double[] from, out double[] to)
+                    && TwoPoints(parameter.SubclassGroups, cache, out double[] from, out double[] to)
                 )
                 {
                     inputs.Add(new KeyValuePair<int, double>(c, Distance(from, to)));
@@ -1633,7 +1639,7 @@ namespace GeometryHelper.Dxf
                     parameter?.Type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal) == true
                     && parameter.Type != "BLOCKANGULARCONSTRAINTPARAMETER"
                     && connection == "UpdatedDistance"
-                    && TwoPoints(parameter.Groups, cache, out from, out to)
+                    && TwoPoints(parameter.SubclassGroups, cache, out from, out to)
                 )
                 {
                     inputs.Add(new KeyValuePair<int, double>(c, Constrained(parameter.Type, from, to)));
@@ -1641,7 +1647,7 @@ namespace GeometryHelper.Dxf
                 else if (
                     parameter?.Type == "BLOCKXYPARAMETER"
                     && (connection == "UpdatedDistanceX" || connection == "UpdatedDistanceY")
-                    && TwoPoints(parameter.Groups, cache, out from, out to)
+                    && TwoPoints(parameter.SubclassGroups, cache, out from, out to)
                 )
                 {
                     inputs.Add(
@@ -1654,7 +1660,7 @@ namespace GeometryHelper.Dxf
                 else if (
                     parameter?.Type == "BLOCKPOLARPARAMETER"
                     && connection == "UpdatedAngle"
-                    && TwoPoints(parameter.Groups, cache, out from, out to)
+                    && TwoPoints(parameter.SubclassGroups, cache, out from, out to)
                 )
                 {
                     inputs.Add(new KeyValuePair<int, double>(c, PolarAngle(cache, from, to)));
@@ -1672,11 +1678,11 @@ namespace GeometryHelper.Dxf
 
                     if (parameter.Type == "BLOCKROTATIONPARAMETER")
                     {
-                        Rotation(parameter.Groups, cache, turned);
+                        Rotation(parameter.SubclassGroups, cache, turned);
                     }
                     else
                     {
-                        Constraint(parameter.Type, parameter.Groups, cache, 1.0, false, turned);
+                        Constraint(parameter.Type, parameter.SubclassGroups, cache, 1.0, false, turned);
                     }
 
                     if (turned.Count == 0)
@@ -1690,7 +1696,7 @@ namespace GeometryHelper.Dxf
                 else if (parameter?.Type == "BLOCKFLIPPARAMETER" && connection == "UpdatedFlip")
                 {
                     var flipped = new List<DxfDynamicBlockReferenceProperty>();
-                    Flip(parameter.Groups, cache, flipped);
+                    Flip(parameter.SubclassGroups, cache, flipped);
 
                     if (flipped.Count == 0)
                     {
@@ -1702,7 +1708,7 @@ namespace GeometryHelper.Dxf
                 else if (parameter?.Type == "BLOCKVISIBILITYPARAMETER" && connection == "VisibilityState")
                 {
                     var shown = new List<DxfDynamicBlockReferenceProperty>();
-                    Visibility(parameter.Groups, cache, null, shown);
+                    Visibility(parameter.SubclassGroups, cache, null, shown);
                     states.Add(new KeyValuePair<int, string>(c, (string)shown[0].Value));
                 }
                 else if (
@@ -1714,7 +1720,7 @@ namespace GeometryHelper.Dxf
                     double[] at =
                         points.Count >= 1
                             ? points[0]
-                            : PointOf(Section(parameter.Groups, "AcDbBlock1PtParameter"), 1010);
+                            : PointOf(Section(parameter.SubclassGroups, "AcDbBlock1PtParameter"), 1010);
 
                     if (at == null)
                     {
@@ -1903,7 +1909,7 @@ namespace GeometryHelper.Dxf
         /// ACAD_ENHANCEDBLOCKDATA under AppDataCache under AcDbBlockRepresentation of its extension dictionary; none where it
         /// has none, as an INSERT of the dynamic block itself.
         /// </summary>
-        private static Dictionary<string, DxfXrecord> Saved(DxfBlockReference insert)
+        internal static Dictionary<string, DxfXrecord> Saved(DxfBlockReference insert)
         {
             var saved = new Dictionary<string, DxfXrecord>(StringComparer.Ordinal);
             DxfDBDictionary data =
@@ -1941,7 +1947,7 @@ namespace GeometryHelper.Dxf
         internal static void Restate(DxfBlockTableRecord block, string was, string now)
         {
             DxfItem node = DxfDynamicBlockWriter.NodeOf(block, "BLOCKVISIBILITYPARAMETER");
-            string id = node == null ? null : Text(Section(node.Groups, "AcDbEvalExpr"), 90)?.Trim();
+            string id = node == null ? null : Text(Section(node.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim();
 
             if (id == null)
             {

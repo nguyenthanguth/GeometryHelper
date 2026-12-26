@@ -220,7 +220,15 @@ namespace GeometryHelper.Dxf
         // A copy in no file is placed only where the library asks, measured in the fonts of the drawing it was copied from.
         internal void Realign(bool inNoFile = false)
         {
-            if (_realigning || (!IsResident && !inNoFile) || DrawingFonts == null)
+            if (_realigning || (!IsResident && !inNoFile))
+            {
+                return;
+            }
+
+            // The angle is of the points alone, fonts or none.
+            TurnAlongPoints();
+
+            if (DrawingFonts == null)
             {
                 return;
             }
@@ -341,6 +349,56 @@ namespace GeometryHelper.Dxf
                 _realigning = false;
             }
         }
+
+        // The angle (group 50, in degrees) of an aligned or fitted text is that of the line from its first point to its second,
+        // a quarter turn more in a vertical style and half a turn more written backwards, as AutoCAD 2021 gives it whatever the
+        // record says: points 40 along and 10 up give 14.04, 104.04 in a vertical style and 194.04 backwards; points that are
+        // one give 0. Null for any other text, and where the record lacks a point.
+        private double? DegreesAlongPoints()
+        {
+            int horizontal = TextInt(72, 0);
+
+            if (
+                (horizontal != 3 && horizontal != 5)
+                || TextInt(VerticalCode, 0) != 0
+                || !(TextPoint(10) is GeoPoint3 first)
+                || !(TextPoint(11) is GeoPoint3 second)
+            )
+            {
+                return null;
+            }
+
+            if (first.DistanceTo(second) <= Tolerance.Default.EqualPoint)
+            {
+                return 0.0;
+            }
+
+            double radians = Math.Atan2(second.Y - first.Y, second.X - first.X);
+
+            if (TextStyle?.IsVertical == true)
+            {
+                radians += Math.PI / 2.0;
+            }
+
+            return DxfOcsTransform.Degrees(IsMirroredInX ? radians + Math.PI : radians);
+        }
+
+        private void TurnAlongPoints()
+        {
+            if (DegreesAlongPoints() is double degrees)
+            {
+                double was = TextDouble(50, 0.0);
+
+                if (!(Math.Abs(Math.IEEERemainder(degrees - was, 360.0)) <= 1E-9))
+                {
+                    SetText(NumberGroup(50, degrees, was));
+                }
+            }
+        }
+
+        // Group 50 in degrees; of an aligned or fitted text whose record has none, the angle its points give.
+        private double TextDegrees() =>
+            TextDouble(50, double.NaN) is double held && !double.IsNaN(held) ? held : DegreesAlongPoints() ?? 0.0;
 
         /// <summary><see cref="Realign"/> for a text in no file, measured in the fonts and the style of a drawing.</summary>
         private protected void MeasureIn(DxfDatabase database)
@@ -547,7 +605,7 @@ namespace GeometryHelper.Dxf
                 mirror,
                 OcsToWorld(normal, TextPoint(10) ?? Origin),
                 OcsToWorld(normal, TextPoint(11) ?? Origin),
-                TextDouble(50, 0.0) * (Math.PI / 180.0),
+                TextDegrees() * (Math.PI / 180.0),
                 TextDouble(40, 2.5),
                 horizontal,
                 vertical,
@@ -609,7 +667,7 @@ namespace GeometryHelper.Dxf
                                 own.Z
                             )
                         ),
-                        context.Value(ContextText.Degrees, TextDouble(50, 0.0)) * (Math.PI / 180.0),
+                        context.Value(ContextText.Degrees, TextDegrees()) * (Math.PI / 180.0),
                         tall,
                         (int)context.Value(ContextText.Horizontal, TextInt(72, 0)),
                         TextInt(VerticalCode, 0),
@@ -649,6 +707,7 @@ namespace GeometryHelper.Dxf
             bool middle = horizontal == 4;
             GeoVector3 normal = Normal;
             GeoPoint3 at = WorldToOcs(normal, position);
+
             GeoVector3 along = OcsToWorld(normal, new GeoPoint3(at.X + Math.Cos(turn), at.Y + Math.Sin(turn), at.Z))
                 .ToVector()
                 .Subtract(position.ToVector());
@@ -663,6 +722,16 @@ namespace GeometryHelper.Dxf
             up = up.Divide(up.Length);
             bool upright = DxfOcsTransform.AcrossUpright(along, normal, mirror);
             bool verticalWithFonts = DrawingFonts != null && TextStyle?.IsVertical == true;
+
+            // An aligned or fitted text of a vertical style is turned a quarter on from the line between its points; where
+            // no font places its words it is kept along that line, as one made here was before its angle was written: from
+            // (20, 40) to (30, 40), mirrored about x = 40, its points come to (50, 40) and (60, 40), AutoCAD 2021's MIRROR's.
+            if ((horizontal == 3 || horizontal == 5) && !verticalWithFonts && TextStyle?.IsVertical == true)
+            {
+                along = normal.CrossProduct(along).Multiply(-1.0);
+                up = normal.CrossProduct(along);
+                upright = DxfOcsTransform.AcrossUpright(along, normal, mirror);
+            }
 
             if (upright && (middle || ends) && !verticalWithFonts)
             {

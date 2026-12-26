@@ -1332,6 +1332,77 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         /// <summary>
+        /// A block whose flip carries the base point, read back, is drawn as its values say: the flip set back draws it as it
+        /// was first, and is not taken for one drawn elsewhere.
+        /// </summary>
+        [Fact]
+        public void AFlipOfABlockWithItsBasePointSetBackAfterReading_DrawsTheBlockAsItWas()
+        {
+            DxfBlockReference insert = Hinged(false, true, false);
+            SetValue(insert, "Flip", (short)1);
+            insert = DxfDatabase
+                .Parse(insert.Item.File.Database.ToText())
+                .ModelSpace.OfType<DxfBlockReference>()
+                .Single();
+
+            SetValue(insert, "Flip", (short)0);
+
+            AssertLine(Lines(insert)[0], 0, 10, 100, 10);
+            AssertLine(Lines(insert)[1], 90, 50, 110, 60);
+        }
+
+        /// <summary>
+        /// A block whose flip carries the base point, drawn (1, 2) off what its values say: the flip set back keeps it off,
+        /// the flipped line mirrored with it, as AutoCAD 2021 draws it.
+        /// </summary>
+        [Fact]
+        public void ABlockDrawnOffWithAFlippedBasePoint_KeepsWhatIsOff_AsTheFlipIsSetBack()
+        {
+            DxfBlockReference insert = Hinged(false, true, false);
+            SetValue(insert, "Flip", (short)1);
+
+            foreach (DxfEntity entity in insert.BlockTableRecord)
+            {
+                entity.TransformBy(GeoTransform3.Translation(new GeoVector3(1, 2, 0)));
+            }
+
+            insert = DxfDatabase
+                .Parse(insert.Item.File.Database.ToText())
+                .ModelSpace.OfType<DxfBlockReference>()
+                .Single();
+
+            SetValue(insert, "Flip", (short)0);
+
+            AssertLine(Lines(insert)[0], 1, 12, 101, 12);
+            AssertLine(Lines(insert)[1], 89, 52, 109, 62);
+        }
+
+        /// <summary>A block whose base point its grip moved, read back, is drawn as its values say at the next set.</summary>
+        [Fact]
+        public void AValueSetAfterTheBasePointOfAParameterMoved_IsDrawnFromTheValues()
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db, "SHIFTED");
+            DxfLine top = Add(block, new DxfLine(P(0, 10), P(100, 10)));
+            block.AddStretchAction(
+                block.AddLinearParameter("A", null, P(0, 0), P(100, 0), -10, null),
+                new GeoPoint2(90, -5),
+                new GeoPoint2(105, 20),
+                new[] { top }
+            );
+            DxfBlockReference insert = Placed(db, "SHIFTED");
+            Property(insert, "A").MoveBasePoint(new GeoVector3(7, 0, 0));
+            string moved = insert.Item.File.Database.ToText();
+            Property(insert, "A").MoveEndPoint(P(120, 0));
+            GeoPoint3 start = Lines(insert)[0].StartPoint;
+            GeoPoint3 end = Lines(insert)[0].EndPoint;
+
+            insert = DxfDatabase.Parse(moved).ModelSpace.OfType<DxfBlockReference>().Single();
+            Property(insert, "A").MoveEndPoint(P(120, 0));
+
+            AssertLine(Lines(insert)[0], start.X, start.Y, end.X, end.Y);
+        }
+
+        /// <summary>
         /// The base point of a parameter tied to another, moved by its Origin or its base grip, moves the others' end by what the
         /// values do not tell (AutoCAD 2021 read B 107 with the Origin of A 7 along): refused.
         /// </summary>

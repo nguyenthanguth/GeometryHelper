@@ -111,7 +111,15 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
-        public IDisposable BorrowFonts(string path)
+        public IDisposable BorrowFonts(string path) => BorrowFonts(path, false);
+
+        /// <summary>
+        /// <see cref="BorrowFonts(string)"/> for a program that draws a missing font of no extension in a replacement of its
+        /// own: with <paramref name="bareNamesAreShx"/> such a name is an SHX font's alone, as one ending .shx, and is not
+        /// measured in the family of that name ("txt", where AutoCAD has put its txt.ttf into the Fonts folder of Windows).
+        /// A typeface a style names is looked for as ever.
+        /// </summary>
+        internal IDisposable BorrowFonts(string path, bool bareNamesAreShx)
         {
             if (path == null)
             {
@@ -128,10 +136,13 @@ namespace GeometryHelper.Dxf
                     _borrowed = new Dictionary<string, DxfFonts>(StringComparer.Ordinal);
                 }
 
-                if (!_borrowed.TryGetValue(path, out fonts))
+                // No path holds a '|', so that the two sets of a path are kept apart.
+                string key = bareNamesAreShx ? "|" + path : path;
+
+                if (!_borrowed.TryGetValue(key, out fonts))
                 {
-                    fonts = new DxfFonts(path);
-                    _borrowed.Add(path, fonts);
+                    fonts = new DxfFonts(path, bareNamesAreShx);
+                    _borrowed.Add(key, fonts);
                 }
             }
 

@@ -32,7 +32,7 @@ namespace GeometryHelper.Dxf
             }
 
             // A record taken out on saving, as an object whose owner was erased, is gone.
-            return RecordsOf(item).Count == 0 ? null : item;
+            return RecordCount(item) == 0 ? null : item;
         }
 
         /// <summary>How many objects of the OBJECTS section there are, as <see cref="ObjectItem"/> finds them: those removed, or taken out on saving, left out.</summary>
@@ -42,7 +42,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfItem item in ObjectIndex().Values)
             {
-                if (!item.IsRemoved && RecordsOf(item).Count > 0)
+                if (!item.IsRemoved && RecordCount(item) > 0)
                 {
                     count++;
                 }
@@ -259,7 +259,7 @@ namespace GeometryHelper.Dxf
         /// cells has a million of.
         /// </summary>
         internal string HandleOfObject(DxfItem item) =>
-            HandleOf(HeadOf(item), out ulong handle) ? handle.ToString("X", CultureInfo.InvariantCulture) : null;
+            HandleOf(ObjectHead(item), out ulong handle) ? handle.ToString("X", CultureInfo.InvariantCulture) : null;
 
         /// <summary>
         /// Whether an item is an object of the OBJECTS section, the very item the objects by handle hold for its handle: false
@@ -524,6 +524,34 @@ namespace GeometryHelper.Dxf
         internal void SetReactor(DxfItem item, string reactor, bool present)
         {
             Editable(item);
+
+            // A long list is kept apart from the record, but where the change would empty it, which takes the list out.
+            if (LongReactorsOf(item) is PendingGroups lists)
+            {
+                PendingList list = lists.Lists[0];
+                int named = list.Named(reactor);
+
+                if (present == named > 0)
+                {
+                    return;
+                }
+
+                if (present || list.Count > named)
+                {
+                    if (present)
+                    {
+                        list.Add(reactor, GroupBytes(330, reactor));
+                    }
+                    else
+                    {
+                        list.Remove(reactor, true);
+                    }
+
+                    ListsChanged(item, lists);
+                    return;
+                }
+            }
+
             List<Rec> records = RecordsOf(item);
             Rec head = records[0];
             List<Pair> pairs = PairsOf(head);

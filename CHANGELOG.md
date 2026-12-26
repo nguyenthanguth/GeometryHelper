@@ -13,6 +13,29 @@ by its parity. `Open` stays as strict. `DxfRepairKind` gains
 `WrongCheckSum`, `DamagedMap`, `LostData` and `Rebuilt`. Of 822 damaged copies of drawings of R2000 to R2018, `Open`
 reads 70 and `Recover` opens 808.
 
+- **FIXED.** A letter of an SHX font that `\T` draws in, before a letter of another spread, is spread by 1, as
+  AutoCAD 2021 measures it: `AB{\T0.8;CD}EF` in txt.shx 100 high is 546.67 wide, not 526.67.
+
+- **FIXED.** A TEXT, ATTDEF or ATTRIB held between two points (aligned or fitted) is turned along them, as AutoCAD 2021
+  turns it: set on (0, 0) and (40, 10) its angle is 14.04 degrees, and 194.04 written backwards, where it stayed 0.
+  `Rotation`, the extents and the display read the same of a record that gives no angle. In a vertical style it is a
+  quarter turn more (104.04), and two points that are one give 0.
+
+- **FIXED.** A line of MTEXT exactly as wide as its width no longer wraps, and a column set by hand exactly as high as
+  its lines keeps them, as AutoCAD 2021: a line 2.5 high in Arial wraps one unit in the last place below its width, not
+  at it. An empty MTEXT in dynamic columns is as high as a line (10 high: 0 by 10), not 0 by 0.
+
+**FIXED.** A property set on an INSERT whose block, as the file holds it, is drawn otherwise than its values say is laid
+on what is drawn, as AutoCAD 2021 does, where it drew the block anew from the values with nothing said (the block of one
+INSERT, or of INSERTs that keep the same values, as a COPY leaves them): a width reading
+130 and drawn 70, set to 80, draws 20. Stretches, moves, turns, flips, scales, visibility states and lookups are worked
+out; a block with an array or a HATCH drawn so is refused by name.
+
+**FIXED.** A property set again on thousands of INSERTs of a constrained dynamic block no longer grows with the square of
+their number: the list of actions of the drawing's network and the reactors of the constraint parameter, which name every
+anonymous block, were written anew at each set. 4 000 INSERTs set again take 8.5 s where they took 34 s, 8 000 take 17 s,
+and the file is the same, byte for byte.
+
 **FIXED.** The annotative entities of a drawing AutoCAD saved to a version of R2000 to R2007, DWG or DXF, are put together
 on opening: AutoCAD writes each as an INSERT of an anonymous block holding one copy for each scale, on layers such as
 `0 @ 2`, and an INSERT of an ordinary block with annotative attributes as one INSERT for each scale in such a block.
