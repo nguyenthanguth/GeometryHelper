@@ -400,7 +400,9 @@ namespace GeometryHelper.Dxf
         /// handle are found as one. Of two lines of the handle 100 the first keeps it and the second gets the next handle free.
         /// What names the handle names the record that had it first, but what a later record owns follows it: its ATTRIB,
         /// VERTEX and SEQEND records, the entities of its block, and the records its hard owner handles (360, and 350 of a
-        /// DICTIONARY) name whose owner (330) is the old handle. A file of R12 is left as it is.
+        /// DICTIONARY) name whose owner (330) is the old handle. Where the records it owns were copied under the same handles
+        /// too, as a line and its dictionary pasted as text, the second line takes the second dictionary. A file of R12 is left
+        /// as it is.
         /// </summary>
         /// <returns>Whether any record was given a new handle.</returns>
         internal bool RenumberHandlesGivenTwice()
@@ -410,7 +412,10 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            var held = new HashSet<ulong>();
+            var held = new Dictionary<ulong, int>();
+            // The later records of a handle, by the handle and which of them each is, with what each owns.
+            var later = new Dictionary<(ulong Handle, int Turn), (DxfRecovery.RecordEdit Edit, ulong Owner)>();
+            var owns = new List<(ulong Handle, int Turn, ulong Target)>();
             var ordinals = new Dictionary<string, int>(StringComparer.Ordinal);
             var edits = new List<DxfRecovery.RecordEdit>();
             var renamed = new List<string>();
@@ -451,12 +456,16 @@ namespace GeometryHelper.Dxf
                         }
 
                         // The handle 0 of a table's head is put right as the drawing is saved.
-                        if (
-                            TryHex(record.Bytes, pair.ValueStart, pair.ValueEnd, out ulong handle)
-                            && handle != 0
-                            && !held.Add(handle)
-                        )
+                        if (TryHex(record.Bytes, pair.ValueStart, pair.ValueEnd, out ulong handle) && handle != 0)
                         {
+                            held.TryGetValue(handle, out int turn);
+                            held[handle] = turn + 1;
+
+                            if (turn == 0)
+                            {
+                                break;
+                            }
+
                             twice.Add(handle);
 
                             var edit = new DxfRecovery.RecordEdit(section.Name, ordinal, current)
@@ -465,6 +474,7 @@ namespace GeometryHelper.Dxf
                                 NewHandle = NewHandle(),
                             };
                             edits.Add(edit);
+                            later[(handle, turn)] = (edit, OwnerOf(record, out ulong owner) ? owner : 0);
                             (ulong, string) moved = (handle, edit.NewHandle);
                             sequences.Add((section, current), moved);
 
@@ -476,6 +486,7 @@ namespace GeometryHelper.Dxf
                                 )
                                 {
                                     owned[target] = moved;
+                                    owns.Add((handle, turn, target));
                                 }
                             }
 
@@ -503,6 +514,20 @@ namespace GeometryHelper.Dxf
             if (edits.Count == 0)
             {
                 return false;
+            }
+
+            // A record and what it owns copied together: the later one takes the later copy.
+            foreach ((ulong handle, int turn, ulong target) in owns)
+            {
+                if (later.TryGetValue((target, turn), out var copy) && copy.Owner == handle)
+                {
+                    DxfRecovery.RecordEdit owner = later[(handle, turn)].Edit;
+                    (owner.Pointers ?? (owner.Pointers = new Dictionary<ulong, string>()))[target] =
+                        copy.Edit.NewHandle;
+                    copy.Edit.NewOwner = owner.NewHandle;
+                    (copy.Edit.Pointers ?? (copy.Edit.Pointers = new Dictionary<ulong, string>()))[handle] =
+                        owner.NewHandle;
+                }
             }
 
             FollowOwners(edits, owned, blocks, sequences, twice);

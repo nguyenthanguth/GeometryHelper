@@ -52,7 +52,7 @@ namespace GeometryHelper.Dwg
             _object.Add(281, units);
         }
 
-        /// <summary>A PDFDEFINITION: the path of the PDF file and the name of the page, its number as text.</summary>
+        /// <summary>A PDFDEFINITION, DWFDEFINITION or DGNDEFINITION: the path of the file and the name of the page or sheet or model.</summary>
         private void ReadPdfDefinition()
         {
             byte[] file = T();

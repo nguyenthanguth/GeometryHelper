@@ -19,14 +19,25 @@ namespace GeometryHelper.Dxf
         /// font, the box from the start of the baseline to the last pen, the ink past it counted, each letter boxed from the
         /// lower of its bottom and the baseline as high as it is (check F2): "H" of arial.ttf 4 high from (0, 0, 0) to
         /// (4.035, 4, 0), its advance, and the degree sign from (0, 0, 0) to (2.235, 1.514, 0), though inked from 2.554 up.
-        /// Elsewhere as <see cref="DxfEntity.GeometricExtents"/> gives it, the position alone.
+        /// A text written backwards (<see cref="IsMirroredInX"/>) or upside down (<see cref="IsMirroredInY"/>) is boxed so,
+        /// its box turned over about its position: "Plate fj" of arial.ttf 100 high written backwards at the origin from
+        /// (-427.08, -29.4, 0) to (0, 101.71, 0). Elsewhere as <see cref="DxfEntity.GeometricExtents"/> gives it, the position
+        /// alone.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown, with no font, as <see cref="DxfEntity.GeometricExtents"/> throws.</exception>
         public override GeoAabb3 GeometricExtents
         {
             get
             {
-                DxfTextLine line = Words(Height, WidthFactor, out _, out _, out bool verticalStyle, FittedWords);
+                DxfTextLine line = Words(
+                    Height,
+                    WidthFactor,
+                    out _,
+                    out _,
+                    out bool verticalStyle,
+                    FittedWords,
+                    turned: true
+                );
                 return line == null ? base.GeometricExtents : ExtentsOf(line, verticalStyle);
             }
         }
@@ -62,6 +73,19 @@ namespace GeometryHelper.Dxf
 
             if (line.Box(out double left, out double right, out double bottom, out double top))
             {
+                double back = IsMirroredInX ? -1.0 : 1.0;
+                double over = IsMirroredInY ? -1.0 : 1.0;
+
+                // A slanted TrueType line AutoCAD 2021 boxes upright first, then turns that box: turned 30 degrees and
+                // slanted 15, it is wider than the slanted letters' corners turned.
+                bool boxed = slant != 0.0 && line.IsTrueType;
+
+                if (boxed)
+                {
+                    left += Math.Min(bottom * slant, top * slant);
+                    right += Math.Max(bottom * slant, top * slant);
+                }
+
                 minX = minY = minZ = double.PositiveInfinity;
                 maxX = maxY = maxZ = double.NegativeInfinity;
 
@@ -69,10 +93,11 @@ namespace GeometryHelper.Dxf
                 {
                     foreach (double y in new[] { bottom, top })
                     {
-                        double u = x + (y * slant);
+                        double u = back * (boxed ? x : x + (y * slant));
+                        double v = over * y;
                         GeoPoint3 corner = OcsToWorld(
                             normal,
-                            new GeoPoint3(at.X + (u * cos) - (y * sin), at.Y + (u * sin) + (y * cos), at.Z)
+                            new GeoPoint3(at.X + (u * cos) - (v * sin), at.Y + (u * sin) + (v * cos), at.Z)
                         );
                         minX = Math.Min(minX, corner.X);
                         minY = Math.Min(minY, corner.Y);

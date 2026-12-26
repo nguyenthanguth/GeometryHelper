@@ -311,7 +311,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            GeoVector3 along = words.Direction;
+            GeoVector3 along = words.ReadingDirection;
             GeoPoint3 start = dogleg.StartPoint;
 
             if (dogleg.Delta.DotProduct(along) <= 0.0)

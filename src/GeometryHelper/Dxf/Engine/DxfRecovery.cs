@@ -155,6 +155,12 @@ namespace GeometryHelper.Dxf
             internal string NewHandle { get; set; }
 
             internal string NewOwner { get; set; }
+
+            /// <summary>
+            /// The handles the record points at with 360, the 350 of a DICTIONARY or a reactor, each to be written as another:
+            /// those of a record copied with it, which was given a new handle too. Null for none.
+            /// </summary>
+            internal Dictionary<ulong, string> Pointers { get; set; }
         }
 
         /// <summary>The handles of the records as the file stands after the repairs, to tell whether a pointer names a record.</summary>

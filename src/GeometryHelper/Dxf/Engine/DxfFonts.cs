@@ -101,7 +101,14 @@ namespace GeometryHelper.Dxf
             }
 
             string bigName = style.BigFontFileName.Trim();
-            DxfFont font = Find(style.FileName);
+            // A style of no file but a typeface AutoCAD 2021 draws in that face, as one whose file is missing.
+            bool unnamed = style.FileName.Trim().Length == 0 && style.Font.TypeFace.Length > 0;
+            DxfFont font = unnamed ? null : Find(style.FileName);
+
+            if (font == null && (unnamed || IsMissing(style.FileName)))
+            {
+                return style.IsVertical ? null : InPlaceOf(style.FileName, style.Font);
+            }
 
             if (font is DxfShxFont shx && shx.IsBig)
             {
@@ -350,6 +357,51 @@ namespace GeometryHelper.Dxf
 
                 return null;
             }
+        }
+
+        /// <summary>Whether no folder has the file a style names: not whether the file is read, and not for a style that names none.</summary>
+        private bool IsMissing(string fileName)
+        {
+            string name = (fileName ?? string.Empty).Trim();
+
+            lock (_lock)
+            {
+                // Found already, or not, by the Find of the style's font.
+                return name.Length > 0 && _paths[name] == null;
+            }
+        }
+
+        /// <summary>
+        /// The TrueType face AutoCAD 2021 draws a style in that names no file, or one it does not find: that of the style's typeface, bold and
+        /// italic as it says, whatever the file's name (nosuch.shx of the typeface Times New Roman is drawn in times.ttf); else,
+        /// for a style of no typeface, the family the file is named after ("Times New Roman.ttf", "Arial Black.ttf" for
+        /// ariblk.ttf, "Courier New" of no extension). Null where the folders have no such face, or one of symbols: AutoCAD then
+        /// takes its FONTALT, which a drawing does not say, so that such texts are not measured. The folders' names are read
+        /// when a style first asks.
+        /// </summary>
+        private DxfFont InPlaceOf(string fileName, DxfFontDescriptor face)
+        {
+            string typeFace = face.TypeFace;
+            bool bold = face.Bold;
+            bool italic = face.Italic;
+
+            if (typeFace.Length == 0)
+            {
+                string name = (fileName ?? string.Empty).Trim();
+                int dot = name.LastIndexOf('.');
+                string extension = dot < 0 ? string.Empty : name.Substring(dot);
+
+                // A missing SHX font is not looked for by its name.
+                if (extension.Equals(".shx", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+
+                typeFace = IsTrueType(name) ? name.Substring(0, dot) : name;
+                bold = italic = false;
+            }
+
+            return Face(typeFace, bold, italic) is DxfTrueTypeFont found && !found.IsSymbols ? found : null;
         }
 
         /// <summary>The face of a style's file that its typeface names; null where it has none.</summary>
@@ -638,7 +690,7 @@ namespace GeometryHelper.Dxf
 
                     if (code == 'c' || code == 'd' || code == 'p' || code == '%')
                     {
-                        number = code == '%' ? '%' : Sign(font, code);
+                        number = code == '%' ? '%' : Sign(font, code, text: true);
                         i += 3;
                     }
                     else if (DxfReader.TryReadControlCodeNumber(words, i, out number, out int consumed))
@@ -989,7 +1041,7 @@ namespace GeometryHelper.Dxf
         /// AutoCAD 2021 draws from another
         /// font in an MTEXT (txt "中" 4.335 wide, not the 2 of its question mark); null for a font of shapes, whose MTEXT
         /// AutoCAD 2021 measures otherwise than its TEXT (times.shx "A" 3.667 wide, its ink 3.933); and of a TrueType font, null
-        /// for a change of width or height, or a brace, after the first letter (check F2). Beside a big font that is read, each
+        /// for a change of width or height, or a brace that takes one back, after the first letter (check F2). Beside a big font that is read, each
         /// letter from the font or the big font as a TEXT draws it (<see cref="Pick"/>), a letter neither has null, and no
         /// letter inked where letters of the big font before it began (check F3: txt and gbcbig "中A" 4 high 5.049 wide, from
         /// 中's ink at 0.529).
@@ -1070,7 +1122,7 @@ namespace GeometryHelper.Dxf
             internal int Color { get; }
 
             /// <summary>Whether it begins a new paragraph (<c>\P</c>).</summary>
-            internal bool IsParagraph => Number == Paragraph;
+            internal bool IsParagraph => Number == Paragraph || Number == NewColumn;
 
             /// <summary>Whether it is a space a line breaks at (U+0020, not the space of <c>\~</c>, which does not break).</summary>
             internal bool IsSpace => Number == ' ';
@@ -1098,6 +1150,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The number <see cref="Letter"/> gives a new paragraph.</summary>
         internal const int Paragraph = -1;
+
+        /// <summary>The number of a column break (<c>\N</c>), a new paragraph too, read where the words are laid out in columns.</summary>
+        internal const int NewColumn = -4;
 
         /// <summary>The number <see cref="Letter"/> gives a stack (<c>\S1/2;</c>), whose words are its <see cref="Letter.Stack"/>.</summary>
         internal const int Stacked = -2;
@@ -1261,9 +1316,14 @@ namespace GeometryHelper.Dxf
             string contents,
             double height,
             bool stacks = false,
-            CellWords cell = null
+            CellWords cell = null,
+            bool columns = false,
+            DxfFonts fonts = null,
+            bool slants = false
         )
         {
+            fonts = cell?.Fonts ?? fonts;
+
             if (!ByUnicode(font))
             {
                 return null;
@@ -1309,8 +1369,7 @@ namespace GeometryHelper.Dxf
                 // letters after it on from the ink of those before (check F2), Arial "A\H2x;BC" 4 high 18.819 wide, not 18.810.
                 if (
                     (
-                        c == '{'
-                        || c == '}'
+                        (c == '}' && kept.Count > 0 && (kept.Peek().Width != width || kept.Peek().Height != high))
                         || (c == '\\' && i + 1 < words.Length && (words[i + 1] == 'W' || words[i + 1] == 'H'))
                     )
                     && letters.Count > 0
@@ -1340,6 +1399,7 @@ namespace GeometryHelper.Dxf
                         marks = was.Marks;
                         tint = was.Tint;
                         color = was.Color;
+                        slant = was.Slant;
                         other = was.Font;
                         font = other ?? main;
                     }
@@ -1363,6 +1423,12 @@ namespace GeometryHelper.Dxf
                         marks = (marks & 4) != 0 ? marks | 8 : marks;
                         i += 2;
                     }
+                    else if (code == 'N' && columns)
+                    {
+                        number = NewColumn;
+                        marks = (marks & 4) != 0 ? marks | 8 : marks;
+                        i += 2;
+                    }
                     else if (code == '~')
                     {
                         number = 0xA0;
@@ -1370,9 +1436,8 @@ namespace GeometryHelper.Dxf
                     }
                     else if (code == 'W' || code == 'H' || code == 'T' || code == 'A')
                     {
-                        // A TrueType font's spread is not measured: AutoCAD 2021 spreads it otherwise than its advances say
-                        // (check F4: Arial "\T2;ABC DEF" 4 high 41.228 wide, not the 44.767 of its advances spread).
-                        if (code == 'T' && font is DxfTrueTypeFont)
+                        // A TrueType font is spread by its average width (DxfTextLine.Add), which one of no OS/2 table has not.
+                        if (code == 'T' && font is DxfTrueTypeFont plain && double.IsNaN(plain.AverageWidth))
                         {
                             return null;
                         }
@@ -1380,7 +1445,7 @@ namespace GeometryHelper.Dxf
                         int end = words.IndexOf(';', i);
                         string value = end < 0 ? string.Empty : words.Substring(i + 2, end - i - 2).Trim();
                         bool times =
-                            (code == 'H' || (code == 'W' && cell != null))
+                            (code == 'H' || code == 'T' || (code == 'W' && cell != null))
                             && value.EndsWith("x", StringComparison.OrdinalIgnoreCase);
 
                         if (
@@ -1409,7 +1474,9 @@ namespace GeometryHelper.Dxf
                         }
                         else if (code == 'T')
                         {
-                            track = v;
+                            // AutoCAD 2021 keeps the tracking between 0.75 and 4, whatever the words ask for; one written with
+                            // an x multiplies the tracking there is, 1.2 and then 0.8x being 0.96.
+                            track = Math.Min(4.0, Math.Max(0.75, times ? track * v : v));
                         }
                         else if (v == 0.0 || v == 1.0 || v == 2.0)
                         {
@@ -1420,6 +1487,24 @@ namespace GeometryHelper.Dxf
                             return null;
                         }
 
+                        i = end + 1;
+                        continue;
+                    }
+                    else if (code == 'Q' && slants && cell == null && !drawn)
+                    {
+                        // The slant of the letters in degrees, in place of the style's.
+                        int end = words.IndexOf(';', i);
+
+                        if (
+                            end < 0
+                            || !Numbers.TryRead(words.Substring(i + 2, end - i - 2).Trim(), out double degrees)
+                            || !(Math.Abs(degrees) <= 85.0)
+                        )
+                        {
+                            return null;
+                        }
+
+                        slant = Math.Tan(degrees * (Math.PI / 180.0));
                         i = end + 1;
                         continue;
                     }
@@ -1473,11 +1558,12 @@ namespace GeometryHelper.Dxf
                         i += 2;
                         continue;
                     }
-                    else if ((code == 'f' || code == 'F') && cell != null)
+                    else if ((code == 'f' || code == 'F') && fonts != null)
                     {
                         int end = words.IndexOf(';', i);
 
-                        if (end < 0)
+                        // Beside a big font, whose letters are drawn from the style's fonts, a change of font is not measured.
+                        if (end < 0 || (drawn && cell == null))
                         {
                             return null;
                         }
@@ -1485,8 +1571,8 @@ namespace GeometryHelper.Dxf
                         string[] named = words.Substring(i + 2, end - i - 2).Split('|');
                         other =
                             code == 'F'
-                                ? cell.Fonts.Find(named[0])
-                                : cell.Fonts.Face(named[0], named.Contains("b1"), named.Contains("i1"));
+                                ? fonts.Find(named[0])
+                                : fonts.Face(named[0], named.Contains("b1"), named.Contains("i1"));
 
                         if (other == null || !ByUnicode(other) || (other is DxfShxFont big1 && big1.IsBig))
                         {
@@ -1499,6 +1585,12 @@ namespace GeometryHelper.Dxf
                     }
                     else if (code == 'S' && stacks)
                     {
+                        // A stack spread in a TrueType font is not measured.
+                        if (track != 1.0 && font is DxfTrueTypeFont)
+                        {
+                            return null;
+                        }
+
                         StackWords stack = ReadStack(words, i + 2, out int stackEnd);
                         letters.Add(
                             new Letter(Stacked, width, high, track, align, marks, tint, stack, color, other, slant)
@@ -1630,14 +1722,16 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The number of a sign of %%c, %%d or %%p in a font: U+2205, U+00B0 and U+00B1 of a unifont, 129, 127 and 128 of a font of shapes, and of a TrueType font U+2205 where it has one and U+00D8 where it has not, as AutoCAD 2021 draws them (checks F1a and F2: Arial's U+00D8, isocpeur.ttf's U+2205).</summary>
-        private static int Sign(DxfFont font, char code)
+        private static int Sign(DxfFont font, char code, bool text = false)
         {
             bool unicode = ByUnicode(font);
 
             switch (code)
             {
                 case 'c':
-                    return font is DxfTrueTypeFont && font.GlyphOf(0x2205) == null ? 0xD8
+                    return font is DxfTrueTypeFont face
+                        && (text ? face.TextGlyphOf(0x2205) : face.GlyphOf(0x2205)) == null
+                            ? 0xD8
                         : unicode ? 0x2205
                         : 129;
                 case 'd':

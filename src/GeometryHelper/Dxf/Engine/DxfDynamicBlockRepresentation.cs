@@ -3430,6 +3430,14 @@ namespace GeometryHelper.Dxf
             // Before anything moves a copy: an action moves the picture of the dimension it moves.
             DxfFile.SettlePictures(dynamic, anonymous, spare);
 
+            // AutoCAD 2021 places each attribute definition of its copy anew, by its default value as a block's are placed,
+            // where the block's own may still stand by its tag: its Elevation sample's VIEWNUMBER, centred, stands at -10.848
+            // in the block and at -0.939 in the copy.
+            foreach (DxfEntity copy in copies)
+            {
+                (copy as DxfAttributeDefinition)?.Realign();
+            }
+
             // The constraints are solved first and the actions worked on what they give, as AutoCAD 2021 gave its Window sample
             // the same lines for DoorWidth 1200 set before Flip Window and after it (plugin D27).
             solution?.Write(Own(dynamic), copyOf);
@@ -3489,6 +3497,9 @@ namespace GeometryHelper.Dxf
             }
 
             Cache(insert, dynamic, block, values, state, labels, users);
+
+            // The block the INSERT keeps was written anew, its own record maybe not: the extents grow by it all the same.
+            file.GrowLater(insert.Item);
         }
 
         /// <summary>

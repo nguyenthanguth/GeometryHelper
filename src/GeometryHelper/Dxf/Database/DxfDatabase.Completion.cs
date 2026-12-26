@@ -29,6 +29,7 @@ namespace GeometryHelper.Dxf
                 // does, and is not made whole again.
                 var completed = new DxfDatabase(whole) { FontSearchPath = FontSearchPath };
                 completed.File.SetSkippedHandles(File.SkippedHandles);
+                completed.File.MTextSizes = File.MTextSizes;
                 completed._wholeAt = completed.File.EditCount;
                 return completed.Completed(target, false, written) ?? whole;
             }
@@ -40,6 +41,7 @@ namespace GeometryHelper.Dxf
             {
                 var without = new DxfDatabase(DxfFile.Parse(File.ToText())) { FontSearchPath = FontSearchPath };
                 without.File.SetSkippedHandles(File.SkippedHandles);
+                without.File.MTextSizes = File.MTextSizes;
                 without._seedAlone = _seedAlone;
 
                 foreach (KeyValuePair<string, string> modeler in empty)
@@ -242,6 +244,7 @@ namespace GeometryHelper.Dxf
             };
             copy.File.CurrentTrueColor = File.CurrentTrueColor;
             copy.File.DwgIsolines = File.DwgIsolines;
+            copy.File.MTextSizes = File.MTextSizes;
             return copy;
         }
 

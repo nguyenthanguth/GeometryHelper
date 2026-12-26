@@ -666,7 +666,14 @@ namespace GeometryHelper.Dxf
         /// are not measured.
         /// </para>
         /// </remarks>
-        public double ActualWidth => Layout()?.ActualWidth ?? Number(42, 0.0);
+        public double ActualWidth
+        {
+            get
+            {
+                (Columned? columned, DxfMTextLayout layout) = Measured();
+                return columned?.Width ?? layout?.ActualWidth ?? Unmeasured(42);
+            }
+        }
 
         /// <summary>
         /// Gets the height the MTEXT's words take, as AutoCAD's <c>ActualHeight</c>: where <see cref="ActualWidth"/> measures
@@ -680,7 +687,14 @@ namespace GeometryHelper.Dxf
         /// first and a third of its height high, whatever its letters: "ABC\PDE" 12. An empty paragraph at the end is no line:
         /// "ABC\P" is 4 high, "ABC\P\P" 10.667. Elsewhere, group 43 as the file writes it; nought where it gives none.
         /// </summary>
-        public double ActualHeight => Layout()?.ActualHeight ?? Number(43, 0.0);
+        public double ActualHeight
+        {
+            get
+            {
+                (Columned? columned, DxfMTextLayout layout) = Measured();
+                return columned?.Height ?? layout?.ActualHeight ?? Unmeasured(43);
+            }
+        }
 
         /// <summary>The width of the MTEXT's words where the drawing's fonts measure them as one line, shorter than the <see cref="Width"/> where it has one, as <see cref="ActualWidth"/> says; null where they do not.</summary>
         internal double? MeasuredWidth
@@ -708,18 +722,20 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfMTextLayout layout = Layout();
+                (Columned? columned, DxfMTextLayout layout) = Measured();
 
-                if (layout == null)
+                if (columned == null && layout == null)
                 {
                     return base.GeometricExtents;
                 }
 
                 int attachment = (int)Attachment;
                 attachment = attachment >= 1 && attachment <= 9 ? attachment - 1 : 0;
-                double wide = Width > 0.0 ? Width : layout.ActualWidth;
+                double wide = columned?.Width ?? (Width > 0.0 ? Width : layout.ActualWidth);
+                double high = columned?.Height ?? layout.ActualHeight;
                 double left = -(attachment % 3) * wide / 2.0;
-                double top = (attachment / 3) * layout.ActualHeight / 2.0;
+                // Columns are held by the highest of them, as AutoCAD 2021's extents show, whatever height they are given.
+                double top = (attachment / 3) * high / 2.0;
                 GeoTransform3 frame = Frame();
                 double minX = double.PositiveInfinity,
                     minY = double.PositiveInfinity,
@@ -730,7 +746,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (double x in new[] { left, left + wide })
                 {
-                    foreach (double y in new[] { top - layout.ActualHeight, top })
+                    foreach (double y in new[] { top - high, top })
                     {
                         GeoPoint3 corner = frame.Transform(new GeoPoint3(x, y, 0.0));
                         minX = Math.Min(minX, corner.X);
@@ -752,7 +768,116 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfDatabase MeasuredIn { get; set; }
 
-        /// <summary>The MTEXT's words laid out in lines, as <see cref="ActualWidth"/> measures them; null where they are not.</summary>
+        /// <summary>
+        /// Whether a change of slant (<c>\Q</c>) is laid out, a TEXT of each run, as the saving of an attribute of several lines
+        /// to an older version wants; else the words are not measured, AutoCAD 2021 setting the words after it on otherwise.
+        /// </summary>
+        internal bool LaySlants { get; set; }
+
+        // The width and the height of words in columns.
+        private struct Columned
+        {
+            internal double Width;
+            internal double Height;
+        }
+
+        // The words measured, folded into columns or laid out as one; the columns of the MTEXT read once.
+        private (Columned? Columns, DxfMTextLayout Layout) Measured()
+        {
+            ColumnSet columns = Columns();
+            bool none = columns.Type == DxfColumnType.NoColumns;
+
+            if (!none && InColumns(columns) is Columned folded)
+            {
+                return (folded, null);
+            }
+
+            bool one = none || (columns.Type == DxfColumnType.DynamicColumns && ColumnCount <= 1);
+            return (null, one ? Layout(checkedColumns: true) : null);
+        }
+
+        /// <summary>
+        /// The width and the height of words in columns as AutoCAD 2021 measures them: laid out at a column's width and folded
+        /// into the columns (<see cref="DxfMTextLayout.Fold"/>); as wide as the columns of static ones counted, or those the
+        /// words fill of dynamic ones, their gutters between them, as wide as the words where that is one; as high as the
+        /// highest. Null for an MTEXT not measured, or of dynamic columns the words fill one of.
+        /// </summary>
+        private Columned? InColumns(ColumnSet columns)
+        {
+            bool fixedCount = columns.Type == DxfColumnType.StaticColumns;
+            bool manual = columns.Type == DxfColumnType.DynamicColumns && !columns.Auto;
+            double defined = Height;
+
+            if (
+                !(columns.Width > 0.0)
+                || !TryColumnFont(out DxfFont font, out DxfFonts.Big big)
+                // Dynamic columns of one height and none are not measured.
+                || (!fixedCount && !manual && !(defined > 0.0))
+            )
+            {
+                return null;
+            }
+
+            DxfMTextLayout layout = DxfMTextLayout.Of(
+                font,
+                big,
+                Written,
+                TextHeight,
+                columns.Width,
+                LineSpacingFactor,
+                LineSpacingStyle == DxfLineSpacingStyle.Exactly,
+                columns: true,
+                fonts: LayingFonts()
+            );
+
+            if (layout == null)
+            {
+                return null;
+            }
+
+            layout.Fold(
+                // A column of their own heights given none, and each after those given, takes all the words left.
+                column =>
+                    !manual ? defined
+                    : column < columns.Heights.Count && columns.Heights[column] > 0.0 ? columns.Heights[column]
+                    : double.PositiveInfinity,
+                fixedCount ? Math.Max(columns.Count, 1) : 0,
+                out int filled,
+                out double highest
+            );
+
+            if (!fixedCount && filled < 2 && columns.Count < 2)
+            {
+                return null;
+            }
+
+            int across = fixedCount ? columns.Count : filled;
+            return new Columned
+            {
+                Width = across > 1 ? (across * columns.Width) + ((across - 1) * columns.Gutter) : layout.ActualWidth,
+                Height = highest,
+            };
+        }
+
+        // Where the words are not measured, what the file says: groups 42 and 43, and of columns those of the embedded object.
+        private double Unmeasured(int code)
+        {
+            double given = Number(code, 0.0);
+
+            if (given == 0.0 && ColumnType != DxfColumnType.NoColumns)
+            {
+                foreach (DxfTypedValue group in EmbeddedGroups())
+                {
+                    if (group.TypeCode == code)
+                    {
+                        return Real(group.Value);
+                    }
+                }
+            }
+
+            return given;
+        }
+
         /// <summary>Whether the words flow in one column: an MTEXT with no columns, or dynamic columns of a count of one, which AutoCAD 2021 writes for the MTEXT of a box it has wrapped.</summary>
         private bool OneColumn() =>
             ColumnType == DxfColumnType.NoColumns || (ColumnType == DxfColumnType.DynamicColumns && ColumnCount <= 1);
@@ -770,9 +895,15 @@ namespace GeometryHelper.Dxf
             return layout != null;
         }
 
-        private DxfMTextLayout Layout(bool stacks = false, bool strikes = false, bool cell = false)
+        /// <summary>The MTEXT's words laid out in lines, as <see cref="ActualWidth"/> measures them; null where they are not.</summary>
+        private DxfMTextLayout Layout(
+            bool stacks = false,
+            bool strikes = false,
+            bool cell = false,
+            bool checkedColumns = false
+        )
         {
-            if (!TryLayingFont(out DxfFont font, out DxfFonts.Big big, cell))
+            if (!TryColumnFont(out DxfFont font, out DxfFonts.Big big, cell) || (!checkedColumns && !OneColumn()))
             {
                 return null;
             }
@@ -793,7 +924,9 @@ namespace GeometryHelper.Dxf
                         LayingStyle().XScale,
                         Math.Tan(LayingStyle().ObliquingAngle)
                     )
-                    : null
+                    : null,
+                fonts: LayingFonts(),
+                slants: LaySlants
             );
         }
 
@@ -818,7 +951,11 @@ namespace GeometryHelper.Dxf
         /// The font, and the big font beside it, the words are laid out in; false where they are not laid out. A style of a width
         /// factor other than 1 or an oblique angle lays out the words of a table's <paramref name="cell"/> alone.
         /// </summary>
-        internal bool TryLayingFont(out DxfFont font, out DxfFonts.Big big, bool cell = false)
+        internal bool TryLayingFont(out DxfFont font, out DxfFonts.Big big, bool cell = false) =>
+            TryColumnFont(out font, out big, cell) && OneColumn();
+
+        // The font as TryLayingFont gives it, in columns or not.
+        private bool TryColumnFont(out DxfFont font, out DxfFonts.Big big, bool cell = false)
         {
             font = null;
             big = null;
@@ -832,7 +969,7 @@ namespace GeometryHelper.Dxf
 
             DxfTextStyleTableRecord style = LayingStyle();
 
-            if (style == null || (!cell && (!Same(style.XScale, 1.0) || style.ObliquingAngle != 0.0)) || !OneColumn())
+            if (style == null || (!cell && (!Same(style.XScale, 1.0) || style.ObliquingAngle != 0.0)))
             {
                 return false;
             }
@@ -844,8 +981,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets or sets how far the MTEXT is turned, as AutoCAD's <c>Rotation</c>: in radians from the x axis of the system of
         /// its normal's plane, from nought up to 2 pi; read from its direction (11) where it has one, which wins, else from its
-        /// angle (50, in degrees), else from the direction it reads along where it has neither, as <see cref="Direction"/>
-        /// says: pi on the normal (0, 0, -1), as AutoCAD 2021 reads it. An annotative MTEXT's is that of the direction of the context it is read at (its 10, 20, 30),
+        /// angle (50, in degrees), else, where it has neither, that of the world's x axis put into its plane, as AutoCAD 2021
+        /// reads it: pi on the normal (0, 0, -1). An annotative MTEXT's is that of the direction of the context it is read at (its 10, 20, 30),
         /// as <see cref="Location"/> says.
         /// </summary>
         /// <value>Set, written as the record has it: as its direction where it has one, as its angle too where it has that; an
@@ -913,11 +1050,12 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets or sets the direction the MTEXT reads along (groups 11, 21, 31), as AutoCAD's <c>Direction</c>: in world
+        /// Gets or sets the direction of the MTEXT (groups 11, 21, 31), as AutoCAD's <c>Direction</c>: in world
         /// coordinates, of unit length; where the record gives none, the x axis of the system of its plane turned by its angle (50);
-        /// where it gives no angle either, the world's x axis put into its plane, as AutoCAD 2021 reads it (check mirror-3
-        /// GHM3A): (1, 0, 0) on the normal (0, 0, -1), whose x axis is the world's -x, and (0.8, 0, 0.6) on (0.6, 0, -0.8); the
-        /// x axis of the system of its plane where the plane holds no part of the world's x axis, as on the normal (1, 0, 0).
+        /// where it gives no angle either, the world's x axis (1, 0, 0) whatever its normal, as AutoCAD 2021 gives it. It need
+        /// not lie in the plane of the <see cref="Normal"/>: the words are turned by <see cref="Rotation"/> in the plane, so that
+        /// one of no direction on the normal (0.6, 0, -0.8) gives (1, 0, 0) and reads along (0.8, 0, 0.6), and on the normal
+        /// (1, 0, 0), whose plane holds no part of the world's x axis, along the plane's x axis (0, 1, 0).
         /// An annotative MTEXT's is that of the context it is read at (its 10, 20, 30), as <see cref="Location"/> says.
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length; the angle (50) the record has, written to agree.</value>
@@ -925,25 +1063,10 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public GeoVector3 Direction
         {
-            get
-            {
-                if (
-                    Shown(out ContextGroups shown) != null
-                    && shown.Has(MTextContext.AlongX)
-                    && shown.Has(MTextContext.AlongY)
-                )
-                {
-                    return DxfOcsTransform.Normalized(
-                        new GeoVector3(
-                            shown.Value(MTextContext.AlongX, 0.0),
-                            shown.Value(MTextContext.AlongY, 0.0),
-                            shown.Value(MTextContext.AlongZ, 0.0)
-                        )
-                    );
-                }
-
-                return OwnDirection;
-            }
+            get =>
+                ContextDirection(out GeoVector3 shown) ? shown
+                : !HasDirection() && Value(50) == null ? new GeoVector3(1.0, 0.0, 0.0)
+                : OwnDirection;
             set
             {
                 GeoVector3 now = Direction;
@@ -1000,7 +1123,36 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>The direction as the record gives it, as <see cref="Direction"/> reads one of no contexts.</summary>
+        /// <summary>The direction of the context an annotative MTEXT is read at; false where it is read from its record.</summary>
+        private bool ContextDirection(out GeoVector3 direction)
+        {
+            if (
+                Shown(out ContextGroups shown) != null
+                && shown.Has(MTextContext.AlongX)
+                && shown.Has(MTextContext.AlongY)
+            )
+            {
+                direction = DxfOcsTransform.Normalized(
+                    new GeoVector3(
+                        shown.Value(MTextContext.AlongX, 0.0),
+                        shown.Value(MTextContext.AlongY, 0.0),
+                        shown.Value(MTextContext.AlongZ, 0.0)
+                    )
+                );
+                return true;
+            }
+
+            direction = default;
+            return false;
+        }
+
+        /// <summary>
+        /// The direction the words are laid along: <see cref="Direction"/>, but for an MTEXT of neither direction nor angle
+        /// the world's x axis put into its plane, which AutoCAD 2021 explodes it along.
+        /// </summary>
+        internal GeoVector3 ReadingDirection => ContextDirection(out GeoVector3 shown) ? shown : OwnDirection;
+
+        /// <summary>The direction an MTEXT of no contexts is drawn along, as <see cref="ReadingDirection"/> says.</summary>
         private GeoVector3 OwnDirection
         {
             get
@@ -1947,7 +2099,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            GeoVector3 along = Direction;
+            GeoVector3 along = ReadingDirection;
             GeoVector3 up = DxfOcsTransform.Cross(Normal, along);
             GeoVector3 shift = new GeoVector3(0.0, 0.0, 0.0);
 
@@ -2355,7 +2507,7 @@ namespace GeometryHelper.Dxf
         private GeoTransform3 Frame()
         {
             GeoVector3 z = Normal;
-            GeoVector3 x = Direction;
+            GeoVector3 x = ReadingDirection;
             GeoVector3 y = DxfOcsTransform.Cross(z, x);
             GeoPoint3 o = Location;
             return new GeoTransform3(
@@ -2604,7 +2756,7 @@ namespace GeometryHelper.Dxf
             double height = TextHeight;
             double pitch = LineSpaceDistance;
             GeoVector3 normal = Normal;
-            GeoVector3 along = Direction;
+            GeoVector3 along = ReadingDirection;
             GeoVector3 up = DxfOcsTransform.Normalized(normal.CrossProduct(along));
             int attachment = (int)Attachment;
             attachment = attachment >= 1 && attachment <= 9 ? attachment - 1 : 0;
@@ -2646,7 +2798,15 @@ namespace GeometryHelper.Dxf
 
             // A TEXT of the MTEXT's look: the words at a place of its plane, so high, at a width factor, held at the left
             // of its baseline or, as an MTEXT with no fonts is written, at the column it is held at.
-            DxfEntity TextAt(GeoPoint3 at, double size, string words, double stretch, bool held, int color = -1)
+            DxfEntity TextAt(
+                GeoPoint3 at,
+                double size,
+                string words,
+                double stretch,
+                bool held,
+                int color = -1,
+                double slant = 0.0
+            )
             {
                 var own = new List<KeyValuePair<int, string>>
                 {
@@ -2662,6 +2822,11 @@ namespace GeometryHelper.Dxf
                 if (stretch != 1.0)
                 {
                     own.Add(G(41, Numbers.Exact(stretch + 0.0)));
+                }
+
+                if (slant != 0.0)
+                {
+                    own.Add(G(51, Numbers.Exact(DxfOcsTransform.Degrees(Math.Atan(slant)) + 0.0)));
                 }
 
                 if (style != null)
@@ -2796,7 +2961,8 @@ namespace GeometryHelper.Dxf
                         words,
                         run == null ? 1.0 : run.Width,
                         column != 0 && layout == null,
-                        run == null ? -1 : run.Color
+                        run == null ? -1 : run.Color,
+                        run == null ? 0.0 : run.Slant
                     )
                 );
             }
@@ -2891,7 +3057,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            GeoVector3 along = Direction;
+            GeoVector3 along = ReadingDirection;
             GeoVector3 up = DxfOcsTransform.Normalized(Normal.CrossProduct(along));
             GeoPoint3 location = Location;
             GeoPoint3 Corner(double x, double y) =>
@@ -2921,7 +3087,7 @@ namespace GeometryHelper.Dxf
         {
             double height = TextHeight;
             GeoVector3 normal = Normal;
-            GeoVector3 along = Direction;
+            GeoVector3 along = ReadingDirection;
             GeoVector3 up = DxfOcsTransform.Normalized(normal.CrossProduct(along));
             GeoPoint3 location = Location;
             GeoPoint3 at = WorldToOcs(

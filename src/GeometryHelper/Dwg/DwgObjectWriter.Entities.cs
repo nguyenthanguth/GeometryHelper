@@ -641,6 +641,46 @@ namespace GeometryHelper.Dwg
             return new[] { x[0] * cos + y[0] * sin, x[1] * cos + y[1] * sin, x[2] * cos + y[2] * sin };
         }
 
+        // Whether an MTEXT's line spacing, text style, the style's look and its columns are as its size was read with.
+        private bool IsSetAsRead(DwgMTextSize read, DwgGroups text, bool embedded)
+        {
+            if (
+                read.Spacing is (int spacing, double factor)
+                && (
+                    text.Int(73, 1) != spacing
+                    || Math.Abs(text.Double(44, 1.0) - factor) > Tolerance.Default.EqualVector
+                )
+            )
+            {
+                return false;
+            }
+
+            if (read.Style is (ulong style, string look) && _drawing.TextStyleLooks != null)
+            {
+                ulong now = _drawing.HandleOf("STYLE", text.Text(7, "Standard"));
+
+                if (now != style || !_drawing.TextStyleLooks.TryGetValue(now, out string looks) || looks != look)
+                {
+                    return false;
+                }
+            }
+
+            // The columns are asked of the drawing only where the MTEXT has some, or had.
+            bool columned =
+                read.Columns?.Length > 0
+                || (
+                    !embedded
+                    && (
+                        _record.Body.Exists(g => g.Key == 101)
+                        || _record.XData.Exists(g => g.Value.StartsWith("ACAD_MTEXT_COLUMN", StringComparison.Ordinal))
+                    )
+                );
+            return !columned
+                || read.Columns == null
+                || _drawing.ColumnsOfMText == null
+                || _drawing.ColumnsOfMText(_record.Handle) == read.Columns;
+        }
+
         /// <summary>The data of an MTEXT of <paramref name="text"/>, its own or, <paramref name="embedded"/>, an attribute's.</summary>
         private void WriteMText(DwgGroups text, bool embedded)
         {
@@ -671,7 +711,25 @@ namespace GeometryHelper.Dwg
             double extentsHeight = text.Double(43);
             double extentsWidth = text.Double(42);
 
-            if (!embedded && !text.Has(43) && LeaderOf(_record.Handle) is DwgRecord leader)
+            string words = DxfReader.Carets(string.Concat(string.Concat(text.Each(3)), text.Text(1)));
+
+            if (_drawing.MTextSizes != null && _drawing.MTextSizes.TryGetValue(_record.Handle, out DwgMTextSize read))
+            {
+                // As the DWG read gave them, while what they measure is as it was; measured anew otherwise.
+                // Of one in columns the widths and the height are those of its columns, which the version written may give
+                // otherwise: a column's width before R2018 for the width of them all.
+                bool columned = !embedded && read.Columns?.Length > 0;
+                (extentsWidth, extentsHeight) =
+                    read.IsOf(
+                        words,
+                        text.Double(40),
+                        columned ? (double?)null : text.Double(41),
+                        !columned && R2007Plus && text.Has(46) ? text.Double(46) : (double?)null
+                    ) && IsSetAsRead(read, text, embedded)
+                        ? (read.ExtentsWidth, read.ExtentsHeight)
+                        : _drawing.MeasureMText(_record.Handle);
+            }
+            else if (!embedded && !text.Has(43) && LeaderOf(_record.Handle) is DwgRecord leader)
             {
                 extentsHeight = leader.Of("AcDbLeader").Double(40);
                 extentsWidth = leader.Of("AcDbLeader").Double(41);
@@ -679,7 +737,7 @@ namespace GeometryHelper.Dwg
 
             _data.BitDouble(extentsHeight);
             _data.BitDouble(extentsWidth);
-            T(DxfReader.Carets(string.Concat(string.Concat(text.Each(3)), text.Text(1))));
+            T(words);
             _data.BitShort(text.Int(73, 1));
             _data.BitDouble(text.Double(44, 1.0));
             H(5, _drawing.HandleOf("STYLE", text.Text(7, "Standard")));

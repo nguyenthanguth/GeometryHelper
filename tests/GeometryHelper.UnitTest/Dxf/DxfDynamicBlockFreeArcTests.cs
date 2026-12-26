@@ -222,7 +222,7 @@ namespace GeometryHelper.UnitTest.Dxf
             W(insert).Value = value;
 
             DxfPolyline outline = insert.BlockTableRecord.OfType<DxfPolyline>().Single();
-            string Written(double number) => Math.Round(number, 6).ToString(CultureInfo.InvariantCulture);
+            string Written(double number) => (Math.Round(number, 6) + 0.0).ToString(CultureInfo.InvariantCulture);
             string shown = string.Join(
                 " ",
                 Enumerable

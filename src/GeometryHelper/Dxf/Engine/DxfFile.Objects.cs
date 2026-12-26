@@ -299,7 +299,7 @@ namespace GeometryHelper.Dxf
                 Retire(record);
             }
 
-            if (_tableNames != null)
+            if (KeepsTableNames)
             {
                 TablesWritten(records);
                 _objects = null;

@@ -52,14 +52,23 @@ namespace GeometryHelper.Dxf
         /// DXF of them. A TrueType style's big font is not drawn.
         /// </para>
         /// <para>
+        /// A style that names a typeface and no file, or a file that is in none of the folders, is measured in the face of
+        /// that typeface, and one of a missing file and no typeface in the family the file is named after. A TEXT takes the
+        /// symbols and the Chinese and Japanese letters its TrueType font lacks from the fonts Windows links to the font's
+        /// family, read from Windows' own Fonts folder by the registry's <c>SystemLink</c> list, where AutoCAD draws them as
+        /// the linked font has them: the diameter sign of tahoma.ttf is MS UI Gothic's. A family whose list opens with a
+        /// scaled entry is not followed, and nothing is linked outside Windows.
+        /// </para>
+        /// <para>
         /// The results follow the fonts supplied, so that they differ between machines and between versions of a font, as
         /// AutoCAD's drawings do. Fonts of shapes are not measured, nor one beside a big font, a multibyte code (<c>\M+</c>)
-        /// beside a big font, TrueType fonts of CFF outlines or of symbols, a style named by its typeface alone, one of another
-        /// typeface than its file, and a collection a style names by no typeface: a style of one, or of a font in none of the
-        /// folders, lays its words out as with no fonts, the log saying so at Debug once a file, and a file that is found but
-        /// is no font, or cannot be read, is said at Warn; nothing throws. Each set reads the fonts anew; <see cref="BorrowFonts(string)"/> shares one set. No folder is looked in that is not given: not the Fonts folder of
-        /// Windows, and no font is put in for another, as AutoCAD's FONTALT puts one, or as Windows draws a letter a TrueType
-        /// font has not from a font it links it to: a TEXT of such a letter is not measured.
+        /// beside a big font, TrueType fonts of CFF outlines or of symbols, a style of another typeface than its file, a
+        /// collection a style names by no typeface, and a TEXT of a letter neither its font nor a linked one gives: a style of
+        /// one of these, or of a font in none of the folders that no face stands for, lays its words out as with no fonts, the
+        /// log saying so at Debug once a file, and a file that is found but is no font, or cannot be read, is said at Warn;
+        /// nothing throws. Each set reads the fonts anew; <see cref="BorrowFonts(string)"/> shares one set. No folder that is
+        /// not given is looked in for a style's font, not the Fonts folder of Windows, and AutoCAD's FONTALT, which a drawing
+        /// does not say, puts in no font.
         /// </para>
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the path set is null.</exception>

@@ -453,7 +453,11 @@ namespace GeometryHelper.Dwg
                 case "IMAGEDEF":
                     return WriteImageDefinition;
                 case "PDFUNDERLAY":
+                case "DWFUNDERLAY":
+                case "DGNUNDERLAY":
                     return WritePdfUnderlay;
+                case "DWFDEFINITION":
+                case "DGNDEFINITION":
                 case "PDFDEFINITION":
                     return WritePdfDefinition;
                 case "RASTERVARIABLES":

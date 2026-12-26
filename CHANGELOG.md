@@ -20,6 +20,63 @@ control points and knots, as AutoCAD 2021 writes it. It was left out.
 **CHANGED.** A loop of a HATCH whose edges do not meet is hatched as AutoCAD 2021 hatches it, flagged open or not: a line
 with an odd number of crossings leaves out the middle one, and an open polyline is not closed for the pattern.
 
+**FIXED.** A dynamic property set on thousands of INSERTs no longer grows with the square of their number: the table of
+applications and, on a block with constraints, the header's extents were read at every set. 8 000 INSERTs of a stretched
+block take 4.2 s where they took 6.8 s, 2 000 of a constrained one 4.2 s where they took 18.7 s.
+
+**FIXED.** A property set on an INSERT that keeps its anonymous block grows the header's extents to the block written:
+after a read of `Extmax` between two sets they stayed at the block of the first.
+
+**FIXED.** An attribute definition of the anonymous block a property set writes is placed by its default value, as AutoCAD
+2021 places it, where the block's own stood by its tag.
+
+**NEW.** `ActualWidth`, `ActualHeight` and `GeometricExtents` of an MTEXT in columns are measured as AutoCAD 2021 measures
+them: two columns 30 wide with a gutter of 5 are 65 wide and as high as the highest. They gave 0 and a box of one point.
+Columns of paragraphs with a stack, a paragraph code (`\p`) or a height code (`\H`) in a TrueType font are not measured:
+they give the extents the file keeps.
+
+**FIXED.** A DWG keeps the extents (42, 43) of its MTEXTs: a drawing read from one and saved again wrote 0 by 0. An MTEXT
+whose words, height, width, line spacing, columns or text style changed takes its new measure.
+
+**FIXED.** `RenumberHandlesGivenTwice`: a line and its dictionary copied under the same handles stay together, the second
+line taking the second dictionary.
+
+**NEW.** DWF and DGN underlays are read from a DWG and written into one, also where an insert brought them into the
+drawing.
+
+**FIXED.** A text of a TrueType font is measured with the left bearing of its letters, and the box of its line goes from the
+first letter's ink to the last one's, as AutoCAD 2021 boxes it. `\f` and `\F` are measured outside table cells too (not beside a big
+font, nor to a font that is not found), and the box and width of an MTEXT with `\T` are spread as AutoCAD spreads them (`\T` kept to 0.75..4).
+
+**FIXED.** A TEXT draws the symbols and the Chinese and Japanese letters its TrueType font lacks from the fonts Windows links
+to the family, as AutoCAD 2021: the diameter sign of `%%c25` aligned in Tahoma is 45.675 high, it was 40.41. What
+AutoCAD draws otherwise than the linked font has it stays unmeasured (a letter of a scaled entry, a symbol as wide as the
+linked font's em, as Tahoma's U+2605), and a family whose list opens with a scaled entry (Ebrima, Segoe UI Light) is left
+as it was.
+
+**FIXED.** A text style whose font file is missing, or that names a typeface and no file, is measured with the face of its
+typeface, or of the family the missing file is named after.
+
+**FIXED.** `\Tkx` in an MTEXT multiplies the tracking there is, `\T1.2;\T0.8x;` being 0.96, as AutoCAD 2021; it was not
+measured.
+
+**CHANGED.** `DxfMText.Direction` of an MTEXT with neither a direction (11) nor an angle (50) is (1, 0, 0) whatever its
+normal, as AutoCAD 2021 gives it; it was that axis put into the plane, (0.8, 0, 0.6) on the normal (0.6, 0, -0.8). The
+words are still drawn along the latter, as `Rotation` says.
+
+**FIXED.** `GeometricExtents` of a backwards or upside-down TEXT, and of a slanted TrueType one, is the box of its letters,
+not its position alone.
+
+**CHANGED.** `$TEXTSIZE` a drawing does not hold reads the text size of the current style, else 0.2, as AutoCAD 2021; it
+was 2.5.
+
+**FIXED.** Dimension words: a length of 1E5 and more rounds a half as AutoCAD does; in Windows desktop units every number
+is grouped by thousands, and in other units the alternate desktop units' no longer are; degrees, minutes and seconds keep
+the zeros of the seconds under `DIMAZIN`.
+
+**FIXED.** A multiline ATTRIB with slanted words (`\Q`) saved to R2000 to R2010 is laid out with them: AutoCAD read 1 812
+of 2 016 boxes of the probe as its own R2000 save, and now reads all; the warning that no font measured them is gone.
+
 **CHANGED.** The dashes of a HATCH's pattern are laid with far fewer objects made on the way: one delegate for each
 stretch of a line rather than one for each length of the pattern in it.
 

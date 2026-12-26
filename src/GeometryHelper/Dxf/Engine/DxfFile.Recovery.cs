@@ -1526,9 +1526,31 @@ namespace GeometryHelper.Dxf
             }
 
             var b = new Builder(this);
+            bool reactors = false;
 
             for (int i = 0; i < pairs.Count; i++)
             {
+                if (edit.Pointers != null)
+                {
+                    int code = pairs[i].Code;
+
+                    if (code == 102)
+                    {
+                        reactors = Text(record, pairs[i]).Trim() == "{ACAD_REACTORS";
+                    }
+                    else if (
+                        (code == 360 || (code == 350 && record.Type == "DICTIONARY") || (code == 330 && reactors))
+                        && TryHex(record.Bytes, pairs[i].ValueStart, pairs[i].ValueEnd, out ulong target)
+                        && edit.Pointers.TryGetValue(target, out string pointed)
+                    )
+                    {
+                        b.Raw(record, pairs[i].Start, pairs[i].ValueStart);
+                        b.Value(pointed);
+                        b.Raw(record, pairs[i].ValueEnd, pairs[i].End);
+                        continue;
+                    }
+                }
+
                 if (i == handleAt)
                 {
                     b.Raw(record, pairs[i].Start, pairs[i].ValueStart);
