@@ -75,6 +75,14 @@ namespace GeometryHelper.Dxf
             16
         );
 
+        // A three point angle's arc point is its record's 10, not 16, which it leaves at nought (probe G20: DIMANGULAR of a
+        // vertex and two points at 1:50 and 1:100).
+        private static readonly DimensionContextKind Point3AngularKind = new DimensionContextKind(
+            "ACDB_ANGDIMOBJECTCONTEXTDATA_CLASS",
+            "AcDbAngularDimensionObjectContextData",
+            10
+        );
+
         private static readonly DimensionContextKind OrdinateKind = new DimensionContextKind(
             "ACDB_ORDDIMOBJECTCONTEXTDATA_CLASS",
             "AcDbOrdinateDimensionObjectContextData",
@@ -113,6 +121,7 @@ namespace GeometryHelper.Dxf
                 case DxfDiametricDimension _:
                     return DiametricKind;
                 case DxfPoint3AngularDimension _:
+                    return Point3AngularKind;
                 case DxfLineAngularDimension2 _:
                     return AngularKind;
                 case DxfOrdinateDimension _:
@@ -305,6 +314,72 @@ namespace GeometryHelper.Dxf
             return allVisible;
         }
 
+        /// <summary>Whether a record type is one of a context of a dimension, which names a picture block (group 2).</summary>
+        internal static bool IsDimensionContextType(string type) =>
+            type.StartsWith("ACDB_", StringComparison.Ordinal)
+            && type.EndsWith("DIMOBJECTCONTEXTDATA_CLASS", StringComparison.Ordinal);
+
+        /// <summary>
+        /// The groups of a dimension's context as the drawing it is copied into takes them, its picture named there: the default's
+        /// the copy's own (<paramref name="owner"/>'s group 2, copied with it), any other's a copy of the block of its name in the
+        /// drawing it came from, under a name of its own, as AutoCAD 2021 brings a picture for each scale. A name the origin has
+        /// no block of stays.
+        /// </summary>
+        private static IReadOnlyList<DxfTypedValue> WithBroughtPicture(
+            DxfItem owner,
+            IReadOnlyList<DxfTypedValue> groups,
+            DxfFile origin
+        )
+        {
+            string marker = null;
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                if (groups[i].TypeCode == 100)
+                {
+                    marker = groups[i].Value.Trim();
+                }
+                else if (groups[i].TypeCode == 2 && marker == DimensionContextMarker)
+                {
+                    string was = groups[i].Value.Trim();
+                    string name = !IsDefaultContext(groups)
+                        ? CopyPicture(was, origin, owner.File)
+                        : owner.File.BroughtBlockName(origin, was)
+                            ?? (DxfEntity.Of(owner) as DxfDimension)?.DimBlock?.Name;
+
+                    if (name == null)
+                    {
+                        return groups;
+                    }
+
+                    var named = new List<DxfTypedValue>(groups);
+                    named[i] = new DxfTypedValue(2, name);
+                    return named;
+                }
+            }
+
+            return groups;
+        }
+
+        /// <summary>A copy in a drawing of a picture block of another, under a name of its own; null where the other has none of the name.</summary>
+        private static string CopyPicture(string name, DxfFile origin, DxfFile target)
+        {
+            if (origin.Database == null || !origin.Database.BlockTable.Has(name))
+            {
+                return null;
+            }
+
+            var picture = new DxfBlockTableRecord { Name = "*D" };
+            target.Database.BlockTable.Add(picture);
+
+            foreach (DxfEntity entity in origin.Database.BlockTable[name])
+            {
+                picture.AppendEntity((DxfEntity)entity.Clone());
+            }
+
+            return picture.Name;
+        }
+
         /// <summary>The picture of one scale of an annotative dimension: the scale, the block its context names and its entry's name.</summary>
         internal readonly struct DimensionPicture
         {
@@ -325,7 +400,11 @@ namespace GeometryHelper.Dxf
             internal bool IsDefault { get; }
         }
 
-        /// <summary>The pictures of an annotative dimension, one for each context that names a block of the drawing, in the order of the contexts.</summary>
+        /// <summary>
+        /// The pictures of an annotative dimension, one for each context of a scale of the drawing that names a block, in the order
+        /// of the contexts. The <see cref="DimensionPicture.Block"/> of a context whose block the drawing has not is null: a
+        /// dimension of 1:50 and 1:100 whose picture of 1:100 was erased still lists both.
+        /// </summary>
         internal List<DimensionPicture> DimensionPictures()
         {
             var pictures = new List<DimensionPicture>();
@@ -355,9 +434,10 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                if (name != null && database != null && database.BlockTable.Has(name) && scale != null)
+                if (name != null && database != null && scale != null)
                 {
-                    pictures.Add(new DimensionPicture(held.Key, scale, database.BlockTable[name], held.IsDefault));
+                    DxfBlockTableRecord block = database.BlockTable.Has(name) ? database.BlockTable[name] : null;
+                    pictures.Add(new DimensionPicture(held.Key, scale, block, held.IsDefault));
                 }
             }
 
@@ -375,7 +455,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DimensionPicture picture in DimensionPictures())
             {
-                if (picture.Block == own && !defaultToo)
+                if (picture.Block == null || (picture.Block == own && !defaultToo))
                 {
                     continue;
                 }
@@ -419,12 +499,45 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Moves the points of every context of a dimension by a transformation, as the dimension's own points are moved: the middle
-        /// of the words (10, 20) and the points of its kind (11, 12). The picture blocks are moved by the caller.
+        /// Brings the contexts of a dimension up to a transformation its record was given and they were not: nothing where the
+        /// default context's words stand with the record's already, as they do after <see cref="DxfEntity.TransformBy(GeoTransform3)"/>,
+        /// which moves the contexts itself. A dimension moved 100 along x with its contexts left at 50 is brought to 150.
         /// </summary>
         internal void TransformDimensionContexts(GeoTransform3 transform)
         {
+            foreach (ScaleContext held in ScaleContexts())
+            {
+                if (
+                    held.IsDefault
+                    && TryGetDimensionWords(held.Key, out GeoPoint3 words, out _)
+                    && Math.Abs(words.X - Rec(11, 0.0)) <= Tolerance.Default.EqualPoint
+                    && Math.Abs(words.Y - Rec(21, 0.0)) <= Tolerance.Default.EqualPoint
+                )
+                {
+                    return;
+                }
+            }
+
+            MoveDimensionContexts(transform, new DxfOcsTransform(((DxfDimension)this).Normal, transform));
+        }
+
+        /// <summary>
+        /// Moves the points of every context of a dimension by a transformation, as the dimension's own points are moved, and as
+        /// AutoCAD 2021's EXPLODE, MIRROR and ROTATE move them (probe G20): the middle of the words (10, 20) and the arc point of
+        /// an angle of two lines, written in the system of the normal, carried into the new one, and the other points of its kind
+        /// (11, 12, 13) as world points.
+        /// </summary>
+        private protected void MoveDimensionContexts(GeoTransform3 transform, DxfOcsTransform ocs)
+        {
+            DimensionContextKind kind = DimensionKindOf();
+
+            if (kind == null)
+            {
+                return;
+            }
+
             double z = Rec(31, 0.0);
+            bool arcInPlane = Array.IndexOf(kind.Records, 16) >= 0;
 
             foreach (ScaleContext held in ScaleContexts())
             {
@@ -476,7 +589,9 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    GeoPoint3 moved = transform.Transform(new GeoPoint3(at[0], at[1], at[2]));
+                    var point = new GeoPoint3(at[0], at[1], at[2]);
+                    GeoPoint3 moved =
+                        first == 10 || arcInPlane ? ocs.TransformVertex(point) : transform.Transform(point);
                     context.File.SetValueAt(context, index[0], Numbers.Exact(moved.X + 0.0));
                     context.File.SetValueAt(context, index[1], Numbers.Exact(moved.Y + 0.0));
 
@@ -571,7 +686,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Writes the points of its kind (11, 12 and 13 of each context: the record's 10, 15, 13 or 14 by the kind) and the words'
         /// flags (294 and 140) of every context of a dimension as the record holds them now, as they are after the dimension's
-        /// definition points or its words were edited and its pictures drawn again.
+        /// definition points or its words were edited and its pictures drawn again. The arc point of an angle stays in a context
+        /// other than the default's where it lies on the record's arc still (as far from the vertex), as one AutoCAD 2021 put
+        /// two thirds of the way round an arc of 65 does; an arc drawn out to 130 is every scale's.
         /// </summary>
         internal void SetDimensionPoints(string key)
         {
@@ -584,6 +701,7 @@ namespace GeometryHelper.Dxf
             }
 
             var dimension = (DxfDimension)this;
+            bool keepArc = HoldsArcPointOnTheArc(key, kind, context);
             var records = new List<int>(kind.BeforeRecords);
             records.AddRange(kind.Records);
             IReadOnlyList<DxfTypedValue> groups = context.File.GroupsOf(context);
@@ -606,7 +724,8 @@ namespace GeometryHelper.Dxf
                     context.File.SetValueAt(context, i, Numbers.Exact(dimension.TextRotation + 0.0));
                 }
                 else if (
-                    marker != DimensionContextMarker
+                    !keepArc
+                    && marker != DimensionContextMarker
                     && marker != ContextDataMarker
                     && marker != ScaleContextMarker
                     && code >= 11
@@ -619,6 +738,91 @@ namespace GeometryHelper.Dxf
                     context.File.SetValueAt(context, i, Numbers.Exact(Rec(record, 0.0) + 0.0));
                 }
             }
+        }
+
+        /// <summary>
+        /// Whether the context of an entry, not the default, of an angle holds its arc point (11, 21) on the arc of the record:
+        /// as far from the vertex, the meeting of the lines of an angle of two, as the record's arc point is.
+        /// </summary>
+        private bool HoldsArcPointOnTheArc(string key, DimensionContextKind kind, DxfItem context)
+        {
+            if (!(this is DxfPoint3AngularDimension || this is DxfLineAngularDimension2))
+            {
+                return false;
+            }
+
+            foreach (ScaleContext held in ScaleContexts())
+            {
+                if (held.Key == key && held.IsDefault)
+                {
+                    return false;
+                }
+            }
+
+            GeoVector3 normal = ((DxfDimension)this).Normal;
+
+            GeoPoint3 Flat(int code) =>
+                DxfEntity.WorldToOcs(normal, new GeoPoint3(Rec(code, 0.0), Rec(code + 10, 0.0), Rec(code + 20, 0.0)));
+
+            GeoPoint3 vertex = Flat(15);
+            GeoPoint3 arc;
+
+            if (this is DxfLineAngularDimension2)
+            {
+                GeoPoint3 a = Flat(13);
+                GeoPoint3 b = Flat(14);
+                GeoPoint3 c = vertex;
+                GeoPoint3 d = Flat(10);
+                double cross = (b.X - a.X) * (d.Y - c.Y) - (b.Y - a.Y) * (d.X - c.X);
+
+                if (cross == 0.0)
+                {
+                    return false;
+                }
+
+                double t = ((c.X - a.X) * (d.Y - c.Y) - (c.Y - a.Y) * (d.X - c.X)) / cross;
+                vertex = new GeoPoint3(a.X + t * (b.X - a.X), a.Y + t * (b.Y - a.Y), 0.0);
+                arc = new GeoPoint3(Rec(16, 0.0), Rec(26, 0.0), 0.0);
+            }
+            else
+            {
+                arc = Flat(10);
+            }
+
+            double x = double.NaN;
+            double y = double.NaN;
+            double z = 0.0;
+            string marker = null;
+
+            foreach (DxfTypedValue group in context.File.GroupsOf(context))
+            {
+                if (group.TypeCode == 100)
+                {
+                    marker = group.Value.Trim();
+                }
+                else if (marker == kind.Marker && Numbers.TryRead(group.Value, out double value))
+                {
+                    x = group.TypeCode == 11 ? value : x;
+                    y = group.TypeCode == 21 ? value : y;
+                    z = group.TypeCode == 31 ? value : z;
+                }
+            }
+
+            if (double.IsNaN(x) || double.IsNaN(y))
+            {
+                return false;
+            }
+
+            var point = new GeoPoint3(x, y, z);
+
+            if (!(this is DxfLineAngularDimension2))
+            {
+                point = DxfEntity.WorldToOcs(normal, point);
+            }
+
+            double radius = Math.Sqrt(Math.Pow(arc.X - vertex.X, 2) + Math.Pow(arc.Y - vertex.Y, 2));
+            double own = Math.Sqrt(Math.Pow(point.X - vertex.X, 2) + Math.Pow(point.Y - vertex.Y, 2));
+            return radius > Tolerance.Default.EqualPoint && Math.Abs(own - radius) <= Tolerance.Default.EqualPoint;
         }
 
         /// <summary>

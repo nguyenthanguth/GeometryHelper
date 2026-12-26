@@ -1703,9 +1703,10 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Moves, turns, scales or mirrors the INSERT, as AutoCAD's <c>TransformBy</c> does, and as ezdxf's <c>transform()</c>
         /// carries one: its system carried to the one the transformation makes of it, its scale factors stretched as its axes
-        /// are, one turned negative where an axis is mirrored, and its ATTRIBs moved by the same transformation. Turned in its
-        /// own plane, its angle is written from nought to a whole turn, as AutoCAD 2021's ROTATE writes it: one turned by -30
-        /// degrees is written 330. An annotative
+        /// are, and its ATTRIBs moved by the same transformation. Mirrored, its factor along x is turned negative and the one
+        /// along y keeps its sign, as AutoCAD 2021 writes it: one of (1, 1) mirrored about the y axis is (-1, 1) at no angle, and
+        /// about the x axis (-1, 1) at 180 degrees. Its angle is written from nought to a whole turn, as AutoCAD 2021's ROTATE
+        /// writes it: one turned by -30 degrees is written 330. An annotative
         /// one's contexts are carried each from its own point, angle and factors, as AutoCAD 2021 carries them: turned 30
         /// degrees about the origin, the valve's context of 1:2 at (-50, 279.776) turned 10 degrees went to (-183.189, 217.293)
         /// turned 40 (check D35b).
@@ -1745,13 +1746,6 @@ namespace GeometryHelper.Dxf
                 out double yStretch
             );
             KeyValuePair<int, string>[] array = ArrayGroups(xStretch, yStretch);
-
-            // Turned in its own plane, its angle is written from nought to a whole turn, as AutoCAD 2021's ROTATE writes it; one
-            // turned out of its plane keeps the angle ezdxf gives it.
-            if (DxfOcsTransform.Cross(normalNow, normal).Length <= 1E-12)
-            {
-                degrees = DxfOcsTransform.WholeTurn(degrees);
-            }
 
             // The contexts of an annotative one are carried each as its record is, from its own point, angle and factors, as
             // AutoCAD 2021 carries them (check D35b); worked out before the record is written, and written after it.
@@ -2993,16 +2987,21 @@ namespace GeometryHelper.Dxf
             }
 
             GeoVector3 expected = DxfOcsTransform.Cross(uz, ux);
+            double halfTurn = 0.0;
 
+            // A mirror turns the factor along x round and keeps the sign of the one along y, the angle half a turn on, as
+            // AutoCAD 2021's MIRROR, MIRROR3D and EXPLODE write it (probe G20: 60 nestings, and a MINSERT, whose column spacing
+            // is turned round with x).
             if (!Close(expected.X, uy.X) || !Close(expected.Y, uy.Y) || !Close(expected.Z, uy.Z))
             {
-                yScale = -yScale;
-                yStretch = -yStretch;
+                xScale = -xScale;
+                xStretch = -xStretch;
+                halfTurn = 180.0;
             }
 
             var ocs = new DxfOcsTransform(normalNow, uz, transform);
             scale = new GeoVector3(xScale, yScale, zScale);
-            degrees = ocs.TransformDegrees(degreesNow);
+            degrees = DxfOcsTransform.WholeTurn(ocs.TransformDegrees(degreesNow) + halfTurn);
             normal = uz;
             return ocs.TransformVertex(insert);
 

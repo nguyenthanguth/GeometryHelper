@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Linq;
 using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dxf
@@ -72,19 +74,31 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Theory]
-        [InlineData("GH Test", null, 0.0)]
-        [InlineData("GH Test.ttf", null, 6.1)]
-        [InlineData("nosuch", "GH Test", 6.1)]
-        public void ABorrowWhoseBareNamesAreShxAsksNoFamilyOfThem(string file, string typeFace, double width)
+        [InlineData("GH Test", null, 6.1, "GH Test")]
+        [InlineData("GH Test.ttf", null, 6.1, "GH Test")]
+        [InlineData("nosuch", "GH Test", 6.1, "GH Test")]
+        [InlineData("txt", null, 0.0, "txt")]
+        [InlineData("ROMANS", null, 0.0, "romans")]
+        [InlineData("txt.ttf", null, 6.1, "txt")]
+        public void ABorrowWhoseBareNamesAreShxAsksNoFamilyOfAutoCadsOwnShxNames(
+            string file,
+            string typeFace,
+            double width,
+            string family
+        )
         {
-            // For a program that draws a missing font of no extension in a replacement of its own, and so must not measure it in
-            // the family of that name ("txt" where AutoCAD has put its txt.ttf into Windows Fonts).
+            // For a program that draws a missing SHX font in a replacement of its own, and so must not measure "txt" in the
+            // family of that name, where AutoCAD has put its txt.ttf into Windows Fonts. "Tahoma" or "arial" of no extension
+            // AutoCAD 2021 draws in the family.
             string folder = Path.Combine(Path.GetTempPath(), "gh-missing-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
 
             try
             {
-                File.WriteAllBytes(Path.Combine(folder, "gh.ttf"), TrueTypeFile.Font(TrueTypeFile.Letters()));
+                File.WriteAllBytes(
+                    Path.Combine(folder, "gh.ttf"),
+                    TrueTypeFile.Font(TrueTypeFile.Letters(), family: family)
+                );
                 var db = new DxfDatabase("AC1032");
                 var style = new DxfTextStyleTableRecord { Name = "GH", FileName = file };
                 db.TextStyleTable.Add(style);
@@ -112,6 +126,61 @@ namespace GeometryHelper.UnitTest.Dxf
                 {
                     Assert.Equal(6.1, text.GeometricExtents.Max.X, 9);
                 }
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public void ABareFamilyNameMeasuresAMultileaderAndABlockCellUnderABorrowOfTheApp()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "gh-missing-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                File.WriteAllBytes(Path.Combine(folder, "gh.ttf"), TrueTypeFile.Font(TrueTypeFile.Letters()));
+
+                // The words of the multileader and the place of the attribute of the table's block cell, held by its middle.
+                (double, double) Measured(bool fonts)
+                {
+                    DxfDatabase db = DxfDatabase.Parse(DxfDimensionDrawings.R2018);
+                    db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "GH", FileName = "GH Test" });
+                    DxfTable table = db.ModelSpace.OfType<DxfTable>().First();
+
+                    using (fonts ? db.BorrowFonts(folder, bareNamesAreShx: true) : null)
+                    {
+                        DxfBlockTableRecord bolt = db.BlockTable["BOLT"];
+                        DxfAttributeDefinition definition = bolt.OfType<DxfAttributeDefinition>().Single();
+                        definition.TextStyleName = "GH";
+                        definition.HorizontalMode = DxfTextHorizontalMode.TextMid;
+                        definition.AlignmentPoint = new GeoPoint3(22, 0, 0);
+                        definition.TextString = "AAAA";
+                        var leader = new DxfMLeader
+                        {
+                            MText = new DxfMText
+                            {
+                                Contents = "AAAAAAAAAAAAAAAAAAAA",
+                                TextHeight = 7.0,
+                                TextStyleName = "GH",
+                                Location = new GeoPoint3(100, 50, 0),
+                            },
+                        };
+                        leader.AddLeaderLine(new GeoPoint3(0, 0, 0));
+                        db.ModelSpace.AppendEntity(leader);
+                        table.RecomputeTableBlock();
+                        DxfBlockReference cell = table.BlockTableRecord.OfType<DxfBlockReference>().Single();
+                        return (leader.GeometricExtents.Max.X, cell.AttributeCollection.Single().Position.X);
+                    }
+                }
+
+                (double words, double first) = Measured(true);
+                (double wordsOfNone, double firstOfNone) = Measured(false);
+
+                Assert.NotEqual(wordsOfNone, words, 3);
+                Assert.NotEqual(first, firstOfNone, 3);
             }
             finally
             {

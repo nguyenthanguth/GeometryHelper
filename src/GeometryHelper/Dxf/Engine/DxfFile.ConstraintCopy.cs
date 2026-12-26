@@ -1312,7 +1312,10 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfDBObject.DimensionPicture scale in scales ?? new List<DxfDBObject.DimensionPicture>())
             {
-                dimension.SetContextBlock(scale.Key, scale.Block == picture ? own : CopyOf(scale.Block));
+                if (scale.Block != null)
+                {
+                    dimension.SetContextBlock(scale.Key, scale.Block == picture ? own : CopyOf(scale.Block));
+                }
             }
 
             DxfBlockTableRecord CopyOf(DxfBlockTableRecord drawn)
@@ -1385,7 +1388,9 @@ namespace GeometryHelper.Dxf
 
                 if (dimension.Annotative == DxfAnnotativeStates.True)
                 {
-                    names.UnionWith(dimension.DimensionPictures().Select(p => p.Block.Name));
+                    names.UnionWith(
+                        dimension.DimensionPictures().Where(p => p.Block != null).Select(p => p.Block.Name)
+                    );
                 }
             }
 
@@ -1424,7 +1429,10 @@ namespace GeometryHelper.Dxf
                 if (dimension.Annotative == DxfAnnotativeStates.True)
                 {
                     names.UnionWith(
-                        dimension.DimensionPictures().Select(p => p.Block.Name).Where(n => !definitions.Contains(n))
+                        dimension
+                            .DimensionPictures()
+                            .Where(p => p.Block != null && !definitions.Contains(p.Block.Name))
+                            .Select(p => p.Block.Name)
                     );
                 }
             }

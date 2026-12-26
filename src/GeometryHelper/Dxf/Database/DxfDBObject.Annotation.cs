@@ -1247,6 +1247,15 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    if (scaleOf != null && IsDimensionContextType(context.Value.Type))
+                    {
+                        groups = WithBroughtPicture(owner, groups, origin);
+                    }
+                    else if (scaleOf != null && context.Value.Type == MLeaderContextType)
+                    {
+                        groups = WithBroughtPointers(owner, groups, origin);
+                    }
+
                     RegisterContextClass(scales.Item.File, context.Value.Type, groups);
                     scales.Add(context.Key, context.Value.Type, b =>
                     {
@@ -1265,6 +1274,36 @@ namespace GeometryHelper.Dxf
                     });
                 }
             }
+        }
+
+        /// <summary>
+        /// The groups of a multileader's context as the drawing it is copied into takes them: its text style, linetypes, arrow and
+        /// content blocks (340 to 349 of its context data) named by the records of those names there, nought for one it has not,
+        /// as the records of the multileader itself are.
+        /// </summary>
+        private static IReadOnlyList<DxfTypedValue> WithBroughtPointers(
+            DxfItem owner,
+            IReadOnlyList<DxfTypedValue> groups,
+            DxfFile origin
+        )
+        {
+            var named = new List<DxfTypedValue>(groups.Count);
+            // The first 340 is the scale's, mapped with the other contexts'; the context data follows it with no marker.
+            bool scale = true;
+
+            foreach (DxfTypedValue group in groups)
+            {
+                bool pointer =
+                    group.TypeCode >= 340 && group.TypeCode <= 349 && group.Value.Trim().Trim('0').Length > 0;
+                named.Add(
+                    pointer && !scale
+                        ? new DxfTypedValue(group.TypeCode, owner.File.Equivalent(origin, group.Value) ?? "0")
+                        : group
+                );
+                scale &= !pointer;
+            }
+
+            return named;
         }
 
         /// <summary>

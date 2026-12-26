@@ -6,6 +6,22 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** An annotative dimension keeps the pictures and points of its scales where it goes. Copied, or inserted from
+  another drawing, it brings the pictures of every scale, where the copy named blocks the drawing did not have and
+  AutoCAD 2021 refused the DXF. `Explode` and `TransformBy` move the points of every context with it, `Purge` keeps the
+  pictures the contexts name, and `SetDimensionPoints` leaves the arc point of another scale of an angular dimension
+  where it is. `DimensionPictures()` lists a scale whose picture was erased with a null `Block`, where it left it out: a
+  dimension of 1:50 and 1:100 lists both. A copied multileader brings the arrows, styles and block its contexts name.
+
+- **FIXED.** An INSERT or MINSERT mirrored, or exploded out of a mirrored one, turns its scale along x and keeps the one
+  along y, and writes its rotation from 0 to 360 degrees, as AutoCAD 2021's MIRROR and EXPLODE: scales (1, 1) mirrored
+  about the y axis are (-1, 1) at 0 degrees, where they were (1, -1) at 180. The column spacing of a mirrored MINSERT is
+  negated.
+
+- **CHANGED.** A program that borrows fonts and draws a missing SHX font in its own replacement
+  (`BorrowFonts(path, true)`) gets only AutoCAD's own SHX names ("txt", "romans") left unmeasured: "Tahoma" or "arial"
+  with no extension is measured in the family, as AutoCAD 2021 draws it.
+
 - **FIXED.** A letter of an SHX font that `\T` draws in, before a letter of another spread, is spread by 1, as
   AutoCAD 2021 measures it: `AB{\T0.8;CD}EF` in txt.shx 100 high is 546.67 wide, not 526.67.
 

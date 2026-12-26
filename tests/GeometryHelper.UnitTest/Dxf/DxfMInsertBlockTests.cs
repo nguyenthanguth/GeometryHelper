@@ -123,11 +123,12 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnArrayMirrored_PutsItsRowsOnTheOtherSide_AsTheReaderPlacesThem()
+        public void AnArrayMirrored_PutsItsColumnsOnTheOtherSide_AsAutoCADWritesIt()
         {
-            // The MINSERT 6A of 4 columns 30 apart by 3 rows 20 apart, mirrored in x, in z and turned and mirrored: its y axis
-            // comes out turned over, and its rows, 20 apart along it, go to the other side with it (row spacing -20). Every LINE
-            // of every cell the reader placed lands where the mirror takes it.
+            // The MINSERT 6A of 4 columns 30 apart by 3 rows 20 apart, mirrored in x, in z and turned and mirrored: its x axis
+            // is turned over, as AutoCAD 2021 writes a mirrored MINSERT (probe G20: 44 -40, 45 20), and its columns, 30 apart
+            // along it, go to the other side with it (column spacing -30). Every LINE of every cell the reader placed lands where
+            // the mirror takes it.
             var mirrors = new[]
             {
                 new GeoTransform3(
@@ -177,8 +178,8 @@ namespace GeometryHelper.UnitTest.Dxf
 
                     Assert.Equal(12, wanted.Length);
                     DxfBlockReferenceTests.SameLines(wanted, grid.GetGeometry().OfType<GeoLine3>().ToArray());
-                    Near(30.0, grid.ColumnSpacing);
-                    Near(-20.0, grid.RowSpacing);
+                    Near(-30.0, grid.ColumnSpacing);
+                    Near(20.0, grid.RowSpacing);
                 }
             }
         }
