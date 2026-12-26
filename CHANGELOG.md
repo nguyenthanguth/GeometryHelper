@@ -6,13 +6,19 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** Where a dynamic block's only distance, nothing fixed, takes first the point of a hung line at a corner, the right or upper of its two points, the set moves that point with its line and keeps the other, as AutoCAD 2021 does: of a box 40 by 80 whose right side is measured from the corner a line hangs at, set to 104, the top goes up, where the library moved the bottom down or refused the value.
+**FIXED.** Where a dynamic block's only distance, nothing fixed, between two points level or one above the other, takes first the point of a hung line at a corner, the right or upper of the two, the set moves that point with its line and keeps the other, as AutoCAD 2021 does: of a box 40 by 80 whose right side is measured from the corner a line hangs at, set to 104, the top goes up, where the library moved the bottom down or refused the value.
 
 **FIXED.** An attribute of several lines of an INSERT exploded out of a mirrored one is turned over about its point, across its upright or its baseline, its MTEXT's attachment with it, so that it reads, as AutoCAD 2021's EXPLODE keeps it: it came out mirrored. A transform that also mirrors through the plane of the words is not covered.
 
 **FIXED.** A dynamic block of constraints with a level, upright or point to line distance whose first point moves, its second held by a Fix of a line, carries the points of lines hung on the sides that move, as AutoCAD 2021 does: of a box 100 by 60 with its right side fixed, a line hung at (30, 0) on the bottom goes to (-20, 0) as the width, measured from the left, is set to 150. The library left it where it was, with nothing said, or refused the value. Held in a way of their own, or also by a side that stays, such lines are answered as before.
 
 **FIXED.** `DxfMText.ActualWidth`, `ActualHeight`, `GeometricExtents` and `Explode` measure words in an SHX font of shapes (`symap`, `iso`, `gdt`, `Roman`, `script`), as they did its TEXT: they were 0. Words of two heights, a paragraph that begins left of where it stands (`times.shx`) and stacks are not measured, as before.
+
+**CHANGED.** A dynamic block of constraints whose anonymous block has an entity no constraint holds moved or changed is set, the entity staying as drawn, as AutoCAD 2021 leaves it: it was refused.
+
+**CHANGED.** Some values of a block of constraints are now refused with `NotSupportedException`, nothing written, where they were set otherwise than AutoCAD 2021 sets them, with nothing said: among them a chain or a line hung on the geometry that `Equal` holds, two distances with a line in one with a side they move, a distance on a fixed side taken by a hung line's point, and a line that goes on from a side the distance runs along. Each kind was measured; of 4,731 values that were set as AutoCAD, 20 are refused now.
+
+**FIXED.** `DxfDatabase.RenumberHandlesGivenTwice` (what a damaged file with a handle given twice needs) leaves out a record of a table or a LAYOUT written again as it is, instead of keeping two records of one name, which AutoCAD 2021 audits with errors.
 
 **FIXED.** `Rotation` of an aligned or fitted TEXT whose angle is worked out from its two points is from 0 up to a full turn, as AutoCAD 2021 holds it: points going down and to the left give 225 degrees, not -135.
 

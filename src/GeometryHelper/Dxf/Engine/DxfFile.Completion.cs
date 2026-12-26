@@ -412,6 +412,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            var left = new List<string>();
+            RemoveTableRecordsGivenAgain(left);
             var held = new Dictionary<ulong, int>();
             // The later records of a handle, by the handle and which of them each is, with what each owns.
             var later = new Dictionary<(ulong Handle, int Turn), (DxfRecovery.RecordEdit Edit, ulong Owner)>();
@@ -424,6 +426,9 @@ namespace GeometryHelper.Dxf
             var blocks = new Dictionary<string, (ulong Old, string New)>(StringComparer.OrdinalIgnoreCase);
             var sequences = new Dictionary<(Section, int), (ulong Old, string New)>();
             var twice = new HashSet<ulong>();
+            // A LAYOUT given again as it is, a second of its name: left out, as the records of tables are.
+            var first = new Dictionary<ulong, Rec>();
+            var again = new Dictionary<Section, HashSet<int>>();
 
             foreach (Section section in _sections)
             {
@@ -463,6 +468,19 @@ namespace GeometryHelper.Dxf
 
                             if (turn == 0)
                             {
+                                first[handle] = record;
+                                break;
+                            }
+
+                            if (record.Type == "LAYOUT" && SameAgain(first[handle], record))
+                            {
+                                if (!again.TryGetValue(section, out HashSet<int> places))
+                                {
+                                    again[section] = places = new HashSet<int>();
+                                }
+
+                                places.Add(current);
+                                left.Add(record.Type + " " + handle.ToString("X", CultureInfo.InvariantCulture));
                                 break;
                             }
 
@@ -511,7 +529,7 @@ namespace GeometryHelper.Dxf
                 });
             }
 
-            if (edits.Count == 0)
+            if (edits.Count == 0 && left.Count == 0)
             {
                 return false;
             }
@@ -530,17 +548,92 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            FollowOwners(edits, owned, blocks, sequences, twice);
-            ApplyAuditRepairs(edits, 0, _nextHandle - 1);
+            if (edits.Count > 0)
+            {
+                FollowOwners(edits, owned, blocks, sequences, twice);
+                ApplyAuditRepairs(edits, 0, _nextHandle - 1);
+            }
+
+            foreach (KeyValuePair<Section, HashSet<int>> places in again)
+            {
+                int index = 0;
+
+                VisitInside(places.Key, (Rec record, out Rec? now) =>
+                {
+                    now = null;
+                    return places.Value.Contains(index++);
+                });
+            }
+
+            string Listed(List<string> records) =>
+                string.Join(", ", records.Take(5))
+                + (records.Count > 5 ? " and " + Number(records.Count - 5) + " more" : string.Empty);
             string said =
-                "A handle is given to more than one record, which AutoCAD refuses: each later record was given a new one ("
-                + string.Join(", ", renamed.Take(5))
-                + (renamed.Count > 5 ? " and " + Number(renamed.Count - 5) + " more" : string.Empty)
-                + ").";
+                "A handle is given to more than one record, which AutoCAD refuses:"
+                + (
+                    renamed.Count > 0
+                        ? " each later record was given a new one (" + Listed(renamed) + ")"
+                        : string.Empty
+                )
+                + (renamed.Count > 0 && left.Count > 0 ? ";" : string.Empty)
+                + (left.Count > 0 ? " a record given again as it is was left out (" + Listed(left) + ")" : string.Empty)
+                + ".";
             Warnings = Warnings.Concat(new[] { said }).ToArray();
             GeometryHelperLog.Warn("DxfDatabase: " + said);
             return true;
         }
+
+        // Takes out each record of a table written again as it is, under the same handle: a second of its name, which AutoCAD
+        // 2021 audits a drawing with an error for, as the record of paper space given twice. Each is told in left.
+        private void RemoveTableRecordsGivenAgain(List<string> left)
+        {
+            foreach (
+                string table in new[]
+                {
+                    "BLOCK_RECORD",
+                    "LAYER",
+                    "LTYPE",
+                    "STYLE",
+                    "DIMSTYLE",
+                    "UCS",
+                    "VIEW",
+                    "VPORT",
+                    "APPID",
+                }
+            )
+            {
+                var met = new Dictionary<string, List<DxfTypedValue>>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (DxfItem item in TableItems(table).ToList())
+                {
+                    var groups = GroupsOf(item).ToList();
+                    string handle = groups.FirstOrDefault(g => g.TypeCode == (table == "DIMSTYLE" ? 105 : 5)).Value;
+
+                    if (handle == null)
+                    {
+                        continue;
+                    }
+
+                    if (!met.TryGetValue(handle, out List<DxfTypedValue> one))
+                    {
+                        met.Add(handle, groups);
+                    }
+                    else if (
+                        one.Select(g => (g.TypeCode, g.Value)).SequenceEqual(groups.Select(g => (g.TypeCode, g.Value)))
+                    )
+                    {
+                        RemoveTableRecord(item, table);
+                        left.Add(table + " " + handle.Trim());
+                    }
+                }
+            }
+        }
+
+        // Whether two records hold the same groups, one for one.
+        private bool SameAgain(Rec one, Rec two) =>
+            PairsOf(one)
+                .Select(pair => (pair.Code, Text(one, pair).Trim()))
+                .SequenceEqual(PairsOf(two).Select(pair => (pair.Code, Text(two, pair).Trim())));
 
         // The owner (330) of each record a record given a new handle owns, set to that handle (see
         // RenumberHandlesGivenTwice): a record of a handle given twice itself is left, as which one is owned is not known.

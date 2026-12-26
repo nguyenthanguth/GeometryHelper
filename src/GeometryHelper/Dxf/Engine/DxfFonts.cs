@@ -1705,7 +1705,7 @@ namespace GeometryHelper.Dxf
                     if (
                         letters[k].Number >= 0
                         && (k == 0 || letters[k - 1].Number < 0)
-                        && Measure(font, big, letters, k, k + 1, height).InkLeft < -1E-9 * height
+                        && Measure(font, big, letters, k, k + 1, height)?.InkLeft < -1E-9 * height
                     )
                     {
                         return null;

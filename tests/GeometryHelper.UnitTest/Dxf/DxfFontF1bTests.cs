@@ -632,6 +632,32 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        // times.shx of AutoCAD 2021 lacks letters an MTEXT names: the words are not measured, and nothing is thrown.
+        [Theory]
+        [InlineData("~")]
+        [InlineData("A\\P~")]
+        [InlineData("~BC")]
+        public void AnMTextOfALetterAFontOfShapesHasNot_IsNotMeasured(string contents) =>
+            InFolder(
+                folder =>
+                {
+                    DxfDatabase db = Drawing(folder);
+                    db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "SHAPES", FileName = "gh-shapes" });
+                    var mtext = new DxfMText
+                    {
+                        Contents = contents,
+                        TextHeight = 4,
+                        Location = P(0, 0),
+                        TextStyleName = "SHAPES",
+                    };
+                    db.ModelSpace.AppendEntity(mtext);
+
+                    Assert.Equal(0.0, mtext.ActualWidth);
+                    Assert.Equal(0.0, mtext.ActualHeight);
+                },
+                F("gh-shapes.shx", Shapes(6, 2, Letters()))
+            );
+
         // ---- MTEXT of one line (check F1a) ---------------------------------------------------------------------------------------
 
         [Fact]

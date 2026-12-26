@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -163,6 +164,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            // A block record given again was taken out of the file: the table is read again.
+            _blockTable.Reread();
             RefreshTableHeaders();
             ForgetHandles();
             return true;
