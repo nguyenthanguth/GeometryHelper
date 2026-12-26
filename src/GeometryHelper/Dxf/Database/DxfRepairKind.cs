@@ -109,5 +109,26 @@ namespace GeometryHelper.Dxf
         /// they were.
         /// </summary>
         SelfReferencingBlock,
+
+        /// <summary>
+        /// A part of a DWG file whose check sum is wrong: read past it, as far as what it holds can be read. The kinds from
+        /// here on are found by <see cref="Dwg.DwgReader.Recover(string, out DxfRepairReport)"/>.
+        /// </summary>
+        WrongCheckSum,
+
+        /// <summary>
+        /// The file header, the page map, the section map or the object map of a DWG file lost or broken: found by another
+        /// way, from its copy or by a walk over the file.
+        /// </summary>
+        DamagedMap,
+
+        /// <summary>A part of a DWG file, or an object of it, that could not be read and is not in the drawing.</summary>
+        LostData,
+
+        /// <summary>
+        /// What the drawing needs and a DWG file lost, made anew: the header variables, a table, model space or paper space,
+        /// the named object dictionary.
+        /// </summary>
+        Rebuilt,
     }
 }

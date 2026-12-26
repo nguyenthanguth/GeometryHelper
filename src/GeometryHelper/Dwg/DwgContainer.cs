@@ -165,6 +165,11 @@ namespace GeometryHelper.Dwg
 
         private DwgContainer() { }
 
+        /// <summary>The sections no program needs to read the drawing that were broken and passed over, by name; null for none.</summary>
+        public List<string> PassedOver { get; private set; }
+
+        private void PassOver(string name) => (PassedOver ?? (PassedOver = new List<string>())).Add(name);
+
         /// <summary>The version string at the start of the file, such as <c>AC1015</c>.</summary>
         public string Version { get; private set; }
 

@@ -37,7 +37,7 @@ namespace GeometryHelper.Dwg
                 throw new NotSupportedException("The DWG file is protected by a password; such files are not read.");
             }
 
-            byte[] meta = FileHeader21(file);
+            byte[] meta = FileHeader21(file, 0x80);
             ulong seed = (ulong)U64(meta, 0xF0);
             long budget = Math.Min(int.MaxValue, (file.LongLength * Expansion) + Allowance);
 
@@ -113,6 +113,7 @@ namespace GeometryHelper.Dwg
                 catch (FormatException)
                 {
                     budget = savedBudget;
+                    container.PassOver(preview.Name);
                 }
             }
 
@@ -128,6 +129,7 @@ namespace GeometryHelper.Dwg
                 catch (FormatException)
                 {
                     budget = savedBudget;
+                    container.PassOver(summary.Name);
                 }
             }
 
@@ -157,9 +159,9 @@ namespace GeometryHelper.Dwg
         /// The data is compressed where its size is positive and taken as it is where the size is negative. The three CRCs
         /// are checked: that of the key and the key turned by itself, that of the compressed data, and that of the data.
         /// </summary>
-        private static byte[] FileHeader21(byte[] file)
+        private static byte[] FileHeader21(byte[] file, long at)
         {
-            byte[] coded = Deinterleave(file, 0x80, 3, 239, 3 * 239);
+            byte[] coded = Deinterleave(file, at, 3, 239, 3 * 239);
             ulong key = (ulong)U64(coded, 8);
             int turn = (int)(key & 0x1F);
             ulong turned = turn == 0 ? key : (key << turn) | (key >> (64 - turn));

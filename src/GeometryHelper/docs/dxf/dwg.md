@@ -531,6 +531,37 @@ memory. 10 500 copies of the drawings of AutoCAD 2000 and 12 800 of the later ve
 in every version, half changed inside the objects of those types, in under 0.22 s and 75 MB. The sections of one file may decompress to at most 64 times the size of the file
 and 8 MB more, a page to at most 1 MB; AutoCAD's drawings take 5 times their size or less.
 
+## Damaged files
+
+`Open` refuses a damaged file, as the table above says. `DwgReader.Recover(path, out report)`, or
+`Recover(stream, out report)`, opens it as AutoCAD's RECOVER does: what can be read, repaired, with a
+[`DxfRepairReport`](xref:GeometryHelper.Dxf.DxfRepairReport) of what was found and done. A file `Open` reads whole is
+opened as `Open` opens it and audited, and its report is empty.
+
+| What is damaged | What `Recover` does | Kind of the finding |
+|---|---|---|
+| a check sum | reported and read past | `WrongCheckSum` |
+| the file header, the page map or the section map | the copy the file holds is read (AutoCAD writes most of them twice); where both are lost, the file is walked over, page by page, each saying what it is | `DamagedMap` |
+| the object map | the second header of R2000 is read; else the map is looked for by its check sums; else the objects are walked over, each ending with its own | `DamagedMap` |
+| the header variables | those of a new drawing are taken | `Rebuilt` |
+| an object | it is left out and named by handle and kind; what names it is mended as `Audit` mends it | `LostData` |
+| what something else needs: a block, a multiline or multileader style, the vertices of a polyline | the INSERT, dimension, MLINE, MLEADER or polyline is left out and named; extended data of a lost application goes too | `LostData` |
+| a table, model space, paper space, the named object dictionary, layer 0 or Continuous | made anew from the records found, so that the entities show | `Rebuilt` |
+| the end of the file | what stands before it is read | `Truncated` |
+
+A file of which not one object can be read is refused with a `FormatException`; a file that is no DWG, of another version
+or protected by a password is refused as `Open` refuses it. `Recover` throws no other exception for damaged data, and
+memory is bounded by the length of the file. The preview picture has no check sum: damage that changes only its bytes is
+not reported.
+
+Measured on 822 damaged copies of drawings of 2 544 entities, in every version from R2000 to R2018: cut short, bytes
+of each part overwritten, pages and bytes lost, doubled or put in. `Open` reads 70 of them. `Recover` opens 808: 595 with
+every entity, 134 with more than 2 400, 79 with fewer; 14, cut off after a quarter, hold no object that can be read.
+AutoCAD 2021 was asked about 274 of the 822: its OPEN or RECOVER opens 28, and `Recover` opens each of those with no
+fewer entities. The library saved 60 of the recovered drawings as DWG of R2018 and as DXF: AutoCAD opens all 120, and its
+AUDIT finds nothing in 118. The other two are the DXF of a drawing whose classes are lost, its layouts with them:
+AutoCAD makes new layouts and finds one error in the viewport it made.
+
 ## Speed
 
 A DWG is read in about two and a half times the time of reading AutoCAD's DXF of it, as it is turned into that DXF

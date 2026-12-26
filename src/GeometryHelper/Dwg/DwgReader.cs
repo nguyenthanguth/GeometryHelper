@@ -52,7 +52,7 @@ namespace GeometryHelper.Dwg
     /// DxfDatabase database = DwgReader.Open("plan.dwg");
     /// </code>
     /// </remarks>
-    public static class DwgReader
+    public static partial class DwgReader
     {
         /// <summary>
         /// Reads a DWG file from a path into the library's shapes, as <see cref="DxfReader.Read(string, DxfReadOptions)"/>
@@ -186,14 +186,7 @@ namespace GeometryHelper.Dwg
 
             // The bytes are the DXF's own from here, made for it alone: no copy of them is made to read them.
             DxfDatabase database = DxfDatabase.Open(dxf, length, stop);
-            database.File.CurrentTrueColor = currentColor;
-            database.File.SetSkippedHandles(skippedHandles);
-            database.File.RawObjects = rawObjects;
-            database.File.BrokenObjects = brokenObjects;
-            database.File.DwgIsolines = isolines;
-            database.File.MTextSizes = textSizes;
-            DwgMTextSize.Keep(database, textSizes);
-            database.File.FromDwg = true;
+            Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
             steps?.Done();
             return database;
         }
@@ -339,14 +332,7 @@ namespace GeometryHelper.Dwg
                 options?.SupportFolders
             );
             DxfDatabase database = DxfDatabase.Open(dxf, length);
-            database.File.CurrentTrueColor = currentColor;
-            database.File.SetSkippedHandles(skippedHandles);
-            database.File.RawObjects = rawObjects;
-            database.File.BrokenObjects = brokenObjects;
-            database.File.DwgIsolines = isolines;
-            database.File.MTextSizes = textSizes;
-            DwgMTextSize.Keep(database, textSizes);
-            database.File.FromDwg = true;
+            Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
             return database;
         }
 

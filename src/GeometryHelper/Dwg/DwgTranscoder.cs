@@ -104,7 +104,12 @@ namespace GeometryHelper.Dwg
             Dictionary<int, string>
         >(StringComparer.OrdinalIgnoreCase);
 
-        private DwgTranscoder(DwgContainer container, ProgressSteps progress, CancellationToken stop)
+        private DwgTranscoder(
+            DwgContainer container,
+            ProgressSteps progress,
+            CancellationToken stop,
+            Action<DwgTranscoder> mend = null
+        )
         {
             _container = container;
 
@@ -136,8 +141,8 @@ namespace GeometryHelper.Dwg
             );
             _progress = progress;
             _stop = stop;
-            _header = DwgHeaderVariables.Read(_container);
-            _classes = DwgClass.ReadAll(_container.Classes, _container.Version);
+            _header = _container.SalvagedHeader ?? DwgHeaderVariables.Read(_container);
+            _classes = _container.SalvagedClasses ?? DwgClass.ReadAll(_container.Classes, _container.Version);
 
             foreach (DwgClass one in _classes)
             {
@@ -151,6 +156,7 @@ namespace GeometryHelper.Dwg
             int broken = ReadObjects(progress, out string firstFault);
 
             Broken = broken;
+            mend?.Invoke(this);
             NumberPaperSpaces();
             NumberViewports();
             FillLeaderBoxes();
@@ -273,7 +279,7 @@ namespace GeometryHelper.Dwg
                 catch (Exception fault) when (IsBrokenObject(fault))
                 {
                     broken++;
-                    CountBroken(reader.NameAt(entry.Value));
+                    CountBroken(reader.NameAt(entry.Value), entry.Key, fault);
                     firstFault = firstFault ?? FaultOf(entry.Key, fault);
                 }
             }
@@ -343,7 +349,7 @@ namespace GeometryHelper.Dwg
                             lock (gate)
                             {
                                 broken++;
-                                CountBroken(name);
+                                CountBroken(name, map[i].Key, fault);
 
                                 if (i < firstBroken)
                                 {
@@ -416,8 +422,9 @@ namespace GeometryHelper.Dwg
             StringComparer.Ordinal
         );
 
-        private void CountBroken(string name)
+        private void CountBroken(string name, ulong handle = 0, Exception fault = null)
         {
+            _leftOut.Add((handle, name, fault?.Message));
             _brokenTypes.TryGetValue(name, out int count);
             _brokenTypes[name] = count + 1;
         }
@@ -434,7 +441,7 @@ namespace GeometryHelper.Dwg
 
                 if (one.Decoded || (one.EntityMode == 0 && IsNoOwner(Find(one.Owner))))
                 {
-                    CountBroken(one.Name);
+                    CountBroken(one.Name, one.Handle);
                 }
             }
         }
@@ -574,10 +581,19 @@ namespace GeometryHelper.Dwg
             out IReadOnlyDictionary<string, int> brokenObjects,
             out int isolines,
             out Dictionary<ulong, DwgMTextSize> textSizes,
-            bool restore = false
+            bool restore = false,
+            DwgSalvaged salvaged = null
         )
         {
-            var transcoder = new DwgTranscoder(container, progress, stop) { _supportFolders = supportFolders };
+            var transcoder = new DwgTranscoder(
+                container,
+                progress,
+                stop,
+                salvaged == null ? (Action<DwgTranscoder>)null : salvaged.Mend
+            )
+            {
+                _supportFolders = supportFolders,
+            };
             progress?.Stage(0.6, 1.0);
 
             if (restore)
@@ -602,6 +618,7 @@ namespace GeometryHelper.Dwg
             currentColor = transcoder.CurrentTrueColor();
             isolines = transcoder._header.Int("ISOLINES");
             textSizes = transcoder.TextSizes();
+            salvaged?.Take(transcoder);
             return transcoder._dxf;
         }
 

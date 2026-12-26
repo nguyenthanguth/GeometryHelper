@@ -213,9 +213,25 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            var repairs = new List<DxfRepair>();
+            return RecoverText(bytes, length, source, new List<DxfRepair>(), null, out report);
+        }
+
+        /// <summary>
+        /// The drawing of the text of a DXF, repaired and audited, what is found added after <paramref name="repairs"/>: a
+        /// damaged DXF, or the DXF made of what was read of a damaged DWG.
+        /// </summary>
+        internal static DxfDatabase RecoverText(
+            byte[] bytes,
+            int length,
+            string source,
+            List<DxfRepair> repairs,
+            Action<DxfDatabase> prepare,
+            out DxfRepairReport report
+        )
+        {
             DxfRecovery recovery = DxfRecovery.Run(bytes, length, true, true, repairs);
             DxfDatabase database = Repaired(recovery, source, repairs);
+            prepare?.Invoke(database);
 
             try
             {
@@ -323,7 +339,7 @@ namespace GeometryHelper.Dxf
         /// INSERT and the type; then the entries of the dictionaries, against the handles of the file. What is fixed is fixed
         /// after every entity was read.
         /// </summary>
-        private void AuditObjects(bool fix, List<DxfRepair> repairs)
+        internal void AuditObjects(bool fix, List<DxfRepair> repairs)
         {
             HashSet<string> classes = File.ClassNames();
             var tables = new Dictionary<DxfRepairKind, HashSet<string>>
