@@ -385,7 +385,10 @@ namespace GeometryHelper.Dxf
                 radians += Math.PI / 2.0;
             }
 
-            return DxfOcsTransform.Degrees(backwards ? radians + Math.PI : radians);
+            // From 0 up to 360, as AutoCAD 2021 holds the angle: points going down and to the left give 225, not -135.
+            double degrees = DxfOcsTransform.Degrees(backwards ? radians + Math.PI : radians);
+            degrees += degrees < 0.0 ? 360.0 : 0.0;
+            return degrees >= 360.0 ? degrees - 360.0 : degrees;
         }
 
         private void TurnAlongPoints()
@@ -621,9 +624,10 @@ namespace GeometryHelper.Dxf
         /// nought) across the middle of those two points, so that the first point is the second mirrored and the second the
         /// first, the ink not asked: "ABC" aligned on (20, 40) and (40, 48) across x = 40 runs from (60, 40) to (40, 48),
         /// reading from the first to the second as it did. A text held by its middle (72 of 4), where it is turned across its
-        /// upright, is mirrored as it stands, each point carried as the mirror carries it, so that its second point is the
-        /// middle of its words again and its first, which AutoCAD leaves where the mirror takes it, is given back in
-        /// <paramref name="first"/>; across its baseline it is turned over like the others. An annotative text turns each of
+        /// upright, is turned over about its second point, so that its second point is the middle of its words again and its
+        /// first stands from it as it did, "ABC" held at (30, 45) with its first point (26, 43.5), mirrored about x = 40, at
+        /// (46, 43.5) held at (50, 45), as AutoCAD 2021's MIRROR leaves it; across its baseline it is turned over like the
+        /// others. An annotative text turns each of
         /// its contexts over so, by the words at that context's height (<see cref="TurnedContexts"/>), and its record as the
         /// default context. A text written backwards or upside down keeps its flags and is turned over so too, about its ink as
         /// it is drawn, mirrored about its first point: "Wpg 17" of Arial written backwards at (4, -6), turned 10 degrees,
@@ -637,7 +641,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="mirror">The mirror.</param>
         /// <param name="first">The point (world coordinates) the text's first point is to be left at after the mirror, where it
-        /// is not where the turn-over and the mirror put it; null elsewhere.</param>
+        /// is not where the turn-over and the mirror put it, as of a definition of model or paper space held by its middle;
+        /// null elsewhere.</param>
         /// <returns>The turn-over, to be followed by the mirror; null where the text is mirrored as it is.</returns>
         internal GeoTransform3 TurnedOver(GeoTransform3 mirror, out GeoPoint3? first)
         {
@@ -794,7 +799,13 @@ namespace GeometryHelper.Dxf
             {
                 if (middle)
                 {
-                    first = mirror.Transform(position);
+                    // The first point goes with the turn-over, so that it stands from the second as it did, as AutoCAD 2021's
+                    // MIRROR leaves it; a definition of model or paper space has it worked out anew by its tag, and one of a
+                    // vertical style, not measured, keeps the point the mirror gives it.
+                    first =
+                        this is DxfAttributeDefinition { PlacedInSpace: true } || TextStyle?.IsVertical == true
+                            ? mirror.Transform(position)
+                            : (GeoPoint3?)null;
                     return GeoTransform3.Mirror(new GeoPlane3(second, along));
                 }
 

@@ -24,6 +24,64 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   damaged file has lost and no dictionary lists, with what they own, as AutoCAD 2021 drops them: kept, `Audit` counted each
   as an owner that names nothing. One that a dictionary still lists is its lister's again.
 
+**FIXED.** Where a dynamic block's only distance, nothing fixed, between two points level or one above the other, takes first the point of a hung line at a corner, the right or upper of the two, the set moves that point with its line and keeps the other, as AutoCAD 2021 does: of a box 40 by 80 whose right side is measured from the corner a line hangs at, set to 104, the top goes up, where the library moved the bottom down or refused the value.
+
+**FIXED.** An attribute of several lines of an INSERT exploded out of a mirrored one is turned over about its point, across its upright or its baseline, its MTEXT's attachment with it, so that it reads, as AutoCAD 2021's EXPLODE keeps it: it came out mirrored. A transform that also mirrors through the plane of the words is not covered.
+
+**FIXED.** A dynamic block of constraints with a level, upright or point to line distance whose first point moves, its second held by a Fix of a line, carries the points of lines hung on the sides that move, as AutoCAD 2021 does: of a box 100 by 60 with its right side fixed, a line hung at (30, 0) on the bottom goes to (-20, 0) as the width, measured from the left, is set to 150. The library left it where it was, with nothing said, or refused the value. Held in a way of their own, or also by a side that stays, such lines are answered as before.
+
+**FIXED.** `DxfMText.ActualWidth`, `ActualHeight`, `GeometricExtents` and `Explode` measure words in an SHX font of shapes (`symap`, `iso`, `gdt`, `Roman`, `script`), as they did its TEXT: they were 0. Words of two heights, a paragraph that begins left of where it stands (`times.shx`) and stacks are not measured, as before.
+
+**CHANGED.** A dynamic block of constraints whose anonymous block has an entity no constraint holds moved or changed is set, the entity staying as drawn, as AutoCAD 2021 leaves it: it was refused.
+
+**CHANGED.** Some values of a block of constraints are now refused with `NotSupportedException`, nothing written, where they were set otherwise than AutoCAD 2021 sets them, with nothing said: among them a chain or a line hung on the geometry that `Equal` holds, two distances with a line in one with a side they move, a distance on a fixed side taken by a hung line's point, and a line that goes on from a side the distance runs along. Each kind was measured; of 4,731 values that were set as AutoCAD, 20 are refused now.
+
+**FIXED.** `DxfDatabase.RenumberHandlesGivenTwice` (what a damaged file with a handle given twice needs) leaves out a record of a table or a LAYOUT written again as it is, instead of keeping two records of one name, which AutoCAD 2021 audits with errors.
+
+**FIXED.** `Rotation` of an aligned or fitted TEXT whose angle is worked out from its two points is from 0 up to a full turn, as AutoCAD 2021 holds it: points going down and to the left give 225 degrees, not -135.
+
+**CHANGED.** `TransformBy` that turns a TEXT held by its middle across its upright leaves its first point where it stood from the second, as AutoCAD 2021's MIRROR does: "ABC" held at (30, 45) with its first point (26, 43.5), mirrored about x = 40, is at (46, 43.5), where it was at (54, 43.5).
+
+**CHANGED.** A DXF whose header leaves a variable out is read with the value AutoCAD 2021 gives on opening it, that of its
+imperial drawing: `Measurement` English (it was Metric), `Dimdsep` a point (it was a comma), the dimension sizes 0.18 (they
+were ISO-25's 2.5), `Dimstyle` Standard, `PsolWidth` 0.25 and `PsolHeight` 4. `HideText` is 0 before R2004 and 1 from then
+on; `DimAssoc` is what `$DIMASO` says where that is given, else 1 before R2004 and 2 from then on (it was 2 and 1
+everywhere). A drawing of R2000 or R2004 that keeps them, or the size of polysolids, in a DICTIONARYVAR is read from there.
+`DwgWriter` writes of such a drawing what it reads, not the values of a new metric one.
+
+- **CHANGED.** A drawing made by `new DxfDatabase(version)` says in its file that it is metric: `$MEASUREMENT` 1,
+  `$HIDETEXT` 1, `$DIMASSOC` 2, `$PSOLWIDTH` 5 and `$PSOLHEIGHT` 80, in a DICTIONARYVAR where AutoCAD keeps them so before
+  R2007. Saved and read again it is the drawing made, and AutoCAD 2021 opens it as one of millimetres, where it opened it as
+  one of inches.
+
+- **NEW.** `DxfDatabase.Unread` lists what the reading of a drawing left out or mended, one `DxfUnread` (kind, handle,
+  reason) each: the broken and unread objects of a DWG, and what `Recover` fixed or lost.
+
+- **NEW.** `DxfRepairKind` gains `BrokenExtendedDataHandle` and `BrokenHatchAssociation`.
+
+- **FIXED.** A damaged DXF recovered and saved passes AutoCAD 2021's AUDIT where it had errors, or aborted or hung
+  AutoCAD: dangling handles of extended data, owners that are none, hatches that follow lost objects, a second ENDBLK,
+  doubled nodes of an evaluation graph, an entry pointing at the named object dictionary, and vertices and attributes
+  that follow no entity. A dynamic block record with no BLOCK no longer throws a `NullReferenceException`. Of 72 files
+  saved from 18 damaged ones, AUDIT finds 0 errors in all.
+
+- **FIXED.** `Purge` of a drawing with no block table threw, and so did a clone of a text or attribute whose style has no
+  name.
+
+- **FIXED.** A state kept for undo joins the records written since the last: 200 edits on a drawing of 30,000 lines
+  allocate 49 MB, not 835 MB, and collect the oldest generation no more (17 times before). The file saved is the same byte
+  for byte.
+
+- **FIXED.** Two tables or two dimensions that share the block they are drawn by no longer change each other's picture:
+  a table turned or scaled, and a dimension moved, is given a block of its own. A block an INSERT places too is moved where
+  it is, as AutoCAD 2021 draws it anew there.
+
+- **FIXED.** The hatch styles `Outer` and `Ignore` take the loops by their flags, as AutoCAD 2021 does.
+
+- **FIXED.** In a TrueType MTEXT a run of another look begins where the letter before it is inked to, where that is past
+  the pen (Arial's A, italic letters), and letters narrow enough to be turned about by `\T` are placed and measured as
+  AutoCAD 2021 does.
+
 **NEW.** The faces of a 3DSOLID, a BODY, a REGION or a surface, read only: `DxfUnknownEntity.GetBodyFaces` gives each face's
 surface (plane, cylinder, cone, sphere, torus or B-spline) with its numbers, its sense and its loops of curves
 (`DxfBodyFace`, `DxfBodyFaces`, `DxfSurfaceKind`, `DxfNurbsSurface`).

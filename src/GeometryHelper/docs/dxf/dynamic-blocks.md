@@ -78,9 +78,20 @@ its Door Elevation keeps the door's left side, where Width's base point is (chec
 that only their joins and Horizontal, Vertical, Parallel, Perpendicular or Collinear hold, hung on a corner that moves,
 go whole with it; one held in the way it runs and moving along itself keeps its far end and is stretched, so that a
 corner taken from (100, 50) to (150, 50) leaves a level line to (140, 50) running from (150, 50) to (140, 50). An angle
-turns the arm that does not stand, about the vertex, the arm keeping its length. A line the constraints leave free to
-turn, to stretch or to stay is otherwise refused by name, as AutoCAD 2021 follows no rule found there. So are the places
-where AutoCAD 2021 was measured to work otherwise than the rules above: a distance read from a hung line's end at a
+turns the arm that does not stand, about the vertex, the arm keeping its length. Where a level, upright or point to line
+distance moves its first point and a Fix of a line holds its second, the points of hung lines on the sides that move go
+with them, those on a side the distance does not measure too: of a box 100 by 60 with its right side fixed, a line hung
+at (30, 0) goes to (-20, 0) as the width, measured from the left, is set to 150. Where the only distance, nothing fixed, between two
+points level or one above the other, takes first the point of a hung line at a corner, the right or upper of the two,
+that point moves with its line and the other is kept. A line the constraints leave free to
+turn, to stretch or to stay is otherwise refused by name, as AutoCAD 2021 follows no rule found there. So are blocks of the kinds
+AutoCAD 2021 was measured to draw otherwise than these rules and for which no rule is known: among them `Equal` on what
+hangs on the geometry beside a `Fix` or a stretched side, two distances with a hung line in one with a side that moves,
+the only distance of a fixed side taken by a hung line's point, a hung line that goes on from a corner along a side
+the distance runs along, and a distance between corners of more than four sides with nothing level or upright. These kinds do not catch every
+case: of 1,000 blocks with hung lines made at random, 9 were still drawn otherwise than by AutoCAD 2021 with nothing said.
+And so
+are the places where AutoCAD 2021 was measured to work otherwise than the rules above: a distance read from a hung line's end at a
 corner towards a point left of it or below it; a hung line that ends inside a side, or stands in one with it, where the
 side's left end, the lower one of an upright side, moves, and no distance measures that side from end to end (in one
 with it, also where the end the line is at stays); a chain that runs from a side inwards and back along itself; a line
@@ -295,7 +306,8 @@ set on it draws 20, and Height set leaves the width drawn 70. The same is done f
 that the INSERT places alone, or with INSERTs that keep the same values, as AutoCAD's COPY leaves them: a stretched or moved point keeps how far off it stood, and a turn, a flip or a scale turns,
 mirrors or scales it (an entity 1 to the right and 2 up of a block turned by 45 degrees ends 0.707 to the left and 2.121
 up). Where that is not worked out the set is refused with `NotSupportedException`, naming it, and nothing is written: a
-block with an array or a HATCH, two actions of different kinds on an entity, a shape that is not the one the values
+block with an array or a HATCH, one with constraints where an entity a constraint holds stands otherwise (an entity no
+constraint holds stays as drawn), two actions of different kinds on an entity, a shape that is not the one the values
 give, moved (words turned in the block are such a shape, as is a polyline with a vertex more), or words a flip takes that
 the drawing's fonts do not measure in a block otherwise drawn off.
 

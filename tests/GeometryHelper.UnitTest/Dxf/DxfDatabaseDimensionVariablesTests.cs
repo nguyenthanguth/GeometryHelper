@@ -29,34 +29,34 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             Of("$DIMADEC", 70, 1015, db => db.Dimadec, (db, v) => db.Dimadec = v, 0, 3),
             Of("$DIMALT", 70, 1009, db => db.Dimalt, (db, v) => db.Dimalt = v, false, true),
-            Of("$DIMALTD", 70, 1009, db => db.Dimaltd, (db, v) => db.Dimaltd = v, 3, 1),
+            Of("$DIMALTD", 70, 1009, db => db.Dimaltd, (db, v) => db.Dimaltd = v, 2, 1, written: 3),
             Of(
                 "$DIMALTF",
                 40,
                 1009,
                 db => db.Dimaltf,
                 (db, v) => db.Dimaltf = v,
-                1.0 / 25.4,
                 25.4,
+                1.0 / 25.4,
                 written: 0.03937007874
             ),
             Of("$DIMALTRND", 40, 1015, db => db.Dimaltrnd, (db, v) => db.Dimaltrnd = v, 0.0, 0.5),
-            Of("$DIMALTTD", 70, 1015, db => db.Dimalttd, (db, v) => db.Dimalttd = v, 3, 4),
+            Of("$DIMALTTD", 70, 1015, db => db.Dimalttd, (db, v) => db.Dimalttd = v, 2, 4, written: 3),
             Of("$DIMALTTZ", 70, 1015, db => db.Dimalttz, (db, v) => db.Dimalttz = v, 0, 12),
             Of("$DIMALTU", 70, 1015, db => db.Dimaltu, (db, v) => db.Dimaltu = v, 2, 8),
             Of("$DIMALTZ", 70, 1015, db => db.Dimaltz, (db, v) => db.Dimaltz = v, 0, 8),
             Of("$DIMAPOST", 1, 1009, db => db.Dimapost, (db, v) => db.Dimapost = v, string.Empty, "[] in"),
             Of("$DIMARCSYM", 70, 1021, db => db.Dimarcsym, (db, v) => db.Dimarcsym = v, 0, 2),
             Of("$DIMASO", 70, 1009, db => db.Dimaso, (db, v) => db.Dimaso = v, true, false),
-            Of("$DIMASSOC", 280, 1018, db => db.DimAssoc, (db, v) => db.DimAssoc = v, 2, 1),
-            Of("$DIMASZ", 40, 1009, db => db.Dimasz, (db, v) => db.Dimasz = v, 2.5, 3.5),
+            DimAssocRow(Of("$DIMASSOC", 280, 1018, db => db.DimAssoc, (db, v) => db.DimAssoc = v, 2, 0)),
+            Of("$DIMASZ", 40, 1009, db => db.Dimasz, (db, v) => db.Dimasz = v, 0.18, 3.5, written: 2.5),
             Of("$DIMATFIT", 70, 1015, db => db.Dimatfit, (db, v) => db.Dimatfit = v, 3, 1),
             Of("$DIMAUNIT", 70, 1015, db => db.Dimaunit, (db, v) => db.Dimaunit = v, 0, 1),
             Of("$DIMAZIN", 70, 1015, db => db.Dimazin, (db, v) => db.Dimazin = v, 0, 2),
             OfBlock("$DIMBLK", 1009, db => db.Dimblk, (db, v) => db.Dimblk = v, "_ARCHTICK"),
             OfBlock("$DIMBLK1", 1009, db => db.Dimblk1, (db, v) => db.Dimblk1 = v, "_DOT"),
             OfBlock("$DIMBLK2", 1009, db => db.Dimblk2, (db, v) => db.Dimblk2 = v, "_OPEN"),
-            Of("$DIMCEN", 40, 1009, db => db.Dimcen, (db, v) => db.Dimcen = v, 2.5, -1.5),
+            Of("$DIMCEN", 40, 1009, db => db.Dimcen, (db, v) => db.Dimcen = v, 0.09, -1.5, written: 2.5),
             Of(
                 "$DIMCLRD",
                 70,
@@ -76,16 +76,16 @@ namespace GeometryHelper.UnitTest.Dxf
                 DxfColor.ByBlock,
                 DxfColor.FromColorIndex(DxfColorMethod.ByAci, 5)
             ),
-            Of("$DIMDEC", 70, 1015, db => db.Dimdec, (db, v) => db.Dimdec = v, 2, 4),
+            Of("$DIMDEC", 70, 1015, db => db.Dimdec, (db, v) => db.Dimdec = v, 4, 2, written: 2),
             Of("$DIMDLE", 40, 1009, db => db.Dimdle, (db, v) => db.Dimdle = v, 0.0, 1.25),
-            Of("$DIMDLI", 40, 1009, db => db.Dimdli, (db, v) => db.Dimdli = v, 3.75, 7.0),
-            Of("$DIMDSEP", 70, 1015, db => db.Dimdsep, (db, v) => db.Dimdsep = v, ',', '.'),
-            Of("$DIMEXE", 40, 1009, db => db.Dimexe, (db, v) => db.Dimexe = v, 1.25, 2.0),
-            Of("$DIMEXO", 40, 1009, db => db.Dimexo, (db, v) => db.Dimexo = v, 0.625, 1.0),
+            Of("$DIMDLI", 40, 1009, db => db.Dimdli, (db, v) => db.Dimdli = v, 0.38, 7.0, written: 3.75),
+            Of("$DIMDSEP", 70, 1015, db => db.Dimdsep, (db, v) => db.Dimdsep = v, '.', ',', written: ','),
+            Of("$DIMEXE", 40, 1009, db => db.Dimexe, (db, v) => db.Dimexe = v, 0.18, 2.0, written: 1.25),
+            Of("$DIMEXO", 40, 1009, db => db.Dimexo, (db, v) => db.Dimexo = v, 0.0625, 1.0, written: 0.625),
             Of("$DIMFRAC", 70, 1015, db => db.Dimfrac, (db, v) => db.Dimfrac = v, 0, 2),
             Of("$DIMFXL", 40, 1021, db => db.Dimfxlen, (db, v) => db.Dimfxlen = v, 1.0, 5.0),
             Of("$DIMFXLON", 70, 1021, db => db.DimfxlenOn, (db, v) => db.DimfxlenOn = v, false, true),
-            Of("$DIMGAP", 40, 1009, db => db.Dimgap, (db, v) => db.Dimgap = v, 0.625, -1.0),
+            Of("$DIMGAP", 40, 1009, db => db.Dimgap, (db, v) => db.Dimgap = v, 0.09, -1.0, written: 0.625),
             Of(
                 "$DIMJOGANG",
                 40,
@@ -132,8 +132,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Of("$DIMSE2", 70, 1009, db => db.Dimse2, (db, v) => db.Dimse2 = v, false, true),
             Of("$DIMSHO", 70, 1009, db => db.Dimsho, (db, v) => db.Dimsho = v, true, false),
             Of("$DIMSOXD", 70, 1009, db => db.Dimsoxd, (db, v) => db.Dimsoxd = v, false, true),
-            Of("$DIMTAD", 70, 1009, db => db.Dimtad, (db, v) => db.Dimtad = v, 1, 0),
-            Of("$DIMTDEC", 70, 1015, db => db.Dimtdec, (db, v) => db.Dimtdec = v, 2, 3),
+            Of("$DIMTAD", 70, 1009, db => db.Dimtad, (db, v) => db.Dimtad = v, 0, 1, written: 1),
+            Of("$DIMTDEC", 70, 1015, db => db.Dimtdec, (db, v) => db.Dimtdec = v, 4, 3, written: 2),
             Of("$DIMTFAC", 40, 1009, db => db.Dimtfac, (db, v) => db.Dimtfac = v, 1.0, 0.7),
             Of("$DIMTFILL", 70, 1021, db => db.Dimtfill, (db, v) => db.Dimtfill = v, 0, 2),
             Of(
@@ -145,23 +145,23 @@ namespace GeometryHelper.UnitTest.Dxf
                 DxfColor.ByBlock,
                 DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3)
             ),
-            Of("$DIMTIH", 70, 1009, db => db.Dimtih, (db, v) => db.Dimtih = v, false, true),
+            Of("$DIMTIH", 70, 1009, db => db.Dimtih, (db, v) => db.Dimtih = v, true, false, written: false),
             Of("$DIMTIX", 70, 1009, db => db.Dimtix, (db, v) => db.Dimtix = v, false, true),
             Of("$DIMTM", 40, 1009, db => db.Dimtm, (db, v) => db.Dimtm = v, 0.0, 0.05),
             Of("$DIMTMOVE", 70, 1015, db => db.Dimtmove, (db, v) => db.Dimtmove = v, 0, 2),
-            Of("$DIMTOFL", 70, 1009, db => db.Dimtofl, (db, v) => db.Dimtofl = v, true, false),
-            Of("$DIMTOH", 70, 1009, db => db.Dimtoh, (db, v) => db.Dimtoh = v, false, true),
+            Of("$DIMTOFL", 70, 1009, db => db.Dimtofl, (db, v) => db.Dimtofl = v, false, true, written: true),
+            Of("$DIMTOH", 70, 1009, db => db.Dimtoh, (db, v) => db.Dimtoh = v, true, false, written: false),
             Of("$DIMTOL", 70, 1009, db => db.Dimtol, (db, v) => db.Dimtol = v, false, true),
-            Of("$DIMTOLJ", 70, 1015, db => db.Dimtolj, (db, v) => db.Dimtolj = v, 0, 1),
+            Of("$DIMTOLJ", 70, 1015, db => db.Dimtolj, (db, v) => db.Dimtolj = v, 1, 0, written: 0),
             Of("$DIMTP", 40, 1009, db => db.Dimtp, (db, v) => db.Dimtp = v, 0.0, 0.1),
             Of("$DIMTSZ", 40, 1009, db => db.Dimtsz, (db, v) => db.Dimtsz = v, 0.0, 1.5),
             Of("$DIMTVP", 40, 1009, db => db.Dimtvp, (db, v) => db.Dimtvp = v, 0.0, 0.5),
             OfTextStyle("$DIMTXSTY", db => db.Dimtxsty, (db, v) => db.Dimtxsty = v, "GH_TXT"),
-            Of("$DIMTXT", 40, 1009, db => db.Dimtxt, (db, v) => db.Dimtxt = v, 2.5, 3.5),
+            Of("$DIMTXT", 40, 1009, db => db.Dimtxt, (db, v) => db.Dimtxt = v, 0.18, 3.5, written: 2.5),
             Of("$DIMTXTDIRECTION", 70, 1024, db => db.Dimtxtdirection, (db, v) => db.Dimtxtdirection = v, false, true),
-            Of("$DIMTZIN", 70, 1015, db => db.Dimtzin, (db, v) => db.Dimtzin = v, 8, 12),
+            Of("$DIMTZIN", 70, 1015, db => db.Dimtzin, (db, v) => db.Dimtzin = v, 0, 12, written: 8),
             Of("$DIMUPT", 70, 1015, db => db.Dimupt, (db, v) => db.Dimupt = v, false, true),
-            Of("$DIMZIN", 70, 1009, db => db.Dimzin, (db, v) => db.Dimzin = v, 8, 0),
+            Of("$DIMZIN", 70, 1009, db => db.Dimzin, (db, v) => db.Dimzin = v, 0, 8, written: 8),
         };
 
         #region The variables of the header
@@ -193,7 +193,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AVariableTheHeaderGivesNone_IsTheValueOfAutoCADsMetricDrawing()
+        public void AVariableTheHeaderGivesNone_IsTheValueAutoCADGivesOnOpening()
         {
             foreach (string text in Drawings)
             {
@@ -206,15 +206,15 @@ namespace GeometryHelper.UnitTest.Dxf
                     Assert.Equal(row.Variable + " " + Show(Fallback(db, row)), row.Variable + " " + Show(row.Get(db)));
                 }
 
-                // The metric drawing's: arrowheads and texts 2.5, the text above the line; from R2000 two places, a comma.
-                Assert.Equal(2.5, db.Dimasz);
-                Assert.Equal(2.5, db.Dimtxt);
-                Assert.Equal(1, db.Dimtad);
+                // The imperial drawing's: arrowheads and texts 0.18, the text on the line; four places, a point.
+                Assert.Equal(0.18, db.Dimasz);
+                Assert.Equal(0.18, db.Dimtxt);
+                Assert.Equal(0, db.Dimtad);
 
                 if (db.File.Supports(1015))
                 {
-                    Assert.Equal(2, db.Dimdec);
-                    Assert.Equal(',', db.Dimdsep);
+                    Assert.Equal(4, db.Dimdec);
+                    Assert.Equal('.', db.Dimdsep);
                     Assert.Equal("Standard", db.Dimtxsty.Name);
                 }
             }
@@ -362,7 +362,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
                 // Set to the value it reads, AutoCAD's own (DIMDEC 4 in R12), a variable the file has not writes nothing.
                 Row[] changed = missing.Where(r => Show(r.Changed(db)) != Show(Fallback(db, r))).ToArray();
-                Assert.Equal(text == DxfDimensionDrawings.R12 ? 33 : 11, changed.Length);
+                Assert.Equal(text == DxfDimensionDrawings.R12 ? 36 : 11, changed.Length);
                 missing = changed;
 
                 foreach (Row row in missing)
@@ -380,7 +380,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains("R2010 (AC1024)", refused.Message, StringComparison.Ordinal);
             Assert.Contains(
                 "R2004 (AC1018)",
-                Assert.Throws<InvalidOperationException>(() => r2000.DimAssoc = 1).Message,
+                Assert.Throws<InvalidOperationException>(() => r2000.DimAssoc = 0).Message,
                 StringComparison.Ordinal
             );
         }
@@ -1304,6 +1304,13 @@ namespace GeometryHelper.UnitTest.Dxf
                 Changed = db => changed,
                 Written = written,
             };
+
+        // Without $DIMASO, a drawing before R2004 that gives no DIMASSOC reads 1, one from then on 2, as AutoCAD 2021 reads it.
+        private static Row DimAssocRow(Row row)
+        {
+            row.Fallback = db => db.File.Supports(1018) ? 2 : 1;
+            return row;
+        }
 
         private static Row OfBlock(
             string variable,

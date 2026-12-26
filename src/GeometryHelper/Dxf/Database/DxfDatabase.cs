@@ -82,8 +82,8 @@ namespace GeometryHelper.Dxf
         /// drawing of those versions, and the layouts' shade plot; from R2007 on the unit, explodability and scaling of model
         /// space and paper space. <c>new DxfDatabase("AC1024")</c> is a drawing of R2010, the oldest a
         /// dynamic block is made in (<see cref="DxfBlockTableRecord.AddLinearParameter"/>); <c>"AC1015"</c> gives the very
-        /// text <c>new DxfWriter().ToString()</c> gives, but for ISO-25 (below) and the code page its header names after the
-        /// version (<c>$DWGCODEPAGE</c> ANSI_1252), as AutoCAD's own empty drawings of every version from R2000 name it: so that a
+        /// text <c>new DxfWriter().ToString()</c> gives, but for ISO-25 and what says it is metric (both below) and the code
+        /// page its header names after the version (<c>$DWGCODEPAGE</c> ANSI_1252), as AutoCAD's own empty drawings of every version from R2000 name it: so that a
         /// reader that goes by it, as ezdxf does, takes the text of a drawing of R2007 or later, Korean text copied into it among
         /// it, for the UTF-8 it is written in, which it took for ANSI_1252 without it.
         /// <para>
@@ -94,6 +94,12 @@ namespace GeometryHelper.Dxf
         /// ISO-25 in every variable, and AutoCAD, which reads a variable the header leaves out as its imperial drawing has it,
         /// reads the same.
         /// </para>
+        /// <para>
+        /// The drawing says what else acadiso.dwt has and a header left out does not: <c>$MEASUREMENT</c> 1, <c>$HIDETEXT</c> 1,
+        /// <c>$DIMASSOC</c> 2, <c>$PSOLWIDTH</c> 5 and <c>$PSOLHEIGHT</c> 80, those AutoCAD keeps out of the header before
+        /// R2004 or R2007 each in a DICTIONARYVAR, so that AutoCAD 2021 opens a new drawing of any of the six versions as one of
+        /// millimetres.
+        /// </para>
         /// </summary>
         /// <param name="version">The version, as <see cref="Version"/> names it: AC1015 (R2000), AC1018 (R2004), AC1021
         /// (R2007), AC1024 (R2010), AC1027 (R2013) or AC1032 (R2018), letters of either case.</param>
@@ -101,7 +107,43 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the version is none of those six: a drawing of R12 to R14 is not
         /// made this way, its records not those of the writer's drawing.</exception>
         public DxfDatabase(string version)
-            : this(DxfFile.Parse(Empty(version))) { }
+            : this(DxfFile.Parse(Empty(version)))
+        {
+            SayNewDrawing();
+        }
+
+        // What the writer's drawing does not say and a drawing of AutoCAD's acadiso.dwt has: written, so that the drawing saved
+        // and read again is the one made. AutoCAD 2021 opens a file that gives none of them as one of inches. Before R2004
+        // AutoCAD keeps DIMASSOC and HIDETEXT out of the header, and before R2007 the polysolid's size, each a DICTIONARYVAR.
+        private void SayNewDrawing()
+        {
+            Set("$MEASUREMENT", 70, "1");
+
+            if (File.Supports(1018))
+            {
+                Set("$HIDETEXT", 280, "1");
+                Set("$DIMASSOC", 280, "2");
+            }
+            else
+            {
+                SetVariable("DIMASSOC", "2");
+                SetVariable("HIDETEXT", "1");
+            }
+
+            if (File.Supports(1021))
+            {
+                Set("$PSOLWIDTH", 40, "5.0");
+                Set("$PSOLHEIGHT", 40, "80.0");
+            }
+            else
+            {
+                SetVariable("PSOLHEIGHT", "80.000000");
+                SetVariable("PSOLWIDTH", "5.000000");
+
+                // The class counts the first variable added alone; R2004 counts each, and nothing is counted before it.
+                File.CountClassBy("DICTIONARYVAR", 1);
+            }
+        }
 
         /// <summary>The file the drawing is kept in.</summary>
         internal DxfFile File { get; }
@@ -283,6 +325,48 @@ namespace GeometryHelper.Dxf
         /// </summary>
         public IReadOnlyDictionary<string, int> BrokenObjects =>
             File.BrokenObjects ?? new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Gets what the reading of the drawing left out of it or mended, one entry for each object: of a DWG, the broken
+        /// objects, those of types that are not read yet, and the data of its 3D solids where that could not be read; of a
+        /// drawing opened by <c>Recover</c>, what the report says was fixed or lost too. Empty for a drawing read whole, for one
+        /// opened from a DXF by <see cref="Open(string)"/>, which keeps every record, and for one made in code. Unlike
+        /// <see cref="UnreadEntityCounts"/> it says what the reading did, and stays when the drawing is changed or saved.
+        /// </summary>
+        public IReadOnlyList<DxfUnread> Unread => File.ReadLosses ?? Array.Empty<DxfUnread>();
+
+        // What a report of the reading says was left out or mended goes before what the reader of a DWG listed, and takes the
+        // place of its entry of the same object.
+        internal void TakeUnread(DxfRepairReport report)
+        {
+            var all = new List<DxfUnread>();
+            var handles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var reasons = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (DxfRepair repair in report.Repairs)
+            {
+                if (repair.IsFixed || repair.Kind == DxfRepairKind.LostData || repair.Kind == DxfRepairKind.Unreadable)
+                {
+                    all.Add(new DxfUnread(repair.ObjectType, repair.Handle, repair.Message));
+                    reasons.Add(repair.Message);
+
+                    if (repair.Handle != null)
+                    {
+                        handles.Add(repair.Handle);
+                    }
+                }
+            }
+
+            foreach (DxfUnread read in Unread)
+            {
+                if (!reasons.Contains(read.Reason) && (read.Handle == null || !handles.Contains(read.Handle)))
+                {
+                    all.Add(read);
+                }
+            }
+
+            File.ReadLosses = all.Count > 0 ? all.AsReadOnly() : null;
+        }
 
         /// <summary>
         /// The entities of the source DWG that are not read, how many of each class, in ordinal order; empty where there is
@@ -635,16 +719,7 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile file = Completed(0, true) ?? File;
-            HashSet<ulong> left = File.SkippedNotKept;
-
-            if (left != null && left.Count > 0)
-            {
-                file.SaveWithoutSkipped(stream, left);
-            }
-            else
-            {
-                file.Save(stream);
-            }
+            file.SaveState(stream, File.SkippedNotKept);
         }
 
         /// <summary>
@@ -665,6 +740,7 @@ namespace GeometryHelper.Dxf
             File.RawObjects = from.File.RawObjects;
             File.MTextSizes = from.File.MTextSizes;
             File.BrokenObjects = from.File.BrokenObjects;
+            File.ReadLosses = from.File.ReadLosses;
             File.SetSkippedHandles(from.File.SkippedHandles);
         }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -35,6 +36,13 @@ namespace GeometryHelper.Dxf
         /// is replaced by a text, as <see cref="Audit"/> does. An XRECORD or a dictionary whose owner no record has is given to
         /// the dictionary that lists it, or, where nothing does, left out with what it owns. An INSERT of a block not defined, an entity of a type
         /// unknown, a missing TABLES, BLOCKS or OBJECTS section are reported and left as they are.
+        /// </para>
+        /// <para>
+        /// Put right too is what AutoCAD's AUDIT would find in the drawing read: a handle of extended data that names nothing
+        /// is set to nought, an owner that is none is the dictionary or table that holds the record, a HATCH that follows an
+        /// object that is not there is made not associative, a node of an evaluation graph given twice is kept once, and a
+        /// second ENDBLK or a vertex or attribute of no entity is left out. What was fixed or lost is listed by
+        /// <see cref="Unread"/> too.
         /// </para>
         /// <para>
         /// A drawing of R2018 of 12 INSERTs, a hatch, two polylines, a text, a dimension and three lines, cut off after the code
@@ -164,6 +172,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            // A block record given again was taken out of the file: the table is read again.
+            _blockTable.Reread();
             RefreshTableHeaders();
             ForgetHandles();
             return true;
@@ -257,6 +267,7 @@ namespace GeometryHelper.Dxf
             }
 
             report = new DxfRepairReport(repairs);
+            database.TakeUnread(report);
             Said("recovered " + source, report);
             return database;
         }
@@ -455,6 +466,11 @@ namespace GeometryHelper.Dxf
                     Need(missing, tables, DxfRepairKind.MissingTextStyle, audited.TextStyle, named);
                     Need(missing, tables, DxfRepairKind.MissingDimStyle, audited.DimStyle, named);
 
+                    foreach (KeyValuePair<DxfRepairKind, string> of in audited.OfParts)
+                    {
+                        Need(missing, tables, of.Key, of.Value, named);
+                    }
+
                     if (audited.Block != null && !blocks.Contains(audited.Block) && !BlockTable.Has(audited.Block))
                     {
                         repairs.Add(
@@ -529,11 +545,16 @@ namespace GeometryHelper.Dxf
 
             foreach (Tuple<DxfItem, int, int, string, string> entry in File.BrokenEntries())
             {
+                bool ring = entry.Item5 != null && SameHandle(entry.Item5, NamedObjectsDictionary.Handle);
                 bool missingTarget =
-                    entry.Item5 != null && DxfRecovery.TryHex(entry.Item5, out ulong pointed) && pointed != 0;
+                    !ring && entry.Item5 != null && DxfRecovery.TryHex(entry.Item5, out ulong pointed) && pointed != 0;
                 string said =
                     entry.Item4 == null ? "A pointer " + entry.Item5 + " with no name before it"
                     : entry.Item5 == null ? "The entry " + entry.Item4 + " with no pointer after it"
+                    : ring
+                        ? "The entry "
+                            + entry.Item4
+                            + " that points at the named object dictionary, which nothing holds,"
                     : missingTarget
                         ? "The entry "
                             + entry.Item4

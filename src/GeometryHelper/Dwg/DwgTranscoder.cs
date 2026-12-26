@@ -490,6 +490,7 @@ namespace GeometryHelper.Dwg
                     out _,
                     out _,
                     out _,
+                    out _,
                     out _
                 )
                 .ToArray();
@@ -507,7 +508,21 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, out _, out _, supportFolders, progress, stop);
+        ) =>
+            ToDxfBuffer(
+                file,
+                out length,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                supportFolders,
+                progress,
+                stop
+            );
 
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/> as <see cref="ToDxfBuffer(byte[], out int, IList{string}, ProgressSteps, CancellationToken)"/>
@@ -522,6 +537,7 @@ namespace GeometryHelper.Dwg
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
+            out IReadOnlyList<Dxf.DxfUnread> unread,
             out int isolines,
             out Dictionary<ulong, DwgMTextSize> textSizes,
             IList<string> supportFolders = null,
@@ -540,6 +556,7 @@ namespace GeometryHelper.Dwg
                     out skippedHandles,
                     out rawObjects,
                     out brokenObjects,
+                    out unread,
                     out isolines,
                     out textSizes,
                     restore
@@ -556,7 +573,19 @@ namespace GeometryHelper.Dwg
             ProgressSteps progress = null,
             CancellationToken stop = default
         ) =>
-            Transcode(container, supportFolders, progress, stop, out _, out skippedHandles, out _, out _, out _, out _)
+            Transcode(
+                    container,
+                    supportFolders,
+                    progress,
+                    stop,
+                    out _,
+                    out skippedHandles,
+                    out _,
+                    out _,
+                    out _,
+                    out _,
+                    out _
+                )
                 .Take(out length);
 
         /// <summary>
@@ -568,7 +597,9 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out _, out _, out _, out _, out _, out _).ToArray();
+        ) =>
+            Transcode(container, supportFolders, progress, stop, out _, out _, out _, out _, out _, out _, out _)
+                .ToArray();
 
         private static DwgDxfWriter Transcode(
             DwgContainer container,
@@ -579,6 +610,7 @@ namespace GeometryHelper.Dwg
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
+            out IReadOnlyList<Dxf.DxfUnread> unread,
             out int isolines,
             out Dictionary<ulong, DwgMTextSize> textSizes,
             bool restore = false,
@@ -615,6 +647,7 @@ namespace GeometryHelper.Dwg
             skippedHandles = transcoder.SkippedHandles();
             rawObjects = transcoder.RawObjects();
             brokenObjects = transcoder._brokenTypes;
+            unread = transcoder.Unread();
             progress?.Report(1.0);
             currentColor = transcoder.CurrentTrueColor();
             isolines = transcoder._header.Int("ISOLINES");
@@ -3079,6 +3112,7 @@ namespace GeometryHelper.Dwg
             }
             catch (FormatException fault)
             {
+                _dataStoreFault = "the data store of the ACIS data was left out: " + fault.Message;
                 GeometryHelperLog.Warn("DwgReader: the data store of the ACIS data was left out: " + fault.Message);
                 return;
             }
@@ -3155,6 +3189,56 @@ namespace GeometryHelper.Dwg
             WriteHead(one, one.Name, one.Owner);
             Write(one.BodyIfAny);
             Write(one.XDataIfAny);
+        }
+
+        private string _dataStoreFault;
+
+        // What DxfDatabase.Unread tells of a read, in the words of the log: the broken objects by handle, then those of types
+        // not read in the file's order, then the data of the solids.
+        private List<Dxf.DxfUnread> Unread()
+        {
+            var said = new List<Dxf.DxfUnread>();
+            var told = new HashSet<ulong>();
+            var broken = new List<(ulong Handle, string Name, string Fault)>(_leftOut);
+            broken.Sort(
+                (a, b) =>
+                    a.Handle != b.Handle
+                        ? a.Handle.CompareTo(b.Handle)
+                        : string.CompareOrdinal(a.Name + a.Fault, b.Name + b.Fault)
+            );
+
+            foreach ((ulong handle, string name, string fault) in broken)
+            {
+                told.Add(handle);
+                said.Add(
+                    new Dxf.DxfUnread(
+                        name,
+                        handle == 0 ? null : handle.ToString("X", CultureInfo.InvariantCulture),
+                        "a broken object was left out: " + (fault ?? "what it belongs to is lost.")
+                    )
+                );
+            }
+
+            foreach (DwgObject one in _objects)
+            {
+                if (!one.Decoded && !told.Contains(one.Handle))
+                {
+                    said.Add(
+                        new Dxf.DxfUnread(
+                            one.Name,
+                            one.Handle.ToString("X", CultureInfo.InvariantCulture),
+                            "its type is not read yet and it was left out."
+                        )
+                    );
+                }
+            }
+
+            if (_dataStoreFault != null)
+            {
+                said.Add(new Dxf.DxfUnread("ACDSDATA", null, _dataStoreFault));
+            }
+
+            return said;
         }
 
         /// <summary>One line for the types that are not read, with the count of each, and one for the whole call.</summary>

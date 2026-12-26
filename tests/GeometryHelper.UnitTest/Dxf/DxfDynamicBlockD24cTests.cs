@@ -237,16 +237,23 @@ namespace GeometryHelper.UnitTest.Dxf
         public void ANewDrawingOfR2000_IsTheDrawingTheWriterWrites_ItsCodePageNamed()
         {
             // D23d: the header names the code page after the version, as AutoCAD's own empty drawings do; ISO-25 is current,
-            // as in acadiso.dwt.
-            Assert.Equal(
+            // as in acadiso.dwt. And the drawing says it is metric, so that read again it is the one made: $MEASUREMENT, and in
+            // DICTIONARYVARs, where AutoCAD keeps them in R2000, DIMASSOC, HIDETEXT and the size of polysolids.
+            DxfDatabase written = DxfDatabase.Parse(
                 new DxfWriter { Iso25Current = true }
                     .ToString()
                     .Replace(
                         "  9\n$ACADVER\n  1\nAC1015\n",
                         "  9\n$ACADVER\n  1\nAC1015\n  9\n$DWGCODEPAGE\n  3\nANSI_1252\n"
-                    ),
-                new DxfDatabase("AC1015").ToText()
+                    )
             );
+            written.Measurement = DxfMeasurementValue.Metric;
+            written.SetVariable("DIMASSOC", "2");
+            written.SetVariable("HIDETEXT", "1");
+            written.SetVariable("PSOLHEIGHT", "80.000000");
+            written.SetVariable("PSOLWIDTH", "5.000000");
+
+            Assert.Equal(written.ToText(), new DxfDatabase("AC1015").ToText());
         }
 
         [Fact]

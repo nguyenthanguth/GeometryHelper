@@ -101,6 +101,9 @@ the cell less its margins, 0.125 for that block (5 high within the margins over 
 A block turned by exactly 90, 180 or 270 degrees stands where AutoCAD 2021 puts it, off the aligned box by the block's own
 width and height (0 and minus the width at 90).
 
+Of two tables drawn by one block, as a copy of a table in its own drawing is, the one turned or scaled is first given a
+copy of the block; moved alone, it goes on sharing it.
+
 The block is drawn as AutoCAD 2021 draws it (measured with `RecomputeTableBlock(true)`). Every part is on the table's layer,
 transparent by block, the lines by block in colour, lineweight and linetype, the texts and the blocks of the table's linetype
 and lineweight, the fills of its linetype. An edge that is not drawn is a LINE

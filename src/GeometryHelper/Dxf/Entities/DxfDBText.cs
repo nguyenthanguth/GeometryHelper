@@ -815,6 +815,20 @@ namespace GeometryHelper.Dxf
             GeoPoint3? first = null;
             GeoTransform3 turned = transform.GetDeterminant() < 0.0 ? TurnedOver(transform, out first) : null;
 
+            // An attribute of several lines exploded out of a mirrored INSERT is turned over in its own plane about its point,
+            // across the upright of its words or across their baseline, and its attachment with it, as AutoCAD 2021's EXPLODE
+            // keeps it readable: one held by its top left is then held by its top right, or by its bottom left.
+            bool several = _exploding && IsAttribute && Embedded && TextContexts() == null;
+            bool? upright = null;
+
+            if (several && transform.GetDeterminant() < 0.0)
+            {
+                GeoVector3 along = Baseline();
+                upright = DxfOcsTransform.AcrossUpright(along, Normal, transform);
+                GeoVector3 across = upright.Value ? along : Normal.CrossProduct(along);
+                turned = GeoTransform3.Mirror(new GeoPlane3(Position, across));
+            }
+
             if (turned != null)
             {
                 transform = transform.Multiply(turned);
@@ -856,6 +870,11 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            if (several && embedded != null)
+            {
+                groups = Join(groups, Attach(embedded, upright));
+            }
+
             if (embedded != null)
             {
                 Rewrite(groups, null, unplaced ? null : embedded);
@@ -865,8 +884,8 @@ namespace GeometryHelper.Dxf
                 SetText(groups);
             }
 
-            // A text held by its middle, turned across its upright, keeps the first point the mirror alone gives it; an
-            // attribute definition of model or paper space has it worked out about its second point, by its tag.
+            // A text held by its middle, turned across its upright, is given the first point TurnedOver names; an attribute
+            // definition of model or paper space has it worked out about its second point, by its tag.
             if (first.HasValue)
             {
                 if (this is DxfAttributeDefinition { PlacedInSpace: true })
@@ -879,13 +898,35 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (_exploding && turned != null && TextContexts() == null)
+            if (_exploding && turned != null && !several && TextContexts() == null)
             {
                 ExplodedByUnscaledWords(given);
             }
 
             WriteContexts(contexts);
             WriteMoved(lines);
+        }
+
+        // The attachment of the MTEXT of an attribute of several lines, turned over with it (left for right, or top for
+        // bottom), and the justification (72 and 74) that says it, which AutoCAD 2021 writes of one it explodes.
+        private KeyValuePair<int, string>[] Attach(List<DxfTypedValue> embedded, bool? upright)
+        {
+            int at = embedded.FindIndex(g => g.TypeCode == 71);
+
+            if (at < 0 || !int.TryParse(embedded[at].Value, out int attachment) || attachment < 1 || attachment > 9)
+            {
+                return new KeyValuePair<int, string>[0];
+            }
+
+            int row = (attachment - 1) / 3;
+            int column = (attachment - 1) % 3;
+            column = upright == true ? 2 - column : column;
+            row = upright == false ? 2 - row : row;
+            embedded[at] = DxfTypedValue.Read(71, ((row * 3) + column + 1).ToString(CultureInfo.InvariantCulture));
+            return Join(
+                WholeGroup(72, column, TextInt(72, 0)),
+                WholeGroup(VerticalCode, 3 - row, TextInt(VerticalCode, 0))
+            );
         }
 
         /// <summary>

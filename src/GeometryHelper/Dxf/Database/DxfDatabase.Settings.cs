@@ -619,12 +619,12 @@ namespace GeometryHelper.Dxf
             set => PutWhole("$MAXACTVP", 70, value, Maxactvp, 2, 64, 1009);
         }
 
-        /// <summary>Gets or sets whether the drawing takes its hatch patterns and linetypes from the imperial or the metric files (<c>$MEASUREMENT</c>), as AutoCAD's <c>Measurement</c>; <see cref="DxfMeasurementValue.Metric"/> where the header gives none.</summary>
+        /// <summary>Gets or sets whether the drawing takes its hatch patterns and linetypes from the imperial or the metric files (<c>$MEASUREMENT</c>), as AutoCAD's <c>Measurement</c>; <see cref="DxfMeasurementValue.English"/> where the header gives none, as AutoCAD reads it; a drawing made in code says it is metric.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not one of <see cref="DxfMeasurementValue"/>.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public DxfMeasurementValue Measurement
         {
-            get => (DxfMeasurementValue)Whole("$MEASUREMENT", 70, 1);
+            get => (DxfMeasurementValue)Whole("$MEASUREMENT", 70, 0);
             set => PutWhole("$MEASUREMENT", 70, (int)value, (int)Measurement, 0, 1, 1015);
         }
 

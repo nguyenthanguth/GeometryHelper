@@ -1,0 +1,282 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace GeometryHelper.Dxf
+{
+    // What a save for a step of an undo list does besides: the records written since the file was read are joined into arrays
+    // that are written once, so that a list which keeps a long run where it lies copies no drawing made in memory at every edit.
+    internal sealed partial class DxfFile
+    {
+        // The length from which OpenCAD2D's undo list keeps a run where it lies, and copies what is shorter.
+        private const int JoinedLeast = 64 * 1024;
+
+        // The length at which one array of joined records ends and the next begins: an edit in one of them splits no more.
+        private const int JoinedMost = 256 * 1024;
+
+        /// <summary>The records of a piece as they stand joined with those of its neighbours in one array, which is never changed.</summary>
+        internal sealed class JoinedImage
+        {
+            internal JoinedImage(byte[] bytes, int at, int length, Rec[] of)
+            {
+                Bytes = bytes;
+                At = at;
+                Length = length;
+                Of = of;
+            }
+
+            internal byte[] Bytes { get; }
+
+            internal int At { get; }
+
+            internal int Length { get; }
+
+            /// <summary>The records the bytes were copied from: the piece holding others, the copy is of no use.</summary>
+            internal Rec[] Of { get; }
+        }
+
+        /// <summary>
+        /// Writes the file as a step of an undo list keeps it: the bytes of <see cref="Save(Stream)"/>, or of
+        /// <see cref="SaveWithoutSkipped(Stream, HashSet{ulong})"/> where <paramref name="skipped"/> holds handles, handed to the
+        /// stream in runs as long as they can be. Records written anew that stand one after another are copied into one array
+        /// the first time they make 64 KB together, and written from it from then on: 200 edits of a drawing of 30 000 lines made
+        /// in memory handed the stream each record by itself at every save, 830 MB of copies in all.
+        /// </summary>
+        internal void SaveState(Stream stream, HashSet<ulong> skipped)
+        {
+            FlushToWrite();
+            HashSet<ulong> absent = skipped == null || skipped.Count == 0 ? null : AbsentSkippedHandles(skipped);
+
+            if (absent != null)
+            {
+                EachSliceWithoutSkipped(0, skipped, absent, stream.Write);
+            }
+            else if (_slots == null)
+            {
+                stream.Write(_bytes, 0, _length);
+            }
+            else
+            {
+                EachJoinedSlice(stream.Write);
+            }
+        }
+
+        // The bytes of EachSlice(0, ...), the pieces between two long runs joined.
+        private void EachJoinedSlice(Action<byte[], int, int> take)
+        {
+            EndBulkPlace();
+
+            // The pieces met and not yet written. Those from runFirst on lie one after another in one array, run, from runStart
+            // to runEnd.
+            var held = new List<Piece>();
+            byte[] run = null;
+            int runFirst = 0;
+            int runStart = 0;
+            int runEnd = 0;
+
+            // Writes what is held: a run long enough as it lies, after the pieces before it; else all of it joined.
+            void Write()
+            {
+                if (run != null && runEnd - runStart >= JoinedLeast)
+                {
+                    WriteHeld(held, runFirst, take);
+                    take(run, runStart, runEnd - runStart);
+                }
+                else
+                {
+                    WriteHeld(held, held.Count, take);
+                }
+
+                held.Clear();
+                run = null;
+            }
+
+            int written = 0;
+
+            for (int i = 0; i < _starts.Length; i++)
+            {
+                List<Piece> slot = _slots[i];
+
+                if (slot == null)
+                {
+                    continue;
+                }
+
+                if (_starts[i] > written)
+                {
+                    Write();
+                    take(_bytes, written, _starts[i] - written);
+                }
+
+                foreach (Piece piece in slot)
+                {
+                    Lies(piece, out byte[] bytes, out int start, out int end);
+
+                    if (bytes != null && bytes == run && start == runEnd)
+                    {
+                        runEnd = end;
+                    }
+                    else
+                    {
+                        if (run != null && runEnd - runStart >= JoinedLeast)
+                        {
+                            Write();
+                        }
+
+                        run = bytes;
+                        runFirst = held.Count;
+                        runStart = start;
+                        runEnd = end;
+                    }
+
+                    held.Add(piece);
+                }
+
+                written = End(i);
+            }
+
+            Write();
+
+            if (_length > written)
+            {
+                take(_bytes, written, _length - written);
+            }
+        }
+
+        // Where the records of a piece lie together: in the joined array while they are those it was made of, else in their own
+        // where they stand one after another in one array. Null where they lie apart, or there are none.
+        private static void Lies(Piece piece, out byte[] bytes, out int start, out int end)
+        {
+            List<Rec> records = piece.Records;
+            JoinedImage joined = piece.Joined;
+
+            if (joined != null)
+            {
+                if (IsOf(joined, records))
+                {
+                    bytes = joined.Bytes;
+                    start = joined.At;
+                    end = joined.At + joined.Length;
+                    return;
+                }
+
+                piece.Joined = null;
+            }
+
+            bytes = null;
+            start = 0;
+            end = 0;
+
+            for (int r = 0; r < records.Count; r++)
+            {
+                Rec record = records[r];
+
+                if (r == 0)
+                {
+                    bytes = record.Bytes;
+                    start = record.Start;
+                }
+                else if (record.Bytes != bytes || record.Start != end)
+                {
+                    bytes = null;
+                    return;
+                }
+
+                end = record.End;
+            }
+        }
+
+        private static bool IsOf(JoinedImage joined, List<Rec> records)
+        {
+            if (joined.Of.Length != records.Count)
+            {
+                return false;
+            }
+
+            for (int r = 0; r < records.Count; r++)
+            {
+                Rec was = joined.Of[r];
+                Rec now = records[r];
+
+                if (was.Bytes != now.Bytes || was.Start != now.Start || was.End != now.End)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static int LengthOf(Piece piece)
+        {
+            int length = 0;
+
+            foreach (Rec record in piece.Records)
+            {
+                length += record.End - record.Start;
+            }
+
+            return length;
+        }
+
+        // Writes the first count of the pieces: record by record where they make less than a long run together, else joined into
+        // arrays of JoinedMost and a little, none shorter than JoinedLeast.
+        private static void WriteHeld(List<Piece> pieces, int count, Action<byte[], int, int> take)
+        {
+            long left = 0;
+
+            for (int p = 0; p < count; p++)
+            {
+                left += LengthOf(pieces[p]);
+            }
+
+            if (left < JoinedLeast)
+            {
+                for (int p = 0; p < count; p++)
+                {
+                    foreach (Rec record in pieces[p].Records)
+                    {
+                        if (record.End > record.Start)
+                        {
+                            take(record.Bytes, record.Start, record.End - record.Start);
+                        }
+                    }
+                }
+
+                return;
+            }
+
+            for (int first = 0; first < count; )
+            {
+                int next = first;
+                int length = 0;
+
+                while (next < count && (length < JoinedMost || left - length < JoinedLeast))
+                {
+                    length += LengthOf(pieces[next++]);
+                }
+
+                var bytes = new byte[length];
+                int at = 0;
+
+                for (int p = first; p < next; p++)
+                {
+                    Piece piece = pieces[p];
+                    int from = at;
+
+                    foreach (Rec record in piece.Records)
+                    {
+                        Buffer.BlockCopy(record.Bytes, record.Start, bytes, at, record.End - record.Start);
+                        at += record.End - record.Start;
+                    }
+
+                    piece.Joined = new JoinedImage(bytes, from, at - from, piece.Records.ToArray());
+                }
+
+                take(bytes, 0, length);
+                left -= length;
+                first = next;
+            }
+        }
+    }
+}
