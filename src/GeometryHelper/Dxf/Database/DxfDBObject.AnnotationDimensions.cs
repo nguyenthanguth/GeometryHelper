@@ -519,6 +519,56 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Reads the middle of the words (10, 20) of the context of an entry, as <see cref="SetDimensionWords"/> writes it, and
+        /// whether the words were put there (294 of 0) rather than left at their default place; false where the object has no
+        /// such context, or it gives no point. Words put at (450, 45) in the context of 1:100 read back as (450, 45, 0), placed.
+        /// </summary>
+        internal bool TryGetDimensionWords(string key, out GeoPoint3 words, out bool placed)
+        {
+            words = default(GeoPoint3);
+            placed = false;
+            DxfItem context = FindContext(key);
+
+            if (context == null)
+            {
+                return false;
+            }
+
+            double x = double.NaN;
+            double y = double.NaN;
+            bool inside = false;
+
+            foreach (DxfTypedValue group in context.File.GroupsOf(context))
+            {
+                if (group.TypeCode == 100)
+                {
+                    inside = group.Value.Trim() == DimensionContextMarker;
+                }
+                else if (inside && group.TypeCode == 10 && Numbers.TryRead(group.Value, out double first))
+                {
+                    x = first;
+                }
+                else if (inside && group.TypeCode == 20 && Numbers.TryRead(group.Value, out double second))
+                {
+                    y = second;
+                }
+                else if (inside && group.TypeCode == 294)
+                {
+                    placed = group.Value.Trim() == "0";
+                }
+            }
+
+            if (double.IsNaN(x) || double.IsNaN(y))
+            {
+                placed = false;
+                return false;
+            }
+
+            words = new GeoPoint3(x, y, 0.0);
+            return true;
+        }
+
+        /// <summary>
         /// Writes the points of its kind (11, 12 and 13 of each context: the record's 10, 15, 13 or 14 by the kind) and the words'
         /// flags (294 and 140) of every context of a dimension as the record holds them now, as they are after the dimension's
         /// definition points or its words were edited and its pictures drawn again.

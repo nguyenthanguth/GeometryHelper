@@ -357,14 +357,27 @@ namespace GeometryHelper.Dxf
                 SetText(AlignmentGroups(new GeoPoint3(0.0, 0.0, 0.0)));
             }
 
-            if (contexts == null)
+            // The MTEXT of several lines has no lean; an INSERT scaled unlike along two axes and turned leans the text alone.
+            _linesMayNotLean = true;
+
+            try
             {
-                PlaceBy(blockTransform, definition.IsResident ? definition.Item.File.Database : null);
-                return;
+                if (contexts == null)
+                {
+                    PlaceBy(blockTransform, definition.IsResident ? definition.Item.File.Database : null);
+                }
+                else
+                {
+                    TransformRecordOnly(blockTransform);
+                    FillShown(contexts, placing);
+                }
+            }
+            finally
+            {
+                _linesMayNotLean = false;
             }
 
-            TransformRecordOnly(blockTransform);
-            FillShown(contexts, placing);
+            KeepLineWidth(defined);
         }
 
         /// <summary>
@@ -373,19 +386,38 @@ namespace GeometryHelper.Dxf
         /// attribute's plane: its points mirrored, its justification kept, its words turned to read from the left or upwards from
         /// the top down (an angle of 90 up to 270 degrees turned by 180), its normal carried as a direction, a tilted one too, and
         /// top and bottom changed where that leaves the letters' upright the other way. An aligned or fitted one goes from its
-        /// first point to its second, whichever way that reads. One of several lines is mirrored as TransformBy mirrors it.
+        /// first point to its second, whichever way that reads. One of several lines keeps its top and bottom, and its MTEXT is
+        /// placed again where its text then stands. Scaled unlike along two axes, a justified attribute is measured anew.
         /// </summary>
         private void PlaceBy(GeoTransform3 blockTransform, DxfDatabase measuredIn)
         {
-            if (blockTransform.GetDeterminant() >= 0.0 || IsMTextAttribute)
-            {
-                TransformBy(blockTransform);
-                return;
-            }
-
+            bool several = IsMTextAttribute;
             DxfTextHorizontalMode horizontal = HorizontalMode;
             DxfTextVerticalMode vertical = VerticalMode;
             bool held = horizontal != DxfTextHorizontalMode.TextLeft || vertical != DxfTextVerticalMode.TextBase;
+            bool alongItsPoints =
+                horizontal == DxfTextHorizontalMode.TextAlign || horizontal == DxfTextHorizontalMode.TextFit;
+
+            if (blockTransform.GetDeterminant() >= 0.0)
+            {
+                TransformBy(blockTransform);
+
+                // The point carried is where the words stood; scaled unlike along two axes and leaning, they stand elsewhere.
+                bool unlike = !DxfOcsTransform.IsUniform3D(blockTransform);
+
+                if (several && unlike)
+                {
+                    UpdateMText();
+                }
+
+                if (held && !alongItsPoints && (several || unlike))
+                {
+                    Measure(measuredIn);
+                }
+
+                return;
+            }
+
             double turn = Rotation;
 
             // The normal goes as a direction, as AutoCAD 2021 gave it: +Z still on an INSERT scaled by (-1, 1, 1), -Z on one
@@ -419,12 +451,18 @@ namespace GeometryHelper.Dxf
             Normal = side.Z;
             Oblique = Math.Abs(lean) <= Tolerance.Default.EqualVector ? 0.0 : Turn(lean);
 
-            if (horizontal == DxfTextHorizontalMode.TextAlign || horizontal == DxfTextHorizontalMode.TextFit)
+            if (alongItsPoints)
             {
                 Position = first;
                 AlignmentPoint = second;
                 GeoVector3 to = side.FromWorld(first.GetVectorTo(second));
                 Rotation = Turn(Math.Atan2(to.Y, to.X));
+
+                if (several)
+                {
+                    UpdateMText();
+                }
+
                 return;
             }
 
@@ -437,7 +475,8 @@ namespace GeometryHelper.Dxf
                 angle += Math.PI;
             }
 
-            bool over = upright.Y * Math.Cos(angle) - upright.X * Math.Sin(angle) < 0.0;
+            // The top and bottom of several lines stay, as AutoCAD 2021 kept them.
+            bool over = !several && upright.Y * Math.Cos(angle) - upright.X * Math.Sin(angle) < 0.0;
 
             if (over)
             {
@@ -464,19 +503,29 @@ namespace GeometryHelper.Dxf
                     + side.ToWorld(new GeoVector3(-Math.Sin(angle), Math.Cos(angle), 0.0))
                         * (swapped ? 0.0 : above * tall);
 
-                // An attribute on no INSERT yet is measured in the drawing of its definition.
-                if (IsResident)
-                {
-                    Realign();
-                }
-                else
-                {
-                    MeasureIn(measuredIn);
-                }
+                Measure(measuredIn);
             }
             else
             {
                 Position = first;
+            }
+
+            if (several)
+            {
+                UpdateMText();
+            }
+        }
+
+        // An attribute on no INSERT yet is measured in the drawing of its definition.
+        private void Measure(DxfDatabase measuredIn)
+        {
+            if (IsResident)
+            {
+                Realign();
+            }
+            else
+            {
+                MeasureIn(measuredIn);
             }
         }
 

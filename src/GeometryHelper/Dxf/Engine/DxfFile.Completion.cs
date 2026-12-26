@@ -688,7 +688,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Whether an action of an association, or an edge, a path or a point it works from, is in the form of R2013: an
-        /// ACDBASSOCACTION at the version 2, or a parameter with the numbers R2013 adds
+        /// ACDBASSOCACTION or ACDBASSOCNETWORK at the version 2, or a parameter with the numbers R2013 adds
         /// (<see cref="DxfVersionConverter.ActionsOfBefore2013"/>).
         /// </summary>
         internal bool HasActionsOfR2013()
@@ -702,7 +702,7 @@ namespace GeometryHelper.Dxf
                 )
             )
             {
-                if (record.Type == "ACDBASSOCACTION")
+                if (record.Type == "ACDBASSOCACTION" || record.Type == "ACDBASSOCNETWORK")
                 {
                     var groups = new List<DxfTypedValue>(Record(record).Groups());
                     int at = groups.FindIndex(g => g.TypeCode == 100 && g.Value == "AcDbAssocAction") + 1;

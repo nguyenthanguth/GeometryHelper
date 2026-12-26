@@ -33,6 +33,9 @@ namespace GeometryHelper.Dxf
         // one that names the same bytes in thousands of records would otherwise take gigabytes.
         private const int MostNameLetters = 65536;
 
+        // The most faces looked through in a collection, far past the 16 or so of the largest of Windows' own.
+        private const int MostFaces = 256;
+
         private readonly byte[] _bytes;
         private readonly int _metrics;
         private readonly int _advances;
@@ -76,6 +79,9 @@ namespace GeometryHelper.Dxf
         /// <summary>The font's <c>usWinDescent</c>, which a text held at its bottom stands on: 434 for Arial; NaN where the font has no <c>OS/2</c>.</summary>
         internal override double Below { get; }
 
+        /// <summary>The bytes of the file the font was read from, which the other faces of a collection are read from too.</summary>
+        internal byte[] Bytes => _bytes;
+
         /// <summary>Whether the font is a face of a collection, a .ttc.</summary>
         internal bool IsCollection { get; }
 
@@ -109,14 +115,14 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The names of the family and the bold and italic (<c>head</c>'s <c>macStyle</c>) of the first face of a font's file,
-        /// read from those two tables alone, so that a folder of fonts is looked through without reading each whole; false
-        /// where the file has none or cannot be read.
+        /// The names of the family and the bold and italic (<c>head</c>'s <c>macStyle</c>) of each face of a font's file, one of
+        /// a .ttf and each of a .ttc in the collection's order, read from those two tables alone, so that a folder of fonts is
+        /// looked through without reading each whole. msgothic.ttc gives MS Gothic, MS UI Gothic and MS PGothic. A face that
+        /// has not both tables has a null family; an empty list where the file cannot be read.
         /// </summary>
-        internal static bool TryReadNames(string path, out string[] families, out int style)
+        internal static List<(string[] Families, int Style)> ReadNames(string path)
         {
-            families = null;
-            style = 0;
+            var faces = new List<(string[], int)>();
 
             try
             {
@@ -147,55 +153,75 @@ namespace GeometryHelper.Dxf
                         return bytes;
                     }
 
-                    byte[] start = ReadAt(0, 16);
-                    long face = start != null && U32(start, 0) == OfCollection ? U32(start, 12) : 0;
-                    byte[] offsets = ReadAt(face, 12);
-                    byte[] records = offsets == null ? null : ReadAt(face + 12, U16(offsets, 4) * 16);
-
-                    if (records == null)
+                    (string[], int) NamesAt(long face)
                     {
-                        return false;
-                    }
+                        byte[] offsets = ReadAt(face, 12);
+                        byte[] records = offsets == null ? null : ReadAt(face + 12, U16(offsets, 4) * 16);
 
-                    byte[] head = null;
-                    byte[] name = null;
-
-                    for (int i = 0; i < records.Length; i += 16)
-                    {
-                        long tag = U32(records, i);
-
-                        if (tag == 0x68656164)
+                        if (records == null)
                         {
-                            head = ReadAt(U32(records, i + 8), 46);
+                            return (null, 0);
                         }
-                        else if (tag == 0x6E616D65)
+
+                        byte[] head = null;
+                        byte[] name = null;
+
+                        for (int i = 0; i < records.Length; i += 16)
                         {
-                            long length = U32(records, i + 12);
-                            name = length >= 6 && length < 1 << 20 ? ReadAt(U32(records, i + 8), (int)length) : null;
+                            long tag = U32(records, i);
+
+                            if (tag == 0x68656164)
+                            {
+                                head = ReadAt(U32(records, i + 8), 46);
+                            }
+                            else if (tag == 0x6E616D65)
+                            {
+                                long length = U32(records, i + 12);
+                                name =
+                                    length >= 6 && length < 1 << 20 ? ReadAt(U32(records, i + 8), (int)length) : null;
+                            }
                         }
+
+                        return head == null || name == null
+                            ? (null, 0)
+                            : (Families(name, 0, name.Length), U16(head, 44));
                     }
 
-                    if (head == null || name == null)
+                    byte[] start = ReadAt(0, 12);
+
+                    if (start == null)
                     {
-                        return false;
+                        return faces;
                     }
 
-                    families = Families(name, 0, name.Length);
-                    style = U16(head, 44);
-                    return true;
+                    if (U32(start, 0) != OfCollection)
+                    {
+                        faces.Add(NamesAt(0));
+                        return faces;
+                    }
+
+                    long count = U32(start, 8);
+                    byte[] at = count <= MostFaces ? ReadAt(12, (int)count * 4) : null;
+
+                    for (int i = 0; at != null && i < count; i++)
+                    {
+                        faces.Add(NamesAt(U32(at, 4 * i)));
+                    }
                 }
             }
             catch (Exception e)
                 when (e is IOException || e is UnauthorizedAccessException || e is System.Security.SecurityException)
             {
-                return false;
+                faces.Clear();
             }
+
+            return faces;
         }
 
-        /// <summary>Whether the bytes of a file are of an OpenType font of CFF outlines, or a collection whose first face is one, whose ink is not read.</summary>
-        internal static bool IsCff(byte[] bytes)
+        /// <summary>Whether a face of the bytes of a file, counted from 0, is an OpenType font of CFF outlines, whose ink is not read.</summary>
+        internal static bool IsCff(byte[] bytes, int face = 0)
         {
-            int at = Face(bytes, 0);
+            int at = Face(bytes, face);
             return at >= 0 && U32(bytes, at) == OfCff;
         }
 

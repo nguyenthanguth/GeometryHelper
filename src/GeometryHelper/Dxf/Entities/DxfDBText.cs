@@ -105,6 +105,9 @@ namespace GeometryHelper.Dxf
         // Whether a transformation places the text as EXPLODE of an INSERT not scaled alike, or mirrored, places it (ExplodeBy).
         private bool _exploding;
 
+        // Set while an attribute of several lines is filled from its definition: its MTEXT takes no lean and is placed again.
+        private protected bool _linesMayNotLean;
+
         // The contexts of an annotative text and the groups of its shown one as last read, kept until the records of its file
         // next change (TextContexts).
         private Tuple<DxfItem, int, ShownContexts, ContextGroups> _contexts;
@@ -1653,6 +1656,53 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gives the MTEXT of an attribute filled from a definition the width the definition's has against the height of its
+        /// letters, as AutoCAD 2021's <c>SetAttributeFromBlock</c> did, however the INSERT is scaled or mirrored: 30 wide and 5
+        /// high is 30 wide on an INSERT scaled (2, 1, 1), and 90 wide on one scaled (1, 3, 1).
+        /// </summary>
+        private protected void KeepLineWidth(IReadOnlyList<DxfTypedValue> definition)
+        {
+            List<DxfTypedValue> tail = EmbeddedTail();
+            int from = 0;
+
+            while (from < definition.Count && definition[from].TypeCode != 101)
+            {
+                from++;
+            }
+
+            double Number(IEnumerable<DxfTypedValue> groups, int code) =>
+                Numbers.TryRead(groups.FirstOrDefault(g => g.TypeCode == code).Value, out double value)
+                && Guard.IsFinite(value)
+                    ? value
+                    : 0.0;
+
+            if (tail == null || from == definition.Count)
+            {
+                return;
+            }
+
+            double width = Number(definition.Skip(from), 41);
+            double height = Number(definition.Skip(from), 40);
+            double now = Number(tail, 40);
+
+            if (!(width > 0.0 && height > 0.0 && now > 0.0))
+            {
+                return;
+            }
+
+            // Heights alike but for the arithmetic of the transformation keep the definition's width to the bit.
+            double made = Math.Abs(now - height) <= 1E-9 * height ? width : width * (now / height);
+            var moved = new List<DxfTypedValue> { DxfTypedValue.Read(101, "Embedded Object") };
+            moved.AddRange(tail);
+
+            if (Numbers.Exact(made) != Numbers.Exact(Number(tail, 41)))
+            {
+                PutEmbedded(moved, new KeyValuePair<int, string>(41, Numbers.Exact(made)));
+                Rewrite(new KeyValuePair<int, string>[0], null, moved);
+            }
+        }
+
+        /// <summary>
         /// An MTEXT in no file placed where the attribute's text stands: at its second point where it is not aligned left on
         /// its baseline, else its first, in the world; its letters as high, along its rotation, on its normal, in its style,
         /// held by the point of its justification, a baseline taken as the bottom.
@@ -1823,7 +1873,7 @@ namespace GeometryHelper.Dxf
             }
 
             // The MTEXT of a multiline attribute has no lean: one that would lean it is refused, before anything is written.
-            if (DxfOcsTransform.Shears(transform, extrusion, direction))
+            if (!_linesMayNotLean && DxfOcsTransform.Shears(transform, extrusion, direction))
             {
                 throw new ArgumentException(
                     "The transformation shears the attribute's lines of MTEXT, which cannot lean.",

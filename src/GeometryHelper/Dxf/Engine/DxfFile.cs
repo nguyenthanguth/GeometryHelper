@@ -547,7 +547,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private Rec OpeningOf(DxfItem item)
         {
-            PendingCells pending = item.Parent == null ? item.Piece?.Pending : null;
+            PendingRecord pending = item.Parent == null ? item.Piece?.Pending : null;
             return pending != null ? pending.Base : RecordAt(item, 0);
         }
 

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 using GeometryHelper.Internal.Nurbs;
 using static GeometryHelper.Dxf.DxfLeaderGroups;
@@ -594,7 +596,6 @@ namespace GeometryHelper.Dxf
                 // The multileader's own linetype and lineweight, as AutoCAD 2021 gives its words.
                 mtext.Linetype = Linetype;
                 mtext.LineWeight = LineWeight;
-                Mask(mtext, m);
                 // Their colour is the text colour (92): the context's MTEXT colour (90) AutoCAD 2021 does not read.
                 Colour(mtext, Text(rec.After, 92) ?? ByBlock, ColorIndex, TrueColor);
                 string style = Text(m, 340)?.Trim();
@@ -768,6 +769,112 @@ namespace GeometryHelper.Dxf
 
             DxfColor colour = DxfMLeaderColors.Of(Text(content, 91));
             words.TakeMask(flags, colour, Text(content, 141)?.Trim() ?? "1.5", Text(content, 92)?.Trim() ?? "0");
+        }
+
+        /// <summary>
+        /// Puts the mask of the words given into their groups of the context data, as AutoCAD 2021 writes it: the fill (292), the
+        /// colour of the drawing's background (291), and with a fill the colour (91), scale (141) and transparency (92), the
+        /// last three left as they were without one.
+        /// </summary>
+        private static void PutMask(List<KeyValuePair<int, string>> content, DxfMText words)
+        {
+            Put(content, 292, words.BackgroundFill ? "1" : "0", ContextOrder);
+            Put(content, 291, words.UseBackgroundColor ? "1" : "0", ContextOrder);
+
+            if (!words.BackgroundFill)
+            {
+                return;
+            }
+
+            DxfColor colour = words.BackgroundFillColor;
+
+            if (colour != null)
+            {
+                Put(content, 91, DxfMLeaderColors.Text(colour, "value"), ContextOrder);
+            }
+
+            PutNumber(content, 141, words.BackgroundScaleFactor, 1.5, ContextOrder);
+            Put(content, 92, words.MaskTransparency, ContextOrder);
+        }
+
+        /// <summary>
+        /// Gives the words of a multileader their columns: the type (173), static or dynamic, the width (142) and gutter (143),
+        /// whether dynamic columns are all of one height (293), whether they run from right to left (294), a height for each
+        /// (144), and the MTEXT's defined height (44). Two static columns 30 wide with a gutter of 5 are an MTEXT 65 wide, as
+        /// AutoCAD 2021 gives it.
+        /// </summary>
+        private static void Columns(DxfMText words, List<KeyValuePair<int, string>> content)
+        {
+            int type = Whole(Text(content, 173), 0);
+            double width = Num(Text(content, 142), 0.0);
+            double gutter = Math.Max(0.0, Num(Text(content, 143), 0.0));
+
+            if ((type != 1 && type != 2) || !(width > 0.0))
+            {
+                return;
+            }
+
+            List<double> heights = content
+                .Where(g => g.Key == 144)
+                .Select(g => Math.Max(0.0, Num(g.Value, 0.0)))
+                .ToList();
+            int count = Math.Max(1, heights.Count);
+            double height = Num(Text(content, 44), 0.0);
+
+            if (height > 0.0)
+            {
+                words.Height = height;
+            }
+
+            if (type == 1)
+            {
+                words.SetStaticColumns(width, gutter, count);
+            }
+            else
+            {
+                bool auto = Whole(Text(content, 293), 0) != 0;
+                words.SetDynamicColumns(width, gutter, auto);
+                words.ColumnCount = count;
+
+                for (int i = 0; !auto && i < heights.Count; i++)
+                {
+                    words.SetColumnHeight(i, heights[i]);
+                }
+            }
+
+            words.ColumnFlowReversed = Whole(Text(content, 294), 0) != 0;
+        }
+
+        /// <summary>
+        /// Puts the columns of the words given into their groups of the context data, as <see cref="Columns"/> reads them,
+        /// written as AutoCAD 2021 writes them: a 144 for each column, its height for dynamic columns of their own heights and
+        /// nought for the others, and the defined height (44) but for those. Words of no columns take the columns the data had
+        /// out; a record that had none is left as it was.
+        /// </summary>
+        private static void PutColumns(List<KeyValuePair<int, string>> content, DxfMText words)
+        {
+            DxfColumnType type = words.ColumnType;
+
+            if (type == DxfColumnType.NoColumns && Whole(Text(content, 173), 0) == 0)
+            {
+                return;
+            }
+
+            bool own = type == DxfColumnType.DynamicColumns && !words.ColumnAutoHeight;
+            Put(content, 173, ((int)type).ToString(CultureInfo.InvariantCulture), ContextOrder);
+            Put(content, 293, type == DxfColumnType.DynamicColumns && !own ? "1" : "0", ContextOrder);
+            PutNumber(content, 142, words.ColumnWidth, 0.0, ContextOrder);
+            PutNumber(content, 143, words.ColumnGutterWidth, 0.0, ContextOrder);
+            Put(content, 294, words.ColumnFlowReversed ? "1" : "0", ContextOrder);
+            PutNumber(content, 44, own ? 0.0 : words.Height, 0.0, ContextOrder);
+            content.RemoveAll(g => g.Key == 144);
+            int count = type == DxfColumnType.NoColumns ? 0 : Math.Max(1, words.ColumnCount);
+            int after = content.FindIndex(g => g.Key == 294) + 1;
+
+            for (int i = 0; i < count; i++)
+            {
+                content.Insert(after + i, G(144, Real(own ? words.GetColumnHeight(i) : 0.0)));
+            }
         }
 
         /// <summary>

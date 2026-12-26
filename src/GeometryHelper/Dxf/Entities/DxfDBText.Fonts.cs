@@ -141,7 +141,8 @@ namespace GeometryHelper.Dxf
             out DxfFonts.Big big,
             out bool verticalStyle,
             string text = null,
-            bool turned = false
+            bool turned = false,
+            bool ofSeveral = false
         )
         {
             font = null;
@@ -149,7 +150,11 @@ namespace GeometryHelper.Dxf
             verticalStyle = false;
             DxfFonts fonts = DrawingFonts;
 
-            if (fonts == null || (!turned && (IsMirroredInX || IsMirroredInY)) || (IsAttribute && Embedded))
+            if (
+                fonts == null
+                || (!turned && (IsMirroredInX || IsMirroredInY))
+                || (!ofSeveral && IsAttribute && Embedded)
+            )
             {
                 return null;
             }
@@ -195,6 +200,9 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            // AutoCAD 2021's AdjustAlignment gives the words of an attribute of several lines no width: its first point stands
+            // above, on or below its second alone.
+            bool noWidth = this is DxfAttributeReference && Embedded;
             string text = FittedWords;
             DxfTextLine words = Words(
                 Height,
@@ -203,7 +211,8 @@ namespace GeometryHelper.Dxf
                 out DxfFonts.Big big,
                 out bool verticalStyle,
                 text,
-                turned: true
+                turned: true,
+                ofSeveral: noWidth
             );
 
             // Written backwards or upside down, the words are drawn mirrored about the first point, so that the offset from
@@ -229,6 +238,11 @@ namespace GeometryHelper.Dxf
 
                 if ((horizontal == 3 || horizontal == 5) && vertical == 0)
                 {
+                    if (noWidth)
+                    {
+                        return;
+                    }
+
                     Fit(font, big, text, horizontal, height, widthFactor, first, second, verticalStyle);
                     return;
                 }
@@ -247,7 +261,8 @@ namespace GeometryHelper.Dxf
                     BitConverter.DoubleToInt64Bits(height) == BitConverter.DoubleToInt64Bits(Height) ? words : null,
                     verticalStyle,
                     alongSign,
-                    upSign
+                    upSign,
+                    noWidth
                 );
 
                 if (placed != null)
@@ -286,7 +301,8 @@ namespace GeometryHelper.Dxf
                         null,
                         verticalStyle,
                         alongSign,
-                        upSign
+                        upSign,
+                        noWidth
                     );
 
                     if (placed != null && context.Has(ContextText.X) && context.Has(ContextText.Y))
@@ -714,7 +730,8 @@ namespace GeometryHelper.Dxf
             DxfTextLine measured = null,
             bool verticalStyle = false,
             double alongSign = 1.0,
-            double upSign = 1.0
+            double upSign = 1.0,
+            bool noWidth = false
         )
         {
             if (
@@ -767,7 +784,7 @@ namespace GeometryHelper.Dxf
                     : 0.0;
             }
 
-            across *= alongSign;
+            across *= noWidth ? 0.0 : alongSign;
             up *= upSign;
             double radians = degrees * (Math.PI / 180.0);
             double cos = Math.Cos(radians);

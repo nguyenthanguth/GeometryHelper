@@ -202,7 +202,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Of("$SORTENTS", 280, 1018, db => db.SortEnts, (db, v) => db.SortEnts = v, 127, 96),
             Of("$INDEXCTL", 280, 1018, db => db.Indexctl, (db, v) => db.Indexctl = v, 0, 3),
             Of("$HIDETEXT", 280, 1018, db => db.HideText, (db, v) => db.HideText = v, 1, 0),
-            Of("$XCLIPFRAME", 280, 1018, db => db.XclipFrame, (db, v) => db.XclipFrame = v, 1, 2),
+            Of("$XCLIPFRAME", 280, 1018, db => db.XclipFrame, (db, v) => db.XclipFrame = v, 2, 0, inFiles: 1),
             Of("$HALOGAP", 280, 1018, db => db.HaloGap, (db, v) => db.HaloGap = v, 0, 5),
             Of("$OBSCOLOR", 70, 1018, db => db.ObscuredColor, (db, v) => db.ObscuredColor = v, 257, 8),
             Of("$OBSLTYPE", 280, 1018, db => db.ObscuredLineType, (db, v) => db.ObscuredLineType = v, 0, 3),
@@ -211,8 +211,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Of("$CAMERADISPLAY", 290, 1021, db => db.CameraDisplay, (db, v) => db.CameraDisplay = v, false, true),
             Of("$CAMERAHEIGHT", 40, 1021, db => db.CameraHeight, (db, v) => db.CameraHeight = v, 0.0, 1700.0),
             Of("$LENSLENGTH", 40, 1021, db => db.LensLength, (db, v) => db.LensLength = v, 50.0, 35.0),
-            Of("$STEPSIZE", 40, 1021, db => db.StepSize, (db, v) => db.StepSize = v, 100.0, 600.0),
-            Of("$STEPSPERSEC", 40, 1021, db => db.StepsPerSec, (db, v) => db.StepsPerSec = v, 24.0, 2.0),
+            Of("$STEPSIZE", 40, 1021, db => db.StepSize, (db, v) => db.StepSize = v, 6.0, 600.0, inFiles: 100.0),
+            Of("$STEPSPERSEC", 40, 1021, db => db.StepsPerSec, (db, v) => db.StepsPerSec = v, 2.0, 12.0, inFiles: 24.0),
             Of("$PSOLHEIGHT", 40, 1021, db => db.PsolHeight, (db, v) => db.PsolHeight = v, 80.0, 100.0, written: false),
             Of("$PSOLWIDTH", 40, 1021, db => db.PsolWidth, (db, v) => db.PsolWidth = v, 5.0, 10.0, written: false),
             Of(
@@ -255,7 +255,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Of("$SOLIDHIST", 280, 1021, db => db.SolidHist, (db, v) => db.SolidHist = v, 0, 1),
             Of("$SHOWHIST", 280, 1021, db => db.ShowHist, (db, v) => db.ShowHist = v, 1, 2),
             Of("$DWFFRAME", 280, 1021, db => db.DwfFrame, (db, v) => db.DwfFrame = v, 2, 0),
-            Of("$DGNFRAME", 280, 1021, db => db.DgnFrame, (db, v) => db.DgnFrame = v, 2, 1),
+            Of("$DGNFRAME", 280, 1021, db => db.DgnFrame, (db, v) => db.DgnFrame = v, 0, 1, inFiles: 2),
             Of("$CSHADOW", 280, 1021, db => db.Cshadow, (db, v) => db.Cshadow = v, 0, 3),
             Of(
                 "$SHADOWPLANELOCATION",
@@ -272,8 +272,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 1021,
                 db => db.Interferecolor,
                 (db, v) => db.Interferecolor = v,
-                DxfColor.ByLayer,
-                DxfColor.OfIndex(1)
+                DxfColor.OfIndex(1),
+                DxfColor.OfIndex(3),
+                inFiles: DxfColor.ByLayer
             ),
             Of("$USRTIMER", 70, 1009, db => db.Usrtimer, (db, v) => db.Usrtimer = v, true, false),
             Of(
@@ -1079,7 +1080,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
             public Action<DxfDatabase> Again { get; set; }
 
-            // What a header with none reads as, and what the drawings of ezdxf hold: the same, but for the four variables where
+            // What a header with none reads as, and what the drawings of ezdxf hold: the same, but for the variables where
             // AutoCAD 2021 reads another value from a header with none than ezdxf's template writes.
             public object Fallback { get; set; }
 

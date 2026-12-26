@@ -496,8 +496,9 @@ namespace GeometryHelper.UnitTest.Dxf
                     logged = Logged(() =>
                     {
                         // AutoCAD 2021 (F2) draws a style by its typeface where it has one: arial.ttf named Arial bold in arialbd.ttf,
-                        // and Times New Roman in times.ttf; a collection named by no typeface it does not load.
-                        foreach (string measured in new[] { "FACE", "BOLDFILE", "FIRST" })
+                        // and Times New Roman in times.ttf; a collection named by no typeface it does not load, one of a typeface it draws in that face,
+                        // whatever its place (MS PGothic of msgothic.ttc).
+                        foreach (string measured in new[] { "FACE", "BOLDFILE", "FIRST", "SECOND" })
                         {
                             Is(P(96.5, 50), Text(db, "H", 1, 0, P(100, 50), style: measured).Position);
                         }
@@ -509,7 +510,6 @@ namespace GeometryHelper.UnitTest.Dxf
                                 "BOLD",
                                 "ITALIC",
                                 "TYPEFACE",
-                                "SECOND",
                                 "NOFACE",
                                 "CFF",
                                 "SYMBOLS",
@@ -528,9 +528,6 @@ namespace GeometryHelper.UnitTest.Dxf
                     );
                     Assert.Single(logged, m =>
                         m.StartsWith("Debug", StringComparison.Ordinal) && m.Contains("GH Test bold")
-                    );
-                    Assert.Single(logged, m =>
-                        m.StartsWith("Debug", StringComparison.Ordinal) && m.Contains("GH Other")
                     );
                     Assert.Single(logged, m =>
                         m.StartsWith("Debug", StringComparison.Ordinal) && m.Contains("no typeface")
