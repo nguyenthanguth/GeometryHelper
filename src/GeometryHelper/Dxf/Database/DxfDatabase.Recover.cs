@@ -150,6 +150,25 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gives the later records of a handle given to more than one a new handle, as
+        /// <see cref="DxfFile.RenumberHandlesGivenTwice"/> does, and says so in <see cref="Warnings"/>. For the presenter,
+        /// which calls it on a drawing it has just opened: AutoCAD 2021 refuses the file, and two entities of one handle are
+        /// drawn as one. Nothing is changed of a drawing with no handle given twice.
+        /// </summary>
+        /// <returns>Whether any record was given a new handle.</returns>
+        internal bool RenumberHandlesGivenTwice()
+        {
+            if (!File.RenumberHandlesGivenTwice())
+            {
+                return false;
+            }
+
+            RefreshTableHeaders();
+            ForgetHandles();
+            return true;
+        }
+
+        /// <summary>
         /// Forgets the entities and the blocks found by handle, to be found again when next asked for: an audit that fixes has
         /// given records other handles, which a lookup made before it would not find.
         /// </summary>

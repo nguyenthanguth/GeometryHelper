@@ -830,7 +830,14 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            Remove();
+        }
+
+        /// <summary>Takes the style out of its table and the table's list, as <see cref="Erase"/> does once nothing is drawn in it.</summary>
+        internal void Remove()
+        {
             string handle = Handle;
+            DxfFile file = Item.File;
             file.RemoveTableRecord(Item, "DIMSTYLE");
             DxfDimStyleTable.ListHandle(file, handle, false);
         }

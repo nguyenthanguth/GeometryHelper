@@ -29,6 +29,21 @@ is grouped by thousands; degrees, minutes and seconds keep the zeros of the seco
 **FIXED.** A multiline ATTRIB with slanted words (`\Q`) saved to R2000 to R2010 is laid out with them: AutoCAD read 1 812
 of 2 016 boxes of the probe as its own R2000 save, and now reads all; the warning that no font measured them is gone.
 
+**FIXED.** `DxfVersionConverter.Convert` of an ACAD_TABLE to or from R2000 and R2004 keeps the handle of a cell's field
+where the table keeps a TABLECONTENT, or where the text holds the table's records alone: the cell lost its field and was
+left empty. AutoCAD 2021 writes such a cell of R2000 with the handle, and audits the library's with 0 errors.
+
+**FIXED.** A DWG of R2000, R2004 or R2007 keeps the annotation scales of its annotative objects: the context data of text,
+mtext, attributes, block references, hatches, leaders, multileaders, tolerances and the dimensions were written from R2010
+only, and a drawing of an earlier version saved in that version left them out. A drawing of R2000 with an annotative hatch
+lost 48 of them. A TEXT's context, left out of a drawing saved down below R2010, is kept too, as AutoCAD 2021 keeps it
+saving a DWG of R2000. AutoCAD 2021 opens the DWG and DXF of R2000, R2004 and R2007 so written with AUDIT 0, and reads
+the 34 contexts of 15 classes of a drawing of R2018 saved down as they were.
+
+**CHANGED.** The DIMSTYLE table's own list holds the six newest styles, as AutoCAD 2021 keeps it: a style put first takes
+out the seventh where the list then has more than six. A new drawing with the styles L1 to L8 added lists L8 to L3, where
+it listed all of them and ISO-25; a longer list read from a file keeps its length.
+
 **FIXED.** A multiline ATTRIB under a mirrored INSERT (`SetAttributeFromBlock`, `TransformBy`) is turned over as AutoCAD
 2021 turns it, its normal +Z kept and its words read the right way; a justified leaning single-line one under an unevenly
 scaled INSERT too. Of 1 904 attributes 202 differed from AutoCAD and 10 threw; none does.

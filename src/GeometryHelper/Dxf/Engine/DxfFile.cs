@@ -376,7 +376,7 @@ namespace GeometryHelper.Dxf
         /// Gets what was said of reading the text of the file, each a sentence: a file before R2007 whose text is UTF-8, one
         /// of R2007 or later with bytes that are not, or one in a code page the runtime has not. Empty for most files.
         /// </summary>
-        public IReadOnlyList<string> Warnings { get; }
+        public IReadOnlyList<string> Warnings { get; private set; }
 
         /// <summary>
         /// Gets the variables of the header, by name in the order of the names: for each, such as <c>$INSUNITS</c> or

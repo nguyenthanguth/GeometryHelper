@@ -13,7 +13,9 @@ namespace GeometryHelper.Dxf
     /// <c>db.DimStyleTable.Add(new DxfDimStyleTableRecord { Name = "GH_25", Dimasz = 2.5, Dimtxt = 2.5 })</c> adds the style
     /// GH_25, its arrowheads and its texts 2.5 long and high, every other variable AutoCAD's own. The handles a file of R2000
     /// or later lists in the table's head (71 and 340, as AutoCAD writes them) are kept in step with the styles added and
-    /// erased; a table whose head lists none, as ezdxf writes one, is left so.
+    /// erased: a new style goes first, and where the list then has more than six the seventh goes, as AutoCAD 2021 does, so
+    /// that of the styles L1 to L8 added to a new drawing it lists L8 to L3. A table whose head lists none, as ezdxf writes
+    /// one, is left so.
     /// </remarks>
     public sealed class DxfDimStyleTable : DxfSymbolTable, IEnumerable<DxfDimStyleTableRecord>
     {
@@ -142,6 +144,8 @@ namespace GeometryHelper.Dxf
                         groups.Insert(++last, new KeyValuePair<int, string>(340, handle));
                     }
                 }
+
+                TrimList(groups, count, last - count);
             }
             else
             {
@@ -166,6 +170,28 @@ namespace GeometryHelper.Dxf
 
             groups.List[count] = new KeyValuePair<int, string>(71, listedCount.ToString(CultureInfo.InvariantCulture));
             groups.Write(new[] { 70, 100, 71, 340 });
+        }
+
+        // As AutoCAD 2021: a style put first takes out the seventh of the list, where the list then has more than six; so
+        // a list it starts holds the six newest, and a longer one, as a file may give it, keeps its length. Styles listed
+        // together are as so many put first one by one.
+        private static void TrimList(DxfDimGroups groups, int count, int added)
+        {
+            const int Kept = 6;
+            var listed = new List<int>();
+
+            for (int i = count + 1; i < groups.List.Count; i++)
+            {
+                if (groups.List[i].Key == 340)
+                {
+                    listed.Add(i);
+                }
+            }
+
+            for (int i = Kept + Math.Min(added, listed.Count - Kept) - 1; i >= Kept; i--)
+            {
+                groups.RemoveAt(listed[i]);
+            }
         }
     }
 }
