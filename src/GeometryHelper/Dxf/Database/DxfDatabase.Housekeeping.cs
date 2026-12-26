@@ -194,6 +194,109 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Keeps of objects those that only one another use, or nothing: what AutoCAD 2021's -PURGE All takes where blocks and
+        /// dimension styles go round in a circle, which <see cref="Purge(IReadOnlyList{DxfDBObject})"/> keeps, each being used.
+        /// A dimension style D1 whose arrow is the block A, A holding an INSERT of B, B a dimension in D1, gives D1, A, B and
+        /// the dimension's block where all four are asked about and nothing else uses them; a line of B on a layer asked about
+        /// gives that layer too. For the presenter's -PURGE, which erases them by <see cref="EraseTogether"/>.
+        /// </summary>
+        /// <param name="ids">The objects, of this drawing and not erased.</param>
+        /// <param name="standardDimStyleGoes">As <see cref="Purge(IReadOnlyList{DxfDBObject}, bool)"/> takes it.</param>
+        /// <returns>Those of them nothing outside them uses, in their order.</returns>
+        internal IReadOnlyList<DxfDBObject> UsedByOneAnotherAlone(
+            IReadOnlyList<DxfDBObject> ids,
+            bool standardDimStyleGoes
+        )
+        {
+            if (ids == null)
+            {
+                throw new ArgumentNullException(nameof(ids));
+            }
+
+            CheckOwn(ids, nameof(ids));
+            string root = NamedObjectsDictionary?.Handle;
+            var left = ids.Where(value =>
+                    !KeptByAutoCad(value, root)
+                    || (standardDimStyleGoes && value is DxfDimStyleTableRecord style && !style.IsDependent)
+                )
+                .ToList();
+
+            while (left.Count > 0)
+            {
+                var blocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var records = new HashSet<ulong>();
+
+                foreach (DxfDBObject value in left)
+                {
+                    if (value is DxfBlockTableRecord block)
+                    {
+                        blocks.Add(block.Name);
+                    }
+
+                    if (value.Handle != null)
+                    {
+                        records.Add(Convert.ToUInt64(value.Handle, 16));
+                    }
+                }
+
+                DxfFile.Uses outside = File.CountUses(blocks, records);
+
+                // Each taken out here may have held others: counted again until no more goes.
+                if (
+                    left.RemoveAll(value =>
+                        References(value, outside) > 0
+                        || (
+                            (
+                                value is DxfLayerTableRecord
+                                || value is DxfLinetypeTableRecord
+                                || value is DxfBlockTableRecord
+                            ) && outside.IsPointedAt(value.Handle)
+                        )
+                    ) == 0
+                )
+                {
+                    break;
+                }
+            }
+
+            return left.AsReadOnly();
+        }
+
+        /// <summary>
+        /// Erases blocks and dimension styles that use one another, as <see cref="UsedByOneAnotherAlone"/> gives them, without
+        /// asking of each whether it is used: <c>Erase</c> refuses every one of such a circle. Other objects are erased by
+        /// their own <c>Erase</c>, after those.
+        /// </summary>
+        /// <param name="ids">The objects, of this drawing and not erased.</param>
+        internal void EraseTogether(IReadOnlyList<DxfDBObject> ids)
+        {
+            if (ids == null)
+            {
+                throw new ArgumentNullException(nameof(ids));
+            }
+
+            CheckOwn(ids, nameof(ids));
+
+            foreach (DxfBlockTableRecord block in ids.OfType<DxfBlockTableRecord>())
+            {
+                block.Remove();
+            }
+
+            foreach (DxfDimStyleTableRecord style in ids.OfType<DxfDimStyleTableRecord>())
+            {
+                style.Remove();
+            }
+
+            foreach (DxfDBObject value in ids)
+            {
+                if (!(value is DxfBlockTableRecord || value is DxfDimStyleTableRecord))
+                {
+                    value.Erase();
+                }
+            }
+        }
+
+        /// <summary>
         /// Works the extents of model space and paper space out anew, as AutoCAD's <c>UpdateExt</c>: <c>$EXTMIN</c> and
         /// <c>$EXTMAX</c> the box of the <see cref="DxfEntity.GeometricExtents"/> of every entity of model space, <c>$PEXTMIN</c>
         /// and <c>$PEXTMAX</c> that of paper space, so that they shrink as well as grow; an entity with no extents,

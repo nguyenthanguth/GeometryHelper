@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -391,6 +392,100 @@ namespace GeometryHelper.Dxf
                 StringComparer.OrdinalIgnoreCase
             );
             return NamesStarLayerWithoutRecord(layers);
+        }
+
+        /// <summary>
+        /// Gives the later records of a handle given to more than one a new handle, and says so in <see cref="Warnings"/>:
+        /// AutoCAD 2021 refuses such a drawing of R13 or later ("Bad handle 100: already in use"), and two entities of one
+        /// handle are found as one. Of two lines of the handle 100 the first keeps it and the second gets the next handle free.
+        /// What names the handle names the record that had it first. A file of R12 is left as it is.
+        /// </summary>
+        /// <returns>Whether any record was given a new handle.</returns>
+        internal bool RenumberHandlesGivenTwice()
+        {
+            if (!_walkedClash || _detached || !Style.Markers || (Version != null && !Supports(1012)))
+            {
+                return false;
+            }
+
+            var held = new HashSet<ulong>();
+            var ordinals = new Dictionary<string, int>(StringComparer.Ordinal);
+            var edits = new List<DxfRecovery.RecordEdit>();
+            var renamed = new List<string>();
+
+            foreach (Section section in _sections)
+            {
+                ordinals.TryGetValue(section.Name, out int ordinal);
+                ordinals[section.Name] = ordinal + 1;
+
+                if (section.Name == "HEADER")
+                {
+                    continue;
+                }
+
+                int index = 0;
+
+                VisitInside(section, (Rec record, out Rec? now) =>
+                {
+                    now = null;
+                    int current = index++;
+                    int code = record.Type == "DIMSTYLE" ? 105 : 5;
+
+                    foreach (Pair pair in PairsOf(record))
+                    {
+                        if (pair.Code == 100)
+                        {
+                            break;
+                        }
+
+                        if (pair.Code != code)
+                        {
+                            continue;
+                        }
+
+                        // The handle 0 of a table's head is put right as the drawing is saved.
+                        if (
+                            TryHex(record.Bytes, pair.ValueStart, pair.ValueEnd, out ulong handle)
+                            && handle != 0
+                            && !held.Add(handle)
+                        )
+                        {
+                            var edit = new DxfRecovery.RecordEdit(section.Name, ordinal, current)
+                            {
+                                HandleCode = code,
+                                NewHandle = NewHandle(),
+                            };
+                            edits.Add(edit);
+                            renamed.Add(
+                                record.Type
+                                    + " "
+                                    + handle.ToString("X", CultureInfo.InvariantCulture)
+                                    + " is "
+                                    + edit.NewHandle
+                            );
+                        }
+
+                        break;
+                    }
+
+                    return false;
+                });
+            }
+
+            if (edits.Count == 0)
+            {
+                return false;
+            }
+
+            ApplyAuditRepairs(edits, 0, _nextHandle - 1);
+            string said =
+                "A handle is given to more than one record, which AutoCAD refuses: each later record was given a new one ("
+                + string.Join(", ", renamed.Take(5))
+                + (renamed.Count > 5 ? " and " + Number(renamed.Count - 5) + " more" : string.Empty)
+                + ").";
+            Warnings = Warnings.Concat(new[] { said }).ToArray();
+            GeometryHelperLog.Warn("DxfDatabase: " + said);
+            return true;
         }
 
         /// <summary>

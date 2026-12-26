@@ -6,6 +6,19 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfVersionConverter.Convert` of an ACAD_TABLE to or from R2000 and R2004 keeps the handle of a cell's field
+where the table keeps a TABLECONTENT, or where the text holds the table's records alone: the cell lost its field and was
+left empty. AutoCAD 2021 writes such a cell of R2000 with the handle, and audits the library's with 0 errors.
+
+**FIXED.** A DWG of R2000, R2004 or R2007 keeps the annotation scales of its annotative objects: the context data of text,
+mtext, attributes, block references, hatches, leaders, multileaders, tolerances and the dimensions were written from R2010
+only, and a drawing of an earlier version saved in that version left them out. A drawing of R2000 with an annotative hatch
+lost 48 of them. AutoCAD 2021 opens the DWG and DXF of R2000, R2004 and R2007 so written with AUDIT 0.
+
+**CHANGED.** The DIMSTYLE table's own list holds the six newest styles, as AutoCAD 2021 keeps it: a style put first takes
+out the seventh where the list then has more than six. A new drawing with the styles L1 to L8 added lists L8 to L3, where
+it listed all of them and ISO-25; a longer list read from a file keeps its length.
+
 **FIXED.** `SetAttributeFromBlock` of a mirrored INSERT on a tilted normal, or of a tilted attribute, carries the normal
 as AutoCAD 2021 does: an INSERT on (0, 0.6, 0.8) scaled by (-1, 1, 1) gives an ATTRIB on (0, 0.6, 0.8), turned by 330
 degrees where the definition is turned by 30. It was turned over, as `TransformBy` turns it.

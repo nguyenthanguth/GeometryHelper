@@ -85,6 +85,7 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            bool heldElsewhere = FieldsHeldElsewhere(table);
             var made = new List<Group>(groups.GetRange(0, first));
             made.Capacity = Math.Max(made.Capacity, groups.Count);
             var data = new List<CellData>(starts.Count);
@@ -103,7 +104,7 @@ namespace GeometryHelper.Dxf
 
                 text.Clear();
 
-                if (!CellDown(cell, i + 1 == starts.Count, made, data, text))
+                if (!CellDown(cell, i + 1 == starts.Count, made, data, text, heldElsewhere))
                 {
                     return false;
                 }
@@ -151,13 +152,14 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            bool heldElsewhere = FieldsHeldElsewhere(table);
             var made = new List<Group>(groups.GetRange(0, first));
 
             for (int i = 0; i < starts.Count; i++)
             {
                 int to = i + 1 < starts.Count ? starts[i + 1] : stop;
 
-                if (!CellUp(groups.GetRange(starts[i], to - starts[i]), made))
+                if (!CellUp(groups.GetRange(starts[i], to - starts[i]), made, heldElsewhere))
                 {
                     return false;
                 }
@@ -241,8 +243,14 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        private bool CellDown(List<Group> cell, bool last, List<Group> made, List<CellData> data, List<Group> text) =>
-            CellDownCore(cell, last, h => ObjectAt(h)?.Type == "FIELD", Whole, made, data, text, FieldValue);
+        private bool CellDown(
+            List<Group> cell,
+            bool last,
+            List<Group> made,
+            List<CellData> data,
+            List<Group> text,
+            bool heldElsewhere
+        ) => CellDownCore(cell, last, h => IsCellField(h, heldElsewhere), Whole, made, data, text, FieldValue);
 
         private static bool CellDownCore(
             List<Group> cell,
@@ -434,7 +442,7 @@ namespace GeometryHelper.Dxf
         /// handle (344). False where the cell has an override the new form is not known to flag (a border's), a group that is none
         /// of those of a text, a field or a block cell, or text in several groups.
         /// </summary>
-        private bool CellUp(List<Group> cell, List<Group> made)
+        private bool CellUp(List<Group> cell, List<Group> made, bool heldElsewhere)
         {
             // The reader of a DWG gives the overrides of a cell between its state (178) and its rotation (145), AutoCAD's DXF after
             // its words: put them there.
@@ -470,7 +478,7 @@ namespace GeometryHelper.Dxf
             {
                 // A cell that shows a field has the field's handle where its words would stand (see CellDown). A field the
                 // drawing does not hold is none: the cell then has no words, as on the way down.
-                if (ObjectAt(cell[from].Value)?.Type == "FIELD")
+                if (IsCellField(cell[from].Value, heldElsewhere))
                 {
                     field = cell[from].Value;
                 }
@@ -1659,6 +1667,22 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether the table keeps a TABLECONTENT under its round trip.</summary>
         private bool HasContent(Record table) =>
             RoundTrip(table, out Record xrecord, out int entity) && entity >= 0 && ContentOf(xrecord, entity) != null;
+
+        /// <summary>
+        /// Whether the fields a table's cells show may be held where no record of this text has them: a table that keeps a
+        /// TABLECONTENT, which holds them (AutoCAD 2021 writes the cell of such a table with the handle of a field the drawing
+        /// does not hold, and keeps it saving to R2000), and a text with no TABLES section, the records of a table and of what
+        /// its extension dictionary owns alone, as a presenter gives one.
+        /// </summary>
+        private bool FieldsHeldElsewhere(Record table) =>
+            HasContent(table) || !_sections.Exists(s => s.Name == "TABLES");
+
+        // Whether the handle in a cell is that of a field: a FIELD of this text, or one held elsewhere that no record has.
+        private bool IsCellField(string handle, bool heldElsewhere)
+        {
+            Record found = ObjectAt(handle);
+            return found == null ? heldElsewhere : found.Type == "FIELD";
+        }
 
         /// <summary>
         /// Puts the values of the table's TABLECONTENT in the form of R2004 and before, as a change to make once the whole table is
