@@ -27,6 +27,19 @@ their number: the list of actions of the drawing's network and the reactors of t
 anonymous block, were written anew at each set. 4 000 INSERTs set again take 8.5 s where they took 34 s, 8 000 take 17 s,
 and the file is the same, byte for byte.
 
+**FIXED.** The annotative entities of a drawing AutoCAD saved to a version of R2000 to R2007, DWG or DXF, are put together
+on opening: AutoCAD writes each as an INSERT of an anonymous block holding one copy for each scale, on layers such as
+`0 @ 2`, and an INSERT of an ordinary block with annotative attributes as one INSERT for each scale in such a block.
+`DxfDatabase` gives the entity with its contexts, where it gave the INSERT. A decomposition that does not fit is left as it
+stands and named in a warning: its block drawn by another INSERT too, the INSERT moved, its copies not the same, or an
+attribute in several lines on an ordinary block. `DwgReader.Read` still shows the file as it is written.
+
+**FIXED.** An extruded or swept surface made from an open spline fitted by square roots or even knots goes to R2010 as
+control points and knots, as AutoCAD 2021 writes it. It was left out.
+
+**CHANGED.** A loop of a HATCH whose edges do not meet is hatched as AutoCAD 2021 hatches it, flagged open or not: a line
+with an odd number of crossings leaves out the middle one, and an open polyline is not closed for the pattern.
+
 **FIXED.** `Offset2.Offset` of a polygon, face or polyline with a vertex that is not a finite number throws
 `ArgumentException`, where it threw `OverflowException`.
 

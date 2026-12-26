@@ -118,8 +118,9 @@ copied by itself has no tie, as AutoCAD's copy has none; copied with its profile
 the library does not.
 
 A surface saved or copied into a drawing of another version has the curves it keeps written as that version writes them.
-Only a spline differs: from R2013 it holds flags and a knot parameter more. One through fit points with knots of its own
-has no form before R2013, and its surface is left out by name.
+Only a spline differs: from R2013 it holds flags and a knot parameter more. An open cubic one through fit points by
+square roots or even knots goes to R2010 as its control points and knots; a closed one has no form before R2013, and its
+surface is left out by name.
 
 A sweep along a closed ellipse or spline, a surface or a solid, that is turned or mirrored and also scaled is drawn, plotted
 and measured right by AutoCAD 2021, but AutoCAD gives it an empty box (`GeometricExtents` all 0):

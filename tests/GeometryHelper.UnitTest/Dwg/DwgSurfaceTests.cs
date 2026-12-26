@@ -348,17 +348,60 @@ namespace GeometryHelper.UnitTest.Dwg
             }
         }
 
+        // The spline data of a surface from R2013, its flags said to be closed too (4): the flags stand in as many bits.
+        private static string Closed(string hex)
+        {
+            byte[] data = Enumerable
+                .Range(0, hex.Length / 2)
+                .Select(i => Convert.ToByte(hex.Substring(2 * i, 2), 16))
+                .ToArray();
+            var from = new DwgBitReader(data);
+            var to = new DwgBitWriter();
+            int scenario = from.BitLong();
+            int flags = from.BitLong();
+            to.BitLong(scenario);
+            to.BitLong(flags | 4);
+
+            for (long bit = to.Position; bit < 8L * data.Length; bit++)
+            {
+                to.Bit(from.Bit());
+            }
+
+            return string.Concat(to.ToArray().Select(value => value.ToString("X2")));
+        }
+
         [Fact]
         public void ASurfaceLeftOutOfAnEarlierVersion_IsCountedOnce()
         {
-            // The splines fitted with the root of the chord and with uniform knots have no place in the data of R2010, and
-            // each of the two was named in the warning as two.
+            // A closed spline fitted with the root of the chord or with uniform knots has no place in the data of R2010, and
+            // each of the two surfaces was named in the warning as two.
+            string text = Encoding.UTF8.GetString(DwgAnswerKey.Key("surfkinds_none_AC1032"));
+
+            foreach (string start in new[] { "40509405032EEF", "40509409032EEF" })
+            {
+                int at = text.IndexOf(start, StringComparison.Ordinal);
+                int length = text.IndexOfAny(new[] { '\r', '\n' }, at) - at;
+                text = text.Substring(0, at) + Closed(text.Substring(at, length)) + text.Substring(at + length);
+            }
+
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(Encoding.UTF8.GetBytes(text)));
+
+            IReadOnlyList<string> warnings = db.Save(new MemoryStream(), "AC1024");
+
+            Assert.Contains(warnings, w => w.Contains("EXTRUDEDSURFACE 2"));
+        }
+
+        [Fact]
+        public void SurfacesOfOpenFitSplines_GoToR2010()
+        {
+            // The splines fitted with the root of the chord and with uniform knots have no place of their own in the data of
+            // R2010: they go as control points and knots, as AutoCAD 2021 saves them. Both surfaces were left out.
             DxfDatabase db = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key("surfkinds_none_AC1032")));
             var saved = new MemoryStream();
 
             IReadOnlyList<string> warnings = db.Save(saved, "AC1024");
 
-            Assert.Contains(warnings, w => w.Contains("EXTRUDEDSURFACE 2"));
+            Assert.DoesNotContain(warnings, w => w.Contains("EXTRUDEDSURFACE"));
         }
 
         [Theory]

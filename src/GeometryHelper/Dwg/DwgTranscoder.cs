@@ -585,6 +585,7 @@ namespace GeometryHelper.Dwg
                 transcoder.TakeRoundTripData();
             }
 
+            transcoder.GiveCopiesTheirExtents();
             transcoder.WriteHeader();
             transcoder.WriteClasses();
             transcoder.WriteTables();
@@ -1316,20 +1317,9 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        /// <summary>
-        /// Lists the table styles given a CELLSTYLEMAP in the drawing's ACDB_RECOMPOSE_DATA, in the order of the handles, as
-        /// AutoCAD 2021 writes it: it reads the map of no style that is not listed there, and draws the double lines of its
-        /// tables as single ones.
-        /// </summary>
-        private void ListForRecompose(List<ulong> styles, ref ulong next)
+        /// <summary>The XRECORD the root dictionary names ACDB_RECOMPOSE_DATA; null where it has none.</summary>
+        private DwgObject RecomposeList(DwgObject root)
         {
-            DwgObject root = styles.Count == 0 ? null : Find(_header.Handle("_NAMEDOBJECTS"));
-
-            if (root == null)
-            {
-                return;
-            }
-
             DwgObject list = null;
             List<DwgGroup> entries = root.Body;
 
@@ -1345,6 +1335,61 @@ namespace GeometryHelper.Dwg
                     list = Find(handle);
                 }
             }
+
+            return list;
+        }
+
+        /// <summary>
+        /// Gives the MTEXT copies of an annotative decomposition, those on a layer "&lt;layer&gt; @ &lt;n&gt;" of a drawing
+        /// with an ACDB_RECOMPOSE_DATA, the width and height of their words the DWG holds (42, 43), which the context of
+        /// each scale records once they are put together. No other MTEXT is written with them.
+        /// </summary>
+        private void GiveCopiesTheirExtents()
+        {
+            DwgObject root = Find(_header.Handle("_NAMEDOBJECTS"));
+
+            if (root == null || RecomposeList(root) == null)
+            {
+                return;
+            }
+
+            foreach (DwgObject entity in _objects)
+            {
+                double[] extents = entity.TextExtents;
+
+                if (extents == null || entity.Name != "MTEXT" || !IsScaleLayer(NameOf(entity.Layer)))
+                {
+                    continue;
+                }
+
+                int width = entity.Body.FindIndex(group => group.Code == 41);
+
+                if (width >= 0)
+                {
+                    entity.Body.Insert(width + 1, DwgGroup.Real(42, extents[1]));
+                    entity.Body.Insert(width + 2, DwgGroup.Real(43, extents[0]));
+                }
+            }
+        }
+
+        private static bool IsScaleLayer(byte[] name) =>
+            name != null && Encoding.UTF8.GetString(name).IndexOf(" @ ", StringComparison.Ordinal) >= 0;
+
+        /// <summary>
+        /// Lists the table styles given a CELLSTYLEMAP in the drawing's ACDB_RECOMPOSE_DATA, in the order of the handles, as
+        /// AutoCAD 2021 writes it: it reads the map of no style that is not listed there, and draws the double lines of its
+        /// tables as single ones.
+        /// </summary>
+        private void ListForRecompose(List<ulong> styles, ref ulong next)
+        {
+            DwgObject root = styles.Count == 0 ? null : Find(_header.Handle("_NAMEDOBJECTS"));
+
+            if (root == null)
+            {
+                return;
+            }
+
+            DwgObject list = RecomposeList(root);
 
             if (list == null)
             {

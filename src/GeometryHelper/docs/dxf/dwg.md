@@ -283,6 +283,17 @@ AutoCAD writes them, a turn, slant and thickness of 0, a width of 1 and the extr
 (10, 20, 30) of size 2.5, turned 0.3 rad, 0.8 wide, slanted 0.2 rad and 4 thick on the normal (0, 0.6, 0.8) comes out
 as AutoCAD's DXF of it in all six versions.
 
+## Annotative entities of R2000 to R2007
+
+A drawing AutoCAD saves to a version of R2000 to R2007, DWG or DXF, keeps each annotation scale but the default as a copy
+of the entity in an anonymous block, on a layer named for the scale (`0 @ 2`), and writes an INSERT of that block in the
+entity's place. `DwgReader.Open` and `DxfDatabase.Open` put them together as AutoCAD does: the entity comes back under
+the INSERT's handle with its contexts, and the block, the layers and their entries of `ACDB_RECOMPOSE_DATA` are taken
+away. An INSERT of an ordinary block with annotative attributes is put together so too. What does not fit is left as it
+stands, and a warning names its handle: a block another INSERT draws too, an INSERT moved, turned, scaled or mirrored,
+copies with other words or another block, an MTEXT in columns, and an attribute in several lines on an ordinary block.
+`DwgReader.Read` gives the drawing as the file has it, copies and all.
+
 ## OLE frames
 
 An OLE2FRAME, a picture pasted or an object embedded or linked, is read from a DWG of AutoCAD 2000 to 2018 and written to
