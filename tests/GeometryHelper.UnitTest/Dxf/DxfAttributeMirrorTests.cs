@@ -282,6 +282,34 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        // The MTEXT of several lines is as wide against its letters as the definition's, however the INSERT is scaled: AutoCAD
+        // 2021 gave the ATTRIB of a definition 30 wide and 5 high, on an INSERT scaled (2, 1, 1), 30 wide, and on one scaled
+        // (1, 3, 1), 90.
+        [Theory]
+        [InlineData(2, 1, 30.0)]
+        [InlineData(1, 3, 90.0)]
+        [InlineData(-2, 1, 30.0)]
+        [InlineData(1, -3, 90.0)]
+        [InlineData(2, 2, 60.0)]
+        public void SeveralLinesKeepTheirWidthAgainstTheirLetters(int sx, int sy, double width)
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db);
+            DxfAttributeDefinition definition = DefineLines(
+                db,
+                block,
+                0,
+                DxfTextHorizontalMode.TextLeft,
+                DxfTextVerticalMode.TextTop
+            );
+            DxfMText lines = definition.MTextAttributeDefinition;
+            lines.Width = 30;
+            definition.MTextAttributeDefinition = lines;
+
+            DxfAttributeReference attribute = Filled(db, definition, new GeoVector3(sx, sy, 1));
+
+            Assert.Equal(width, attribute.MTextAttribute.Width, 9);
+        }
+
         [Theory]
         [InlineData(-1, 1, 259.689110867545, 47.5)]
         [InlineData(1, -1, 279.689110867545, -12.5)]

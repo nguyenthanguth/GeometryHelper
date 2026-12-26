@@ -10,8 +10,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 2021 turns it, its normal +Z kept and its words read the right way; a justified leaning single-line one under an unevenly
 scaled INSERT too. Of 1 904 attributes 202 differed from AutoCAD and 10 threw; none does.
 
+**FIXED.** A multiline ATTRIB filled by `SetAttributeFromBlock` keeps the width its definition has against the height of
+its letters, as AutoCAD 2021 keeps it: 30 wide and 5 high stays 30 wide on an INSERT scaled (2, 1, 1) and is 90 wide on
+one scaled (1, 3, 1). It was 60 and 30, and under a mirrored INSERT 30 both times.
+
 **FIXED.** `DxfDimFormat` rounds a half as AutoCAD 2021 does: a length within 1E-10 of one (relative below 1) is taken
-as the half, 2.675 to two places "2.68".
+as the half, 2.675 to two places "2.68". An angle takes its
+step of 1E-10 radians up to six places; at seven and more it is written as it is.
 
 **CHANGED.** The header variables a drawing does not hold read as AutoCAD 2021 shows them: `XCLIPFRAME` 2 (it was 1),
 `STEPSIZE` 6, `STEPSPERSEC` 2, `DGNFRAME` 0, `INTERFERECOLOR` red.

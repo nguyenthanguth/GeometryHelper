@@ -58,6 +58,10 @@ namespace GeometryHelper.Dxf
         private readonly Dictionary<string, DxfFont> _fonts = new Dictionary<string, DxfFont>(
             StringComparer.OrdinalIgnoreCase
         );
+        private readonly Dictionary<string, List<(string[] Families, int Style)>> _names = new Dictionary<
+            string,
+            List<(string[], int)>
+        >(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _said = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly object _lock = new object();
 
@@ -323,7 +327,7 @@ namespace GeometryHelper.Dxf
                                 continue;
                             }
 
-                            List<(string[] Families, int Style)> names = DxfTrueTypeFont.ReadNames(path);
+                            List<(string[] Families, int Style)> names = NamesOf(path);
 
                             for (int i = 0; i < names.Count; i++)
                             {
@@ -355,7 +359,7 @@ namespace GeometryHelper.Dxf
             {
                 // Found already, by the Find of the style's font.
                 string path = _paths[(fileName ?? string.Empty).Trim()];
-                List<(string[] Families, int Style)> names = DxfTrueTypeFont.ReadNames(path);
+                List<(string[] Families, int Style)> names = NamesOf(path);
 
                 for (int i = 0; i < names.Count; i++)
                 {
@@ -367,6 +371,18 @@ namespace GeometryHelper.Dxf
 
                 return null;
             }
+        }
+
+        /// <summary>The names of the faces of a file, read once: a style of a face after the first asks for them for each of its texts. Held under <c>_lock</c>.</summary>
+        private List<(string[] Families, int Style)> NamesOf(string path)
+        {
+            if (!_names.TryGetValue(path, out List<(string[] Families, int Style)> names))
+            {
+                names = DxfTrueTypeFont.ReadNames(path);
+                _names.Add(path, names);
+            }
+
+            return names;
         }
 
         /// <summary>Whether a face of these families and <c>macStyle</c> is the one a typeface, bold or not and italic or not, names.</summary>

@@ -70,6 +70,39 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal(7.2, box.Max.Y, 9);
             });
 
+        // The names of a collection's faces are read once, not again for each text measured: 2 000 texts in MS PGothic of
+        // msgothic.ttc opened the file 2 000 times. With the file gone after the first, the second is still measured.
+        [Fact]
+        public void TheFacesOfACollection_AreReadOnce()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "gh-ttc-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                string file = Path.Combine(folder, "gh.ttc");
+                File.WriteAllBytes(file, TrueTypeFile.Collection(TrueTypeFile.Letters()));
+                var db = new DxfDatabase("AC1032") { FontSearchPath = folder };
+                DxfDBText first = Text(db, "GH Other");
+                Assert.Equal(13.1, first.GeometricExtents.Max.X, 9);
+                File.Delete(file);
+                var second = new DxfDBText
+                {
+                    TextString = "HA",
+                    Height = 7,
+                    TextStyleName = "GH",
+                    Position = new GeoPoint3(0, 0, 0),
+                };
+                db.ModelSpace.AppendEntity(second);
+
+                Assert.Equal(13.1, second.GeometricExtents.Max.X, 9);
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
         [Fact]
         public void AStyleNamingNoFaceOfItsCollection_IsNotMeasured() =>
             InFolder(db => Assert.Equal(0.0, Text(db, "GH Other", bold: true).GeometricExtents.Max.X, 9));

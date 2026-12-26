@@ -365,16 +365,19 @@ namespace GeometryHelper.Dxf
                 if (contexts == null)
                 {
                     PlaceBy(blockTransform, definition.IsResident ? definition.Item.File.Database : null);
-                    return;
                 }
-
-                TransformRecordOnly(blockTransform);
-                FillShown(contexts, placing);
+                else
+                {
+                    TransformRecordOnly(blockTransform);
+                    FillShown(contexts, placing);
+                }
             }
             finally
             {
                 _linesMayNotLean = false;
             }
+
+            KeepLineWidth(defined);
         }
 
         /// <summary>
