@@ -65,9 +65,13 @@ namespace GeometryHelper.Dxf
         private readonly HashSet<string> _said = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly object _lock = new object();
 
+        // Whether a font name of no extension is an SHX font's alone, so that no family is looked for by it.
+        private readonly bool _bareNamesAreShx;
+
         /// <summary>The fonts of the folders of a search path, separated by semicolons, those of no name passed over.</summary>
-        internal DxfFonts(string searchPath)
+        internal DxfFonts(string searchPath, bool bareNamesAreShx = false)
         {
+            _bareNamesAreShx = bareNamesAreShx;
             var folders = new List<string>();
 
             foreach (string folder in searchPath.Split(';'))
@@ -391,8 +395,11 @@ namespace GeometryHelper.Dxf
                 int dot = name.LastIndexOf('.');
                 string extension = dot < 0 ? string.Empty : name.Substring(dot);
 
-                // A missing SHX font is not looked for by its name.
-                if (extension.Equals(".shx", StringComparison.OrdinalIgnoreCase))
+                // A missing SHX font is not looked for by its name, nor one of no extension where the caller takes such for SHX.
+                if (
+                    extension.Equals(".shx", StringComparison.OrdinalIgnoreCase)
+                    || (_bareNamesAreShx && extension.Length == 0)
+                )
                 {
                     return null;
                 }

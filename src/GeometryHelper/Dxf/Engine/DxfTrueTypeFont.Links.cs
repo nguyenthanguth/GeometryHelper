@@ -51,6 +51,29 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// The linked face a TEXT takes a letter from, for a program that draws the letter <see cref="TextGlyphOf(int)"/>
+        /// measures: <see cref="OutlineOf(int)"/> and <see cref="TypeFace"/> of it give what is drawn. Null where the letter is
+        /// this font's own, or none is taken. The size is what the face's units are multiplied by to be this font's: the
+        /// diameter sign of tahoma.ttf is MS UI Gothic's, of 2048 units to its 256, at 8.
+        /// </summary>
+        internal DxfTrueTypeFont LinkedTextFaceOf(int number, out double size)
+        {
+            size = 1.0;
+
+            if (
+                GlyphOf(number) != null
+                || TextGlyphOf(number) == null
+                || !TryLinked(number, out DxfTrueTypeFont face, out _)
+            )
+            {
+                return null;
+            }
+
+            size = (double)_em / face._em;
+            return face;
+        }
+
         // The letters AutoCAD 2021 was measured to take from a linked font: symbols, the ideographs and kana of Chinese and
         // Japanese and their full-width forms. It draws Thai, Hebrew and Tahoma's Korean, the bracketed Korean of U+3200 to
         // U+327F among it, from other fonts than the list's.
