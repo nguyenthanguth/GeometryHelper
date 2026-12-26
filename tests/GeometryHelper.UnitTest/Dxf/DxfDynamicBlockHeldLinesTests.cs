@@ -48,6 +48,7 @@ namespace GeometryHelper.UnitTest.Dxf
                     "150",
                     "L 180 80 210 70; L 150 50 180 80; L 0 0 0 50; L 0 50 150 50; L 150 0 150 50; L 0 0 150 0"
                 },
+                { "F2", "150", "L 130 50 150 50; L 0 0 0 50; L 0 50 150 50; L 150 0 150 50; L 0 0 150 0" },
                 { "F3", "150", "L 150 50 180 80; L 0 0 0 50; L 0 50 150 50; L 150 0 150 50; L 0 0 150 0" },
                 {
                     "F4",
@@ -63,6 +64,43 @@ namespace GeometryHelper.UnitTest.Dxf
                 { "F12", "80", "L 100 80 130 110; L 0 0 0 80; L 0 80 100 80; L 100 0 100 80; L 0 0 100 0" },
                 { "F13", "150", "L 150 25 180 40; L 0 0 0 50; L 0 50 150 50; L 150 0 150 50; L 0 0 150 0" },
             };
+
+        // AutoCAD 2021 works these otherwise than the lines alone say, each by a rule no other case bears out, so they are
+        // refused rather than guessed: a fixed side beside the one measured (W1), a diagonal from the corner that stays
+        // (V0), a level line going on as a free segment (U0), an angle to a hung line that does not meet its other arm
+        // (P652), a hung line inside a side whose end moves (HA26c, RF13a), a triangle with a right corner (HA70d), a
+        // hung line at the end a distance keeps (S1), a stair's riser (M417), and hung lines at a turning arm or at a
+        // corner a distance is read from (FB_60, FOt006, MtAL150).
+        [Theory]
+        [InlineData("refused-sides", "W1", "d1", "104")]
+        [InlineData("refused-sides", "V0", "d1", "50")]
+        [InlineData("refused-sides", "U0", "d1", "100.1")]
+        [InlineData("refused-angle", "P652", "ang1", "45;30")]
+        [InlineData("refused-fk", "HA26c", "ang1", "20")]
+        [InlineData("refused-fk", "RF13a", "ang1", "60")]
+        [InlineData("refused-fk", "HA70d", "ang1", "90;75")]
+        [InlineData("refused-gd", "S1", "d1;d2", "32;5")]
+        [InlineData("refused-fa", "FB_60", "d1", "60")]
+        [InlineData("refused-ff", "FOt006", "d1", "60")]
+        [InlineData("refused-m4", "M417", "d1", "266")]
+        [InlineData("refused-fd", "MtAL150", "d1", "150")]
+        public void APlaceAutoCadWorksOtherwise_IsRefused(string fixture, string name, string parameters, string values)
+        {
+            DxfDatabase db = Fixture(fixture);
+            DxfBlockTableRecord block = db.BlockTable[name];
+            string[] names = parameters.Split(';');
+
+            Assert.Throws<NotSupportedException>(() =>
+            {
+                string[] set = values.Split(';');
+
+                for (int k = 0; k < set.Length; k++)
+                {
+                    string parameter = names[k % names.Length];
+                    block.SetDimensionalConstraint(parameter, parameter, null, set[k]);
+                }
+            });
+        }
 
         [Theory]
         [MemberData(nameof(Arms))]
@@ -145,11 +183,10 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Theory]
-        [InlineData("F2", "150")]
         [InlineData("F9", "150")]
         public void ADistanceThatWouldStretchAHeldPost_IsRefused_AndNothingWritten(string name, string value)
         {
-            // AutoCAD 2021 stretches the level post of F2 and slides the corner of F9 along its fixed line.
+            // AutoCAD 2021 slides the corner of F9 along its fixed line.
             DxfDatabase db = Fixture("free");
             string before = db.ToText();
 

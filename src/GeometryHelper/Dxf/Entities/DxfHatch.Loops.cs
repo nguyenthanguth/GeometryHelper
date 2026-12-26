@@ -750,6 +750,9 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The lines the pattern draws in the plane, when asked for.</summary>
             internal GeoLine2[] HatchLines { get; set; }
+
+            /// <summary>The same lines as the stretches the loops cut, when asked for.</summary>
+            internal LineRuns HatchLineRuns { get; set; }
         }
 
         /// <summary>

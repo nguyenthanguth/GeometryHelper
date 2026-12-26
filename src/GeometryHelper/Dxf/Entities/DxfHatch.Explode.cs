@@ -194,34 +194,44 @@ namespace GeometryHelper.Dxf
                 return snapshot.HatchLines;
             }
 
-            Parts record = Record();
-            var lines = new GeoLine2[0];
+            List<Stretches> sets = Kept(snapshot, out long count);
+            var lines = new GeoLine2[count];
+            int at = 0;
 
-            if (Gradient(record)?.Kind != 1 && Whole(record.Text(70), 1) != 1)
+            foreach (Stretches stretches in sets)
             {
-                List<double[]> definitions = Lines(record);
-
-                if (definitions.Count == 0)
-                {
-                    throw new NotSupportedException(
-                        "The pattern "
-                            + PatternName
-                            + " of the HATCH holds no lines: they are in AutoCAD's own pattern file, which the library does not have."
-                    );
-                }
-
-                List<Stretches> sets = Stretched(snapshot, definitions, out long count);
-                lines = new GeoLine2[count];
-                int at = 0;
-
-                foreach (Stretches stretches in sets)
-                {
-                    stretches.Lay((a, b) => lines[at++] = new GeoLine2(a, b));
-                }
+                stretches.Lay((a, b) => lines[at++] = new GeoLine2(a, b));
             }
 
             snapshot.HatchLines = lines;
             return lines;
+        }
+
+        /// <summary>The stretches of the lines <see cref="HatchLines"/> lays: none for a solid fill and a gradient.</summary>
+        /// <exception cref="NotSupportedException">Thrown for a pattern the HATCH holds no lines of.</exception>
+        /// <exception cref="InvalidOperationException">Thrown as <see cref="Stretched"/> throws.</exception>
+        private List<Stretches> Kept(Snapshot snapshot, out long count)
+        {
+            Parts record = Record();
+
+            if (Gradient(record)?.Kind == 1 || Whole(record.Text(70), 1) == 1)
+            {
+                count = 0;
+                return new List<Stretches>();
+            }
+
+            List<double[]> definitions = Lines(record);
+
+            if (definitions.Count == 0)
+            {
+                throw new NotSupportedException(
+                    "The pattern "
+                        + PatternName
+                        + " of the HATCH holds no lines: they are in AutoCAD's own pattern file, which the library does not have."
+                );
+            }
+
+            return Stretched(snapshot, definitions, out count);
         }
 
         /// <summary>The lines of each pattern line cut by the loops, and how many parts they give together.</summary>
@@ -1152,6 +1162,35 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            /// <summary>Gives back the room the lists of the stretches grew past their count, for one kept.</summary>
+            internal void Trim()
+            {
+                _lines.TrimExcess();
+                _from.TrimExcess();
+                _to.TrimExcess();
+            }
+
+            /// <summary>
+            /// Lays the dashes, as <see cref="Lay"/> does, of the stretches whose two ends <paramref name="near"/> takes. A
+            /// dash lies between the ends of its stretch, in each coordinate, to the bit.
+            /// </summary>
+            internal void LayNear(Func<GeoPoint2, GeoPoint2, bool> near, Action<GeoPoint2, GeoPoint2> part)
+            {
+                for (int s = 0; s < _from.Count; s++)
+                {
+                    long k = _lines[s];
+                    double ox = _bx + k * _ox;
+                    double oy = _by + k * _oy;
+                    var a = new GeoPoint2(ox + _dx * _from[s], oy + _dy * _from[s]);
+                    var b = new GeoPoint2(ox + _dx * _to[s], oy + _dy * _to[s]);
+
+                    if (near(a, b))
+                    {
+                        LayStretch(s, part);
+                    }
+                }
+            }
+
             /// <summary>How many parts the stretches kept give, as <see cref="Lay"/> lays them.</summary>
             internal long Dashes() => _parts;
 
@@ -1251,10 +1290,11 @@ namespace GeometryHelper.Dxf
                 }
 
                 long first = (long)Periods(from, to, out double end);
+                Action<double, double> along = (a, b) => part(Along(a), Along(b));
 
                 for (long m = first; m <= (long)end; m++)
                 {
-                    Period(m, from, to, (a, b) => part(Along(a), Along(b)), r12);
+                    Period(m, from, to, along, r12);
                 }
             }
 
