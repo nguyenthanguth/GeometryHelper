@@ -178,6 +178,10 @@ namespace GeometryHelper.Dxf
                         && HandleOf(record, out ulong recHandle)
                         && layerStates.Contains(recHandle);
 
+                    // A context of an annotative dimension names the picture of its scale (group 2), which its Erase would leave named.
+                    bool context = DxfDBObject.IsDimensionContextType(type);
+                    bool ofDimension = false;
+
                     // A viewport freezes layers by handle (331), held hard as AutoCAD holds them.
                     bool viewport = entities && type == "VIEWPORT";
 
@@ -218,6 +222,15 @@ namespace GeometryHelper.Dxf
                         {
                             braced = Text(record, pairs[i]).Trim().StartsWith("{", StringComparison.Ordinal);
                             continue;
+                        }
+
+                        if (context && code == 100)
+                        {
+                            ofDimension = Text(record, pairs[i]).Trim() == "AcDbDimensionObjectContextData";
+                        }
+                        else if (context && ofDimension && code == 2)
+                        {
+                            uses.Name("BLOCK", DxfReader.NameOf(Text(record, pairs[i])).Trim());
                         }
 
                         // The DIMSTYLE table head lists its own entries in group 340 from R2000 on; that is table membership, not a reference.

@@ -974,6 +974,12 @@ namespace GeometryHelper.Dxf
                     // EXPLODE of an INSERT not scaled alike, or mirrored, places a text its own way.
                     text.ExplodeBy(transform);
                 }
+                else if (explodes && copy is DxfBlockReference reference)
+                {
+                    // An INSERT out of one is written as EXPLODE writes it, its ATTRIBs readable unless MIRRTEXT is 1, when
+                    // AutoCAD 2021 leaves them mirrored.
+                    reference.ExplodeBy(transform, Item.File.Database?.Mirrtext != true);
+                }
                 else if (shownAlone)
                 {
                     copy.MoveCopy(transform);

@@ -827,6 +827,13 @@ namespace GeometryHelper.Dxf
         /// of the copy the call made before, of a block AutoCAD names itself (<see cref="_anonymousCopies"/>); false where it
         /// was not copied.
         /// </summary>
+        /// <summary>
+        /// The name a block of the drawing copied from has here, where the entities being added bring it under one; null for one
+        /// they do not bring.
+        /// </summary>
+        internal string BroughtBlockName(DxfFile origin, string name) =>
+            origin.Blocks.TryGetValue(name, out DxfFileBlock block) && CopiedAs(block, out string given) ? given : null;
+
         private bool CopiedAs(DxfFileBlock block, out string name)
         {
             name = null;
@@ -1134,6 +1141,9 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            // Written once every block is: a multileader's context names a block that may be written after its own.
+            var contexts = new List<(DxfItem, List<KeyValuePair<int, List<KeyValuePair<string, DxfItem>>>>)>();
+
             foreach (DxfFileBlock block in blocks)
             {
                 // A named block keeps what its record says of it; one AutoCAD names itself is written as before. An external
@@ -1253,13 +1263,16 @@ namespace GeometryHelper.Dxf
                             || item.Type == "MTEXT"
                             || item.Type == "ATTDEF"
                             || item.Type == "INSERT"
+                            || item.Type == "HATCH"
+                            || item.Type == "MULTILEADER"
+                            || IsDimensionType(item.Type)
                         )
                             ? DxfDBObject.HeldByRecords(item, item.Type == "INSERT")
                             : null;
 
                     if (carried != null && (scales = scales ?? DxfDBObject.HoldsScales(this)).Value)
                     {
-                        DxfDBObject.WriteCopiedContexts(copy, carried, origin);
+                        contexts.Add((copy, carried));
                     }
 
                     if (
@@ -1279,6 +1292,11 @@ namespace GeometryHelper.Dxf
                 {
                     KeepAttributeLocks(here);
                 }
+            }
+
+            foreach (var (copy, carried) in contexts)
+            {
+                DxfDBObject.WriteCopiedContexts(copy, carried, origin);
             }
         }
 
@@ -4405,7 +4423,7 @@ namespace GeometryHelper.Dxf
         /// The handle in this file of the object a handle of another file names: the record of a table of the same name, or the
         /// object of the named object dictionary under the same dictionary and entry names; null where there is none.
         /// </summary>
-        private string Equivalent(DxfFile origin, string pointer)
+        internal string Equivalent(DxfFile origin, string pointer)
         {
             if (!TryHex(pointer.Trim(), out ulong handle) || handle == 0)
             {
