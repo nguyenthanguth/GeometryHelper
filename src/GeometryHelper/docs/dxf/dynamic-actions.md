@@ -102,7 +102,7 @@ its base point; a rotation parameter its angle in radians from the block's x axi
 up to 2 pi (-pi / 2 reads back as 3 pi / 2); a flip parameter 0 or 1, a `short`, a whole number set taken as the state. A move
 moves its entities whole by the change of the point it follows: the end point of a linear or an XY parameter, the position
 of a point parameter. A scale scales them alike about the base point of its linear parameter by the distance over the
-block's own; a rotate turns them about the base point of its rotation parameter by the angle less the block's own; a flip
+block's own, a base that depends on the parameter being its base point whatever offset the action holds; a rotate turns them about the base point of its rotation parameter by the angle less the block's own; a flip
 mirrors them about its reflection line while the state is 1. The actions are worked out in the order they were added, the
 stretches in a row summed point by point first. A flip goes with the other actions. It is written
 holding, besides its entities, every other action all of whose entities are among them, those actions' parameters and

@@ -269,7 +269,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void A_line_the_constraints_leave_free_is_refused_by_name()
+        public void A_line_the_constraints_leave_free_goes_with_the_side_it_stands_on()
         {
             var db = new DxfDatabase("AC1032");
             DxfBlockTableRecord block = Block(db, "Loose");
@@ -280,8 +280,11 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             block.AddHorizontalConstraintParameter("Width", string.Empty, At(plate, 0), At(plate, 1), -20);
 
-            // AutoCAD 2021 carries the right side to 150 whole; the constraints alone would let it lean.
-            Refused(db, "Loose", "Width", 150, "do not say what becomes of the line from (100, 0) to (100, 50)");
+            // AutoCAD 2021 carries the right side to 150 whole, though the constraints alone would let it lean.
+            DxfBlockReference reference = Insert(db, "Loose");
+            Set(reference, "Width", 150);
+
+            Assert.Equal("P 0,0 150,0 150,50 0,50", Shown(reference));
         }
 
         [Fact]
@@ -329,8 +332,10 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(new GeoPoint3(20, 0, 0), reach.EndPoint);
             Assert.Equal(20.0, reach.Distance, 9);
 
-            // AutoCAD 2021 carried the line whole, to (30, 0) and (90, 0); the library names it and moves nothing.
-            Refused(db, "Open", "Reach", 30, "the line from (20, 0) to (80, 0)");
+            // AutoCAD 2021 carried the line whole, to (30, 0) and (90, 0).
+            DxfBlockReference free = Insert(db, "Open");
+            Set(free, "Reach", 30);
+            Assert.Equal("P 0,0 30,0 90,0", Shown(free));
 
             // Its length constrained too, it goes as AutoCAD drew it.
             block.AddAlignedConstraintParameter("Run", string.Empty, At(path, 1), At(path, 2), 5);
