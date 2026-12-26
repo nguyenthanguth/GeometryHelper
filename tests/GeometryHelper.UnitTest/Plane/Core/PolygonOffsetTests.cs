@@ -859,5 +859,19 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         #endregion
+
+        // A vertex that is not a number is refused as the argument it is, not found out by the arithmetic.
+        [Theory]
+        [InlineData(double.NaN)]
+        [InlineData(double.PositiveInfinity)]
+        public void Offset_AVertexNotFinite_IsRefusedAsAnArgument(double bad)
+        {
+            var corners = new[] { new GeoPoint2(0, 0), new GeoPoint2(10, 0), new GeoPoint2(bad, 10) };
+            var tolerance = Tolerance.Default;
+
+            Assert.Throws<ArgumentException>(() =>
+                Offset2.Offset(new GeoPolygon2(corners), 1.0, OffsetOptions.Default, tolerance)
+            );
+        }
     }
 }

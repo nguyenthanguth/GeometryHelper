@@ -6,6 +6,23 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `Offset2.Offset` of a polygon, face or polyline with a vertex that is not a finite number throws
+`ArgumentException`, where it threw `OverflowException`.
+
+**CHANGED.** An INSERT of a dynamic block reshaped into a new anonymous block, where the definition holds entities of a
+DWG that are not read, such as a MESH, is logged with them by name (`GeometryHelperLog`, Warn): the new block is without
+them, where AutoCAD 2021 copies them.
+
+**FIXED.** A record of `vlax-ldata-put` that names a layer LAYDEL deleted, or an entity erased, is written to a DWG
+without it, as AutoCAD 2021 writes it, where it was left out whole.
+
+**FIXED.** `DxfVersionConverter.Convert` of a drawing across R2013 leaves out only the histories that hold a spline,
+each by itself, where one spline dropped the histories of every solid.
+
+**CHANGED.** A dimensional constraint of a block of many lines is solved sooner, to the same answers: where the
+equations are all independent they are decomposed by Gram-Schmidt rather than by Jacobi rotations. A width set on a box
+with a chain of 60 lines hung at a corner takes 1.3 s for 4.5 s on .NET Framework 4.8.
+
 **CHANGED.** The dashes of a HATCH's pattern are laid with far fewer objects made on the way: one delegate for each
 stretch of a line rather than one for each length of the pattern in it.
 
@@ -18,13 +35,14 @@ by the order the lines were made.
 
 **CHANGED.** A value AutoCAD 2021 was measured to work otherwise is refused by name, nothing written, some of which
 15.0.0 set: a distance read from a hung line's end at a corner towards a point left of it or below it (a box 100 wide
-with a line at its top right corner); a hung line ending inside a side whose left or lower end moves; a line hung from
-the end a distance keeps in a figure nothing fixes, where another distance takes the other end; a riser of a stair
-stretched while another is free; an angle of a triangle with a right corner; and an angle whose first arm turns away
-from the block's origin, or beside a hung line nothing holds in its direction; a distance beside a fixed line parallel
-to the measured one whose length would change, or with a diagonal from the corner it keeps to a corner it moves; a level
-line hung along the value from a corner and going on as a segment no constraint takes; and an angle between two lines
-that do not meet, one of them free at an end.
+with a line at its top right corner); a hung line ending inside a side whose left or lower end moves and that no
+distance measures from end to end; a line hung from the end a distance keeps in a figure nothing fixes, where another
+distance takes the other end; a riser of a stair stretched while another is free; an angle of a triangle with a right
+corner; and an angle whose first arm turns away from the block's origin, or beside a hung line nothing holds in its
+direction; a distance with a diagonal from the corner it keeps to a corner it moves; where the block has more than one
+distance, one beside a fixed line parallel to the measured one whose length would change, or a level line hung along the
+value from a corner and going on as a segment no constraint takes; and an angle between two lines that do not meet, one
+of them free at an end.
 
 **NEW.** An angle constraint is set in a triangle, a parallelogram or an open chain whose standing arm's direction is
 fixed: the other arm turns about the vertex and keeps its length, as AutoCAD 2021 turns it.

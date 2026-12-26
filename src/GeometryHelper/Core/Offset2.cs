@@ -191,6 +191,7 @@ namespace GeometryHelper.Core
             if (options == null)
                 throw new ArgumentNullException(nameof(options));
             RequireFinite(distance, nameof(distance));
+            RequireFinite(polygon.Vertices, nameof(polygon));
 
             if (Math.Abs(distance) <= tolerance.EqualPoint)
             {
@@ -283,6 +284,12 @@ namespace GeometryHelper.Core
             if (options == null)
                 throw new ArgumentNullException(nameof(options));
             RequireFinite(distance, nameof(distance));
+            RequireFinite(face.Boundary.Vertices, nameof(face));
+
+            foreach (GeoPolygon2 hole in face.Holes)
+            {
+                RequireFinite(hole.Vertices, nameof(face));
+            }
 
             if (Math.Abs(distance) <= tolerance.EqualPoint)
             {
@@ -394,6 +401,7 @@ namespace GeometryHelper.Core
             if (options == null)
                 throw new ArgumentNullException(nameof(options));
             RequireFinite(distance, nameof(distance));
+            RequireFinite(polyline.Vertices, nameof(polyline));
 
             if (Math.Abs(distance) <= tolerance.EqualPoint)
             {
@@ -705,6 +713,17 @@ namespace GeometryHelper.Core
             }
 
             return new GeoVector2(dx / length, dy / length);
+        }
+
+        private static void RequireFinite(IReadOnlyList<GeoPoint2> vertices, string name)
+        {
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                if (!vertices[i].IsValid)
+                {
+                    throw new ArgumentException("A vertex is not a finite point.", name);
+                }
+            }
         }
 
         private static void RequireFinite(double value, string name)

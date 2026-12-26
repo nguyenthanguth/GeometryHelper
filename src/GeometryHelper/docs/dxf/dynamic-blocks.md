@@ -82,18 +82,20 @@ turns the arm that does not stand, about the vertex, the arm keeping its length.
 turn, to stretch or to stay is otherwise refused by name, as AutoCAD 2021 follows no rule found there. So are the places
 where AutoCAD 2021 was measured to work otherwise than the rules above: a distance read from a hung line's end at a
 corner towards a point left of it or below it; a hung line that ends inside a side, or stands in one with it, where the
-side's left end, the lower one of an upright side, moves; a chain that runs from a side inwards and back along itself; a
-line hung from the end a distance keeps where another distance takes the end it moves and nothing is fixed; of a stair,
-a last riser stretched while another of its chain is free and runs against it, or a Fix holds geometry; an angle of a
+side's left end, the lower one of an upright side, moves, and no distance measures that side from end to end (in one
+with it, also where the end the line is at stays); a chain that runs from a side inwards and back along itself; a line
+hung from the end a distance keeps where another distance takes the end it moves and nothing is fixed; of a stair, a
+last riser stretched while another of its chain is free and runs against it, or a Fix holds geometry; an angle of a
 triangle with a right corner set anew; and an angle beside a line that hangs from a turning arm and that nothing holds
-in its direction, or whose first arm turns where the two arms stand away from the block's origin; a distance beside a
-fixed line parallel to the measured one, standing off it, whose length would change (a box 50 by 80 with its left side
-fixed, its right side set 104 high); a distance with a diagonal from the corner it keeps to a corner it moves; a level
-line hung along the value from a corner and going on as a segment no constraint takes; and an angle between two lines
-that meet others but not each other, one of them free at an end. A triangle 100 wide drawn at (-1 000, 0) with its
-slanted side picked first was turned by AutoCAD about its apex, and drawn at the origin about its corner. A block of a
-constraint or an expression the library does not solve is refused with `NotSupportedException`, nothing written, as the
-paragraph on constraint parameters after the block properties tables below sets out.
+in its direction, or whose first arm turns where the two arms stand away from the block's origin; where the block has
+more than one distance, a distance beside a fixed line parallel to the measured one, standing off it, whose length would
+change (a box 50 by 80 with its left side fixed, its right side set 104 high); a distance with a diagonal from the
+corner it keeps to a corner it moves; where the block has more than one distance, a level line hung along the value from
+a corner and going on as a segment no constraint takes; and an angle between two lines that meet others but not each
+other, one of them free at an end. A triangle 100 wide drawn at (-1 000, 0) with its slanted side picked first was
+turned by AutoCAD about its apex, and drawn at the origin about its corner. A block of a constraint or an expression the
+library does not solve is refused with `NotSupportedException`, nothing written, as the paragraph on constraint
+parameters after the block properties tables below sets out.
 
 A stretch of such a block also reaches a LEADER, an old 2D POLYLINE of straight segments, a WIPEOUT, an ELLIPSE and a
 HATCH: the held vertices of the first three move, an ellipse and a hatch move whole. A move takes along the parameters,

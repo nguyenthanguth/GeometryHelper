@@ -1208,13 +1208,14 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Picks the records the version cannot hold, and the tables it holds in another form: the visual styles unless the
-        /// versions both are R2013 or later, whose form is one; the history of a solid before R2007; a body in binary before
-        /// R2013; and a table on the other side of R2007.
+        /// versions both are R2013 or later, whose form is one; every history of a solid before R2007, and across R2013 those
+        /// that hold a spline; a body in binary before R2013; and a table on the other side of R2007.
         /// </summary>
         private void Plan()
         {
             bool tables = (_source >= 1021) != (_target >= 1021);
-            bool histories = _target < 1021 || ((_source >= 1027) != (_target >= 1027) && SplineInHistory());
+            HashSet<Record> histories =
+                _target >= 1021 && (_source >= 1027) != (_target >= 1027) ? SplineHistories() : null;
 
             if (_target >= 1032 && _source < 1032)
             {
@@ -1261,8 +1262,10 @@ namespace GeometryHelper.Dxf
                         ViewStyleRoundTrip(record);
                     }
                     else if (
-                        (histories && type.StartsWith("ACSH_", StringComparison.Ordinal))
-                        || (_target < 1027 && Bodies.Contains(type) && IsBinaryBody(record))
+                        (
+                            type.StartsWith("ACSH_", StringComparison.Ordinal)
+                            && (_target < 1021 || histories?.Contains(record) == true)
+                        ) || (_target < 1027 && Bodies.Contains(type) && IsBinaryBody(record))
                     )
                     {
                         Drop(record, _left);
@@ -1284,24 +1287,58 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Whether the history of a solid holds a spline (a profile, a path or a section of a loft: group 92 or 93 of 36, the
-        /// count of its bits and the bits) as the entity itself in the bits of its version, which R2013 wrote another way.
-        /// AutoCAD 2021 reads one of R2018 in a drawing of R2007 or R2010 without end, or takes all the memory there is, and
-        /// one of R2010 in a drawing of R2018 as a spline of no points, so it is left out there. The other entities a history
-        /// holds (a circle, an ellipse, a polyline, an arc, a helix) have the same bits from R2007 to R2018.
+        /// The records of the histories of solids that hold a spline (a profile, a path or a section of a loft: group 92 or 93
+        /// of 36, the count of its bits and the bits) as the entity itself in the bits of its version, which R2013 wrote
+        /// another way. AutoCAD 2021 reads one of R2018 in a drawing of R2007 or R2010 without end, or takes all the memory
+        /// there is, and one of R2010 in a drawing of R2018 as a spline of no points, so such a history is left out there,
+        /// whole, and the others stay. The other entities a history holds (a circle, an ellipse, a polyline, an arc, a helix)
+        /// have the same bits from R2007 to R2018. A history is its ACSH_HISTORY_CLASS, the graph it owns and the nodes the
+        /// graph owns.
         /// </summary>
-        private bool SplineInHistory() =>
-            Find("OBJECTS")
-                ?.Records.Exists(record =>
-                    record.Type.StartsWith("ACSH_", StringComparison.Ordinal)
-                    && Enumerable
-                        .Range(0, Math.Max(0, record.Groups.Count - 2))
-                        .Any(i =>
-                            (record.Groups[i].Code == 92 || record.Groups[i].Code == 93)
-                            && record.Groups[i].Value.Trim() == "36"
-                            && record.Groups[i + 2].Code == 310
-                        )
-                ) == true;
+        private HashSet<Record> SplineHistories()
+        {
+            List<Record> objects = Find("OBJECTS")?.Records ?? new List<Record>();
+            var named = new Dictionary<string, Record>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (Record record in objects)
+            {
+                if (IsHistory(record) && HandleOf(record) is string handle)
+                {
+                    named[handle] = record;
+                }
+            }
+
+            // The record at the top of the history a record is of; a chain of owners is no longer than the records are many.
+            Record Top(Record record)
+            {
+                for (int i = 0; i < named.Count; i++)
+                {
+                    if (!(OwnerOf(record) is string owner && named.TryGetValue(owner, out Record above)))
+                    {
+                        break;
+                    }
+
+                    record = above;
+                }
+
+                return record;
+            }
+
+            var tops = new HashSet<Record>(objects.Where(r => IsHistory(r) && HoldsSpline(r)).Select(Top));
+            return new HashSet<Record>(objects.Where(r => IsHistory(r) && tops.Contains(Top(r))));
+
+            bool IsHistory(Record record) =>
+                record.Type.StartsWith("ACSH_", StringComparison.Ordinal) || record.Type == "ACAD_EVALUATION_GRAPH";
+
+            bool HoldsSpline(Record record) =>
+                Enumerable
+                    .Range(0, Math.Max(0, record.Groups.Count - 2))
+                    .Any(i =>
+                        (record.Groups[i].Code == 92 || record.Groups[i].Code == 93)
+                        && record.Groups[i].Value.Trim() == "36"
+                        && record.Groups[i + 2].Code == 310
+                    );
+        }
 
         /// <summary>
         /// The form of the visual styles of a version: one for R2000 to R2007, which differ by a group, another for R2010, and a

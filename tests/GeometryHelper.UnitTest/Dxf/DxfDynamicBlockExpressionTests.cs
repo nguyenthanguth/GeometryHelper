@@ -403,7 +403,11 @@ namespace GeometryHelper.UnitTest.Dxf
                     .Select(p =>
                         p.PropertyName
                         + "="
-                        + Convert.ToString(p.Value, CultureInfo.InvariantCulture)
+                        + (
+                            p.Value is double number
+                                ? Written(number)
+                                : Convert.ToString(p.Value, CultureInfo.InvariantCulture)
+                        )
                         + (p.ReadOnly ? "!" : string.Empty)
                     )
             );

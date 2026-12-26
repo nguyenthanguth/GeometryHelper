@@ -965,6 +965,12 @@ namespace GeometryHelper.Dwg
 
                 foreach (DwgRecord record in records)
                 {
+                    if (record.Raw != null && _written.Contains(record.Handle) && LacksWhatItHolds(record.Raw))
+                    {
+                        // A record of vlax-ldata-put that names what is gone is kept without it, as AutoCAD keeps it.
+                        record.Raw = WithoutGone(record.Raw) ?? record.Raw;
+                    }
+
                     if (
                         record.Raw != null
                         && _written.Contains(record.Handle)
@@ -980,6 +986,19 @@ namespace GeometryHelper.Dwg
             }
 
             records.RemoveAll(record => !_written.Contains(record.Handle));
+        }
+
+        // The record without what it names that is not written; null where it stays as it is or cannot be read.
+        private DwgRawObject WithoutGone(DwgRawObject raw)
+        {
+            try
+            {
+                return raw.WithoutGone(_written.Contains);
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
         }
 
         // Whether a handle of hard ownership (code 3) or of a hard pointer (5) among the class's own names an object that is not

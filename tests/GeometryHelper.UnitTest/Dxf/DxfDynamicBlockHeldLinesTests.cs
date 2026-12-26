@@ -102,6 +102,155 @@ namespace GeometryHelper.UnitTest.Dxf
             });
         }
 
+        // Places beside those above where AutoCAD 2021 does as the lines say: a hung line inside or in one with the very side a
+        // distance measures (MbAL150, MbDL60, EOb2, ETl1; in one, from the end that moves: FOb006, FUl114), a fixed side
+        // beside the one measured where the block has one distance (N425), and there a level line going on as a segment
+        // (HB11).
+        public static TheoryData<string, string, string, string> Narrowed() =>
+            new TheoryData<string, string, string, string>
+            {
+                {
+                    "MbAL150",
+                    "d1",
+                    "150",
+                    "L 70 0 80 -30; L -50 0 -50 50; L -50 50 100 50; L 100 0 100 50; L -50 0 100 0"
+                },
+                { "MbDL60", "d1", "60", "L 70 0 80 -30; L 40 0 40 50; L 40 0 100 0; L 100 0 100 50; L 40 50 100 50" },
+                {
+                    "EOb2",
+                    "d1",
+                    "140",
+                    "L 30 0 40 -30; L -40 0 -40 50; L -40 50 100 50; L 100 0 100 50; L -40 0 100 0"
+                },
+                {
+                    "ETl1",
+                    "d1",
+                    "70",
+                    "L 0 -20 30 -30; L 0 -70 0 0; L -100 -70 0 -70; L -100 -70 -100 0; L -100 0 0 0"
+                },
+                { "FOb006", "d1", "60", "L -40 0 40 0; L 40 0 40 50; L 40 50 100 50; L 100 0 100 50; L 40 0 100 0" },
+                { "FUl114", "d1", "70", "L -80 0 -70 0; L -70 0 0 0; L -70 0 -70 100; L -70 100 0 100; L 0 0 0 100" },
+                {
+                    "N425",
+                    "d1",
+                    "185",
+                    "L 120 -170 150 -195; L 120 -170 140 -135; L 140 -135 140 50; L 0 50 140 50; L 0 -135 0 50; L 0 -135 140 -135"
+                },
+                {
+                    "HB11",
+                    "d1",
+                    "114",
+                    "L 80 -35 80 0; L 80 -35 110 -50; L 0 0 80 0; L 80 0 80 114; L 0 114 80 114; L 0 0 0 114"
+                },
+            };
+
+        [Theory]
+        [MemberData(nameof(Narrowed))]
+        public void APlaceAutoCadWorksAsTheLinesSay_IsCarried(
+            string name,
+            string parameter,
+            string value,
+            string expected
+        )
+        {
+            DxfDatabase db = Fixture("narrowed");
+            DxfBlockTableRecord block = db.BlockTable[name];
+
+            block.SetDimensionalConstraint(parameter, parameter, null, value);
+
+            Same(expected, block, segments: true);
+        }
+
+        // Forty lines hung in a chain at a corner of a box 100 wide: 176 unknowns, so the system is solved by its equations,
+        // not by rotations. The width set 150, every one of them goes 50 along.
+        [Fact]
+        public void ALongChainHungAtACorner_GoesWholeWithIt()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "Long" };
+            db.BlockTable.Add(block);
+
+            DxfLine Line(double x1, double y1, double x2, double y2)
+            {
+                var line = new DxfLine(new GeoPoint3(x1, y1, 0), new GeoPoint3(x2, y2, 0));
+                block.AppendEntity(line);
+                return line;
+            }
+
+            void Join(DxfLine first, DxfLine second) =>
+                block.AddGeometricConstraint(
+                    DxfGeometricConstraintType.Coincident,
+                    DxfConstraintReference.EndOf(first),
+                    DxfConstraintReference.StartOf(second)
+                );
+
+            DxfLine[] sides = { Line(0, 0, 100, 0), Line(100, 0, 100, 50), Line(100, 50, 0, 50), Line(0, 50, 0, 0) };
+
+            for (int i = 0; i < 4; i++)
+            {
+                Join(sides[i], sides[(i + 1) % 4]);
+                block.AddGeometricConstraint(
+                    i % 2 == 0 ? DxfGeometricConstraintType.Horizontal : DxfGeometricConstraintType.Vertical,
+                    DxfConstraintReference.Object(sides[i])
+                );
+            }
+
+            var chain = new List<DxfLine>();
+            DxfLine last = sides[1];
+
+            for (int i = 0; i < 40; i++)
+            {
+                DxfLine line = Line(
+                    100 + 10 * i,
+                    50 + (i % 2 == 0 ? i : i + 6),
+                    110 + 10 * i,
+                    50 + (i % 2 == 0 ? i + 7 : i + 1)
+                );
+
+                if (i > 0)
+                {
+                    line.StartPoint = last.EndPoint;
+                }
+                else
+                {
+                    line.StartPoint = new GeoPoint3(100, 50, 0);
+                }
+
+                Join(last, line);
+                chain.Add(line);
+                last = line;
+            }
+
+            double[] was = chain.SelectMany(l => new[] { l.StartPoint.X, l.EndPoint.X }).ToArray();
+            double[] level = chain.SelectMany(l => new[] { l.StartPoint.Y, l.EndPoint.Y }).ToArray();
+            block.AddHorizontalConstraintParameter(
+                "d1",
+                string.Empty,
+                DxfConstraintReference.StartOf(sides[0]),
+                DxfConstraintReference.EndOf(sides[0]),
+                -10
+            );
+
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+            insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "d1").Value = 150.0;
+            chain = db.BlockTable[insert.Name].OfType<DxfLine>().Skip(4).ToList();
+
+            double[] now = chain.SelectMany(l => new[] { l.StartPoint.X, l.EndPoint.X }).ToArray();
+
+            for (int i = 0; i < now.Length; i++)
+            {
+                Assert.Equal(was[i] + 50, now[i], 6);
+            }
+
+            double[] after = chain.SelectMany(l => new[] { l.StartPoint.Y, l.EndPoint.Y }).ToArray();
+
+            for (int i = 0; i < after.Length; i++)
+            {
+                Assert.Equal(level[i], after[i], 6);
+            }
+        }
+
         [Theory]
         [MemberData(nameof(Arms))]
         public void AnAngleSet_TurnsTheArmAutoCadTurned(string name, string expected)
@@ -348,7 +497,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         // Lines ("L x y x y"), circles ("C x y r") and arcs ("A x y r"), a line's ends the lower first, in order.
-        private static void Same(string expected, DxfBlockTableRecord block)
+        private static void Same(string expected, DxfBlockTableRecord block, bool segments = false)
         {
             List<double[]> wanted = Sorted(
                 expected
@@ -362,19 +511,35 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             var shapes = new List<double[]>();
 
+            void Add(double x1, double y1, double x2, double y2) =>
+                shapes.Add(
+                    x1 > x2 + 1E-6 || Math.Abs(x1 - x2) <= 1E-6 && y1 > y2
+                        ? new[] { 0.0, x2, y2, x1, y1 }
+                        : new[] { 0.0, x1, y1, x2, y2 }
+                );
+
             foreach (DxfEntity entity in block)
             {
                 if (entity is DxfLine line)
                 {
-                    GeoPoint3 a = line.StartPoint,
-                        b = line.EndPoint;
-
-                    if (a.X > b.X + 1E-6 || Math.Abs(a.X - b.X) <= 1E-6 && a.Y > b.Y)
+                    Add(line.StartPoint.X, line.StartPoint.Y, line.EndPoint.X, line.EndPoint.Y);
+                }
+                else if (segments && entity is DxfPolyline polyline)
+                {
+                    // Each edge of an open polyline as a line.
+                    for (int i = 0; i + 1 < polyline.NumberOfVertices; i++)
                     {
-                        (a, b) = (b, a);
+                        GeoPoint2 from = polyline.GetPoint2dAt(i),
+                            to = polyline.GetPoint2dAt(i + 1);
+                        Add(from.X, from.Y, to.X, to.Y);
                     }
 
-                    shapes.Add(new[] { 0.0, a.X, a.Y, b.X, b.Y });
+                    if (polyline.Closed)
+                    {
+                        GeoPoint2 from = polyline.GetPoint2dAt(polyline.NumberOfVertices - 1),
+                            to = polyline.GetPoint2dAt(0);
+                        Add(from.X, from.Y, to.X, to.Y);
+                    }
                 }
                 else if (entity is DxfCircle circle)
                 {
