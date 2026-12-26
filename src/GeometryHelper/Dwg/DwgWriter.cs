@@ -264,6 +264,11 @@ namespace GeometryHelper.Dwg
                 named,
                 steps
             );
+
+            // What AutoCAD 2021 reads where a header says nothing, which the writer's values for a new drawing would not be.
+            drawing.SayWhereSilent("MEASUREMENT", 70, (int)database.Measurement);
+            drawing.SayWhereSilent("HIDETEXT", 280, database.HideText);
+            drawing.SayWhereSilent("DIMASSOC", 280, database.DimAssoc);
             return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
         }
 

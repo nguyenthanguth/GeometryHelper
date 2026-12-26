@@ -1322,16 +1322,13 @@ namespace GeometryHelper.Dxf
             {
                 DxfBlockTableRecord copy;
 
-                if (spare != null && spare.Count > 0)
+                if (spare == null || spare.Count == 0)
                 {
-                    copy = spare.Dequeue();
-                    copy.ToList().ForEach(old => old.Erase());
+                    return CopyOfPicture(dimension.Item.File.Database, drawn, "*D");
                 }
-                else
-                {
-                    copy = new DxfBlockTableRecord { Name = "*D" };
-                    dimension.Item.File.Database.BlockTable.Add(copy);
-                }
+
+                copy = spare.Dequeue();
+                copy.ToList().ForEach(old => old.Erase());
 
                 foreach (DxfEntity entity in drawn.ToList())
                 {
@@ -1340,6 +1337,24 @@ namespace GeometryHelper.Dxf
 
                 return copy;
             }
+        }
+
+        /// <summary>A new block of a name AutoCAD gives itself, <paramref name="prefix"/> and a number, holding a copy of each entity of another.</summary>
+        internal static DxfBlockTableRecord CopyOfPicture(
+            DxfDatabase database,
+            DxfBlockTableRecord drawn,
+            string prefix
+        )
+        {
+            var copy = new DxfBlockTableRecord { Name = prefix };
+            database.BlockTable.Add(copy);
+
+            foreach (DxfEntity entity in drawn.ToList())
+            {
+                copy.AppendEntity((DxfEntity)entity.Clone());
+            }
+
+            return copy;
         }
 
         /// <summary>

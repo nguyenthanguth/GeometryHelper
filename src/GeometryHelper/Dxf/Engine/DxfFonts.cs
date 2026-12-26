@@ -1115,7 +1115,7 @@ namespace GeometryHelper.Dxf
         /// A letter of an MTEXT's words, as <see cref="MTextLetters"/> reads it: its number in its font, the width factor and the
         /// height it is drawn at, and whether it is a space it may break at; a number below nought for a new paragraph.
         /// </summary>
-        internal struct Letter
+        internal readonly struct Letter
         {
             internal Letter(
                 int number,
@@ -1736,6 +1736,19 @@ namespace GeometryHelper.Dxf
                 for (int k = from; k < to; k++)
                 {
                     Letter letter = letters[k];
+
+                    // A stack and what follows it are placed by DxfMTextLayout. The looks are compared only where a new run
+                    // could be told: after a letter inked past its pen, or for a tracked letter.
+                    if (
+                        k > from
+                        && (letter.Track != 1.0 || line.PastPen)
+                        && letter.Stack == null
+                        && letters[k - 1].Stack == null
+                        && !DxfMTextLayout.SameLook(letters[k - 1], letter, false)
+                    )
+                    {
+                        line.NewRun();
+                    }
 
                     // A tab is read for a table's cell alone; its stops are every four heights of the MTEXT.
                     if (letter.Number == CellTab)

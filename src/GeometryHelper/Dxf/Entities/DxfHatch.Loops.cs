@@ -1819,6 +1819,13 @@ namespace GeometryHelper.Dxf
                     {
                         double[] a = Vertices[i];
                         double[] b = Vertices[(i + 1) % n];
+
+                        // AutoCAD 2021 fills a polyline not closed without its last vertex, as it fills a chain of edges.
+                        if (asFilled && !Closed && i == n - 1)
+                        {
+                            break;
+                        }
+
                         points.Add(new GeoPoint2(a[0], a[1]));
 
                         if (a[2] != 0.0 && (Closed || i < n - 1))

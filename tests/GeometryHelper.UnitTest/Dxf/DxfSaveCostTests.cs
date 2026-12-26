@@ -24,7 +24,17 @@ namespace GeometryHelper.UnitTest.Dxf
 
         private static DxfDatabase Metric()
         {
-            var db = new DxfDatabase("AC1032");
+            // The writer's empty drawing, which new DxfDatabase makes its own by saying it is metric in its header: the bytes
+            // pinned were made without that.
+            var db = DxfDatabase.Parse(
+                (string)
+                    typeof(DxfDatabase)
+                        .GetMethod(
+                            "Empty",
+                            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static
+                        )
+                        .Invoke(null, new object[] { "AC1032" })
+            );
             db.SetHeader("$MEASUREMENT", new DxfTypedValue(70, "1"));
 
             if (db.TableStyleDictionary == null)

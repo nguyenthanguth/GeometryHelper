@@ -889,7 +889,13 @@ namespace GeometryHelper.Dxf
                 if (i < data && code == 5)
                 {
                     TryHex(text.Trim(), out ulong handle);
-                    b.Group(5, own[handle]);
+
+                    // A second handle, which a damaged record can hold, names no object copied: it is left out.
+                    if (own.TryGetValue(handle, out string given))
+                    {
+                        b.Group(5, given);
+                    }
+
                     continue;
                 }
 

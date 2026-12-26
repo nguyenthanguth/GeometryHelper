@@ -1585,6 +1585,122 @@ namespace GeometryHelper.Dxf
             WritePeriodic(degree, polygon, false, null);
         }
 
+        /// <summary>
+        /// Closes a spline of control points as AutoCAD 2021's <c>Closed</c> and SPLINEDIT Close do: the curve it has stays as
+        /// it is, one that is below degree 3 raised to it, and one Bezier span is added from its end back to its start, over
+        /// knots as far apart as the chord between the two. The span leaves along the end tangent and arrives along the start
+        /// tangent. Its handles, both of one parameter, are 0.64 of the way to where the tangents meet (of the nearer one,
+        /// where both meet it ahead), and 4 degrees' worth of the tangents where they meet behind both ends: the cubic through
+        /// (0, 0), (30, 90), (130, 60) and (60, 0) is closed by the handles (24.16, -30.72) and (-15.36, -46.08). Weights are
+        /// kept, the added points taking that of the end. A spline whose ends already meet is only flagged closed.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no control points.</exception>
+        internal void CloseBySpan()
+        {
+            if (Degree < 3)
+            {
+                ElevateDegree(3);
+            }
+
+            Clamped(out int p, out List<double> u, out List<double[]> pw);
+            DxfNurbsEdit.Split(pw, out List<GeoPoint3> points, out List<double> weights);
+            int n = points.Count;
+            GeoPoint3 first = points[0];
+            GeoPoint3 last = points[n - 1];
+            double chord = first.DistanceTo(last);
+            bool rational = weights.Exists(w => w != 1.0);
+
+            if (chord <= Tolerance.Default.EqualPoint)
+            {
+                SetInt(70, GetInt(70, 0) | 1, 0);
+                return;
+            }
+
+            // The legs at the two ends, as the curve runs along them per unit of its parameter.
+            GeoVector3 start = (points[1] - first) * (weights[1] / weights[0] / (u[p + 1] - u[p]));
+            GeoVector3 end = (last - points[n - 2]) * (weights[n - 2] / weights[n - 1] / (u[n] - u[n - 1]));
+            double handle = ClosingHandle(start, end, last - first, p);
+            double weight = weights[n - 1];
+            var span = new List<double[]>(4);
+
+            foreach (GeoPoint3 point in new[] { last, last + end * handle, first - start * handle, first })
+            {
+                span.Add(new[] { point.X * weight, point.Y * weight, point.Z * weight, weight });
+            }
+
+            if (p > 3)
+            {
+                var bezier = new List<double> { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 };
+                DxfNurbsEdit.ElevateDegree(3, bezier, span, p - 3, out _, out span);
+            }
+
+            DxfNurbsEdit.Split(span, out List<GeoPoint3> added, out List<double> addedWeights);
+            points.AddRange(added.GetRange(1, p));
+            weights.AddRange(addedWeights.GetRange(1, p));
+
+            // The knot at the end stands p times where it stood p and one, and the new end p and one times.
+            double to = u[u.Count - 1] + chord;
+            u.RemoveAt(u.Count - 1);
+
+            for (int i = 0; i <= p; i++)
+            {
+                u.Add(to);
+            }
+
+            SetNurbsData(p, rational, true, false, points, u, rational ? weights : null);
+
+            // AutoCAD writes it closed and not periodic, though the seam is smooth.
+            SetInt(70, (GetInt(70, 0) | 1) & ~2, 0);
+        }
+
+        // The handles of the span that closes a spline, as a part of the legs at its ends: 0.64 of the parameter at which the
+        // two tangents come nearest, the smaller where both do ahead of the end they leave; where only the end's does, that
+        // one; where only the start's does, that one, no further than the degree; else 4 times the degree. Measured on 1 000
+        // splines of degrees 2 to 5, weighted and not, in the plane and in space.
+        private static double ClosingHandle(GeoVector3 start, GeoVector3 end, GeoVector3 chord, int degree)
+        {
+            double a = end.DotProduct(end);
+            double b = -start.DotProduct(end);
+            double c = start.DotProduct(start);
+
+            if (a == 0.0 || c == 0.0)
+            {
+                return 0.0;
+            }
+
+            // The end run on by s and the start by t: s end - t start is nearest -chord.
+            double s;
+            double t;
+
+            // Legs a hundredth of a degree from parallel meet far away, and AutoCAD 2021 takes that meeting: parallel are those
+            // within 1E-8 of a radian; it switches between 1E-5 and 1E-7 of a degree.
+            if (end.CrossProduct(start).Length > 1e-8 * Math.Sqrt(a * c))
+            {
+                double r1 = -chord.DotProduct(end);
+                double r2 = chord.DotProduct(start);
+                double determinant = a * c - b * b;
+                s = (r1 * c - b * r2) / determinant;
+                t = (a * r2 - b * r1) / determinant;
+            }
+            else
+            {
+                double k = b / c;
+                double along = chord.DotProduct(start) / c;
+                s = along * k / (1.0 + k * k);
+                t = along / (1.0 + k * k);
+            }
+
+            double ahead = s;
+            double behind = -t;
+
+            if (ahead >= 0.0)
+            {
+                return 0.64 * (behind >= 0.0 ? Math.Min(ahead, behind) : ahead);
+            }
+
+            return behind >= 0.0 ? 0.64 * Math.Min(behind, degree) : 4.0 * degree;
+        }
+
         /// <summary>The periodic data of a polygon of one period: clamped at the seam, with the flags 2048, 2 and 1.</summary>
         private void WritePeriodic(
             int p,

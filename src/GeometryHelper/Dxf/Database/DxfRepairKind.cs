@@ -130,5 +130,17 @@ namespace GeometryHelper.Dxf
         /// the named object dictionary.
         /// </summary>
         Rebuilt,
+
+        /// <summary>
+        /// A handle of extended data (1005) that names no record: written nought, as AutoCAD's AUDIT sets it null. Found by
+        /// <c>Recover</c> alone.
+        /// </summary>
+        BrokenExtendedDataHandle,
+
+        /// <summary>
+        /// An associative HATCH one of whose boundary objects is not there, made not associative as AutoCAD's AUDIT makes it,
+        /// or a boundary object that lacks the HATCH among its reactors, given it. Found by <c>Recover</c> alone.
+        /// </summary>
+        BrokenHatchAssociation,
     }
 }

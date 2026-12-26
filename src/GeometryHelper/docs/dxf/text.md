@@ -544,3 +544,10 @@ AutoCAD's own fonts. `%%c` is read as ∅, `Diameter`, by `Text` and [`DxfReader
 - [Blocks and attributes](blocks.md): attributes.
 - [Hatches, leaders and dimensions](annotation.md): dimension texts.
 - [Editing rules and what the model does not do](rules.md).
+
+## Runs of an MTEXT
+
+Where the look changes inside a line of an MTEXT of a TrueType font (a colour, `\T`, a line under it), the next run begins
+where the last letter before it is inked to, where that is past the pen, as AutoCAD 2021 places it: in Arial 9 high the
+`i` of `{\C1;A}i` stands at 8.4045, not at the A's advance of 8.3861, and after an italic `f` the difference is 1.63.
+Tracked close (`\T0.75`), the letter that begins a run is measured by both its sides, so that `" i"` is 2.9407 wide.

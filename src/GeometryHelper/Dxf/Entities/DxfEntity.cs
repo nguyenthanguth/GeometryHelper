@@ -2732,12 +2732,12 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Refuses a text style (group 7, as written) the text style table of a drawing an entity is added to does not list,
         /// unless the entity is a copy of another drawing (<paramref name="origin"/>) that has it, which is copied with it;
-        /// nothing for no style or no drawing.
+        /// nothing for no style, a style of no name (read as Standard) or no drawing.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when the drawing has no text style of the name, nor is given it.</exception>
         private protected static void CheckTextStyle(DxfFile file, DxfFile origin, string style, string parameter)
         {
-            if (style == null || file == null)
+            if (string.IsNullOrEmpty(style) || file == null)
             {
                 return;
             }
