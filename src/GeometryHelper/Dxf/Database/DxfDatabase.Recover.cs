@@ -453,6 +453,11 @@ namespace GeometryHelper.Dxf
                     Need(missing, tables, DxfRepairKind.MissingTextStyle, audited.TextStyle, named);
                     Need(missing, tables, DxfRepairKind.MissingDimStyle, audited.DimStyle, named);
 
+                    foreach (KeyValuePair<DxfRepairKind, string> of in audited.OfParts)
+                    {
+                        Need(missing, tables, of.Key, of.Value, named);
+                    }
+
                     if (audited.Block != null && !blocks.Contains(audited.Block) && !BlockTable.Has(audited.Block))
                     {
                         repairs.Add(

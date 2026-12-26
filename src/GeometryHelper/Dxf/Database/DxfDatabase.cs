@@ -635,16 +635,7 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile file = Completed(0, true) ?? File;
-            HashSet<ulong> left = File.SkippedNotKept;
-
-            if (left != null && left.Count > 0)
-            {
-                file.SaveWithoutSkipped(stream, left);
-            }
-            else
-            {
-                file.Save(stream);
-            }
+            file.SaveState(stream, File.SkippedNotKept);
         }
 
         /// <summary>

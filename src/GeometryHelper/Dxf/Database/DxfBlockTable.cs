@@ -5906,11 +5906,16 @@ namespace GeometryHelper.Dxf
                     DxfSymbolTable.CheckName(name, "value");
                 }
 
-                listed.Add(new KeyValuePair<DxfFileBlock, string>(block._block, name));
+                // A damaged file can keep the record of a block and no BLOCK of it: the record is renamed, there is nothing else to.
+                if (block._block != null)
+                {
+                    listed.Add(new KeyValuePair<DxfFileBlock, string>(block._block, name));
+                }
+
                 map.Add(block.Name, name);
             }
 
-            if (listed.Count == 0)
+            if (map.Count == 0)
             {
                 return;
             }
@@ -5925,7 +5930,7 @@ namespace GeometryHelper.Dxf
             file.Database?.BlockTable.Renamed();
             GeometryHelperLog.Info(
                 "DxfDatabase: "
-                    + listed.Count.ToString(CultureInfo.InvariantCulture)
+                    + map.Count.ToString(CultureInfo.InvariantCulture)
                     + " blocks were renamed together, with every INSERT of them."
             );
         }

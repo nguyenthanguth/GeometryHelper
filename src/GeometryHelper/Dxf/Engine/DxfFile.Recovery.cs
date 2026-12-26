@@ -283,6 +283,10 @@ namespace GeometryHelper.Dxf
 
             internal string Block { get; set; }
 
+            /// <summary>The layers, linetypes and text styles the vertices and attributes of the entity name, each with the kind a missing one is reported as, in the order of the records.</summary>
+            internal List<KeyValuePair<DxfRepairKind, string>> OfParts { get; } =
+                new List<KeyValuePair<DxfRepairKind, string>>();
+
             /// <summary>Each number found wrong: the record (0 its own, then those that follow it), the index of the group as <see cref="SetValueAt"/> counts it, its code, its text, its kind, and the value it is given.</summary>
             internal List<Tuple<int, int, int, string, DxfRepairKind, string>> Wrong { get; } =
                 new List<Tuple<int, int, int, string, DxfRepairKind, string>>();
@@ -290,7 +294,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Reads an entity for the audit: the layer (8), linetype (6), text style (7 of a text or attribute), dimension style (3 of
-        /// a dimension, leader or tolerance) and block (2 of an INSERT) of its own record, each the first of its code; and the
+        /// a dimension, leader or tolerance) and block (2 of an INSERT) of its own record, each the first of its code; the layer,
+        /// linetype and text style of each vertex and attribute that follows it; and the
         /// groups of a number of its records that are no number or not finite, and the count of a LWPOLYLINE or HATCH that is
         /// not the number of its parts, as <see cref="DxfRecovery"/> reads them.
         /// </summary>
@@ -337,7 +342,7 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    if (r == 0 && !inData)
+                    if (!inData)
                     {
                         if (code == 1001)
                         {
@@ -355,7 +360,14 @@ namespace GeometryHelper.Dxf
                             }
                             else
                             {
-                                Take(audited, type, code, record, start, end, !(stopAtBody && inBody));
+                                if (r == 0)
+                                {
+                                    Take(audited, type, code, record, start, end, !(stopAtBody && inBody));
+                                }
+                                else
+                                {
+                                    TakeOfPart(audited, record, code, start, end);
+                                }
                             }
                         }
                     }
@@ -388,6 +400,22 @@ namespace GeometryHelper.Dxf
             }
 
             return audited;
+        }
+
+        private void TakeOfPart(Audited audited, Rec record, int code, int start, int end)
+        {
+            DxfRepairKind? kind =
+                code == 8 ? DxfRepairKind.MissingLayer
+                : code == 6 ? DxfRepairKind.MissingLinetype
+                : code == 7 && record.Type == "ATTRIB" ? DxfRepairKind.MissingTextStyle
+                : (DxfRepairKind?)null;
+
+            if (kind != null)
+            {
+                audited.OfParts.Add(
+                    new KeyValuePair<DxfRepairKind, string>(kind.Value, DxfReader.NameOf(Text(record, start, end)))
+                );
+            }
         }
 
         private void Take(Audited audited, string type, int code, Rec record, int start, int end, bool common)

@@ -564,11 +564,29 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Where along the line its <see cref="ActualWidth"/> is measured from: its first ink, or the start of the line where it
         /// starts with a space or is of spaces alone, ink left of the start not counted of a TrueType font or beside a big font;
-        /// romans "A" 4 high from 0.190, where AutoCAD 2021 puts the ink of a line of an MTEXT at its left edge.
+        /// romans "A" 4 high from 0.190, where AutoCAD 2021 puts the ink of a line of an MTEXT at its left edge. Where letters
+        /// tracked close put the right of the words or of the first letter left of that, from there, as
+        /// <see cref="ActualWidth"/> takes them: an MTEXT of Arial "\T0.75;i" 9 high draws its letter 0.553 left of its corner,
+        /// not by the 0.835 its ink begins at.
         /// </summary>
-        internal double WordsStart =>
-            AllSpaces || !_wordsInked || StartsWithSpace ? 0.0
-            : _font is DxfTrueTypeFont || !double.IsNaN(_firstLeft) || _besideBig ? Math.Max(0.0, _wordsLeft)
-            : _wordsLeft;
+        internal double WordsStart
+        {
+            get
+            {
+                if (AllSpaces || !_wordsInked || StartsWithSpace)
+                {
+                    return 0.0;
+                }
+
+                double left =
+                    _font is DxfTrueTypeFont || !double.IsNaN(_firstLeft) || _besideBig
+                        ? Math.Max(0.0, _wordsLeft)
+                        : _wordsLeft;
+
+                return _tracked && !double.IsNaN(_firstRight)
+                    ? Math.Min(left, Math.Min(_wordsRight, _firstRight))
+                    : left;
+            }
+        }
     }
 }

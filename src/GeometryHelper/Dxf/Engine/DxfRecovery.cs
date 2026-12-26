@@ -224,6 +224,7 @@ namespace GeometryHelper.Dxf
                 recovery.CheckValues();
             }
 
+            recovery.CheckParts();
             recovery.IndexSectionRecords();
             recovery.CheckHandles();
             recovery.CloseBlocks();
@@ -795,8 +796,23 @@ namespace GeometryHelper.Dxf
                         ended = true;
                         break;
                     default:
+                        // The lines of a SECTION and its name lost, a table, a block or a dictionary opens the section it is of.
+                        string lost = open == null && !_inPlace ? LostSection(record.Type) : null;
+
                         if (open != null)
                         {
+                            open.Records.Add(record);
+                        }
+                        else if (lost != null && !_sections.Exists(s => s.Name == lost))
+                        {
+                            Report(
+                                DxfRepairKind.SectionStructure,
+                                "The " + record.Type + " on line " + Number(record.Line) + " stands in no section",
+                                "the section " + lost + " was opened there",
+                                record.Line
+                            );
+                            _changed = true;
+                            open = MadeSection(lost);
                             open.Records.Add(record);
                         }
                         else
@@ -857,6 +873,14 @@ namespace GeometryHelper.Dxf
             _markers = records.Exists(r => Find(r, 100) >= 0);
             OrderSections(orphans);
         }
+
+        // The section a record that only it holds opens: null for any other.
+        private static string LostSection(string type) =>
+            type == "TABLE" ? "TABLES"
+            : type == "BLOCK" ? "BLOCKS"
+            : type == "CLASS" ? "CLASSES"
+            : type == "DICTIONARY" ? "OBJECTS"
+            : null;
 
         /// <summary>The name of a section from its group 2; where it has none, the name of what its first record is, as ezdxf guesses it; null where nothing tells.</summary>
         private string SectionName(Record head, Record first)
@@ -1351,6 +1375,65 @@ namespace GeometryHelper.Dxf
                         r--;
                     }
                 }
+            }
+        }
+
+        // A VERTEX, an ATTRIB or a SEQEND that follows no entity it is a part of, which a damage that took the POLYLINE or
+        // the INSERT leaves: AutoCAD 2021 aborts on opening such a file, RECOVER too, so they are left out.
+        private void CheckParts()
+        {
+            foreach (Section section in _sections)
+            {
+                if (section.Name != "BLOCKS" && section.Name != "ENTITIES")
+                {
+                    continue;
+                }
+
+                string head = null;
+                var kept = new List<Record>(section.Records.Count);
+
+                foreach (Record record in section.Records)
+                {
+                    bool part = record.Type == "VERTEX" || record.Type == "ATTRIB" || record.Type == "SEQEND";
+                    bool follows =
+                        record.Type == "VERTEX" ? head == "POLYLINE"
+                        : record.Type == "ATTRIB" ? head == "INSERT"
+                        : head != null;
+
+                    if (part && !follows)
+                    {
+                        string handle = Value(record, 5);
+                        Report(
+                            DxfRepairKind.SectionStructure,
+                            "The "
+                                + record.Type
+                                + " on line "
+                                + Number(record.Line)
+                                + " follows no entity it is a part of",
+                            "it was left out",
+                            record.Line,
+                            handle,
+                            !_inPlace,
+                            DxfRepairAction.Erased,
+                            record.Type
+                        );
+
+                        if (_fix && !_inPlace)
+                        {
+                            _changed = true;
+                            continue;
+                        }
+                    }
+
+                    head =
+                        record.Type == "POLYLINE" || record.Type == "INSERT" ? record.Type
+                        : part && follows && record.Type != "SEQEND" ? head
+                        : null;
+                    kept.Add(record);
+                }
+
+                section.Records.Clear();
+                section.Records.AddRange(kept);
             }
         }
 

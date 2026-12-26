@@ -125,6 +125,9 @@ namespace GeometryHelper.Dxf
             /// </summary>
             internal bool Gone;
 
+            /// <summary>The piece's records as a save for an undo list joined them with their neighbours'; null before one has.</summary>
+            internal JoinedImage Joined;
+
             /// <summary>
             /// The records, as they stand: the cells a table has had written since its record was last read (<see cref="Defer"/>)
             /// are put into it first, once, so that whoever reads the records reads those. Set, the records are those given and
