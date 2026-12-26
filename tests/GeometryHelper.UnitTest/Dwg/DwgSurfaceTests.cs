@@ -349,16 +349,16 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void ASurfaceLeftOutOfAnEarlierVersion_IsCountedOnce()
+        public void SurfacesOfOpenFitSplines_GoToR2010()
         {
-            // The splines fitted with the root of the chord and with uniform knots have no place in the data of R2010, and
-            // each of the two was named in the warning as two.
+            // The splines fitted with the root of the chord and with uniform knots have no place of their own in the data of
+            // R2010: they go as control points and knots, as AutoCAD 2021 saves them. Both surfaces were left out.
             DxfDatabase db = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key("surfkinds_none_AC1032")));
             var saved = new MemoryStream();
 
             IReadOnlyList<string> warnings = db.Save(saved, "AC1024");
 
-            Assert.Contains(warnings, w => w.Contains("EXTRUDEDSURFACE 2"));
+            Assert.DoesNotContain(warnings, w => w.Contains("EXTRUDEDSURFACE"));
         }
 
         [Theory]

@@ -6,6 +6,20 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** The annotative entities of a drawing AutoCAD saved to a version of R2000 to R2007, DWG or DXF, are put together
+on opening: AutoCAD writes each as an INSERT of an anonymous block holding one copy for each scale, on layers such as
+`0 @ 2`. `DxfDatabase` gives the entity with its contexts, where it gave the INSERT. A copy that does not fit is left as it
+stands and named in a warning. `DwgReader.Read` still shows the file as it is written.
+
+**NEW.** `DxfMLeader.TurnTextAttachment` turns the leaders of a multileader to meet its words from above and below, or from
+the sides, and moves its landing and words as AutoCAD 2021 does.
+
+**FIXED.** An extruded or swept surface made from an open spline fitted by square roots or even knots goes to R2010 as
+control points and knots, as AutoCAD 2021 writes it. It was left out.
+
+**CHANGED.** A loop of a HATCH whose edges do not meet is hatched as AutoCAD 2021 hatches it, flagged open or not: a line
+with an odd number of crossings leaves out the middle one, and an open polyline is not closed for the pattern.
+
 **CHANGED.** The dashes of a HATCH's pattern are laid with far fewer objects made on the way: one delegate for each
 stretch of a line rather than one for each length of the pattern in it.
 

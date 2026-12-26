@@ -27,8 +27,8 @@ namespace GeometryHelper.Dxf
         /// filled with ANSI31, the one line at 45 degrees 3.175 apart, gives 11 LINEs; the same round a circle of radius 5 about
         /// its middle in the normal style gives 14, the three lines that cross the circle broken in two. The parts run pattern
         /// line by pattern line, then by the index of the line from the base point, the least first, then along the line, each
-        /// from its start along the angle of its pattern line. Where a loop is flagged <see cref="DxfHatchLoopTypes.NotClosed"/>, a
-        /// line with an odd count of crossings leaves the middle one out, as AutoCAD 2021 does: over a rectangle from 0 to 400 with
+        /// from its start along the angle of its pattern line. Where a loop is flagged <see cref="DxfHatchLoopTypes.NotClosed"/>, or
+        /// its curves do not meet end to start, a line with an odd count of crossings leaves the middle one out, as AutoCAD 2021 does: over a rectangle from 0 to 400 with
         /// loose lines across it at 50, 90 and 150, it is drawn from 0 to 50 and from 150 to 400.
         /// </summary>
         /// <returns>The entities, in no file, to be added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>.</returns>
@@ -344,20 +344,36 @@ namespace GeometryHelper.Dxf
                 }
 
                 loops.Add(curves);
-                open |= loop.IsOpen;
+
+                // A loop whose curves do not meet end to start is loose, flagged so or not.
+                open |= loop.IsOpen || curves.Count > 0 && !Chains(curves, tolerance);
             }
 
             return loops;
         }
 
+        // Whether each curve ends where the next starts, and the last where the first does.
+        private static bool Chains(List<PatternCurve> curves, double tolerance)
+        {
+            for (int c = 0; c < curves.Count; c++)
+            {
+                if (curves[c].End.DistanceTo(curves[(c + 1) % curves.Count].Start) > tolerance)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// The segments of a loop of a polyline: a line or the arc of its bulge from each vertex to the next, and back to the
-        /// first, closed or not, but for an open one flagged not closed, whose last vertex AutoCAD 2021 joins to nothing.
+        /// first where it is closed: an open one's last vertex AutoCAD 2021 joins to nothing, flagged not closed or not.
         /// </summary>
         private static void Bulged(LoopData loop, List<PatternCurve> curves)
         {
             int n = loop.Vertices.Count;
-            int segments = loop.IsOpen && !loop.Closed ? n - 1 : n;
+            int segments = loop.Closed ? n : n - 1;
 
             for (int i = 0; i < segments && n > 1; i++)
             {
@@ -371,7 +387,7 @@ namespace GeometryHelper.Dxf
                 double chord = Math.Sqrt(dx * dx + dy * dy);
                 double sine = Math.Sin(angle * 0.5);
 
-                if (a[2] == 0.0 || (!loop.Closed && i == n - 1) || chord == 0.0 || sine == 0.0)
+                if (a[2] == 0.0 || chord == 0.0 || sine == 0.0)
                 {
                     curves.Add(PatternCurve.Line(start, end));
                     continue;
@@ -742,7 +758,7 @@ namespace GeometryHelper.Dxf
             /// its two ends, the greatest), whichever way it runs, so that a line through the point two pieces share crosses one of
             /// them; the crossings of each line, by their distance along it from its base point, paired off from the first, two
             /// that meet (<see cref="Meet"/>) joined within one loop, not from one loop into another nor across a slit; the parts of each stretch
-            /// counted, one that gives none not kept. Where a loop is flagged not closed
+            /// counted, one that gives none not kept. Where a loop is loose
             /// and a line has an odd count of crossings, the middle one is left out, as AutoCAD 2021 draws it, and a line through the
             /// end of an edge crosses it as <see cref="CrossLoose"/> says.
             /// </summary>

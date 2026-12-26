@@ -49,7 +49,7 @@ namespace GeometryHelper.Dxf
         private DxfDimStyleTable _dimStyleTable;
 
         // asWritten: the records as they stand, for a copy made to be saved.
-        private DxfDatabase(DxfFile file, bool asWritten = false)
+        private DxfDatabase(DxfFile file, bool asWritten = false, bool ofDwg = false)
         {
             File = file;
             file.Database = this;
@@ -66,6 +66,7 @@ namespace GeometryHelper.Dxf
                 DxfPdfDefinition.MigrateLegacyDictionary(this);
                 ReassembleMTextAttributes();
                 TakeTrueNames();
+                Recompose(ofDwg);
             }
         }
 
@@ -195,6 +196,10 @@ namespace GeometryHelper.Dxf
         /// <exception cref="OperationCanceledException">Thrown when the token is stopped before the walk is done.</exception>
         internal static DxfDatabase Open(byte[] bytes, int length, CancellationToken stop) =>
             new DxfDatabase(DxfFile.Open(bytes, length, stop));
+
+        // The bytes a DWG was read into: a decomposition of annotative entities is put together as from a DWG.
+        internal static DxfDatabase OpenDwg(byte[] bytes, int length, CancellationToken stop) =>
+            new DxfDatabase(DxfFile.Open(bytes, length, stop), ofDwg: true);
 
         /// <summary>
         /// Opens a DXF file from its text, as <see cref="ToText"/> or <see cref="DxfWriter.ToString"/> gives it.

@@ -184,7 +184,7 @@ namespace GeometryHelper.Dwg
             steps?.Stage(0.0, 1.0);
 
             // The bytes are the DXF's own from here, made for it alone: no copy of them is made to read them.
-            DxfDatabase database = DxfDatabase.Open(dxf, length, stop);
+            DxfDatabase database = DxfDatabase.OpenDwg(dxf, length, stop);
             database.File.CurrentTrueColor = currentColor;
             database.File.SetSkippedHandles(skippedHandles);
             database.File.RawObjects = rawObjects;
@@ -317,7 +317,7 @@ namespace GeometryHelper.Dwg
                 out int isolines,
                 options?.SupportFolders
             );
-            DxfDatabase database = DxfDatabase.Open(dxf, length);
+            DxfDatabase database = DxfDatabase.OpenDwg(dxf, length, CancellationToken.None);
             database.File.CurrentTrueColor = currentColor;
             database.File.SetSkippedHandles(skippedHandles);
             database.File.RawObjects = rawObjects;
