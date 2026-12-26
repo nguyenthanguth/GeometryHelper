@@ -115,7 +115,7 @@ namespace GeometryHelper.Dxf
                 primary = FormatWithTolerance(
                     formatAngle,
                     formatAngle,
-                    measurement,
+                    FuzzedAngle(measurement),
                     tp * toRad,
                     tm * toRad,
                     tol,
@@ -157,7 +157,7 @@ namespace GeometryHelper.Dxf
                 primary = FormatWithTolerance(
                     v => Length(v, lunit, dec, zin, own, fraction, tfac),
                     v => Length(v, lunit, tdec, tzin, own, 2, tfac),
-                    rounded,
+                    Fuzzed(rounded),
                     tp,
                     tm,
                     tol,
@@ -216,7 +216,7 @@ namespace GeometryHelper.Dxf
                     alternate = FormatWithTolerance(
                         v => separated(Length(v, units, altd, altz, separator, alternateFraction, tfac)),
                         v => separated(Length(v, units, alttd, alttz, separator, 2, tfac)),
-                        size,
+                        Fuzzed(size),
                         tp * altFactor,
                         tm * altFactor,
                         tol,
@@ -312,6 +312,20 @@ namespace GeometryHelper.Dxf
 
             return result;
         }
+
+        /// <summary>
+        /// A measurement as AutoCAD 2021 rounds it in a dimension's words: 1E-10 further from nought, and by one part in 1E10
+        /// under one, so that 4.4999999999, a length of two points 4.5 apart but for their arithmetic, is written 5 at no
+        /// places, and 4.49999999985 is written 4. The tolerances of DIMTOL take no such step; limits are added to it.
+        /// </summary>
+        private static double Fuzzed(double value) => value + Math.Sign(value) * 1E-10 * Math.Min(1.0, Math.Abs(value));
+
+        /// <summary>
+        /// An angle in radians as AutoCAD 2021 rounds it in a dimension's words: 1E-10 radians further from nought, and by one
+        /// part in 1E10 under one degree, whatever units it is written in.
+        /// </summary>
+        private static double FuzzedAngle(double radians) =>
+            Math.Abs(radians) < Math.PI / 180.0 ? radians * (1.0 + 1E-10) : radians + Math.Sign(radians) * 1E-10;
 
         /// <summary>
         /// Formats a measurement together with its tolerance or limits, optional kind prefix and prefix/suffix as AutoCAD 2021

@@ -7696,7 +7696,8 @@ namespace GeometryHelper.Dxf
         /// The cells written into the first record of an entity and kept to be put in it when it is next read: null where it has
         /// none. See <see cref="PendingCells"/>.
         /// </summary>
-        internal PendingCells PendingOf(DxfItem item) => item.Parent == null ? item.Piece?.Pending : null;
+        internal PendingCells PendingOf(DxfItem item) =>
+            item.Parent == null ? item.Piece?.Pending as PendingCells : null;
 
         /// <summary>
         /// Whether cells written into the first record of an entity may be kept apart (<see cref="PutCell"/>): an entity of
@@ -7709,6 +7710,35 @@ namespace GeometryHelper.Dxf
             && item.Space != null
             && item.PendingRecords == null
             && !item.IsRemoved;
+
+        /// <summary>
+        /// Whether vertices put at the end of the record of an entity may be kept apart (<see cref="AddPending"/>): an entity
+        /// whose records are its own, not removed, with no extended data left to be written into them, and, in no space, in a
+        /// file that reads no table by name.
+        /// </summary>
+        internal bool CanDeferVertices(DxfItem item) =>
+            item.Parent == null
+            && item.Piece != null
+            && item.PendingRecords == null
+            && !item.IsRemoved
+            && (item.Space != null || _tableNames == null);
+
+        /// <summary>
+        /// Keeps a vertex to be put at the end of those of an entity, with the count that then stands: what
+        /// <see cref="SpliceRecord"/> does for a record, without the copy of its bytes. The entity is changed as that changes
+        /// it.
+        /// </summary>
+        internal void AddPending(DxfItem item, PendingVertices pending, byte[] vertex, byte[] count)
+        {
+            Editable(item);
+            item.Piece.Defer(pending);
+            pending.Add(vertex, count);
+            UsageChanged();
+            _editCount++;
+            item.Changed(item.Type);
+            TableEdited(item);
+            GrowLater(item);
+        }
 
         /// <summary>
         /// Keeps the first record of an entity as the one cells are counted from, <paramref name="from"/> being where each
@@ -8095,7 +8125,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal bool OpensWithExtensionDictionary(DxfItem item)
         {
-            Rec head = HeadOf(item);
+            Rec head = OpeningOf(item);
             int at = head.Start;
 
             while (at < head.End)

@@ -149,6 +149,139 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(asNew.IsEqualTo(attribute.Position, Printed), asNew + " then " + attribute.Position);
         }
 
+        // A definition of two lines centred on (10, 30) and turned by 30 degrees, or held by its top left there.
+        private static DxfAttributeDefinition DefineLines(
+            DxfDatabase db,
+            DxfBlockTableRecord block,
+            double degrees,
+            DxfTextHorizontalMode across,
+            DxfTextVerticalMode up
+        )
+        {
+            db.FontSearchPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            db.TextStyleTable["Standard"].FileName = "arial.ttf";
+            DxfAttributeDefinition definition = Define(block, degrees, across, up);
+            definition.MTextAttributeDefinition = new DxfMText
+            {
+                Contents = "Words\\Pmore",
+                TextHeight = 5,
+                Location = P(10, 30),
+                Rotation = degrees * Math.PI / 180.0,
+                Attachment =
+                    across == DxfTextHorizontalMode.TextCenter
+                        ? DxfAttachmentPoint.MiddleCenter
+                        : DxfAttachmentPoint.TopLeft,
+            };
+            return definition;
+        }
+
+        // Several lines on a mirrored INSERT, as AutoCAD 2021: the normal +Z, the words read from the left, held where their
+        // text is held, the first point half the height below the second along the upright, the words taking no width.
+        [Theory]
+        [InlineData(-1, 1, 290.0, 30.0)]
+        [InlineData(1, -1, 310.0, -30.0)]
+        public void SeveralLinesOnAMirroredInsert_ReadFromTheLeft(int sx, int sy, double x, double y)
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db);
+            DxfAttributeDefinition definition = DefineLines(
+                db,
+                block,
+                30,
+                DxfTextHorizontalMode.TextCenter,
+                DxfTextVerticalMode.TextVerticalMid
+            );
+
+            DxfAttributeReference attribute = Filled(db, definition, new GeoVector3(sx, sy, 1));
+
+            Assert.Equal(1.0, attribute.Normal.Z, 9);
+            Assert30(attribute, 330, x - 1.25, y - 2.5 * Math.Cos(Math.PI / 6));
+            DxfMText lines = attribute.MTextAttribute;
+            Assert.Equal(1.0, lines.Normal.Z, 9);
+            Assert.Equal(330.0, lines.Rotation * 180.0 / Math.PI, 6);
+            Assert.Equal(DxfAttachmentPoint.MiddleCenter, lines.Attachment);
+            Assert.True(lines.Location.IsEqualTo(P(x, y), Printed), "lines at " + lines.Location);
+        }
+
+        // The top of several lines stays the top where the letters are turned over, as AutoCAD 2021 kept it.
+        [Fact]
+        public void SeveralLinesHeldByTheirTop_KeepIt()
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db);
+            DxfAttributeDefinition definition = DefineLines(
+                db,
+                block,
+                0,
+                DxfTextHorizontalMode.TextLeft,
+                DxfTextVerticalMode.TextTop
+            );
+
+            DxfAttributeReference attribute = Filled(db, definition, new GeoVector3(1, -1, 1));
+
+            Assert.Equal(DxfTextVerticalMode.TextTop, attribute.VerticalMode);
+            Assert30(attribute, 0, 310, -35);
+            Assert.Equal(DxfAttachmentPoint.TopLeft, attribute.MTextAttribute.Attachment);
+        }
+
+        // The text leans where an INSERT scaled unlike along two axes turns it; its MTEXT cannot, and is placed by the text.
+        [Theory]
+        [InlineData(2, 1)]
+        [InlineData(1, -3)]
+        [InlineData(-2, 1)]
+        public void SeveralLinesOnAnUnevenInsert_AreFilled(int sx, int sy)
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db);
+            DxfAttributeDefinition definition = DefineLines(
+                db,
+                block,
+                30,
+                DxfTextHorizontalMode.TextCenter,
+                DxfTextVerticalMode.TextVerticalMid
+            );
+
+            DxfAttributeReference attribute = Filled(db, definition, new GeoVector3(sx, sy, 1));
+
+            DxfMText lines = attribute.MTextAttribute;
+            Assert.Equal(attribute.Rotation, lines.Rotation, 9);
+            Assert.True(lines.Location.IsEqualTo(attribute.AlignmentPoint, Printed), "lines at " + lines.Location);
+            Assert.Equal(attribute.Height, lines.TextHeight, 9);
+        }
+
+        // Scaled unlike along two axes, a justified attribute that leans is measured anew: its first point is that of the same
+        // words standing straight, as AutoCAD 2021 gives it, not the definition's carried.
+        [Theory]
+        [InlineData(2, 1)]
+        [InlineData(1, 3)]
+        public void AJustifiedAttributeThatLeans_IsMeasuredAnew(int sx, int sy)
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db);
+            db.FontSearchPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            db.TextStyleTable["Standard"].FileName = "arial.ttf";
+            DxfAttributeDefinition definition = Define(
+                block,
+                30,
+                DxfTextHorizontalMode.TextCenter,
+                DxfTextVerticalMode.TextVerticalMid
+            );
+
+            DxfAttributeReference attribute = Filled(db, definition, new GeoVector3(sx, sy, 1));
+
+            var straight = new DxfDBText
+            {
+                TextString = "Words",
+                Height = attribute.Height,
+                WidthFactor = attribute.WidthFactor,
+                Rotation = attribute.Rotation,
+            };
+            db.ModelSpace.AppendEntity(straight);
+            straight.HorizontalMode = DxfTextHorizontalMode.TextCenter;
+            straight.VerticalMode = DxfTextVerticalMode.TextVerticalMid;
+            straight.AlignmentPoint = attribute.AlignmentPoint;
+            Assert.True(
+                attribute.Position.IsEqualTo(straight.Position, Printed),
+                attribute.Position + " not " + straight.Position
+            );
+        }
+
         [Theory]
         [InlineData(-1, 1, 259.689110867545, 47.5)]
         [InlineData(1, -1, 279.689110867545, -12.5)]

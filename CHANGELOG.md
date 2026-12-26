@@ -6,6 +6,35 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A multiline ATTRIB under a mirrored INSERT (`SetAttributeFromBlock`, `TransformBy`) is turned over as AutoCAD
+2021 turns it, its normal +Z kept and its words read the right way; a justified leaning single-line one under an unevenly
+scaled INSERT too. Of 1 904 attributes 202 differed from AutoCAD and 10 threw; none does.
+
+**FIXED.** `DxfDimFormat` rounds a half as AutoCAD 2021 does: a length within 1E-10 of one (relative below 1) is taken
+as the half, 2.675 to two places "2.68".
+
+**CHANGED.** The header variables a drawing does not hold read as AutoCAD 2021 shows them: `XCLIPFRAME` 2 (it was 1),
+`STEPSIZE` 6, `STEPSPERSEC` 2, `DGNFRAME` 0, `INTERFERECOLOR` red.
+
+**FIXED.** A font of a `.ttc` file is measured by the face the text style names: MS Gothic, MS PGothic, SimSun, NSimSun
+and the rest were found by no family name, and their texts measured nothing.
+
+**FIXED.** `DxfMLeader.MText` reads the columns and the background mask of the words, its setter writes them, and
+`Explode` draws them.
+
+**FIXED.** A table of R2000 or R2004 converted to a later version keeps the numbers, dates and points of its cells, not
+the words alone.
+
+**FIXED.** A version-2 ACDBASSOCNETWORK in a file of R2010 and older is saved as version 1, as AutoCAD 2021 saves it.
+
+**FIXED.** `Explode` and the lines of a HATCH: the pattern line across a narrow gap between two holes, or two edges of
+one loop, is drawn, down to 1E-10 (or the last digit of its coordinates), as AutoCAD 2021 draws it; gaps of 1E-9 to 1E-3
+were closed over. Of 401 hatches 28 differed from AutoCAD's EXPLODE and 8 do, all with a gap or an offset of exactly
+0.000001, which AutoCAD answers either way.
+
+**CHANGED.** `DxfPolyline.AddVertexAt` after the last vertex costs the vertex, not a copy of the whole record: 20 000
+vertices take 0.06 s, where they took 6 s. The record is written when the polyline is next read or saved.
+
 **FIXED.** `SetAttributeFromBlock` of a mirrored INSERT on a tilted normal, or of a tilted attribute, carries the normal
 as AutoCAD 2021 does: an INSERT on (0, 0.6, 0.8) scaled by (-1, 1, 1) gives an ATTRIB on (0, 0.6, 0.8), turned by 330
 degrees where the definition is turned by 30. It was turned over, as `TransformBy` turns it.

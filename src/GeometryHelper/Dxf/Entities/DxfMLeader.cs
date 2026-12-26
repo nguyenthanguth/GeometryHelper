@@ -165,11 +165,12 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets or sets the words, as AutoCAD's <c>MText</c>: a <see cref="DxfMText"/> in no file of the MTEXT of the context data,
         /// its words (304), place (12), direction (13), height (the context's 41), width (43), spacing of its lines (45 and 170),
-        /// the point it is held by (171, at the top on the left, middle or right) and, in a drawing, its text style (340), by name;
-        /// null where the MULTILEADER holds no words.
+        /// the point it is held by (171, at the top on the left, middle or right), its mask (292, 291, 91, 141 and 92), its columns
+        /// (173, 293, 142 to 144, 294 and the defined height, 44) and, in a drawing, its text style (340), by name; null where the
+        /// MULTILEADER holds no words.
         /// </summary>
         /// <value>
-        /// Set, an MTEXT whose words, place, direction, height, width, spacing and point are written into the context data, the
+        /// Set, an MTEXT whose words, place, direction, height, width, spacing, point, mask and columns are written into the context data, the
         /// height's bit of the overrides set; a MULTILEADER that held no words is given an MTEXT as ezdxf writes one, its block
         /// taken out with the handle of it (344), and its content type the words, with bit 10. The base point of the content (10
         /// of the context data), where AutoCAD lands a leader it adds, is put where a leader from the left would meet the words,
@@ -256,6 +257,9 @@ namespace GeometryHelper.Dxf
                     mtext.LineSpacingFactor = spacing;
                 }
 
+                Mask(mtext, m);
+                Columns(mtext, m);
+
                 int style = Whole(Text(m, 170), 1);
                 mtext.LineSpacingStyle = style == 2 ? DxfLineSpacingStyle.Exactly : DxfLineSpacingStyle.AtLeast;
                 string textStyle = Text(m, 340)?.Trim();
@@ -338,6 +342,8 @@ namespace GeometryHelper.Dxf
                 PutNumber(m, 45, value.LineSpacingFactor, 1.0, ContextOrder);
                 Put(m, 170, ((int)value.LineSpacingStyle).ToString(CultureInfo.InvariantCulture), ContextOrder);
                 Put(m, 171, (((int)value.Attachment - 1) % 3 + 1).ToString(CultureInfo.InvariantCulture), ContextOrder);
+                PutMask(m, value);
+                PutColumns(m, value);
                 ctx.Head.RemoveRange(from, to - from);
                 ctx.Head.InsertRange(from, m);
 

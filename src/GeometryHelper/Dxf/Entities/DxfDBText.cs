@@ -105,6 +105,9 @@ namespace GeometryHelper.Dxf
         // Whether a transformation places the text as EXPLODE of an INSERT not scaled alike, or mirrored, places it (ExplodeBy).
         private bool _exploding;
 
+        // Set while an attribute of several lines is filled from its definition: its MTEXT takes no lean and is placed again.
+        private protected bool _linesMayNotLean;
+
         // The contexts of an annotative text and the groups of its shown one as last read, kept until the records of its file
         // next change (TextContexts).
         private Tuple<DxfItem, int, ShownContexts, ContextGroups> _contexts;
@@ -1823,7 +1826,7 @@ namespace GeometryHelper.Dxf
             }
 
             // The MTEXT of a multiline attribute has no lean: one that would lean it is refused, before anything is written.
-            if (DxfOcsTransform.Shears(transform, extrusion, direction))
+            if (!_linesMayNotLean && DxfOcsTransform.Shears(transform, extrusion, direction))
             {
                 throw new ArgumentException(
                     "The transformation shears the attribute's lines of MTEXT, which cannot lean.",

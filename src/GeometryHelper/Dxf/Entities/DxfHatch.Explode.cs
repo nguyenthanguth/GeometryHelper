@@ -731,7 +731,7 @@ namespace GeometryHelper.Dxf
             /// Cuts the lines by the loops: each piece of a curve crosses the lines whose index lies in [the least of the indices at
             /// its two ends, the greatest), whichever way it runs, so that a line through the point two pieces share crosses one of
             /// them; the crossings of each line, by their distance along it from its base point, paired off from the first, two
-            /// that meet joined within one loop, not from one loop into another nor across a slit; the parts of each stretch
+            /// that meet (<see cref="Meet"/>) joined within one loop, not from one loop into another nor across a slit; the parts of each stretch
             /// counted, one that gives none not kept. Where a loop is flagged not closed
             /// and a line has an odd count of crossings, the middle one is left out, as AutoCAD 2021 draws it, and a line through the
             /// end of an edge crosses it as <see cref="CrossLoose"/> says.
@@ -849,7 +849,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (List<double[]> edges in edgesOn.Values)
                 {
-                    Join(edges, EdgeOnLine);
+                    Join(edges, open ? EdgeOnLine : Meet(edges[0][0]));
                 }
 
                 for (int i = 0; i < found.Count; )
@@ -890,7 +890,7 @@ namespace GeometryHelper.Dxf
 
                         if (
                             last >= first
-                            && found[c].Value - _to[last] <= tolerance
+                            && found[c].Value - _to[last] <= (open ? tolerance : Meet(found[c].Value))
                             && entered == ended
                             && (slits == null || !slits.Crossed(At(line, found[c].Value)))
                         )
@@ -898,7 +898,7 @@ namespace GeometryHelper.Dxf
                             _to[last] = found[next].Value;
                             ended = found[next].Key & (LoopsApart - 1);
                         }
-                        else if (found[next].Value - found[c].Value > tolerance)
+                        else if (found[next].Value - found[c].Value > (open ? tolerance : Meet(found[c].Value)))
                         {
                             _lines.Add(line);
                             _from.Add(found[c].Value);
@@ -918,7 +918,7 @@ namespace GeometryHelper.Dxf
                     // an edge to short of its top, run over, and the slit of a loop that runs back on itself.
                     if (edgesOn.TryGetValue(line, out List<double[]> along))
                     {
-                        TakeOut(along, first, tolerance);
+                        TakeOut(along, first, open ? tolerance : Meet(along[0][0]));
                     }
 
                     // The parts of the line's stretches counted, a stretch that gives none, shorter than the gaps it falls in,
@@ -1082,6 +1082,12 @@ namespace GeometryHelper.Dxf
                 return lying;
             }
 
+            /// <summary>
+            /// How near two places along a line are met, on a HATCH with every loop closed: 1E-10, or the last digit of a
+            /// number so far along. AutoCAD 2021 drew the line across a gap of 3E-10 between two holes, and of 3E-8 at 1E8.
+            /// </summary>
+            private static double Meet(double at) => Math.Max(1E-10, Math.Abs(at) * 2E-16);
+
             /// <summary>The edges along one line in order, those within a gap of one another joined.</summary>
             private static void Join(List<double[]> edges, double gap)
             {
@@ -1090,7 +1096,7 @@ namespace GeometryHelper.Dxf
 
                 for (int e = 1; e < edges.Count; e++)
                 {
-                    if (edges[e][0] <= edges[kept][1] + gap)
+                    if (edges[e][0] - edges[kept][1] <= gap)
                     {
                         edges[kept][1] = Math.Max(edges[kept][1], edges[e][1]);
                     }

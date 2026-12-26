@@ -112,7 +112,7 @@ namespace GeometryHelper.Dxf
         internal sealed class Piece
         {
             private List<Rec> _records;
-            private PendingCells _pending;
+            private PendingRecord _pending;
 
             internal Piece(List<Rec> records)
             {
@@ -134,7 +134,7 @@ namespace GeometryHelper.Dxf
             {
                 get
                 {
-                    PendingCells pending = Volatile.Read(ref _pending);
+                    PendingRecord pending = Volatile.Read(ref _pending);
 
                     if (pending != null)
                     {
@@ -157,11 +157,91 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            /// <summary>The cells written into the first record and not yet put in it; null where there are none.</summary>
-            internal PendingCells Pending => Volatile.Read(ref _pending);
+            /// <summary>What is written into the first record and not yet put in it; null where there is nothing.</summary>
+            internal PendingRecord Pending => Volatile.Read(ref _pending);
 
-            /// <summary>Keeps cells to be put into the first record when it is next read, the record as it stands now being the one they were counted from.</summary>
-            internal void Defer(PendingCells pending) => Volatile.Write(ref _pending, pending);
+            /// <summary>Keeps what is to be put into the first record when it is next read, the record as it stands now being the one it was counted from.</summary>
+            internal void Defer(PendingRecord pending) => Volatile.Write(ref _pending, pending);
+        }
+
+        /// <summary>What is written into the first record of an entity and put in it when the record is next read.</summary>
+        internal abstract class PendingRecord
+        {
+            /// <summary>The record that was written into, as it stood before.</summary>
+            internal abstract Rec Base { get; }
+
+            /// <summary>The record with what was written put in it.</summary>
+            internal abstract Rec Settle(Rec record);
+        }
+
+        /// <summary>
+        /// Vertices put at the end of a LWPOLYLINE, kept as their own bytes and put into its record once, with the count, when
+        /// it is next read or saved: each of 20 000 vertices added one at a time copied the megabyte of the record, 6 s in all,
+        /// and costs the bytes of each vertex so.
+        /// </summary>
+        internal sealed class PendingVertices : PendingRecord
+        {
+            private readonly Rec _record;
+            private readonly int _countFrom;
+            private readonly int _countTo;
+            private readonly int _at;
+            private readonly Action<Rec, int> _settled;
+            private readonly List<byte[]> _added = new List<byte[]>();
+            private byte[] _count;
+            private int _length;
+
+            /// <summary>
+            /// Keeps the vertices of a record that go in at <paramref name="at"/>, after its count, which stands from
+            /// <paramref name="countFrom"/> to <paramref name="countTo"/>, all counted from the record's start;
+            /// <paramref name="settled"/> is called with the record made and the bytes its count grew by.
+            /// </summary>
+            internal PendingVertices(Rec record, int countFrom, int countTo, int at, Action<Rec, int> settled)
+            {
+                _record = record;
+                _countFrom = countFrom;
+                _countTo = countTo;
+                _at = at;
+                _settled = settled;
+                _length = record.End - record.Start;
+            }
+
+            /// <inheritdoc/>
+            internal override Rec Base => _record;
+
+            /// <summary>Puts a vertex after those already there, with the count that then stands.</summary>
+            internal void Add(byte[] vertex, byte[] count)
+            {
+                _added.Add(vertex);
+                _length += vertex.Length + count.Length - (_count?.Length ?? _countTo - _countFrom);
+                _count = count;
+            }
+
+            /// <inheritdoc/>
+            internal override Rec Settle(Rec record)
+            {
+                var bytes = new byte[_length];
+                int at = 0;
+
+                void Put(byte[] from, int start, int length)
+                {
+                    Buffer.BlockCopy(from, start, bytes, at, length);
+                    at += length;
+                }
+
+                Put(_record.Bytes, _record.Start, _countFrom);
+                Put(_count, 0, _count.Length);
+                Put(_record.Bytes, _record.Start + _countTo, _at - _countTo);
+
+                foreach (byte[] vertex in _added)
+                {
+                    Put(vertex, 0, vertex.Length);
+                }
+
+                Put(_record.Bytes, _record.Start + _at, _record.End - _record.Start - _at);
+                var settled = new Rec(bytes, 0, bytes.Length, record.Type);
+                _settled(settled, _count.Length - (_countTo - _countFrom));
+                return settled;
+            }
         }
 
         /// <summary>
@@ -169,7 +249,7 @@ namespace GeometryHelper.Dxf
         /// is next read or saved: setting the text of each of the 10 000 cells of a table copied the 2.5 MB of its record each
         /// time, 13.5 GB in all, and costs the bytes of each cell so.
         /// </summary>
-        internal sealed class PendingCells
+        internal sealed class PendingCells : PendingRecord
         {
             private readonly Rec _record;
             private readonly int[] _from;
@@ -193,7 +273,7 @@ namespace GeometryHelper.Dxf
             private Action<Rec, int[]> Settled { get; }
 
             /// <summary>The record the cells were counted from, which holds the groups before the cells as they stand once the cells are put in it.</summary>
-            internal Rec Base => _record;
+            internal override Rec Base => _record;
 
             /// <summary>The bytes of the record as they will stand.</summary>
             internal int Length => _length;
@@ -221,7 +301,7 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>The record with the cells put in their places, the rest of its bytes copied as they are.</summary>
-            internal Rec Settle(Rec record)
+            internal override Rec Settle(Rec record)
             {
                 var bytes = new byte[_length];
                 var from = new int[_from.Length];

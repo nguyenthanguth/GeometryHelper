@@ -74,6 +74,9 @@ db.ModelSpace.AppendEntity(hatch);   // one line at 45 degrees, offset (-2.245, 
   `Explode()` breaks it, into AutoCAD's own LINEs, 84 034 of 84 034, and AUDIT finds nothing to fix. On squares whose edges
   the pattern's lines run along, AutoCAD's own hatch and its drawing of the library's differ by a few LINEs on those edges
   (82 956 of 83 063 the same), and the library's `Explode()` by a few more (82 774).
+- With every loop closed, a pattern line is drawn across a narrow gap between two holes, or two edges of one loop, down to
+  1E-10 (or the last digit of its coordinates), as AutoCAD draws it: two holes 0.000001 apart have a LINE that long
+  between them on each pattern line.
 - Writing the lines takes 0.02 ms for ANSI31 and 0.4 ms for GRAVEL, of 41 lines, on .NET 10, each file read once; with
   no folders a pattern is set as fast as before.
 

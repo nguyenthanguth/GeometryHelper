@@ -152,12 +152,13 @@ namespace GeometryHelper.Dxf
             }
 
             var made = new List<Group>(groups.GetRange(0, first));
+            List<(double Checksum, List<Group> Value)?> kept = KeptValues(table, starts.Count);
 
             for (int i = 0; i < starts.Count; i++)
             {
                 int to = i + 1 < starts.Count ? starts[i + 1] : stop;
 
-                if (!CellUp(groups.GetRange(starts[i], to - starts[i]), made))
+                if (!CellUp(groups.GetRange(starts[i], to - starts[i]), made, kept?[i]))
                 {
                     return false;
                 }
@@ -434,7 +435,7 @@ namespace GeometryHelper.Dxf
         /// handle (344). False where the cell has an override the new form is not known to flag (a border's), a group that is none
         /// of those of a text, a field or a block cell, or text in several groups.
         /// </summary>
-        private bool CellUp(List<Group> cell, List<Group> made)
+        private bool CellUp(List<Group> cell, List<Group> made, (double Checksum, List<Group> Value)? kept = null)
         {
             // The reader of a DWG gives the overrides of a cell between its state (178) and its rotation (145), AutoCAD's DXF after
             // its words: put them there.
@@ -529,6 +530,14 @@ namespace GeometryHelper.Dxf
             made.Add(Whole(92, 0));
             made.Add(new Group(301, "CELL_VALUE"));
 
+            // A number, date, point or general value comes back where the words are still those it showed (check g10).
+            if (!block && field == null && kept is (double sum, List<Group> value) && sum == Checksum(text))
+            {
+                made.AddRange(value);
+                made.Add(new Group(304, ValueEnd));
+                return true;
+            }
+
             // AutoCAD 2021 writes the value of a field cell as that of a block cell, 93 1 and 90 4, with no words.
             made.Add(
                 Whole(
@@ -558,6 +567,105 @@ namespace GeometryHelper.Dxf
 
             made.Add(new Group(304, ValueEnd));
             return true;
+        }
+
+        /// <summary>
+        /// The values a table of R2004 or before keeps under its round trip (ACAD_ROUNDTRIP_PRE2007_TABLE) for the releases that
+        /// read it, one for each cell, row by row: the checksum of the words the cell showed and the value in the form of R2007,
+        /// a number (90 of 1 or 2), date (8), point (16 or 32) or general one (512); null for a cell of words or of none, and for
+        /// a table with no such round trip, or one of another count of cells. AutoCAD 2021 gives a cell its value back where its
+        /// words are still those, and keeps the words as they are where they were changed: a cell of 12.5 reads as 12.5 again,
+        /// and one changed to "99" as the words "99".
+        /// </summary>
+        private List<(double Checksum, List<Group> Value)?> KeptValues(Record table, int cells)
+        {
+            if (!RoundTrip(table, out Record xrecord, out _))
+            {
+                return null;
+            }
+
+            List<Group> groups = xrecord.Groups;
+            int at = groups.FindIndex(g => g.Code == 102 && g.Value == "ACAD_ROUNDTRIP_PRE2007_TABLE");
+
+            if (
+                at < 0
+                || at + 4 >= groups.Count
+                || groups[at + 3].Value != "ACAD_ROUNDTRIP_PRE2007_TABLECELL"
+                || groups[at + 4].Code != 360
+            )
+            {
+                return null;
+            }
+
+            Record data = ObjectAt(groups[at + 4].Value);
+            List<Group> sums = data?.Groups.FindAll(g => g.Code == 40);
+            List<Group> handles = data?.Groups.FindAll(g => g.Code == 360);
+
+            if (sums == null || sums.Count != cells || handles.Count != cells)
+            {
+                return null;
+            }
+
+            var kept = new List<(double, List<Group>)?>(cells);
+
+            for (int i = 0; i < cells; i++)
+            {
+                List<Group> record = ObjectAt(handles[i].Value)?.Groups;
+                int from = record?.FindIndex(g => g.Code == 93) ?? -1;
+                int to = from < 0 ? -1 : record.FindIndex(from, g => g.Code == 302);
+                int type =
+                    to < 0
+                    || from + 1 >= record.Count
+                    || !int.TryParse(
+                        record[from + 1].Value.Trim(),
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out int found
+                    )
+                        ? 0
+                        : found;
+
+                kept.Add(
+                    type != 0 && type != 4 && GeometryHelper.Export.Numbers.TryRead(sums[i].Value, out double sum)
+                        ? (sum, CellValue(record.GetRange(from, to - from + 1), type))
+                        : ((double, List<Group>)?)null
+                );
+            }
+
+            return kept;
+        }
+
+        /// <summary>The value of a cell as the cell holds it, from the XRECORD of the data table, the other way of <see cref="RecordValue"/>: a date with its size (92) before it, a 2D point without its third coordinate.</summary>
+        private List<Group> CellValue(List<Group> value, int type)
+        {
+            if (type == 8)
+            {
+                int date = value.FindIndex(g => g.Code == 310);
+
+                if (date >= 0)
+                {
+                    value.Insert(date, Whole(92, value[date].Value.Trim().Length / 2));
+                }
+            }
+            else if (type == 16)
+            {
+                value.RemoveAll(g => g.Code == 30);
+            }
+
+            return value;
+        }
+
+        /// <summary>The checksum of the words of a cell as its data table holds it: the sum of its characters, each times its place from 1.</summary>
+        private static long Checksum(string text)
+        {
+            long sum = 0;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                sum += (i + 1) * (long)text[i];
+            }
+
+            return sum;
         }
 
         /// <summary>
@@ -1359,14 +1467,7 @@ namespace GeometryHelper.Dxf
 
             foreach (CellData cell in cells)
             {
-                long sum = 0;
-
-                for (int i = 0; i < cell.Text.Length; i++)
-                {
-                    sum += (i + 1) * (long)cell.Text[i];
-                }
-
-                table.Groups.Add(new Group(40, sum.ToString(CultureInfo.InvariantCulture) + ".0"));
+                table.Groups.Add(new Group(40, Checksum(cell.Text).ToString(CultureInfo.InvariantCulture) + ".0"));
             }
 
             table.Groups.Add(Whole(92, 1));

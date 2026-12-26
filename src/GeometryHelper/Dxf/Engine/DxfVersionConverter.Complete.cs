@@ -141,7 +141,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A drawing of before R2013 with the actions of its associations that are in the form of R2013 given that of its
+        /// A drawing of before R2013 with the actions and networks of its associations that are in the form of R2013 given that of its
         /// version: the action at version 1, the parameters and values of an array's or a center mark's action in its body,
         /// the edges and vertices they work from without the numbers R2013 adds. What made them wrote one form for every
         /// version; AutoCAD 2021 refuses that in a drawing of R2010. Null where there is none.
@@ -159,7 +159,7 @@ namespace GeometryHelper.Dxf
 
             foreach (Record record in read._sections.SelectMany(s => s.Records))
             {
-                if (record.Type == "ACDBASSOCACTION")
+                if (record.Type == "ACDBASSOCACTION" || record.Type == "ACDBASSOCNETWORK")
                 {
                     read.ActionDown(record);
                 }

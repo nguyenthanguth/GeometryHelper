@@ -7,8 +7,9 @@ namespace GeometryHelper.Dxf
     // The settings of display and modelling in 3D AutoCAD's Database has as properties, each a variable of the HEADER
     // section read and set as Ltscale is: shading, hidden lines and their colours, the frames of underlays and
     // clipped references, cameras and walking, lofting, the place under the sun, shadows, materials and visual styles. Where
-    // the header gives none, the value a new drawing of ezdxf 1.4.5 is given, but for the size of a polysolid, which is that
-    // of AutoCAD's metric drawing, and the objects named, which are null. A variable R2004 (AC1018) or R2007 (AC1021) brought
+    // the header gives none, the value AutoCAD 2021 gives a drawing whose header gives none (a DXF of R2000 to R2018 and a
+    // DWG of R2000 to R2004), but for the size of a polysolid, which is that of its metric drawing, and the objects named,
+    // which are null. A variable R2004 (AC1018) or R2007 (AC1021) brought
     // is refused in a file of an older version, as AutoCAD writes none there.
     public sealed partial class DxfDatabase
     {
@@ -55,12 +56,12 @@ namespace GeometryHelper.Dxf
             set => PutWhole("$HIDETEXT", 280, value, HideText, 0, 1, 1018);
         }
 
-        /// <summary>Gets or sets whether the frames that clip external references are shown and plotted (<c>$XCLIPFRAME</c>), as AutoCAD's <c>XclipFrame</c>: 0 hidden, 1 shown and plotted, 2 shown; 1 where the header gives none.</summary>
+        /// <summary>Gets or sets whether the frames that clip external references are shown and plotted (<c>$XCLIPFRAME</c>), as AutoCAD's <c>XclipFrame</c>: 0 hidden, 1 shown and plotted, 2 shown; 2 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2004 (AC1018), which has no such variable.</exception>
         public int XclipFrame
         {
-            get => Whole("$XCLIPFRAME", 280, 1);
+            get => Whole("$XCLIPFRAME", 280, 2);
             set => PutWhole("$XCLIPFRAME", 280, value, XclipFrame, 0, 2, 1018);
         }
 
@@ -135,12 +136,12 @@ namespace GeometryHelper.Dxf
             set => PutReal("$LENSLENGTH", 40, value, LensLength, Bound.Positive, 1021);
         }
 
-        /// <summary>Gets or sets the length of a step when walking or flying through the drawing (<c>$STEPSIZE</c>), as AutoCAD's <c>StepSize</c>, in drawing units: 1E-6 to 1E+6; 100 where the header gives none.</summary>
+        /// <summary>Gets or sets the length of a step when walking or flying through the drawing (<c>$STEPSIZE</c>), as AutoCAD's <c>StepSize</c>, in drawing units: 1E-6 to 1E+6; 6 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not from 1E-6 to 1E+6.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021), which has no such variable.</exception>
         public double StepSize
         {
-            get => Real("$STEPSIZE", 40, 100.0);
+            get => Real("$STEPSIZE", 40, 6.0);
             set
             {
                 if (!Same(value, StepSize) && !(value >= 1E-6 && value <= 1E6))
@@ -152,12 +153,12 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets or sets how many steps are taken each second when walking or flying through the drawing (<c>$STEPSPERSEC</c>), as AutoCAD's <c>StepsPerSec</c>: 1 to 30; 24 where the header gives none.</summary>
+        /// <summary>Gets or sets how many steps are taken each second when walking or flying through the drawing (<c>$STEPSPERSEC</c>), as AutoCAD's <c>StepsPerSec</c>: 1 to 30; 2 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 1 to 30.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021), which has no such variable.</exception>
         public double StepsPerSec
         {
-            get => Real("$STEPSPERSEC", 40, 24.0);
+            get => Real("$STEPSPERSEC", 40, 2.0);
             set
             {
                 if (!Same(value, StepsPerSec) && !(value >= 1.0 && value <= 30.0))
@@ -337,12 +338,12 @@ namespace GeometryHelper.Dxf
             set => PutWhole("$DWFFRAME", 280, value, DwfFrame, 0, 2, 1021);
         }
 
-        /// <summary>Gets or sets whether the frames of DGN underlays are shown and plotted (<c>$DGNFRAME</c>), as AutoCAD's <c>DgnFrame</c>: 0 hidden, 1 shown and plotted, 2 shown; 2 where the header gives none.</summary>
+        /// <summary>Gets or sets whether the frames of DGN underlays are shown and plotted (<c>$DGNFRAME</c>), as AutoCAD's <c>DgnFrame</c>: 0 hidden, 1 shown and plotted, 2 shown; 0 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021), which has no such variable.</exception>
         public int DgnFrame
         {
-            get => Whole("$DGNFRAME", 280, 2);
+            get => Whole("$DGNFRAME", 280, 0);
             set => PutWhole("$DGNFRAME", 280, value, DgnFrame, 0, 2, 1021);
         }
 
@@ -366,7 +367,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets the colour the bodies where two interfere are drawn in (<c>$INTERFERECOLOR</c>), as AutoCAD's
-        /// <c>Interferecolor</c>: BYLAYER where the header gives none.
+        /// <c>Interferecolor</c>: red (1) where the header gives none.
         /// </summary>
         /// <value>Set, BYLAYER, BYBLOCK or a colour of the index: the header holds an index alone.</value>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
@@ -374,7 +375,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021), which has no such variable.</exception>
         public DxfColor Interferecolor
         {
-            get => DxfColor.OfIndex(Whole("$INTERFERECOLOR", 62, 256));
+            get => DxfColor.OfIndex(Whole("$INTERFERECOLOR", 62, 1));
             set
             {
                 if (value == null)

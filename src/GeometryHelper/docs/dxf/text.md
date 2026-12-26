@@ -96,8 +96,8 @@ measures it (check F2):
   below the baseline. A flip mirrors the box of an attribute definition's words without the spaces at either end.
 - A style that names a typeface (`DxfTextStyleTableRecord.Font`) is measured where its file is that typeface, bold and italic
   as the style says, as AutoCAD draws such a style by its typeface: arial.ttf named Arial bold is not measured, since AutoCAD
-  draws it in arialbd.ttf. A collection (.ttc) is measured by its first face where the style names that face's typeface;
-  AutoCAD loads none of a style that names no typeface.
+  draws it in arialbd.ttf. A collection (.ttc) is measured by the face whose typeface the
+  style names (NSimSun in simsun.ttc); AutoCAD loads none of a style that names no typeface.
 
 ### Big fonts
 
