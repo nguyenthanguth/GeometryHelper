@@ -43,6 +43,11 @@ namespace GeometryHelper.Dxf
     /// </remarks>
     public class DxfBlockReference : DxfEntity
     {
+        // Set while the INSERT is moved out of one EXPLODE takes apart (ExplodeBy), the second where its ATTRIBs are then moved
+        // as texts exploded.
+        private bool _exploding;
+        private bool _readableAttributes;
+
         // The groups of AcDbBlockReference (and AcDbMInsertBlock) in the order AutoCAD writes them.
         private static readonly IReadOnlyList<int> Order = Array.AsReadOnly(
             new[] { 100, 66, 2, 10, 20, 30, 41, 42, 43, 50, 70, 71, 44, 45, 210, 220, 230 }
@@ -524,6 +529,7 @@ namespace GeometryHelper.Dxf
                     new GeoVector3(0.0, 0.0, 1.0),
                     value,
                     nameof(value),
+                    false,
                     out GeoVector3 scale,
                     out double rotation,
                     out GeoVector3 normal,
@@ -835,6 +841,9 @@ namespace GeometryHelper.Dxf
         /// <see cref="DynamicBlockReferencePropertyCollection"/>.
         /// </summary>
         /// <remarks>
+        /// An INSERT of an anonymous copy that keeps nothing of its own, its extension dictionary with no entry
+        /// AcDbBlockRepresentation, as a copy made without its dictionaries, is no dynamic block's, as AutoCAD 2021 reads it:
+        /// <c>IsDynamicBlock</c> false and no properties, its block drawn as it stands.
         /// <see cref="DynamicBlockReferencePropertyCollection"/> reads the dynamic properties as AutoCAD saved them; a linear,
         /// XY, point, rotation, flip, visibility or lookup property of a block of the actions the library writes, or of the
         /// stretches and moves AutoCAD's Block Editor writes besides, is set by
@@ -844,9 +853,16 @@ namespace GeometryHelper.Dxf
         /// </remarks>
         public bool IsDynamicBlock =>
             !(this is DxfMInsertBlock)
-            && Dynamic(out _) is DxfBlockTableRecord dynamic
+            && Dynamic(out DxfBlockTableRecord anonymous) is DxfBlockTableRecord dynamic
             && dynamic.IsDynamicBlock
-            && ScaledAlike();
+            && ScaledAlike()
+            && Represents(anonymous);
+
+        // Whether the INSERT of an anonymous copy says it stands for the dynamic block: by the entry
+        // AcDbBlockRepresentation of its extension dictionary, without which AutoCAD 2021 reads no dynamic block. One of the
+        // dynamic block itself needs none.
+        private bool Represents(DxfBlockTableRecord anonymous) =>
+            anonymous == null || ExtensionDictionary?.Contains(RepresentationEntry) == true;
 
         /// <summary>Whether the INSERT is scaled alike along its axes, within 1E-9 of the largest; a mirror is scaled alike.</summary>
         private bool ScaledAlike()
@@ -935,7 +951,14 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// </remarks>
         public IReadOnlyList<DxfDynamicBlockReferenceProperty> DynamicBlockReferencePropertyCollection =>
-            DxfDynamicProperties.Of(this, this is DxfMInsertBlock ? null : Dynamic(out _));
+            DxfDynamicProperties.Of(
+                this,
+                !(this is DxfMInsertBlock)
+                && Dynamic(out DxfBlockTableRecord anonymous) is DxfBlockTableRecord dynamic
+                && Represents(anonymous)
+                    ? dynamic
+                    : null
+            );
 
         /// <summary>
         /// Gets the custom grips AutoCAD shows on the INSERT of a dynamic block selected, where its values put them: a new list
@@ -1703,10 +1726,10 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Moves, turns, scales or mirrors the INSERT, as AutoCAD's <c>TransformBy</c> does, and as ezdxf's <c>transform()</c>
         /// carries one: its system carried to the one the transformation makes of it, its scale factors stretched as its axes
-        /// are, one turned negative where an axis is mirrored, and its ATTRIBs moved by the same transformation. Turned in its
-        /// own plane, its angle is written from nought to a whole turn, as AutoCAD 2021's ROTATE writes it: one turned by -30
-        /// degrees is written 330. An annotative
-        /// one's contexts are carried each from its own point, angle and factors, as AutoCAD 2021 carries them: turned 30
+        /// are, and its ATTRIBs moved by the same transformation. Mirrored, its factor along x is turned negative and the one
+        /// along y keeps its sign, as AutoCAD 2021 writes it: one of (1, 1) mirrored about the y axis is (-1, 1) at no angle, and
+        /// about the x axis (-1, 1) at 180 degrees. Its angle is written from nought to a whole turn, as AutoCAD 2021's ROTATE writes it: one turned by -30 degrees is written 330.
+        /// An annotative one's contexts are carried each from its own point, angle and factors, as AutoCAD 2021 carries them: turned 30
         /// degrees about the origin, the valve's context of 1:2 at (-50, 279.776) turned 10 degrees went to (-183.189, 217.293)
         /// turned 40 (check D35b).
         /// </summary>
@@ -1738,6 +1761,7 @@ namespace GeometryHelper.Dxf
                 normalNow,
                 transform,
                 nameof(transform),
+                _exploding,
                 out GeoVector3 scale,
                 out double degrees,
                 out GeoVector3 normal,
@@ -1745,13 +1769,6 @@ namespace GeometryHelper.Dxf
                 out double yStretch
             );
             KeyValuePair<int, string>[] array = ArrayGroups(xStretch, yStretch);
-
-            // Turned in its own plane, its angle is written from nought to a whole turn, as AutoCAD 2021's ROTATE writes it; one
-            // turned out of its plane keeps the angle ezdxf gives it.
-            if (DxfOcsTransform.Cross(normalNow, normal).Length <= 1E-12)
-            {
-                degrees = DxfOcsTransform.WholeTurn(degrees);
-            }
 
             // The contexts of an annotative one are carried each as its record is, from its own point, angle and factors, as
             // AutoCAD 2021 carries them (check D35b); worked out before the record is written, and written after it.
@@ -1784,6 +1801,7 @@ namespace GeometryHelper.Dxf
                         normalNow,
                         transform,
                         nameof(transform),
+                        _exploding,
                         out GeoVector3 scaled,
                         out double turned,
                         out _,
@@ -1847,7 +1865,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Copies an object of a dictionary, and a dictionary's entries in their order, into another dictionary under a name.</summary>
-        private static void CopyEntry(DxfDBDictionary owner, string name, DxfDBObject value)
+        private static void CopyEntry(DxfDBDictionary owner, string name, DxfDBObject value) =>
+            Write(owner, name, Held(value));
+
+        /// <summary>What an object of a dictionary holds, and a dictionary's entries in their order.</summary>
+        private static HeldEntry Held(DxfDBObject value)
         {
             IReadOnlyList<DxfTypedValue> groups = value.Item.File.GroupsOf(value.Item);
             int start = 0;
@@ -1858,24 +1880,96 @@ namespace GeometryHelper.Dxf
             }
 
             var dictionary = value as DxfDBDictionary;
-            DxfItem made = owner.Add(name, value.Item.Type, b =>
+            var held = new HeldEntry { Type = value.Item.Type };
+
+            // A dictionary's entries are held by themselves.
+            for (int i = start; i < groups.Count && !(dictionary != null && groups[i].TypeCode == 3); i++)
             {
-                // A dictionary's entries are added after it, each copied.
-                for (int i = start; i < groups.Count && !(dictionary != null && groups[i].TypeCode == 3); i++)
-                {
-                    b.Group(groups[i].TypeCode, groups[i].Value);
-                }
-            });
+                held.Groups.Add(groups[i]);
+            }
 
             if (dictionary != null)
             {
-                var copy = (DxfDBDictionary)DxfDBObject.OfObject(made);
+                held.Entries = new List<KeyValuePair<string, HeldEntry>>();
 
                 foreach (DxfDBDictionaryEntry entry in dictionary)
                 {
-                    CopyEntry(copy, entry.Key, entry.Value);
+                    held.Entries.Add(new KeyValuePair<string, HeldEntry>(entry.Key, Held(entry.Value)));
                 }
             }
+
+            return held;
+        }
+
+        private static void Write(DxfDBDictionary owner, string name, HeldEntry held)
+        {
+            DxfItem made = owner.Add(name, held.Type, b =>
+            {
+                foreach (DxfTypedValue group in held.Groups)
+                {
+                    b.Group(group.TypeCode, group.Value);
+                }
+            });
+
+            if (held.Entries != null)
+            {
+                var copy = (DxfDBDictionary)DxfDBObject.OfObject(made);
+
+                foreach (KeyValuePair<string, HeldEntry> entry in held.Entries)
+                {
+                    Write(copy, entry.Key, entry.Value);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Holds on a copy in no file what the INSERT of a dynamic block is set to, as AutoCAD 2021's COPY, deep clone and
+        /// WblockCloneObjects keep it, until the copy is added to a drawing (<see cref="WriteCopiedRepresentation"/>).
+        /// </summary>
+        private protected override void Copied(DxfEntity original)
+        {
+            DxfItem source = original.Item;
+
+            Item.CopiedRepresentation = source.CopiedRepresentation
+                ?? (
+                    original.IsResident
+                    && source.File.ExtensionDictionaryOf(source) != null
+                    && DxfDynamicProperties.Entry(original.ExtensionDictionary, RepresentationEntry)
+                        is DxfDBObject value
+                        ? Held(value)
+                        : null
+                );
+        }
+
+        /// <summary>
+        /// Writes what a copy just added to the drawing of its original was set to: the entry AcDbBlockRepresentation of its
+        /// extension dictionary, by which its properties read as the original's. A copy added to another drawing is given none
+        /// here: its dynamic block is not brought by it.
+        /// </summary>
+        /// <param name="held">What the copy carried, taken from it before it was added; null for none.</param>
+        internal void WriteCopiedRepresentation(HeldEntry held)
+        {
+            if (held == null || !Item.File.KeepsDynamicBlocks)
+            {
+                return;
+            }
+
+            CreateExtensionDictionary();
+
+            if (DxfDynamicProperties.Entry(ExtensionDictionary, RepresentationEntry) == null)
+            {
+                Write(ExtensionDictionary, RepresentationEntry, held);
+            }
+        }
+
+        private const string RepresentationEntry = "AcDbBlockRepresentation";
+
+        /// <summary>An object of an extension dictionary held in no file.</summary>
+        internal sealed class HeldEntry
+        {
+            internal string Type;
+            internal readonly List<DxfTypedValue> Groups = new List<DxfTypedValue>();
+            internal List<KeyValuePair<string, HeldEntry>> Entries;
         }
 
         private const string FilterEntry = "ACAD_FILTER";
@@ -2925,7 +3019,8 @@ namespace GeometryHelper.Dxf
         /// judged on the block's own axes, turned by the INSERT's rotation: its point in the system of the new normal, its scale
         /// factors and its angle in degrees; and how far the turned x and y axes are stretched, the y's below nought where it
         /// comes out mirrored, for the spacing of a MINSERT. Refused where those axes come out no longer square, which an INSERT
-        /// does not hold: a turned INSERT stretched unlike along the world's axes.
+        /// does not hold: a turned INSERT stretched unlike along the world's axes. Where it is <paramref name="exploded"/> out
+        /// of an INSERT scaled unevenly, its factors along x and y come out positive.
         /// </summary>
         private static GeoPoint3 System(
             GeoPoint3 insert,
@@ -2934,6 +3029,7 @@ namespace GeometryHelper.Dxf
             GeoVector3 normalNow,
             GeoTransform3 transform,
             string parameter,
+            bool exploded,
             out GeoVector3 scale,
             out double degrees,
             out GeoVector3 normal,
@@ -2993,16 +3089,45 @@ namespace GeometryHelper.Dxf
             }
 
             GeoVector3 expected = DxfOcsTransform.Cross(uz, ux);
+            double halfTurn = 0.0;
 
-            if (!Close(expected.X, uy.X) || !Close(expected.Y, uy.Y) || !Close(expected.Z, uy.Z))
+            // Scaled unevenly, as by EXPLODE of a block of the factors (2, 1, 1), the factors along x and y are written
+            // positive, whatever they were, the normal the one their images turn about and the factor along z signed by it, as
+            // AutoCAD 2021 writes it (probe G20: 37 nestings under an uneven INSERT); the array's spacings turn with x and y.
+            if (exploded && !DxfOcsTransform.IsUniform3D(transform))
             {
-                yScale = -yScale;
-                yStretch = -yStretch;
+                if (xScale < 0.0)
+                {
+                    ux = ux.Multiply(-1.0);
+                    xScale = -xScale;
+                    xStretch = -xStretch;
+                    halfTurn = 180.0;
+                }
+
+                if (yScale < 0.0)
+                {
+                    uy = uy.Multiply(-1.0);
+                    yScale = -yScale;
+                    yStretch = -yStretch;
+                }
+
+                GeoVector3 about = DxfOcsTransform.Normalized(DxfOcsTransform.Cross(ux, uy));
+                zScale = about.DotProduct(uz) < 0.0 ? -zScale : zScale;
+                uz = about;
+            }
+            // A mirror turns the factor along x round and keeps the sign of the one along y, the angle half a turn on, as
+            // AutoCAD 2021's MIRROR, MIRROR3D and EXPLODE write it (probe G20: 60 nestings, and a MINSERT, whose column spacing
+            // is turned round with x).
+            else if (!Close(expected.X, uy.X) || !Close(expected.Y, uy.Y) || !Close(expected.Z, uy.Z))
+            {
+                xScale = -xScale;
+                xStretch = -xStretch;
+                halfTurn = 180.0;
             }
 
             var ocs = new DxfOcsTransform(normalNow, uz, transform);
             scale = new GeoVector3(xScale, yScale, zScale);
-            degrees = ocs.TransformDegrees(degreesNow);
+            degrees = DxfOcsTransform.WholeTurn(ocs.TransformDegrees(degreesNow) + halfTurn);
             normal = uz;
             return ocs.TransformVertex(insert);
 
@@ -3302,6 +3427,27 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Moves the INSERT out of one whose three axes are not scaled alike, or that is mirrored, as AutoCAD 2021's EXPLODE
+        /// does: under an uneven scale its factors along x and y written positive, and where
+        /// <paramref name="readableAttributes"/> is true its ATTRIBs moved as texts exploded out of it, so that those of a
+        /// mirrored one stay readable.
+        /// </summary>
+        internal void ExplodeBy(GeoTransform3 transform, bool readableAttributes)
+        {
+            _exploding = true;
+            _readableAttributes = readableAttributes;
+
+            try
+            {
+                TransformBy(transform);
+            }
+            finally
+            {
+                _exploding = false;
+            }
+        }
+
+        /// <summary>
         /// Moves the ATTRIBs by a transformation, all in one writing of the INSERT; one whose groups would land in the wrong
         /// part of its record, as an ATTRIB with an embedded MTEXT may, is moved alone. The contexts of an annotative one are
         /// carried with it, before its record is written.
@@ -3313,6 +3459,12 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfAttributeReference attribute in attributes)
             {
+                if (_exploding && _readableAttributes)
+                {
+                    attribute.ExplodeBy(transform);
+                    continue;
+                }
+
                 KeyValuePair<int, string>[] groups = attribute.CarriedGroups(transform);
 
                 if (groups == null)

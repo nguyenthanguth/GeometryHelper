@@ -33,7 +33,7 @@ namespace GeometryHelper.UnitTest.Dxf
             + unit
             + "\n";
 
-        private static DxfDatabase Scaled()
+        internal static DxfDatabase Scaled()
         {
             string text = DxfFileEzdxfDrawings.R2018;
             Assert.Contains(ScaleList, text, StringComparison.Ordinal);
@@ -49,14 +49,14 @@ namespace GeometryHelper.UnitTest.Dxf
             return DxfDatabase.Parse(text);
         }
 
-        private static DxfAnnotationScale Of(DxfDatabase db, string name) =>
+        internal static DxfAnnotationScale Of(DxfDatabase db, string name) =>
             (DxfAnnotationScale)db.ObjectContextManager.GetContextCollection("ACDB_ANNOTATIONSCALES").GetContext(name);
 
         private static string Record(string text, string handle) => Records(text).Single(r => HandleOf(r) == handle);
 
         private static string[] Names(DxfDBObject o) => o.GetContexts().Select(c => c.Name).ToArray();
 
-        private static string[] Keys(DxfDBObject o)
+        internal static string[] Keys(DxfDBObject o)
         {
             var manager = (DxfDBDictionary)o.ExtensionDictionary.GetAt("AcDbContextDataManager");
             var scales = (DxfDBDictionary)manager.GetAt("ACDB_ANNOTATIONSCALES");
@@ -64,7 +64,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         /// <summary>The groups of a context, code and value of each, as the drawing's text holds them.</summary>
-        private static List<KeyValuePair<int, string>> Context(DxfDatabase db, DxfDBObject o, string key)
+        internal static List<KeyValuePair<int, string>> Context(DxfDatabase db, DxfDBObject o, string key)
         {
             var manager = (DxfDBDictionary)o.ExtensionDictionary.GetAt("AcDbContextDataManager");
             var scales = (DxfDBDictionary)manager.GetAt("ACDB_ANNOTATIONSCALES");
@@ -103,10 +103,10 @@ namespace GeometryHelper.UnitTest.Dxf
                 )
             );
 
-        private static string After(List<KeyValuePair<int, string>> groups) =>
+        internal static string After(List<KeyValuePair<int, string>> groups) =>
             Join(groups.SkipWhile(g => g.Key != 340));
 
-        private static DxfBlockTableRecord Picture(DxfDatabase db)
+        internal static DxfBlockTableRecord Picture(DxfDatabase db)
         {
             var picture = new DxfBlockTableRecord { Name = "*D" };
             db.BlockTable.Add(picture);
@@ -114,7 +114,7 @@ namespace GeometryHelper.UnitTest.Dxf
             return picture;
         }
 
-        private static DxfRotatedDimension Linear(DxfDatabase db)
+        internal static DxfRotatedDimension Linear(DxfDatabase db)
         {
             var dimension = new DxfRotatedDimension(
                 0.0,

@@ -1170,18 +1170,21 @@ namespace GeometryHelper.Dxf
         private KeyValuePair<int, bool>? _holdsColoursOfR2004;
 
         /// <summary>
-        /// Whether a TEXT, ATTRIB or ATTDEF justified about a second point (not fitted or aligned) gives one point for both, as
-        /// some programs write a DXF. AutoCAD 2021 works the first out on opening the DXF and takes it as it stands from a DWG.
+        /// Whether a TEXT, ATTRIB or ATTDEF is one AutoCAD 2021 works out on opening a DXF and takes as it stands from a DWG:
+        /// justified about a second point (not fitted or aligned) with one point for both, as some programs write a DXF, or
+        /// fitted or aligned with another angle than its points'.
         /// </summary>
-        internal bool HoldsTextsAtEqualPoints() =>
-            RecordsOfType(IsEntitySection, t => t == "TEXT" || t == "ATTRIB" || t == "ATTDEF").Any(IsAtEqualPoints);
+        internal bool HoldsTextsToWorkOut() =>
+            RecordsOfType(IsEntitySection, t => t == "TEXT" || t == "ATTRIB" || t == "ATTDEF").Any(IsToWorkOut);
 
-        private bool IsAtEqualPoints(Rec record)
+        private bool IsToWorkOut(Rec record)
         {
             var walk = new GroupWalk(record);
             int verticalCode = record.Type == "TEXT" ? 73 : 74;
             int horizontal = 0;
             int vertical = 0;
+            int mirrored = 0;
+            double angle = 0.0;
             var at = new double[6];
             bool second = false;
 
@@ -1207,11 +1210,23 @@ namespace GeometryHelper.Dxf
                     horizontal = code == 72 ? (int)value : horizontal;
                     vertical = code == 72 ? vertical : (int)value;
                 }
+                else if (code == 50 || code == 71)
+                {
+                    Numbers.TryRead(Text(record, start, end).Trim(), out double value);
+                    angle = code == 50 ? value : angle;
+                    mirrored = code == 71 ? (int)value & 2 : mirrored;
+                }
+            }
+
+            if (horizontal == 3 || horizontal == 5)
+            {
+                // Its angle may be off; one of a vertical style, a quarter turn on, is looked at again by the text itself.
+                double along = DxfOcsTransform.Degrees(Math.Atan2(at[4] - at[1], at[3] - at[0]));
+                return second
+                    && !(Math.Abs(Math.IEEERemainder(along + (mirrored == 0 ? 0.0 : 180.0) - angle, 360.0)) <= 1E-9);
             }
 
             return second
-                && horizontal != 3
-                && horizontal != 5
                 && (horizontal != 0 || vertical != 0)
                 && new GeoPoint3(at[0], at[1], at[2]).DistanceTo(new GeoPoint3(at[3], at[4], at[5]))
                     <= Tolerance.Default.EqualPoint;

@@ -3692,9 +3692,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The anonymous blocks, by handle, a set of a dynamic property wrote drawn otherwise than the INSERT's values give:
-        /// the next set lays its change on them too (see <c>DxfDynamicBlockRepresentation.OwnState</c>).
+        /// the next set lays its change on them too (see <c>DxfDynamicBlockRepresentation.OwnState</c>). Each with the shape
+        /// its dynamic block had then (<c>ShapeOf</c>): of a definition changed since, what was kept says nothing.
         /// </summary>
-        internal HashSet<string> BlocksLeftOtherwise { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        internal Dictionary<string, long> BlocksLeftOtherwise { get; } =
+            new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// The last dependency of the chain of each object, by the object's handle, as

@@ -452,7 +452,7 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void ADrawingWithExistingLayerTable_WrittenAsDwg_DoesNotSynthesiseMissingLayersIntoIt()
+        public void ADrawingWithExistingLayerTable_WrittenAsDwg_GetsTheLayerAnEntityNames()
         {
             var source = new DxfDatabase("AC1032");
             source.ModelSpace.AppendEntity(new DxfCircle(new GeoPoint3(5, 5, 0), new GeoVector3(0, 0, 1), 2));
@@ -469,7 +469,10 @@ namespace GeometryHelper.UnitTest.Dwg
             DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
 
             Assert.True(reopened.ViewportTable.Has("*Active"));
-            Assert.False(reopened.LayerTable.Has("WALL"));
+
+            // As AutoCAD 2021 makes it reading the DXF: without it the circle had no layer, an error of AUDIT.
+            Assert.True(reopened.LayerTable.Has("WALL"));
+            Assert.Equal("WALL", Assert.Single(reopened.ModelSpace).Layer);
         }
     }
 }

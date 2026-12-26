@@ -65,7 +65,54 @@ namespace GeometryHelper.Dxf
         private readonly HashSet<string> _said = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly object _lock = new object();
 
-        // Whether a font name of no extension is an SHX font's alone, so that no family is looked for by it.
+        // The SHX fonts AutoCAD 2021 installs, which a name of no extension names before any family does where the caller draws
+        // a missing one itself: the TrueType files of the same names that AutoCAD puts into the Fonts folder of Windows,
+        // txt____.ttf and romans__.ttf, are other fonts.
+        private static readonly HashSet<string> AutoCadShxNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "txt",
+            "monotxt",
+            "simplex",
+            "complex",
+            "italic",
+            "italicc",
+            "italict",
+            "romans",
+            "romanc",
+            "romand",
+            "romant",
+            "scripts",
+            "scriptc",
+            "greeks",
+            "greekc",
+            "gothice",
+            "gothicg",
+            "gothici",
+            "symap",
+            "symath",
+            "symeteo",
+            "symusic",
+            "syastro",
+            "iso",
+            "isocp",
+            "isocp2",
+            "isocp3",
+            "isoct",
+            "isoct2",
+            "isoct3",
+            "amgdt",
+            "gdt",
+            "whgtxt",
+            "whgdtxt",
+            "whtgtxt",
+            "whtmtxt",
+            "ltypeshp",
+            "bigfont",
+            "extfont",
+            "extfont2",
+        };
+
+        // Whether AutoCAD's own SHX names, written with no extension, are SHX fonts' alone, so that no family is looked for by them.
         private readonly bool _bareNamesAreShx;
 
         /// <summary>The fonts of the folders of a search path, separated by semicolons, those of no name passed over.</summary>
@@ -395,10 +442,11 @@ namespace GeometryHelper.Dxf
                 int dot = name.LastIndexOf('.');
                 string extension = dot < 0 ? string.Empty : name.Substring(dot);
 
-                // A missing SHX font is not looked for by its name, nor one of no extension where the caller takes such for SHX.
+                // A missing SHX font is not looked for by its name, nor one of AutoCAD's own SHX names of no extension where the
+                // caller draws such itself.
                 if (
                     extension.Equals(".shx", StringComparison.OrdinalIgnoreCase)
-                    || (_bareNamesAreShx && extension.Length == 0)
+                    || (_bareNamesAreShx && AutoCadShxNames.Contains(name))
                 )
                 {
                     return null;

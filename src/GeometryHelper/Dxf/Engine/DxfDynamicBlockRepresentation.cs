@@ -194,6 +194,7 @@ namespace GeometryHelper.Dxf
             }
 
             string shownBefore = state;
+            var usersBefore = new Dictionary<string, object>(users, StringComparer.Ordinal);
             Param asked = block.Parameters.Find(p => p.Id == node);
             Looked lookup = block.Lookups.Find(l => l.Id == node);
             User given = block.Users.Find(u => u.Id == node);
@@ -528,9 +529,9 @@ namespace GeometryHelper.Dxf
                     - Standing(block, before, values)
                     + (flipped?.Transform(carriedBase) ?? carriedBase)
             );
-            List<OwnOffset> own = OwnState(insert, dynamic, block, before, values);
+            List<OwnOffset> own = OwnState(insert, dynamic, block, before, values, usersBefore);
             Write(insert, dynamic, block, values, state, labels, users, solution, false, node, own);
-            KeepOwnState(insert, own);
+            KeepOwnState(insert, dynamic, own);
 
             if (block.Visibility != null && !string.Equals(state, shownBefore, StringComparison.Ordinal))
             {
@@ -2995,6 +2996,27 @@ namespace GeometryHelper.Dxf
                     turned = now.IsEqualTo(then, Exactly)
                         ? GeoTransform3.Identity
                         : now.Multiply(then.Inverse(Tolerance.Default));
+
+                    // The ATTRIB goes by what the change does from where it stands, which where two actions do not commute
+                    // is not from one set of values to the other (see OwnState). Under a polar stretch of its own definition,
+                    // and in a block with an action that takes a parameter along, it is taken by the values.
+                    if (
+                        !turned.IsIdentity(Exactly)
+                        && !block.Actions.Exists(a =>
+                            a.Kind == ActionKind.PolarStretch
+                                ? Holds(a, entity.Handle)
+                                    || a.Turned.Exists(h => DxfDatabase.SameHandle(h, entity.Handle))
+                                : a.Kind != ActionKind.Flip && a.Carried.Count > 0
+                        )
+                    )
+                    {
+                        GeoTransform3 done = Changes(block, entity.Handle, before, values);
+
+                        if (!done.IsEqualTo(turned, Tolerance.Default))
+                        {
+                            turned = done;
+                        }
+                    }
                 }
                 else if (locked)
                 {
@@ -3480,7 +3502,10 @@ namespace GeometryHelper.Dxf
 
             foreach (OwnOffset off in offsets ?? Enumerable.Empty<OwnOffset>())
             {
-                Keep(copies[off.Index], off);
+                if (off.Added == null && !off.Erased)
+                {
+                    Keep(copies[off.Index], off);
+                }
             }
 
             // A dimension that names no block is a dimension of the block's constraints, which AutoCAD keeps hidden in its own
@@ -3509,6 +3534,24 @@ namespace GeometryHelper.Dxf
 
             FollowBoundaries(block, state, sources, copyOf, dynamic.Name);
             Copy(block, values, Arrayed(insert, block, values, set), copyOf, database, anonymous, spare);
+
+            // What the anonymous block held that the definition does not give, and what it had erased.
+            foreach (OwnOffset off in offsets ?? Enumerable.Empty<OwnOffset>())
+            {
+                if (off.Erased)
+                {
+                    copies[off.Index].Erase();
+                }
+                else if (off.Added != null)
+                {
+                    if (off.Index >= 0 && block.Visibility?.Governed.Contains(sources[off.Index].Handle) == true)
+                    {
+                        off.Added.Visible = copies[off.Index].Visible;
+                    }
+
+                    anonymous.AppendEntity(off.Added);
+                }
+            }
 
             // Those no dimension copied took, as of the columns an array no longer draws.
             foreach (DxfBlockTableRecord picture in spare ?? Enumerable.Empty<DxfBlockTableRecord>())
@@ -5040,7 +5083,9 @@ namespace GeometryHelper.Dxf
             Block block,
             List<BlockAction> stretches,
             Dictionary<string, double[]> values,
-            Dictionary<string, DxfEntity> copyOf
+            Dictionary<string, DxfEntity> copyOf,
+            Dictionary<string, double[]> from = null,
+            GeoTransform3 over = null
         )
         {
             // The moves of each entity's points, by the entity's handle and the point's index; summed in the order of the graph.
@@ -5052,6 +5097,23 @@ namespace GeometryHelper.Dxf
                 double[] change = Change(block, stretch, values);
                 double dx = change[0];
                 double dy = change[1];
+
+                // From values given, only what the stretch's own parameter changed since them.
+                if (from != null)
+                {
+                    var was = new Dictionary<string, double[]>(values, StringComparer.Ordinal)
+                    {
+                        [stretch.Parameter] = from[stretch.Parameter],
+                    };
+                    double[] done = Change(block, stretch, was);
+                    dx -= done[0];
+                    dy -= done[1];
+
+                    // The move of a flipped entity is flipped with it.
+                    GeoVector3 gone = over.Transform(new GeoVector3(dx, dy, 0.0));
+                    dx = gone.X;
+                    dy = gone.Y;
+                }
 
                 foreach (KeyValuePair<string, List<int>> held in stretch.Held)
                 {
@@ -5097,6 +5159,7 @@ namespace GeometryHelper.Dxf
                 {
                     moves[handle].TryGetValue(0, out double[] start);
                     moves[handle].TryGetValue(1, out double[] end);
+
                     Bend(arc, start ?? new double[2], end ?? new double[2]);
                     continue;
                 }

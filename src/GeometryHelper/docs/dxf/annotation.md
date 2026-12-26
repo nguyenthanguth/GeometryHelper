@@ -434,6 +434,11 @@ to the drawing it came from shares its original's block and loses the flag. A bl
 the record it is (a `Clone()` holds it too) and taken to the record of its name in the drawing it is added to, refused where
 there is none of that name to take it to.
 
+An annotative dimension holds a picture and a set of points for each of its annotation scales.
+`DimensionPictures()` lists them, a scale whose picture is gone with a null `Block`. A copy, into another drawing too,
+brings every picture; `TransformBy` and `Explode` move the points of every scale with the dimension, as AutoCAD 2021
+moves them; and `Purge` keeps the pictures the scales name.
+
 ### Associative dimensions
 
 A dimension AutoCAD made with DIMASSOC 2 by object snaps keeps a DIMASSOC under ACAD_DIMASSOC in its extension dictionary:

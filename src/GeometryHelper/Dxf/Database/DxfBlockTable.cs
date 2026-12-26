@@ -6653,8 +6653,11 @@ namespace GeometryHelper.Dxf
             DxfFile origin = entity.Item.File.Origin;
             bool madeInCode = entity.Item.File.IsMadeInCode;
             bool crossed = entity is DxfAttributeDefinition definition && definition.CrossesTo(this);
+            DxfBlockReference.HeldEntry set = origin == _file ? entity.Item.CopiedRepresentation : null;
+            entity.Item.CopiedRepresentation = null;
             entity.Bind(_file.Adopt(space, entity.Item));
             DxfDBObject.WriteCopiedContexts(entity.Item, carried, origin);
+            (entity as DxfBlockReference)?.WriteCopiedRepresentation(set);
             entity.Appended(madeInCode);
             TagItself(entity, origin);
 

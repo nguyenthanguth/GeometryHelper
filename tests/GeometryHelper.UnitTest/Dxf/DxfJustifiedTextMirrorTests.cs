@@ -279,7 +279,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ATextCentredOnAPoint_WithNoFontToMeasureItsInk_IsMirroredAsItWas_ItsNormalTurnedOver()
+        public void ATextCentredOnAPoint_WithNoFontToMeasureItsInk_IsTurnedAboutItsSecondPoint()
         {
             var db = new DxfDatabase("AC1032");
             var text = new DxfDBText
@@ -294,11 +294,10 @@ namespace GeometryHelper.UnitTest.Dxf
 
             text.TransformBy(Across(new GeoPoint3(40, 0, 0), new GeoVector3(1, 0, 0)));
 
-            // Where no font measures the ink the width it is turned over about is not known (AutoCAD measures it, 8.445 here): the
-            // text is mirrored as it was, its normal turned over, its points at the mirror's image.
-            Near(new GeoPoint3(54, 45, 0), text.Position);
+            // AutoCAD 2021's MIRROR: the first point (46, 45), held at (50, 45), readable. A centred text needs no width.
+            Near(new GeoPoint3(46, 45, 0), text.Position);
             Near(new GeoPoint3(50, 45, 0), text.AlignmentPoint);
-            Near(new GeoVector3(0, 0, -1), text.Normal);
+            Near(new GeoVector3(0, 0, 1), text.Normal);
         }
     }
 }

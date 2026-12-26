@@ -159,7 +159,10 @@ block that stands for it (`DynamicBlockTableRecord`, `AnonymousBlockTableRecord`
 extension dictionary holds its evaluation graph (ACAD_ENHANCEDBLOCK), as AutoCAD 2021 read it: the Bore, PVI, Station and
 Valve blocks of its samples keep the GUID over an empty extension dictionary and are not, nor are their INSERTs, and a
 block whose GUID was taken out and its graph kept is (check D26b). A MINSERT is no dynamic block reference, of a dynamic
-block or of the `*U` block of one: `IsDynamicBlock` is false and it has no properties, as AutoCAD 2021 gave it none.
+block or of the `*U` block of one: `IsDynamicBlock` is false and it has no properties, as AutoCAD 2021 gave it none. Nor
+is an INSERT of a `*U` block whose extension dictionary holds no entry AcDbBlockRepresentation, as a copy made without its
+dictionaries or `new DxfBlockReference(point, insert.AnonymousBlockTableRecord)`: copy an INSERT by `Clone` to keep it
+dynamic. `DynamicBlockTableRecord` still names the block its tag names.
 Its dynamic properties
 are read, not worked out: `DynamicBlockReferencePropertyCollection` gives, as AutoCAD's does, each property's
 `PropertyName`, `Value`, `PropertyTypeCode`, `UnitsType`, `ReadOnly`, `Description` and `GetAllowedValues()`, its value the one
@@ -293,9 +296,26 @@ that the INSERT places alone, or with INSERTs that keep the same values, as Auto
 mirrors or scales it (an entity 1 to the right and 2 up of a block turned by 45 degrees ends 0.707 to the left and 2.121
 up). Where that is not worked out the set is refused with `NotSupportedException`, naming it, and nothing is written: a
 block with an array or a HATCH, two actions of different kinds on an entity, a shape that is not the one the values
-give, moved (words turned in the block are such a shape), or words a flip takes that the drawing's fonts do not measure in
-a block otherwise drawn off. A block with constraints is solved as before, and an INSERT that keeps no values, as a clone made without
-its dictionaries, is drawn from them.
+give, moved (words turned in the block are such a shape, as is a polyline with a vertex more), or words a flip takes that
+the drawing's fonts do not measure in a block otherwise drawn off.
+
+A block holding more or fewer entities than its definition is changed as it stands: each entity drawn is told by the tag
+AutoCAD gives it (the 1071 of `AcDbBlockRepETag`), so one erased from the `*U` block stays erased, one added without a tag
+stays as it is, and a second of one tag is changed as the first. Refused in a block drawn off: one with constraints, one
+whose base point the set moves, one with a dimension or a HATCH added, and one whose entities keep no such tags and are
+not those of the definition one for one. A definition changed in memory and not yet saved by `UpdateAnonymousBlocks` is
+drawn from the values.
+
+Every set is laid on the drawn block as the change it makes, as AutoCAD 2021 lays it: a scale by the ratio of the new value
+to the old about its base point, a turn by the difference of the angles, a move or a stretch by the difference of the
+places. So where an entity takes two actions that do not commute, such as a scale and a turn about different points, what
+is drawn depends on the order of the sets: a circle at (52, 104) scaled and then turned by AutoCAD and by the library
+alike. `UpdateAnonymousBlocks` draws from the values anew, with no history.
+
+A copy of a dynamic INSERT (`Clone` appended, `GetTransformedCopy`, `WblockCloneObjects`, `Insert` of a drawing) keeps the
+values the INSERT saved, as AutoCAD's COPY, MIRROR, WBLOCK and INSERT keep them: its properties read as the original's
+and a set on it draws as AutoCAD draws it. In another drawing that has a block of the name already, a set changes the
+anonymous block brought, as AutoCAD 2021 did after `WblockCloneObjects`, not one drawn anew from the block there.
 
 No two dimensions of the drawing name one `*D` block through this: as AutoCAD 2021 writes them, a dimension of the
 block's constraints (on `*ADSK_CONSTRAINTS`) is copied hidden, with no block, and any other copy has a block of its own,

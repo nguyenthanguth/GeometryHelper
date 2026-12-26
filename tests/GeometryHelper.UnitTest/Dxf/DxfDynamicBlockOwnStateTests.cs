@@ -200,7 +200,8 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Set(insert, "W", 150.0);
 
-            Assert.Equal(60.0, insert.BlockTableRecord.OfType<DxfDBText>().Single().Position.Y, 9);
+            // 56, where AutoCAD 2021 keeps them after the same flip and set.
+            Assert.Equal(56.0, insert.BlockTableRecord.OfType<DxfDBText>().Single().Position.Y, 9);
         }
 
         [Theory]
@@ -299,7 +300,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnInsertThatKeepsNoValues_IsDrawnFromTheValues()
+        public void AnInsertThatKeepsNoValues_IsNoDynamicBlock()
         {
             DxfBlockReference insert = Drawn("stretch");
             DxfDatabase db = insert.Item.File.Database;
@@ -309,9 +310,9 @@ namespace GeometryHelper.UnitTest.Dxf
             insert.Erase();
             insert = Insert(DxfDatabase.Parse(db.ToText()));
 
-            Set(insert, "W", 150.0);
-
-            Assert.Equal(0.0, Vertex(insert, 0).X, 9);
+            // AutoCAD 2021: IsDynamicBlock false and no properties, so the block stays as it is drawn.
+            Assert.False(insert.IsDynamicBlock);
+            Assert.Empty(insert.DynamicBlockReferencePropertyCollection);
         }
 
         [Fact]
@@ -346,11 +347,11 @@ namespace GeometryHelper.UnitTest.Dxf
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public void ABlockOfOtherEntitiesThanItsDefinition_IsDrawnFromTheValues(bool sameNumber)
+        public void ABlockOfOtherEntitiesThanItsDefinition_IsChangedAsItIsDrawn(bool erased)
         {
             DxfBlockReference insert = Drawn("stretch", change: anonymous =>
             {
-                if (sameNumber)
+                if (erased)
                 {
                     anonymous.OfType<DxfCircle>().First().Erase();
                 }
@@ -360,8 +361,32 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Set(insert, "W", 150.0);
 
-            Assert.Equal(150.0, Vertex(insert, 1).X, 9);
-            Assert.Equal(0.0, Vertex(insert, 0).X, 9);
+            // AutoCAD 2021: what was off stays off, the line added stays where it is, the circle erased stays erased.
+            Assert.Equal(151.0, Vertex(insert, 1).X, 9);
+            Assert.Equal(1.0, Vertex(insert, 0).X, 9);
+            Assert.Equal(erased ? 0 : 1, insert.BlockTableRecord.OfType<DxfCircle>().Count());
+            Assert.Contains(insert.BlockTableRecord.OfType<DxfLine>(), line =>
+                line.StartPoint.DistanceTo(At(0, 0)) < 1e-9 && line.EndPoint.DistanceTo(At(1, 1)) < 1e-9
+            );
+        }
+
+        [Fact]
+        public void ASecondOfAnEntityInTheDrawnBlock_IsChangedAsTheFirst()
+        {
+            DxfBlockReference insert = Drawn("turn", change: anonymous =>
+            {
+                var second = (DxfCircle)anonymous.OfType<DxfCircle>().First().Clone();
+                second.TransformBy(GeoTransform3.Translation(new GeoVector3(7, 7, 0)));
+                anonymous.AppendEntity(second);
+            });
+
+            Set(insert, "A", Math.PI / 4);
+
+            // Both carry the tag of the block's circle: AutoCAD 2021 turns each from where it stands.
+            DxfCircle[] circles = insert.BlockTableRecord.OfType<DxfCircle>().ToArray();
+            Assert.Equal(2, circles.Length);
+            Near(13.435029, 96.263456, circles[0].Center);
+            Near(13.435029, 106.162951, circles[1].Center);
         }
 
         [Fact]
