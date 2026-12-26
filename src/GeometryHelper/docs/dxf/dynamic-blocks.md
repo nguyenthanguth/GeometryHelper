@@ -69,19 +69,31 @@ or a move tied to a parameter's base grip, a move whose selection holds other li
 attribute definitions in a stretch, a move, a scale or a rotate, whose ATTRIBs on the INSERT follow. How each is worked out,
 and what is still refused, is set out after the examples.
 
-Constraint parameters of such a block (AutoCAD's horizontal, vertical, aligned, radial, diameter and angular ones) are set too, by solving the block's
-geometric and dimensional constraints, which the library reads from the block's associative network and copies into the
-INSERT's anonymous block as AutoCAD does: `Property(insert, "Width").Value = 1200.0` on AutoCAD's Fluorescent sample, a
-rectangle 1 000 by 500 fixed at its corner, moves its right side to x = 1 200 as AutoCAD 2021 did, to 3E-13 (check D27).
-A shape fixed nowhere keeps the base point of the parameter: Width 1 000 of its Door Elevation keeps the door's left side,
-where Width's base point is (check D27b). LINEs and polyline segments that only their joins and Horizontal, Vertical,
-Parallel, Perpendicular or Collinear hold, hung on a corner that moves, go whole with it; one held in the way it runs and
-moving along itself keeps its far end and is stretched, so that a corner taken from (100, 50) to (150, 50) leaves a level
-line to (140, 50) running from (150, 50) to (140, 50). An angle turns the arm that does not stand, about the vertex, the
-arm keeping its length. A line the constraints leave free to turn, to stretch or to stay is otherwise refused by name, as
-AutoCAD 2021 follows no rule found there. A block of a constraint or an expression the library does not
-solve is refused with `NotSupportedException`, nothing written, as the paragraph on constraint parameters after the block
-properties tables below sets out.
+Constraint parameters of such a block (AutoCAD's horizontal, vertical, aligned, radial, diameter and angular ones) are
+set too, by solving the block's geometric and dimensional constraints, which the library reads from the block's
+associative network and copies into the INSERT's anonymous block as AutoCAD does: `Property(insert, "Width").Value =
+1200.0` on AutoCAD's Fluorescent sample, a rectangle 1 000 by 500 fixed at its corner, moves its right side to x = 1 200
+as AutoCAD 2021 did, to 3E-13 (check D27). A shape fixed nowhere keeps the base point of the parameter: Width 1 000 of
+its Door Elevation keeps the door's left side, where Width's base point is (check D27b). LINEs and polyline segments
+that only their joins and Horizontal, Vertical, Parallel, Perpendicular or Collinear hold, hung on a corner that moves,
+go whole with it; one held in the way it runs and moving along itself keeps its far end and is stretched, so that a
+corner taken from (100, 50) to (150, 50) leaves a level line to (140, 50) running from (150, 50) to (140, 50). An angle
+turns the arm that does not stand, about the vertex, the arm keeping its length. A line the constraints leave free to
+turn, to stretch or to stay is otherwise refused by name, as AutoCAD 2021 follows no rule found there. So are the places
+where AutoCAD 2021 was measured to work otherwise than the rules above: a distance read from a hung line's end at a
+corner towards a point left of it or below it; a hung line that ends inside a side, or stands in one with it, where the
+side's left end, the lower one of an upright side, moves; a chain that runs from a side inwards and back along itself; a
+line hung from the end a distance keeps where another distance takes the end it moves and nothing is fixed; of a stair,
+a last riser stretched while another of its chain is free and runs against it, or a Fix holds geometry; an angle of a
+triangle with a right corner set anew; and an angle beside a line that hangs from a turning arm and that nothing holds
+in its direction, or whose first arm turns where the two arms stand away from the block's origin; a distance beside a
+fixed line parallel to the measured one, standing off it, whose length would change (a box 50 by 80 with its left side
+fixed, its right side set 104 high); a distance with a diagonal from the corner it keeps to a corner it moves; a level
+line hung along the value from a corner and going on as a segment no constraint takes; and an angle between two lines
+that meet others but not each other, one of them free at an end. A triangle 100 wide drawn at (-1 000, 0) with its
+slanted side picked first was turned by AutoCAD about its apex, and drawn at the origin about its corner. A block of a
+constraint or an expression the library does not solve is refused with `NotSupportedException`, nothing written, as the
+paragraph on constraint parameters after the block properties tables below sets out.
 
 A stretch of such a block also reaches a LEADER, an old 2D POLYLINE of straight segments, a WIPEOUT, an ELLIPSE and a
 HATCH: the held vertices of the first three move, an ellipse and a hatch move whole. A move takes along the parameters,
