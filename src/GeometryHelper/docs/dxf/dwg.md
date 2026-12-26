@@ -381,17 +381,19 @@ record holds beside it stay.
 
 The history of a 3DSOLID (its ACSH_HISTORY_CLASS, the evaluation graph it owns and a node a step: box, wedge, cylinder, cone,
 sphere, torus, pyramid, extrusion, revolution, sweep, loft, boolean, fillet, chamfer and BREP) is read out of a DWG of R2007
-to R2018 into the groups AutoCAD's own DXF of it holds, and written into a DWG from a DWG or a DXF. AutoCAD's drawings of all the classes read and
+to R2018 into the groups AutoCAD's own DXF of it holds, and written into a DWG from a DWG or a DXF. A profile or a path a
+step keeps as ACIS data, a REGION extruded or a 3D polyline swept along, is read and written too. AutoCAD's drawings of all the classes read and
 written again keep every record of their histories bit for bit, but that a BREP node's body is written anew from its SAT, as
 the body of a solid is. One step that cannot be written (a body the grammars do
 not place) leaves out the history of that solid alone, its records counted by name, and the solid stays.
 
 A copy of a solid has a history of its own: `Clone`, `WblockCloneObjects`, `Insert` of a drawing and `Explode` of a block
 write one, as AutoCAD 2021's COPY, INSERT and EXPLODE do, and erasing or purging a solid takes its history with it. A move,
-turn, mirror or scale alike along every axis moves the histories of boxes, wedges, cylinders, cones, spheres, tori and
-pyramids (joined, filleted and chamfered) as AutoCAD moves them: a box 10 by 20 by 30 scaled by 2 is a box 20 by 40 by 60.
-A history with an extrusion, a revolution, a sweep, a loft or a BREP node is taken from the drawing when its solid is moved,
-and the solid names none. A copy into a drawing of R2004 or before has none.
+turn, mirror or scale alike along every axis moves the history as AutoCAD moves it: a box 10 by 20 by 30 scaled by 2 is a
+box 20 by 40 by 60; of an extrusion, a sweep, a revolution and a loft the curves they were made of are written anew, moved,
+and of a BREP node the body. A history with something the library cannot move (a class not known, a number that is none,
+a curve of a kind it does not read) is taken from the drawing when its solid is moved, and the solid names none. A copy
+into a drawing of R2004 or before has none.
 
 An entity of a class that is not read, such as a MESH, a HELIX, a LIGHT or a section plane, and a surface whose ACIS data
 have no form in DXF, is kept the same way: with

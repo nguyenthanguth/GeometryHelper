@@ -409,7 +409,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// What the drawing holds and the bytes of <see cref="SaveState"/> do not, as it stands: what it keeps of its DWG
+        /// What the drawing holds and the bytes of <see cref="SaveState(Stream)"/> do not, as it stands: what it keeps of its DWG
         /// without reading it, and the RGB of <c>$CECOLOR</c>, of which a DXF holds the index alone. A step of an undo list
         /// holds it beside those bytes, and gives it back to the drawing read from them after <see cref="CarryUnread"/>, so
         /// that what an edit took is back with an undo. It is never changed in place.
@@ -648,7 +648,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives this drawing, read from a state <see cref="SaveState"/> wrote of <paramref name="from"/>, what that drawing holds
+        /// Gives this drawing, read from a state <see cref="SaveState(Stream)"/> wrote of <paramref name="from"/>, what that drawing holds
         /// and its DXF does not: the objects kept as the DWG it was opened from holds them and the handles of those not read,
         /// which no edit changes, so they are shared, not copied; and the RGB of <c>$CECOLOR</c>.
         /// </summary>

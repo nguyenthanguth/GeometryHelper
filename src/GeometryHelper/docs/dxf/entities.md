@@ -390,7 +390,8 @@ isolines are those AutoCAD keeps in its DWG of R2018, with these exceptions:
 - At an odd ISOLINES AutoCAD starts some whole faces elsewhere than the library does: a cone to its point, an elliptical
   cylinder and a hole half a turn on, a sphere cut by a plane a quarter turn on (which shows at 2 and at 30 too). The
   meridians of a sphere cut aslant start elsewhere at any ISOLINES.
-- AutoCAD draws an isoline that runs along an edge; the library leaves it to the edge. One that touches a hole is one line
+- An isoline that runs along an edge is drawn there too, a line of its own, as AutoCAD draws it: a sphere of radius 8
+  with a box added at its corner has 10 isolines at ISOLINES 4. One that touches a hole or an edge at a point is one line
   here and two in AutoCAD.
 - The lines each way across a spline face cut aslant lie up to 0.07 from AutoCAD's, which bounds the face a little wide.
 - The box of a face on a spline is that of the control points of what its cut leaves of its surface, as AutoCAD's is to within

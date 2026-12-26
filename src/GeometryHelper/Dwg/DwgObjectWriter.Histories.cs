@@ -184,7 +184,8 @@ namespace GeometryHelper.Dwg
             _data.Point3(Point(groups, ref at, 10));
             SurfaceEntity profile = TakeShEntity(groups, ref at, 92, 90);
             SurfaceEntity path = TakeShEntity(groups, ref at, 93, 90);
-            DwgGroups own = _record.Of("AcDbShSweepBase");
+            // What follows the curves: a profile kept as ACIS data has a group 70 of its own, which is not that of the options.
+            var own = new DwgGroups(groups.GetRange(at, groups.Count - at), null);
             WriteSweepOptions(own);
             WriteMatrix(own, 46);
             WriteMatrix(own, 47);
@@ -192,8 +193,9 @@ namespace GeometryHelper.Dwg
             WriteShEntity(path);
         }
 
-        // A curve a node holds: its type under typeCode (0 for none), the count of its bits and the bits of its 310 groups.
-        private static SurfaceEntity TakeShEntity(
+        // A curve a node holds: its type under typeCode (0 for none), then the count of its bits and the bits of its 310
+        // groups, or, for one kept as ACIS data, a group 70 and the lines of its SAT.
+        private SurfaceEntity TakeShEntity(
             List<KeyValuePair<int, string>> groups,
             ref int at,
             int typeCode,
@@ -201,16 +203,19 @@ namespace GeometryHelper.Dwg
         )
         {
             int type = Whole(groups, ref at, typeCode);
-            return type == 0 ? new SurfaceEntity { Data = new byte[0] } : TakeShBits(groups, ref at, type, countCode);
-        }
 
-        private static SurfaceEntity TakeShBits(
-            List<KeyValuePair<int, string>> groups,
-            ref int at,
-            int type,
-            int countCode
-        )
-        {
+            if (type == 0)
+            {
+                return new SurfaceEntity { Data = new byte[0] };
+            }
+
+            if (DwgObjectReader.IsShBody(type))
+            {
+                Whole(groups, ref at, 70);
+                List<string> lines = DxfUnknownEntity.SatLinesAt(groups, ref at);
+                return new SurfaceEntity { Type = type, Data = lines.Count == 0 ? null : ShSab(lines) };
+            }
+
             int bits = Whole(groups, ref at, countCode);
             var bytes = new List<byte>();
 
@@ -227,6 +232,37 @@ namespace GeometryHelper.Dwg
             };
         }
 
+        private byte[] ShSab(List<string> lines) =>
+            DwgSat.ToSab(lines, AcisFormat.For("AC" + _version.ToString(CultureInfo.InvariantCulture)), null);
+
+        /// <summary>
+        /// Whether the curves a node keeps as ACIS data (<see cref="DwgObjectReader.IsShBody"/>) can be turned into the SAB
+        /// of the version written.
+        /// </summary>
+        private bool ShCurvesAreWritable(DwgRecord record)
+        {
+            List<KeyValuePair<int, string>> groups = record.Body;
+
+            for (int at = 2; at < groups.Count; at++)
+            {
+                if (
+                    groups[at].Key != 1
+                    || groups[at - 1].Key != 70
+                    || !(groups[at - 2].Key == 92 || groups[at - 2].Key == 93 || groups[at - 2].Key == 96)
+                )
+                {
+                    continue;
+                }
+
+                if (ShSab(DxfUnknownEntity.SatLinesAt(groups, ref at)) == null)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         // A type of 0 stands alone, with no count of bits.
         private void WriteShEntity(SurfaceEntity entity)
         {
@@ -236,7 +272,27 @@ namespace GeometryHelper.Dwg
                 return;
             }
 
+            if (DwgObjectReader.IsShBody(entity.Type))
+            {
+                _data.BitLong(entity.Type);
+                WriteShSab(entity.Data);
+                return;
+            }
+
             WriteSurfaceEntity(entity);
+        }
+
+        // ACIS data as the object holds them: a bit set for none, else a clear bit, the version 2 and the SAB.
+        private void WriteShSab(byte[] sab)
+        {
+            _data.Bit(sab == null);
+
+            if (sab != null)
+            {
+                _data.Bit(false);
+                _data.BitShort(2);
+                _data.Bytes(sab);
+            }
         }
 
         private void WriteShRevolve()
@@ -300,8 +356,7 @@ namespace GeometryHelper.Dwg
 
             for (int i = 0; i < count; i++)
             {
-                int type = Whole(groups, ref at, typeCode);
-                WriteSurfaceEntity(TakeShBits(groups, ref at, type, bitsCode));
+                WriteShEntity(TakeShEntity(groups, ref at, typeCode, bitsCode));
             }
         }
 
@@ -311,15 +366,7 @@ namespace GeometryHelper.Dwg
             List<KeyValuePair<int, string>> groups = Sequence();
             int at = 0;
             WriteShNode(groups, ref at);
-            byte[] sab = ShBody(_record);
-            _data.Bit(sab == null);
-
-            if (sab != null)
-            {
-                _data.Bit(false);
-                _data.BitShort(2);
-                _data.Bytes(sab);
-            }
+            WriteShSab(ShBody(_record));
         }
 
         private readonly Dictionary<ulong, byte[]> _shBodies = new Dictionary<ulong, byte[]>();
@@ -330,8 +377,7 @@ namespace GeometryHelper.Dwg
             if (!_shBodies.TryGetValue(record.Handle, out byte[] sab))
             {
                 List<string> lines = DwgDrawing.SatLines(record, "AcDbShBrep", out _, out _, out _);
-                string version = "AC" + _version.ToString(CultureInfo.InvariantCulture);
-                sab = lines.Count == 0 ? null : DwgSat.ToSab(lines, AcisFormat.For(version), null);
+                sab = lines.Count == 0 ? null : ShSab(lines);
                 _shBodies[record.Handle] = sab;
             }
 

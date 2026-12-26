@@ -201,6 +201,7 @@ namespace GeometryHelper.Dwg
                     || (type == "ACDBASSOCGEOMDEPENDENCY" && R2013Plus && !EdgeNameIsKnown(record))
                     || (IsSurface(type) && (!HasAcisData(record) || !SurfaceDataIsWritable(record)))
                     || (type == "ACSH_BREP_CLASS" && ShBody(record) == null)
+                    || (IsHistoryNode(type) && !ShCurvesAreWritable(record))
                     ? -1
                     : number;
             }

@@ -32,7 +32,8 @@ namespace GeometryHelper.Dxf
         /// is then opened, and audited as <see cref="Audit"/> audits it, fixing: layers, linetypes, text styles and dimension
         /// styles the entities name and the tables lack are added; a broken or dangling entry of a dictionary (including a
         /// pointer to a handle no live record holds) is taken out; the INSERT that closes a loop of blocks that insert themselves
-        /// is replaced by a text, as <see cref="Audit"/> does. An INSERT of a block not defined, an entity of a type
+        /// is replaced by a text, as <see cref="Audit"/> does. An XRECORD or a dictionary whose owner no record has is given to
+        /// the dictionary that lists it, or, where nothing does, left out with what it owns. An INSERT of a block not defined, an entity of a type
         /// unknown, a missing TABLES, BLOCKS or OBJECTS section are reported and left as they are.
         /// </para>
         /// <para>
@@ -237,6 +238,7 @@ namespace GeometryHelper.Dxf
             try
             {
                 database.AuditObjects(true, repairs);
+                database.MendOrphans(repairs);
             }
             catch (Exception e) when (!(e is OutOfMemoryException))
             {

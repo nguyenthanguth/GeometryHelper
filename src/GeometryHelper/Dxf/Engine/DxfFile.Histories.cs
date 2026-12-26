@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -68,15 +69,18 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Moves the history with its solid by a move, a turn, a mirror or a scale alike along every axis, as AutoCAD 2021 moves
-        /// it (measured by MOVE, ROTATE3D, SCALE and MIRROR3D): the matrix of each primitive is composed with the
-        /// transformation, without its scale, and the lengths of the primitives, the radii of fillets and the distances of
-        /// chamfers are scaled. A box 10 by 20 by 30 scaled by 2 is a box 20 by 40 by 60 in its history. False, with nothing
-        /// changed, for a history with a step whose curves or body would have to move (an extrusion, a revolution, a sweep, a
-        /// loft or a BREP), which the library does not do.
+        /// it (measured by MOVE, ROTATE3D, SCALE and MIRROR3D).         /// (measured by MOVE, ROTATE3D, SCALE and MIRROR3D). The matrix of each primitive and of each step made of curves is
+        /// composed with the transformation;
+        /// that of a primitive without its scale, which its lengths, like the radii of a fillet and the distances of a chamfer,
+        /// take: a box 10 by 20 by 30 scaled by 2 is a box 20 by 40 by 60 in its history. An extrusion, a sweep, a revolution
+        /// and a loft keep the scale in their matrix, and what they were made from is written anew, moved: the curves
+        /// (<see cref="DwgEmbeddedCurve"/>) and ACIS data, the direction of an extrusion, the axis of a revolution and the
+        /// matrices of a sweep. Of a BREP step the body alone is moved. False, with nothing changed, where a step holds
+        /// something that cannot be moved: a class not known, a number that is none or a curve of a kind the library does not read.
         /// </summary>
         public bool TryMove(GeoTransform3 transform)
         {
-            if (Records.Skip(2).Any(n => !Movable.Contains(n.Type)) || !DxfOcsTransform.IsUniform3D(transform))
+            if (!DxfOcsTransform.IsUniform3D(transform))
             {
                 return false;
             }
@@ -100,21 +104,55 @@ namespace GeometryHelper.Dxf
                 new[] { x.Z, y.Z, z.Z, shift.Z },
             };
 
+            var moved = new List<List<KeyValuePair<int, string>>>();
+
             foreach (Node node in Records.Skip(2))
             {
-                // A boolean, a fillet and a chamfer stand where their operands do, and AutoCAD leaves their places as they are.
-                if (!StepsOfOthers.Contains(node.Type))
+                var groups = new List<KeyValuePair<int, string>>(node.Groups);
+                bool made = MadeOfCurves.Contains(node.Type);
+
+                if (!made && !Primitives.Contains(node.Type) && !StepsOfOthers.Contains(node.Type))
                 {
-                    MovePlace(node, map, scale);
+                    return false;
                 }
 
-                MoveLengths(node, scale);
+                // A boolean, a fillet and a chamfer stand where their operands do, and AutoCAD leaves their places as they are,
+                // and that of a BREP step, whose body alone it moves.
+                if (
+                    !StepsOfOthers.Contains(node.Type)
+                    && node.Type != "ACSH_BREP_CLASS"
+                    && !MovePlace(groups, map, made ? 1.0 : scale)
+                )
+                {
+                    return false;
+                }
+
+                if (made)
+                {
+                    groups = MovedCurves(node.Type, groups, transform);
+                }
+                else if (!MoveLengths(groups, scale))
+                {
+                    groups = null;
+                }
+
+                if (groups == null)
+                {
+                    return false;
+                }
+
+                moved.Add(groups);
+            }
+
+            for (int i = 0; i < moved.Count; i++)
+            {
+                Records[i + 2].Groups = moved[i];
             }
 
             return true;
         }
 
-        private static readonly HashSet<string> Movable = new HashSet<string>(StringComparer.Ordinal)
+        private static readonly HashSet<string> Primitives = new HashSet<string>(StringComparer.Ordinal)
         {
             "ACSH_BOX_CLASS",
             "ACSH_WEDGE_CLASS",
@@ -123,9 +161,6 @@ namespace GeometryHelper.Dxf
             "ACSH_SPHERE_CLASS",
             "ACSH_TORUS_CLASS",
             "ACSH_PYRAMID_CLASS",
-            "ACSH_BOOLEAN_CLASS",
-            "ACSH_FILLET_CLASS",
-            "ACSH_CHAMFER_CLASS",
         };
 
         private static readonly HashSet<string> StepsOfOthers = new HashSet<string>(StringComparer.Ordinal)
@@ -135,22 +170,176 @@ namespace GeometryHelper.Dxf
             "ACSH_CHAMFER_CLASS",
         };
 
-        // The 16 numbers (40 to 55) before the material (347), by rows, those from 50 in degrees.
-        private static void MovePlace(Node node, double[][] map, double scale)
+        private static readonly HashSet<string> MadeOfCurves = new HashSet<string>(StringComparer.Ordinal)
         {
-            int start = node.Groups.FindIndex(g => g.Key == 40);
+            "ACSH_EXTRUSION_CLASS",
+            "ACSH_SWEEP_CLASS",
+            "ACSH_REVOLVE_CLASS",
+            "ACSH_LOFT_CLASS",
+            "ACSH_BREP_CLASS",
+        };
 
-            if (start < 0 || start + 16 > node.Groups.Count || node.Groups[start + 15].Key != 55)
+        // The groups of a step made of curves or a body, moved; null where one of them cannot be. The groups before the
+        // second class marker past the node's own are the node's, whose place MovePlace moves.
+        private List<KeyValuePair<int, string>> MovedCurves(
+            string type,
+            List<KeyValuePair<int, string>> groups,
+            GeoTransform3 transform
+        )
+        {
+            int start = groups.FindIndex(g => g.Key == 347) + 1;
+
+            if (start == 0)
             {
-                return;
+                return null;
             }
 
-            var held = new double[16];
+            var by = new DwgEmbeddedCurve.Similarity(transform);
+            var made = groups.GetRange(0, start);
+            bool sweep = type == "ACSH_SWEEP_CLASS" || type == "ACSH_EXTRUSION_CLASS";
+            bool revolve = type == "ACSH_REVOLVE_CLASS";
+            bool loft = type == "ACSH_LOFT_CLASS";
 
-            for (int i = 0; i < 16; i++)
+            for (int i = start; i < groups.Count; )
             {
-                double value = Numbers.Parse(node.Groups[start + i].Value);
-                held[i] = i < 10 ? value : value * Math.PI / 180.0;
+                int code = groups[i].Key;
+
+                if (code == 70 && i + 1 < groups.Count && (groups[i + 1].Key == 1 || groups[i + 1].Key == 3))
+                {
+                    made.Add(groups[i++]);
+                    List<string> lines = DxfUnknownEntity.SatLinesAt(groups, ref i);
+                    List<string> turned = DwgSat.Moved(lines, transform);
+
+                    if (turned == null)
+                    {
+                        return null;
+                    }
+
+                    made.AddRange(DxfUnknownEntity.SatGroups(turned));
+                    continue;
+                }
+
+                // The direction of an extrusion and of a sweep, the point and the direction of the axis of a revolution.
+                if (i + 2 < groups.Count && ((code == 10 && (sweep || revolve)) || (code == 11 && revolve)))
+                {
+                    if (!TryRead(groups, i, 3, out double[] v))
+                    {
+                        return null;
+                    }
+
+                    if (code == 10 && revolve)
+                    {
+                        GeoPoint3 point = by.Point(new GeoPoint3(v[0], v[1], v[2]));
+                        v = new[] { point.X, point.Y, point.Z };
+                    }
+                    else
+                    {
+                        GeoVector3 vector = by.Vector(new GeoVector3(v[0], v[1], v[2]));
+                        v = new[] { vector.X, vector.Y, vector.Z };
+                    }
+
+                    for (int k = 0; k < 3; k++)
+                    {
+                        made.Add(new KeyValuePair<int, string>(groups[i++].Key, Numbers.Exact(v[k] + 0.0)));
+                    }
+
+                    continue;
+                }
+
+                // The matrices of the profile and of the path of a sweep; an extrusion has no path and keeps its second.
+                if (sweep && (code == 46 || (code == 47 && type == "ACSH_SWEEP_CLASS")) && i + 15 < groups.Count)
+                {
+                    if (!TryRead(groups, i, 16, out double[] matrix) || groups[i + 15].Key != code)
+                    {
+                        return null;
+                    }
+
+                    DxfUnknownEntity.AddMoved(made, code, matrix, transform);
+                    i += 16;
+                    continue;
+                }
+
+                // A curve: its type, the count of its bits and the bits.
+                bool typed =
+                    (sweep && (code == 92 || code == 93))
+                    || (revolve && code == 92)
+                    || (loft && (code == 93 || code == 96 || code == 98));
+
+                if (typed && i + 2 < groups.Count && groups[i + 2].Key == 310)
+                {
+                    int end = i + 2;
+
+                    while (end < groups.Count && groups[end].Key == 310)
+                    {
+                        end++;
+                    }
+
+                    byte[] data = DwgEmbeddedCurve.Bytes(groups, i + 2, end);
+
+                    if (
+                        data == null
+                        || !int.TryParse(groups[i].Value.Trim(), out int curve)
+                        || !int.TryParse(groups[i + 1].Value.Trim(), out int bits)
+                    )
+                    {
+                        return null;
+                    }
+
+                    // The arc of a path turns in a mirror as that of a profile does, unlike that of the path of a surface.
+                    byte[] turned = DwgEmbeddedCurve.Moved(false, curve, data, bits, After2013, by);
+
+                    if (turned == null)
+                    {
+                        return null;
+                    }
+
+                    made.Add(groups[i]);
+                    int count = made.Count;
+                    DwgEmbeddedCurve.AddData(made, turned);
+                    made[count] = new KeyValuePair<int, string>(groups[i + 1].Key, made[count].Value);
+                    i = end;
+                    continue;
+                }
+
+                made.Add(groups[i++]);
+            }
+
+            return made;
+        }
+
+        private static bool TryRead(List<KeyValuePair<int, string>> groups, int at, int count, out double[] values)
+        {
+            values = new double[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!Numbers.TryRead(groups[at + i].Value.Trim(), out values[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // The 16 numbers (40 to 55) before the material (347), by rows, those from 50 in degrees.
+        private static bool MovePlace(List<KeyValuePair<int, string>> groups, double[][] map, double scale)
+        {
+            int start = groups.FindIndex(g => g.Key == 40);
+
+            if (start < 0 || start + 16 > groups.Count || groups[start + 15].Key != 55)
+            {
+                return false;
+            }
+
+            if (!TryRead(groups, start, 16, out double[] held))
+            {
+                return false;
+            }
+
+            for (int i = 10; i < 16; i++)
+            {
+                held[i] = held[i] * Math.PI / 180.0;
             }
 
             for (int row = 0; row < 3; row++)
@@ -164,39 +353,45 @@ namespace GeometryHelper.Dxf
                         value += map[row][k] * held[(k * 4) + column];
                     }
 
-                    // The place holds no scale: it goes into the lengths.
+                    // The place of a primitive holds no scale: it goes into the lengths.
                     value = column < 3 ? value / scale : value + map[row][3];
                     int at = (row * 4) + column;
-                    node.Groups[start + at] = new KeyValuePair<int, string>(
+                    groups[start + at] = new KeyValuePair<int, string>(
                         40 + at,
                         Numbers.Exact(at < 10 ? value : value * 180.0 / Math.PI)
                     );
                 }
             }
+
+            return true;
         }
 
-        private static void MoveLengths(Node node, double scale)
+        private static bool MoveLengths(List<KeyValuePair<int, string>> groups, double scale)
         {
             if (scale == 1.0)
             {
-                return;
+                return true;
             }
 
             // The lengths of a step stand past its own marker, after the material (347), under 40 to 43.
-            int after = node.Groups.FindIndex(g => g.Key == 347);
+            int after = groups.FindIndex(g => g.Key == 347);
 
-            for (int i = after + 1; after >= 0 && i < node.Groups.Count; i++)
+            for (int i = after + 1; after >= 0 && i < groups.Count; i++)
             {
-                KeyValuePair<int, string> group = node.Groups[i];
+                KeyValuePair<int, string> group = groups[i];
 
                 if (group.Key >= 40 && group.Key <= 43)
                 {
-                    node.Groups[i] = new KeyValuePair<int, string>(
-                        group.Key,
-                        Numbers.Exact(Numbers.Parse(group.Value) * scale)
-                    );
+                    if (!Numbers.TryRead(group.Value.Trim(), out double length))
+                    {
+                        return false;
+                    }
+
+                    groups[i] = new KeyValuePair<int, string>(group.Key, Numbers.Exact(length * scale));
                 }
             }
+
+            return true;
         }
     }
 
@@ -225,7 +420,15 @@ namespace GeometryHelper.Dxf
 
             foreach (KeyValuePair<int, string> group in graph.Groups)
             {
-                if (group.Key == 360 && Read(history, group.Value, "ACSH_") == null)
+                // A node's type is ACSH_ and the name of its class before _CLASS, as ACSH_BOX_CLASS, which a copy is named by.
+                if (
+                    group.Key == 360
+                    && !(
+                        Read(history, group.Value, "ACSH_") is DxfSolidHistory.Node node
+                        && node.Type.Length > 11
+                        && node.Type.EndsWith("_CLASS", StringComparison.Ordinal)
+                    )
+                )
                 {
                     return null;
                 }
@@ -368,20 +571,38 @@ namespace GeometryHelper.Dxf
         {
             foreach (DxfSolidHistory.Node node in history.Records.Skip(2))
             {
-                DxfItem item = ObjectItem(node.Handle);
-                IReadOnlyList<DxfTypedValue> groups = GroupsOf(item);
-                int start = 0;
-
-                while (start < groups.Count && groups[start].TypeCode != 100)
-                {
-                    start++;
-                }
-
-                for (int i = 0; i < node.Groups.Count && start + i < groups.Count; i++)
-                {
-                    SetValueAt(item, start + i, node.Groups[i].Value);
-                }
+                SetClassGroups(ObjectItem(node.Handle), node.Groups);
             }
+        }
+
+        // The groups of an object from its first subclass marker on, written anew; the count of the bits of a curve moved,
+        // and with it that of its groups, may change.
+        private void SetClassGroups(DxfItem item, List<KeyValuePair<int, string>> groups)
+        {
+            Editable(item);
+            List<Rec> records = RecordsOf(item);
+            Rec head = records[0];
+            var b = new Builder(this);
+
+            foreach (Pair pair in PairsOf(head))
+            {
+                if (pair.Code == 100)
+                {
+                    break;
+                }
+
+                b.Raw(head, pair);
+            }
+
+            foreach (KeyValuePair<int, string> group in groups)
+            {
+                b.Group(group.Key, group.Value);
+            }
+
+            records[0] = b.Done(head.Type);
+            SetRecords(item, records);
+            item.Changed(head.Type);
+            EntityEdited(item);
         }
     }
 }

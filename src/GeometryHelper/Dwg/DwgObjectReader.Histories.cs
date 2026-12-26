@@ -177,10 +177,40 @@ namespace GeometryHelper.Dwg
             int type = _data.BitLong();
             _object.Add(typeCode, type);
 
-            if (type != 0)
+            if (IsShBody(type))
+            {
+                ReadShBody();
+            }
+            else if (type != 0)
             {
                 ReadShEntityBits(countCode);
             }
+        }
+
+        /// <summary>
+        /// Whether a curve a node holds is kept as ACIS data and not as the bits of an entity: a 3D polyline (16), as the
+        /// path of a sweep, and a REGION (37), as the profile of an extrusion.
+        /// </summary>
+        internal static bool IsShBody(int type) => type == 16 || type == 37;
+
+        /// <summary>The ACIS data a node holds, in binary (SAB), which DXF writes as SAT after a group 70.</summary>
+        private void ReadShBody()
+        {
+            bool empty = _data.Bit();
+            var text = new List<byte>();
+
+            if (!empty)
+            {
+                _data.Bit();
+
+                if (_data.BitShort() != 2 || !AddSat(text))
+                {
+                    throw new FormatException("The body of a history is not of the form the reader knows.");
+                }
+            }
+
+            _object.Add(70, 1);
+            AddSatLines(text);
         }
 
         private void ReadShEntityBits(int countCode)
@@ -283,8 +313,7 @@ namespace GeometryHelper.Dwg
 
             for (int i = 0; i < count; i++)
             {
-                _object.Add(typeCode, _data.BitLong());
-                ReadShEntityBits(bitsCode);
+                ReadShEntity(typeCode, bitsCode);
             }
         }
 
@@ -299,21 +328,7 @@ namespace GeometryHelper.Dwg
             _object.Add(100, "AcDbShBrep");
             _object.Add(90, 33);
             _object.Add(91, 174);
-            bool empty = _data.Bit();
-            var text = new List<byte>();
-
-            if (!empty)
-            {
-                _data.Bit();
-
-                if (_data.BitShort() != 2 || !AddSat(text))
-                {
-                    throw new FormatException("The body of a history is not of the form the reader knows.");
-                }
-            }
-
-            _object.Add(70, 1);
-            AddSatLines(text);
+            ReadShBody();
         }
     }
 }

@@ -10,14 +10,19 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   the BREP node, and written into a DWG from a DWG or a DXF, where a DWG written from a DXF held none.
 
 - **NEW.** A copy of a 3DSOLID (`Clone`, `WblockCloneObjects`, `Insert`, `Explode` of a block) has a history of its own,
-  as AutoCAD 2021's has. A move, turn, mirror or uniform scale moves the history of a solid made of primitives, booleans,
-  fillets and chamfers as AutoCAD moves it; one with a sweep, extrusion, revolution, loft or BREP is taken out, as before.
+  as AutoCAD 2021's has. A move, turn, mirror or uniform scale moves the history as AutoCAD moves it, the curves and bodies
+  of extrusions, sweeps, revolutions, lofts and BREP nodes too, where a moved solid lost its history.
+
+- **FIXED.** The isolines (`GetWireframe`) of a sphere with a box added at its corner: a whole meridian or parallel was
+  left out where one side of it was an edge of the face. An isoline that runs along an edge is drawn too, as AutoCAD 2021
+  draws it: 10 isolines at ISOLINES 4 for a sphere of radius 8 with a box of 20 on its corner, where 6 came out.
 
 - **FIXED.** A loft whose guides or path are splines is told by them when a drawing goes across R2013, and its history is
   left out rather than written as AutoCAD cannot read it.
 
-- **FIXED.** `DwgReader.Recover` leaves out, and names, the XRECORDs and dictionaries whose owner a damaged file has lost
-  and no dictionary lists, as AutoCAD 2021 drops them: kept, `Audit` counted each as an owner that names nothing.
+- **FIXED.** `DwgReader.Recover` and `DxfDatabase.Recover` leave out, and name, the XRECORDs and dictionaries whose owner a
+  damaged file has lost and no dictionary lists, with what they own, as AutoCAD 2021 drops them: kept, `Audit` counted each
+  as an owner that names nothing. One that a dictionary still lists is its lister's again.
 
 **NEW.** The faces of a 3DSOLID, a BODY, a REGION or a surface, read only: `DxfUnknownEntity.GetBodyFaces` gives each face's
 surface (plane, cylinder, cone, sphere, torus or B-spline) with its numbers, its sense and its loops of curves

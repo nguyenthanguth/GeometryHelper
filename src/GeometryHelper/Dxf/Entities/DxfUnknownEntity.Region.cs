@@ -105,6 +105,29 @@ namespace GeometryHelper.Dxf
             return null;
         }
 
+        /// <summary>
+        /// The lines of a SAT of the groups 1 and 3 from <paramref name="at"/> on, deciphered, <paramref name="at"/> left
+        /// past them: <see cref="SatGroups"/> the other way.
+        /// </summary>
+        internal static List<string> SatLinesAt(IReadOnlyList<KeyValuePair<int, string>> groups, ref int at)
+        {
+            var lines = new List<string>();
+            var line = new StringBuilder();
+
+            for (; at < groups.Count && (groups[at].Key == 1 || groups[at].Key == 3); at++)
+            {
+                line.Append(groups[at].Value);
+
+                if (groups[at].Key == 1)
+                {
+                    lines.Add(Plain(line.ToString()));
+                    line.Clear();
+                }
+            }
+
+            return lines;
+        }
+
         /// <summary>The groups of the lines of a SAT: each ciphered, a line past 255 characters in pieces of 255, each but the last under group 3, never ending on a caret.</summary>
         internal static List<KeyValuePair<int, string>> SatGroups(IEnumerable<string> lines)
         {

@@ -22,10 +22,17 @@ namespace GeometryHelper.UnitTest.Dwg
     /// pyramid of six sides, an extrusion with a taper, a revolution from 30 degrees, a sweep, a loft along a path, a box less a
     /// cylinder, a box filleted, a box chamfered and a thickened surface joined to a cylinder (a BREP node), 15 solids written
     /// out by -WBLOCK. Its DXF is AutoCAD's DXFOUT of that DWG.
+    /// <para>
+    /// curvedhistories_AC1032 holds 6 solids of curves kept both ways: an extrusion of a REGION and a sweep along a 3D
+    /// polyline, which hold them as ACIS data, a revolution, a loft with two guides, a sweep along an arc to twice its
+    /// size and a thickened surface joined to a cylinder. curvedhistoriesmoved_AC1032 is AutoCAD's DXFOUT after SCALE 2 about
+    /// the origin, MIRROR3D in the YZ plane and a MOVE of (1000, 2000, 300).
+    /// </para>
     /// </remarks>
     public class DwgHistoriesOfSolidsTests
     {
         private const string Sample = "solidhistories_AC1032";
+        private const string Curved = "curvedhistories_AC1032";
 
         [Fact]
         public void AHistoryInADwg_IsReadAsAutoCadWritesItInDxf()
@@ -230,18 +237,112 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void ASweepMoved_LosesItsHistory_AndNothingIsLeftBehind()
+        public void ACurveKeptAsAcisData_IsReadAsAutoCadWritesItInDxf()
         {
-            DxfDatabase database = Open();
+            var expected = Records(Unpacked(Curved + ".dxf"));
+
+            AssertHistories(expected, Records(Text(Open(Curved))), 18);
+        }
+
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void AHistoryOfCurves_IsWrittenIntoADwgAndReadAgain(string version)
+        {
+            DxfDatabase written = DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(Open(Curved), version)));
+
+            AssertHistories(Records(Unpacked(Curved + ".dxf")), Records(Text(written)), 18);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AHistoryOfCurves_IsMovedAsAutoCadMovesIt(bool ofADxf)
+        {
+            DxfDatabase database = ofADxf
+                ? DxfDatabase.Parse(Encoding.UTF8.GetString(Unpacked(Curved + ".dxf")))
+                : Open(Curved);
+
+            foreach (DxfEntity solid in Solids(database))
+            {
+                solid.TransformBy(GeoTransform3.Scaling(2.0));
+                solid.TransformBy(GeoTransform3.Mirror(GeoPlane3.YZ));
+                solid.TransformBy(GeoTransform3.Translation(new GeoVector3(1000, 2000, 300)));
+            }
+
+            var expected = Records(Unpacked("curvedhistoriesmoved_AC1032.dxf"));
+
+            AssertHistories(expected, Records(Text(database)), 18);
+            DxfDatabase reread = DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(database, "AC1032")));
+            AssertHistories(expected, Records(Text(reread)), 18);
+        }
+
+        [Fact]
+        public void AHistoryThatCannotBeMoved_IsTakenOut_AndNothingIsLeftBehind()
+        {
+            string text = Encoding.UTF8.GetString(Unpacked(Curved + ".dxf")).Replace("\r\n", "\n");
+            int at = text.IndexOf("\nAcDbShRevolve\n", StringComparison.Ordinal);
+            int profile = text.IndexOf("\n 92\n       77\n", at, StringComparison.Ordinal);
+            Assert.True(at > 0 && profile > at);
+
+            // The type of the profile's curve made one the library does not read.
+            text =
+                text.Substring(0, profile)
+                + "\n 92\n       99\n"
+                + text.Substring(profile + "\n 92\n       77\n".Length);
+            DxfDatabase database = DxfDatabase.Parse(text);
+
+            foreach (DxfEntity solid in Solids(database))
+            {
+                solid.TransformBy(GeoTransform3.Translation(new GeoVector3(1, 0, 0)));
+            }
+
             var records = Records(Text(database));
-            DxfEntity sweep = Solids(database).Single(s => Node(records, s.Handle)[0].Value == "ACSH_SWEEP_CLASS");
 
-            sweep.TransformBy(GeoTransform3.Translation(new GeoVector3(1, 0, 0)));
-            records = Records(Text(database));
+            Assert.DoesNotContain(records.Values, r => r[0].Value == "ACSH_REVOLVE_CLASS");
+            Assert.Equal(5, records.Values.Count(r => r[0].Value == "ACSH_HISTORY_CLASS"));
+            Assert.Equal(5, records.Values.Count(r => r[0].Value == "ACAD_EVALUATION_GRAPH"));
+            Assert.Equal(5, SoundHistories(records));
+        }
 
-            Assert.DoesNotContain(records.Values, r => r[0].Value == "ACSH_SWEEP_CLASS");
+        [Fact]
+        public void ADamagedNumberInAPrimitive_TakesItsHistoryOut_AndTheSolidIsMoved()
+        {
+            string text = Encoding.UTF8.GetString(Unpacked(Sample + ".dxf")).Replace("\r\n", "\n");
+            int at = text.IndexOf("\n100\nAcDbShBox\n", StringComparison.Ordinal);
+            int place = text.LastIndexOf("\n 40\n", at, StringComparison.Ordinal) + "\n 40\n".Length;
+            text = text.Substring(0, place) + "x" + text.Substring(text.IndexOf('\n', place));
+            DxfDatabase database = DxfDatabase.Parse(text);
+
+            foreach (DxfEntity solid in Solids(database))
+            {
+                solid.TransformBy(GeoTransform3.Translation(new GeoVector3(1, 0, 0)));
+            }
+
+            var records = Records(Text(database));
+
             Assert.Equal(14, records.Values.Count(r => r[0].Value == "ACSH_HISTORY_CLASS"));
-            Assert.Equal(14, records.Values.Count(r => r[0].Value == "ACAD_EVALUATION_GRAPH"));
+            Assert.Equal(14, SoundHistories(records));
+        }
+
+        [Fact]
+        public void ANodeOfATypeThatIsNone_IsCopiedWithoutItsHistory()
+        {
+            string text = Encoding
+                .UTF8.GetString(Unpacked(Sample + ".dxf"))
+                .Replace("\r\n", "\n")
+                .Replace("\n  0\nACSH_WEDGE_CLASS\n", "\n  0\nACSH_W\n");
+            DxfDatabase database = DxfDatabase.Parse(text);
+
+            foreach (DxfEntity solid in Solids(database))
+            {
+                database.ModelSpace.AppendEntity(solid.Clone());
+            }
+
+            var records = Records(Text(database));
+
+            Assert.Equal(30, records.Values.Count(r => r[0].Value == "3DSOLID"));
+            Assert.Equal(29, records.Values.Count(r => r[0].Value == "ACSH_HISTORY_CLASS"));
         }
 
         private static string Short(string value) =>
@@ -310,12 +411,13 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         // Every record of the histories group for group, numbers within 1E-9 of their size: AutoCAD writes 16 figures. The
-        // lines of the SAT of a BREP node are those of the data's own version, which AutoCAD raises to its kernel's as it writes
-        // (a field more in some records): their count is compared, and the histories of a drawing of R2010, where nothing is
+        // lines of the SAT of a node are those of the data's own version, which AutoCAD raises to its kernel's as it writes
+        // (a field more in some records), and are left out here; the histories of a drawing of R2010, where nothing is
         // raised, were measured equal line for line.
         private static void AssertHistories(
             Dictionary<string, List<(int Code, string Value)>> expected,
-            Dictionary<string, List<(int Code, string Value)>> found
+            Dictionary<string, List<(int Code, string Value)>> found,
+            int least = 48
         )
         {
             string[] handles = expected
@@ -326,24 +428,27 @@ namespace GeometryHelper.UnitTest.Dwg
                 .Select(r => r.Key)
                 .OrderBy(h => h, StringComparer.Ordinal)
                 .ToArray();
-            Assert.True(handles.Length >= 48, handles.Length.ToString(CultureInfo.InvariantCulture));
+            Assert.True(handles.Length >= least, handles.Length.ToString(CultureInfo.InvariantCulture));
 
             foreach (string handle in handles)
             {
                 Assert.True(found.ContainsKey(handle), "no record " + handle + " " + expected[handle][0].Value);
                 List<(int Code, string Value)> one = expected[handle];
                 List<(int Code, string Value)> other = found[handle];
+                // AutoCAD writes the SAT of a moved body in lines of its own.
+                if (one.Any(g => g.Code == 1))
+                {
+                    one = one.Where(g => g.Code != 1 && g.Code != 3).ToList();
+                    other = other.Where(g => g.Code != 1 && g.Code != 3).ToList();
+                }
+
+                one = Readable(one);
+                other = Readable(other);
                 Assert.Equal(one.Count, other.Count);
-                bool body = one[0].Value == "ACSH_BREP_CLASS";
 
                 for (int i = 0; i < one.Count; i++)
                 {
                     Assert.Equal(one[i].Code, other[i].Code);
-
-                    if (body && (one[i].Code == 1 || one[i].Code == 3))
-                    {
-                        continue;
-                    }
 
                     if (one[i].Code >= 10 && one[i].Code < 60)
                     {
@@ -371,6 +476,50 @@ namespace GeometryHelper.UnitTest.Dwg
                     }
                 }
             }
+        }
+
+        // The groups with the bits of each embedded arc (17), circle (18) and line (19) turned into their numbers, under
+        // code 10: AutoCAD's own SCALE and MIRROR3D leave a number one off in its last figure, or a nought of 1E-31.
+        private static List<(int Code, string Value)> Readable(List<(int Code, string Value)> groups)
+        {
+            var made = new List<(int Code, string Value)>();
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                int numbers =
+                    i == 0 || i + 1 >= groups.Count || groups[i + 1].Code != 310 ? 0
+                    : groups[i - 1].Value == "18" ? 7
+                    : groups[i - 1].Value == "17" || groups[i - 1].Value == "19" ? 9
+                    : 0;
+
+                if (numbers == 0)
+                {
+                    made.Add(groups[i]);
+                    continue;
+                }
+
+                var hex = new StringBuilder();
+
+                while (i + 1 < groups.Count && groups[i + 1].Code == 310)
+                {
+                    hex.Append(groups[++i].Value);
+                }
+
+                byte[] data = Enumerable
+                    .Range(0, hex.Length / 2)
+                    .Select(k =>
+                        byte.Parse(hex.ToString(2 * k, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture)
+                    )
+                    .ToArray();
+                var bits = new DwgBitReader(data);
+                made.AddRange(
+                    Enumerable
+                        .Range(0, numbers)
+                        .Select(_ => (10, bits.BitDouble().ToString("R", CultureInfo.InvariantCulture)))
+                );
+            }
+
+            return made;
         }
 
         // The records of a DXF by handle, each its groups from its type, the values trimmed.
@@ -412,7 +561,8 @@ namespace GeometryHelper.UnitTest.Dwg
             }
         }
 
-        private static DxfDatabase Open() => DwgReader.Open(new MemoryStream(Unpacked(Sample + ".dwg")));
+        private static DxfDatabase Open(string sample = Sample) =>
+            DwgReader.Open(new MemoryStream(Unpacked(sample + ".dwg")));
 
         private static byte[] Unpacked(string name)
         {

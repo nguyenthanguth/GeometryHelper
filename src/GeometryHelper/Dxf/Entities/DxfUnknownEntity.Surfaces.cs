@@ -136,7 +136,7 @@ namespace GeometryHelper.Dxf
         }
 
         // A matrix of 16 values row by row, its moves in the fourth column, with the transformation after it.
-        private static void AddMoved(
+        internal static void AddMoved(
             List<KeyValuePair<int, string>> written,
             int code,
             double[] matrix,
