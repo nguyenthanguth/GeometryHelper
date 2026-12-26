@@ -160,6 +160,7 @@ namespace GeometryHelper.Dwg
                 catch (FormatException)
                 {
                     budget = savedBudget;
+                    container.PassOver(preview.Name);
                 }
             }
 
@@ -175,6 +176,7 @@ namespace GeometryHelper.Dwg
                 catch (FormatException)
                 {
                     budget = savedBudget;
+                    container.PassOver(summary.Name);
                 }
             }
 
@@ -329,6 +331,7 @@ namespace GeometryHelper.Dwg
             public int PageSize;
             public bool Compressed;
             public int Encrypted;
+            public int Id;
             public List<long[]> Pages = new List<long[]>();
         }
 
@@ -363,6 +366,7 @@ namespace GeometryHelper.Dwg
                     PageSize = (int)U32(data, at + 12),
                     Compressed = U32(data, at + 20) == 2,
                     Encrypted = (int)U32(data, at + 28),
+                    Id = (int)U32(data, at + 24),
                 };
 
                 int pageCount = (int)U32(data, at + 8);
