@@ -247,7 +247,10 @@ namespace GeometryHelper.Dxf
             }
 
             // An empty paragraph at the end is no line: "ABC\P" is one line 4 high, but "ABC\P\P" two, 10.667 high.
-            if (spans.Count > 1 && spans[spans.Count - 1].Key == spans[spans.Count - 1].Value)
+            bool trailing = spans.Count > 1 && spans[spans.Count - 1].Key == spans[spans.Count - 1].Value;
+
+            // Words in columns keep it to be folded with the rest (Fold).
+            if (trailing && !columns)
             {
                 spans.RemoveAt(spans.Count - 1);
                 measured.RemoveAt(measured.Count - 1);
@@ -325,9 +328,11 @@ namespace GeometryHelper.Dxf
                 _exactly = exactly,
                 _height = height,
                 _factor = factor,
+                _trailing = trailing && columns,
             };
         }
 
+        private bool _trailing;
         private bool _exactly;
         private double _height;
         private double _factor;
@@ -335,7 +340,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The lines folded into columns as AutoCAD 2021 folds them: a column takes lines while it is no higher than its height,
         /// the ink below its last baseline counted, one line at least, and a column break (<c>\N</c>) ends it; a column of no height
-        /// takes one line. Of <paramref name="limit"/> columns at most, the last taking all the rest, or as many as the lines
+        /// takes one line. An empty paragraph at the end is a line where the words fill more than one column: of 30 wide and 45
+        /// high, "aa bb cc\P" is three lines in one column and the fourth in another. Of <paramref name="limit"/> columns at most, the last taking all the rest, or as many as the lines
         /// fill where it is nought. Gives how many columns hold lines and how high the highest of them is: twelve words of
         /// txt.shx 10 high, one a line, in two columns 24 high are one line and eleven, 176.667 high.
         /// </summary>
@@ -370,6 +376,11 @@ namespace GeometryHelper.Dxf
 
             filled = column + 1;
             highest = Math.Max(highest, high);
+
+            if (_trailing && filled == 1)
+            {
+                highest = HeightOf(0, Lines.Count - 2);
+            }
         }
 
         // How high the lines from one to another stand as a column of their own, as the whole is measured.

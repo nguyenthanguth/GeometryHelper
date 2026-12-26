@@ -600,7 +600,7 @@ namespace GeometryHelper.UnitTest.Dxf
             );
 
         internal static string Round(double v) =>
-            Math.Round(v, 9).ToString("0.#########", CultureInfo.InvariantCulture);
+            (Math.Round(v, 9) + 0.0).ToString("0.#########", CultureInfo.InvariantCulture);
 
         /// <summary>The two points of the record the INSERT's cache keeps of a node, and its normal's z.</summary>
         internal static string Cached(DxfBlockReference insert, string id)

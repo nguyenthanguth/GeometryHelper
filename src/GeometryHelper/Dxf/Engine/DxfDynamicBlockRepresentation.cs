@@ -3497,6 +3497,9 @@ namespace GeometryHelper.Dxf
             }
 
             Cache(insert, dynamic, block, values, state, labels, users);
+
+            // The block the INSERT keeps was written anew, its own record maybe not: the extents grow by it all the same.
+            file.GrowLater(insert.Item);
         }
 
         /// <summary>

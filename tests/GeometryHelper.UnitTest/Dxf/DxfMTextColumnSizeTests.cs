@@ -98,6 +98,47 @@ namespace GeometryHelper.UnitTest.Dxf
             Has(text, width, high);
         }
 
+        [Theory]
+        // In one column the empty paragraph at the end is no line, in more it is one, and can begin a column itself.
+        [InlineData("s", "aa bb cc dd\\P", 100, 30, 14.4407, 60.1637)]
+        [InlineData("s", "aa bb cc dd\\P\\P\\P", 100, 30, 65, 93.3333)]
+        [InlineData("s", "aa bb cc\\P", 45, 30, 65, 43.497)]
+        // A column break at the end begins a column.
+        [InlineData("s", "aa bb cc dd\\N", 100, 30, 65, 60.1637)]
+        [InlineData("m", "aa bb\\N", 30, 20, 100, 10.1637)]
+        [InlineData("2", "aa bb cc dd ee\\P", 25, 0, 65, 76.6667)]
+        [InlineData("2", "aa\\N\\N", 100, 0, 65, 26.6667)]
+        public void TheEndOfTheWords_CountsInColumnsAsAutoCadCountsIt(
+            string kind,
+            string words,
+            double height,
+            double first,
+            double width,
+            double high
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfMText text = Added(db, words, height);
+
+            if (kind == "2")
+            {
+                text.SetStaticColumns(30, 5, 2);
+            }
+            else
+            {
+                text.SetDynamicColumns(30, 5, kind == "s");
+
+                if (kind == "m")
+                {
+                    text.ColumnCount = 2;
+                    text.SetColumnHeight(0, first);
+                    text.SetColumnHeight(1, 40);
+                }
+            }
+
+            Has(text, width, high);
+        }
+
         [Fact]
         public void TheBoxOfAColumnedMText_HoldsItsColumns()
         {
@@ -110,6 +151,28 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.InRange(box.Max.X, 164.999, 165.001);
             Assert.InRange(box.Max.Y, 199.999, 200.001);
             Assert.InRange(box.Min.Y, 139.494, 139.496);
+        }
+
+        // AutoCAD holds columns by the highest of them, not by the height they are given: its extents of each reach 2.9 beyond.
+        [Theory]
+        [InlineData(40, DxfAttachmentPoint.BottomLeft, 200, 260.505)]
+        [InlineData(40, DxfAttachmentPoint.MiddleLeft, 169.748, 230.252)]
+        [InlineData(200, DxfAttachmentPoint.BottomLeft, 200, 293.838)]
+        public void TheBoxOfAColumnedMText_IsHeldByItsHighestColumn(
+            double height,
+            DxfAttachmentPoint attachment,
+            double bottom,
+            double top
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+
+            DxfMText text = Added(db, Words, height);
+            text.SetStaticColumns(30, 5, 2);
+            text.Attachment = attachment;
+            GeoAabb3 box = text.GeometricExtents;
+            Assert.InRange(box.Min.Y, bottom - 0.001, bottom + 0.001);
+            Assert.InRange(box.Max.Y, top - 0.001, top + 0.001);
         }
 
         [Fact]

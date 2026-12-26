@@ -90,7 +90,8 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
-        private static string Number(double value) => Math.Round(value, 6).ToString(CultureInfo.InvariantCulture);
+        private static string Number(double value) =>
+            (Math.Round(value, 6) + 0.0).ToString(CultureInfo.InvariantCulture);
 
         private static DxfDatabase Reopen(DxfDatabase db, bool dwg)
         {

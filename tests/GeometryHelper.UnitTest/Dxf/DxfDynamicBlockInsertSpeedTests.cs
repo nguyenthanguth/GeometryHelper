@@ -156,6 +156,21 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Theory]
+        [InlineData(false, 100)]
+        [InlineData(true, 100)]
+        [InlineData(true, 2)]
+        public void TheExtentsReadBetweenTwoSets_StillReachTheWidestInsert(bool constrained, int inserts)
+        {
+            DxfDatabase db = Drawing(constrained, inserts);
+            Inserts(db).ForEach(insert => Set(insert, 150));
+            double first = db.Extmax.X;
+            Inserts(db).ForEach(insert => Set(insert, 170));
+
+            double wanted = Inserts(db).Max(insert => insert.GeometricExtents.Max.X);
+            Assert.True(Math.Abs(wanted - db.Extmax.X) < 1e-6, first + " then " + db.Extmax.X + " for " + wanted);
+        }
+
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public void AnInsertWhoseAnonymousBlockACopyShares_IsGivenOneOfItsOwn(bool constrained)

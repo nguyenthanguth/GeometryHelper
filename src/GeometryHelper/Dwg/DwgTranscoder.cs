@@ -626,16 +626,44 @@ namespace GeometryHelper.Dwg
 
                 if (words >= 0 && one.Body[words].Value is byte[] bytes)
                 {
-                    (sizes ?? (sizes = new Dictionary<ulong, DwgMTextSize>()))[one.Handle] = new DwgMTextSize(
-                        read,
-                        bytes,
-                        decode
-                    );
+                    var size = new DwgMTextSize(read, bytes, decode) { InColumns = InColumns(one) };
+
+                    // The MTEXT's own groups after its words: the style (7), then the spacing style (73) and factor (44).
+                    int style = one.Body.FindIndex(words, g => g.Code == 7);
+                    int spacing = one.Body.FindIndex(words, g => g.Code == 73);
+                    int factor = one.Body.FindIndex(words, g => g.Code == 44);
+
+                    if (style >= 0 && one.Body[style].Value is DwgName name)
+                    {
+                        size.Style = (name.Handle, null);
+                    }
+
+                    if (spacing >= 0 && factor >= 0)
+                    {
+                        size.Spacing = (
+                            Convert.ToInt32(one.Body[spacing].Value, System.Globalization.CultureInfo.InvariantCulture),
+                            Convert.ToDouble(one.Body[factor].Value, System.Globalization.CultureInfo.InvariantCulture)
+                        );
+                    }
+
+                    (sizes ?? (sizes = new Dictionary<ulong, DwgMTextSize>()))[one.Handle] = size;
                 }
             }
 
             return sizes;
         }
+
+        // Whether the columns of an MTEXT are embedded in its groups (101) or in its extended data, whose words R2007 and
+        // later hold two bytes a letter.
+        private static bool InColumns(DwgObject one) =>
+            one.Body.Exists(g => g.Code == 101)
+            || one.XDataIfAny?.Exists(g =>
+                g.Code == 1000
+                && g.Value is byte[] bytes
+                && Encoding
+                    .ASCII.GetString(Array.FindAll(bytes, b => b != 0))
+                    .StartsWith("ACAD_MTEXT_COLUMN", StringComparison.Ordinal)
+            ) == true;
 
         /// <summary>The true-colour (or colour-book) value of <c>CECOLOR</c> from the DWG header; null where it is an index.</summary>
         private Dxf.DxfColor CurrentTrueColor()

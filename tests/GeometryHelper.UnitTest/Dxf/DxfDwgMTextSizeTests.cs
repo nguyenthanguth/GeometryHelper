@@ -106,5 +106,95 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(text.ActualWidth, width);
             Assert.Equal(text.ActualHeight, height);
         }
+
+        [Theory]
+        [InlineData("factor")]
+        [InlineData("spacing style")]
+        [InlineData("text style")]
+        [InlineData("font")]
+        [InlineData("width factor of the style")]
+        [InlineData("oblique")]
+        [InlineData("columns")]
+        public void AnMTextWhoseMeasureChangesOtherwise_DoesNotKeepTheExtentsItWasReadWith(string change)
+        {
+            var db = Read("AC1032");
+            DxfMText text = db.ModelSpace.OfType<DxfMText>().Single();
+
+            switch (change)
+            {
+                case "factor":
+                    text.LineSpacingFactor = 2;
+                    break;
+                case "spacing style":
+                    text.LineSpacingStyle = DxfLineSpacingStyle.Exactly;
+                    break;
+                case "text style":
+                    db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "Other", FileName = "romans.shx" });
+                    text.TextStyleName = "Other";
+                    break;
+                case "font":
+                    db.TextStyleTable["Standard"].FileName = "romans.shx";
+                    break;
+                case "width factor of the style":
+                    db.TextStyleTable["Standard"].XScale = 2;
+                    break;
+                case "oblique":
+                    db.TextStyleTable["Standard"].ObliquingAngle = 0.25;
+                    break;
+                default:
+                    text.SetStaticColumns(40, 5, 2);
+                    break;
+            }
+
+            Assert.NotEqual((95.0, 43.5), Written(db, "AC1032"));
+        }
+
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void AnMTextPutInOneColumnOfItsOwnWidth_DoesNotKeepTheExtentsItWasReadWith(string version)
+        {
+            var db = Read(version);
+            db.ModelSpace.OfType<DxfMText>().Single().SetStaticColumns(100, 0, 1);
+            Assert.NotEqual((95.0, 43.5), Written(db, version));
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ADwgOfColumns_KeepsItsExtentsUntilTheColumnsChange(string version)
+        {
+            DxfDatabase db;
+
+            using (var written = new MemoryStream())
+            {
+                var made = new DxfDatabase("AC1032");
+                var text = new DxfMText
+                {
+                    Contents = Words,
+                    TextHeight = 10,
+                    Width = 100,
+                };
+                made.ModelSpace.AppendEntity(text);
+                text.SetStaticColumns(40, 5, 2);
+                made.File.MTextSizes = new Dictionary<ulong, DwgMTextSize>
+                {
+                    [Convert.ToUInt64(text.Handle, 16)] = new DwgMTextSize(
+                        new[] { 43.5, 95.0, version == "AC1032" ? 85.0 : 40.0, 10.0, 0.0 },
+                        Encoding.UTF8.GetBytes(Words),
+                        Encoding.UTF8.GetString
+                    ),
+                };
+                DwgWriter.Write(made, written, version);
+                written.Position = 0;
+                db = DwgReader.Open(written);
+            }
+
+            Assert.Equal((95.0, 43.5), Written(db, version));
+            db.ModelSpace.OfType<DxfMText>().Single().ColumnGutterWidth = 0;
+            db.ModelSpace.OfType<DxfMText>().Single().Width = 85;
+            Assert.NotEqual((95.0, 43.5), Written(db, version));
+        }
     }
 }

@@ -46,6 +46,12 @@ namespace GeometryHelper.Dwg
         /// <summary>Measures anew the MTEXT of a handle, or gives noughts.</summary>
         public Func<ulong, (double Width, double Height)> MeasureMText { get; set; }
 
+        /// <summary>The look of each text style now, by its handle (<see cref="DwgMTextSize.Looks"/>); null where not asked.</summary>
+        public Dictionary<ulong, string> TextStyleLooks { get; set; }
+
+        /// <summary>The columns of the MTEXT of a handle now (<see cref="DwgMTextSize.ColumnsOf"/>); null where not asked.</summary>
+        public Func<ulong, string> ColumnsOfMText { get; set; }
+
         /// <summary>The classes, records of type CLASS, in the order of the file.</summary>
         public readonly List<DwgRecord> Classes = new List<DwgRecord>();
 

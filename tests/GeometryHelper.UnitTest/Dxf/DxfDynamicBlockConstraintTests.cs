@@ -107,7 +107,8 @@ namespace GeometryHelper.UnitTest.Dxf
             return string.Join("; ", shown);
         }
 
-        private static string Number(double value) => Math.Round(value, 6).ToString(CultureInfo.InvariantCulture);
+        private static string Number(double value) =>
+            (Math.Round(value, 6) + 0.0).ToString(CultureInfo.InvariantCulture);
 
         private static string At(GeoPoint2 point) => Number(point.X) + "," + Number(point.Y);
 

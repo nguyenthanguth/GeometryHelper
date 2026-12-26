@@ -192,6 +192,7 @@ namespace GeometryHelper.Dwg
             database.File.BrokenObjects = brokenObjects;
             database.File.DwgIsolines = isolines;
             database.File.MTextSizes = textSizes;
+            DwgMTextSize.Keep(database, textSizes);
             database.File.FromDwg = true;
             steps?.Done();
             return database;
@@ -344,6 +345,7 @@ namespace GeometryHelper.Dwg
             database.File.BrokenObjects = brokenObjects;
             database.File.DwgIsolines = isolines;
             database.File.MTextSizes = textSizes;
+            DwgMTextSize.Keep(database, textSizes);
             database.File.FromDwg = true;
             return database;
         }

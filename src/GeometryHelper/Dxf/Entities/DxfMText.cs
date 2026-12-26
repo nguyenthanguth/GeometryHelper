@@ -734,8 +734,8 @@ namespace GeometryHelper.Dxf
                 double wide = columned?.Width ?? (Width > 0.0 ? Width : layout.ActualWidth);
                 double high = columned?.Height ?? layout.ActualHeight;
                 double left = -(attachment % 3) * wide / 2.0;
-                // Columns of one height are held by it, though the words of one may reach below.
-                double top = (attachment / 3) * (columned?.Held ?? high) / 2.0;
+                // Columns are held by the highest of them, as AutoCAD 2021's extents show, whatever height they are given.
+                double top = (attachment / 3) * high / 2.0;
                 GeoTransform3 frame = Frame();
                 double minX = double.PositiveInfinity,
                     minY = double.PositiveInfinity,
@@ -768,13 +768,11 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfDatabase MeasuredIn { get; set; }
 
-        /// <summary>The MTEXT's words laid out in lines, as <see cref="ActualWidth"/> measures them; null where they are not.</summary>
-        // The width and the height of words in columns, and the height the columns are held by.
+        // The width and the height of words in columns.
         private struct Columned
         {
             internal double Width;
             internal double Height;
-            internal double Held;
         }
 
         // The words measured, folded into columns or laid out as one; the columns of the MTEXT read once.
@@ -851,7 +849,6 @@ namespace GeometryHelper.Dxf
             {
                 Width = across > 1 ? (across * columns.Width) + ((across - 1) * columns.Gutter) : layout.ActualWidth,
                 Height = highest,
-                Held = !manual && defined > 0.0 ? defined : highest,
             };
         }
 
@@ -891,6 +888,7 @@ namespace GeometryHelper.Dxf
             return layout != null;
         }
 
+        /// <summary>The MTEXT's words laid out in lines, as <see cref="ActualWidth"/> measures them; null where they are not.</summary>
         private DxfMTextLayout Layout(
             bool stacks = false,
             bool strikes = false,

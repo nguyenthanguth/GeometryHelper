@@ -5089,11 +5089,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Leaves the growing of the extents by an entity to the next reading of the header, for a write to one record that
-        /// follows it (a VERTEX put in or set): the entity is grown by once then, as it stands, however many such writes came
-        /// before, where growing by it at each would read the whole entity each time, 20 000 vertices appended one by one
-        /// costing 20 000 readings of up to 20 000 vertices.
+        /// follows it (a VERTEX put in or set) or to the block an INSERT places (a dynamic property set): the entity is grown
+        /// by once then, as it stands, however many such writes came before, where growing by it at each would read the whole
+        /// entity each time, 20 000 vertices appended one by one costing 20 000 readings of up to 20 000 vertices.
         /// </summary>
-        private void GrowLater(DxfItem item)
+        internal void GrowLater(DxfItem item)
         {
             if (_detached || item.Block != null)
             {

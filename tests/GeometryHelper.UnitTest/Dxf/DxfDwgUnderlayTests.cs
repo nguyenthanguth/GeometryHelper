@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -40,8 +41,25 @@ namespace GeometryHelper.UnitTest.Dxf
                 DxfDatabase read = DwgReader.Open(written);
                 string text = read.ToText();
                 Assert.Empty(read.UnreadEntityCounts);
+                Assert.Single(read.ModelSpace.Cast<DxfEntity>());
                 Assert.Contains(kind.ToUpperInvariant() + "UNDERLAY", text);
                 Assert.Contains("C:\\plans\\sheet." + kind.ToLowerInvariant(), text);
+            }
+        }
+
+        [Theory]
+        [InlineData("Dwf")]
+        [InlineData("Dgn")]
+        public void AnUnderlayInsertedFromAnotherDrawing_IsListedAndWrittenIntoADwg(string kind)
+        {
+            var db = new DxfDatabase("AC1032");
+            db.Insert(GeoTransform3.Identity, Underlay(kind), false);
+
+            using (var written = new MemoryStream())
+            {
+                DwgWriter.Write(db, written, "AC1032");
+                written.Position = 0;
+                Assert.Single(DwgReader.Open(written).ModelSpace.Cast<DxfEntity>());
             }
         }
     }
