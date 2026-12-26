@@ -224,6 +224,7 @@ namespace GeometryHelper.Dwg
             writer.RefuseHandlesWithoutRoom();
             writer.EnsureRequiredTables();
             writer.RegisterApplications();
+            writer.RegisterLayers();
             return writer.WriteBody(progress);
         }
 
@@ -285,6 +286,69 @@ namespace GeometryHelper.Dwg
                 table.Records.Add(application);
                 _drawing.RegisterRecord(application);
                 _drawing.RegisterName("APPID", name, application.Handle);
+            }
+        }
+
+        // A layer an entity names and the LAYER table lacks gets a record, as AutoCAD 2021 makes it reading a DXF (colour 7,
+        // Continuous, the plot style of layer 0): with none the entity would be written with no layer.
+        private void RegisterLayers()
+        {
+            DwgRecord table = _drawing.Table("LAYER");
+
+            if (table == null)
+            {
+                return;
+            }
+
+            // In the order the entities are met.
+            var lacking = new List<string>();
+
+            foreach (DwgRecord entity in EachEntityRecord())
+            {
+                string name = ReferencedLayerOf(entity);
+
+                if (
+                    name.Length > 0
+                    && _drawing.HandleOf("LAYER", name) == 0
+                    && !lacking.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))
+                )
+                {
+                    lacking.Add(name);
+                }
+            }
+
+            if (lacking.Count == 0)
+            {
+                return;
+            }
+
+            PastEveryHandle();
+            DwgRecord zero = _drawing.Find(_drawing.HandleOf("LAYER", "0"));
+            string plotStyle = zero?.Body.Find(g => g.Key == 390).Value;
+
+            foreach (string name in lacking)
+            {
+                var layer = new DwgRecord
+                {
+                    Type = "LAYER",
+                    Handle = ++_handseed,
+                    Owner = table.Handle,
+                };
+                layer.Body.Add(new KeyValuePair<int, string>(100, "AcDbSymbolTableRecord"));
+                layer.Body.Add(new KeyValuePair<int, string>(100, "AcDbLayerTableRecord"));
+                layer.Body.Add(new KeyValuePair<int, string>(2, name));
+                layer.Body.Add(new KeyValuePair<int, string>(70, "0"));
+                layer.Body.Add(new KeyValuePair<int, string>(62, "7"));
+                layer.Body.Add(new KeyValuePair<int, string>(6, "Continuous"));
+
+                if (plotStyle != null)
+                {
+                    layer.Body.Add(new KeyValuePair<int, string>(390, plotStyle));
+                }
+
+                table.Records.Add(layer);
+                _drawing.RegisterRecord(layer);
+                _drawing.RegisterName("LAYER", name, layer.Handle);
             }
         }
 

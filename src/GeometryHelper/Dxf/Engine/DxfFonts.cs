@@ -101,6 +101,7 @@ namespace GeometryHelper.Dxf
             "isoct2",
             "isoct3",
             "amgdt",
+            "gdt",
             "whgtxt",
             "whgdtxt",
             "whtgtxt",

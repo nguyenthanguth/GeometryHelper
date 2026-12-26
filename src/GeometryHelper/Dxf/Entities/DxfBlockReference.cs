@@ -43,6 +43,11 @@ namespace GeometryHelper.Dxf
     /// </remarks>
     public class DxfBlockReference : DxfEntity
     {
+        // Set while the INSERT is moved out of one EXPLODE takes apart (ExplodeBy), the second where its ATTRIBs are then moved
+        // as texts exploded.
+        private bool _exploding;
+        private bool _readableAttributes;
+
         // The groups of AcDbBlockReference (and AcDbMInsertBlock) in the order AutoCAD writes them.
         private static readonly IReadOnlyList<int> Order = Array.AsReadOnly(
             new[] { 100, 66, 2, 10, 20, 30, 41, 42, 43, 50, 70, 71, 44, 45, 210, 220, 230 }
@@ -524,6 +529,7 @@ namespace GeometryHelper.Dxf
                     new GeoVector3(0.0, 0.0, 1.0),
                     value,
                     nameof(value),
+                    false,
                     out GeoVector3 scale,
                     out double rotation,
                     out GeoVector3 normal,
@@ -1705,9 +1711,8 @@ namespace GeometryHelper.Dxf
         /// carries one: its system carried to the one the transformation makes of it, its scale factors stretched as its axes
         /// are, and its ATTRIBs moved by the same transformation. Mirrored, its factor along x is turned negative and the one
         /// along y keeps its sign, as AutoCAD 2021 writes it: one of (1, 1) mirrored about the y axis is (-1, 1) at no angle, and
-        /// about the x axis (-1, 1) at 180 degrees. Its angle is written from nought to a whole turn, as AutoCAD 2021's ROTATE
-        /// writes it: one turned by -30 degrees is written 330. An annotative
-        /// one's contexts are carried each from its own point, angle and factors, as AutoCAD 2021 carries them: turned 30
+        /// about the x axis (-1, 1) at 180 degrees. Its angle is written from nought to a whole turn, as AutoCAD 2021's ROTATE writes it: one turned by -30 degrees is written 330.
+        /// An annotative one's contexts are carried each from its own point, angle and factors, as AutoCAD 2021 carries them: turned 30
         /// degrees about the origin, the valve's context of 1:2 at (-50, 279.776) turned 10 degrees went to (-183.189, 217.293)
         /// turned 40 (check D35b).
         /// </summary>
@@ -1739,6 +1744,7 @@ namespace GeometryHelper.Dxf
                 normalNow,
                 transform,
                 nameof(transform),
+                _exploding,
                 out GeoVector3 scale,
                 out double degrees,
                 out GeoVector3 normal,
@@ -1778,6 +1784,7 @@ namespace GeometryHelper.Dxf
                         normalNow,
                         transform,
                         nameof(transform),
+                        _exploding,
                         out GeoVector3 scaled,
                         out double turned,
                         out _,
@@ -2919,7 +2926,8 @@ namespace GeometryHelper.Dxf
         /// judged on the block's own axes, turned by the INSERT's rotation: its point in the system of the new normal, its scale
         /// factors and its angle in degrees; and how far the turned x and y axes are stretched, the y's below nought where it
         /// comes out mirrored, for the spacing of a MINSERT. Refused where those axes come out no longer square, which an INSERT
-        /// does not hold: a turned INSERT stretched unlike along the world's axes.
+        /// does not hold: a turned INSERT stretched unlike along the world's axes. Where it is <paramref name="exploded"/> out
+        /// of an INSERT scaled unevenly, its factors along x and y come out positive.
         /// </summary>
         private static GeoPoint3 System(
             GeoPoint3 insert,
@@ -2928,6 +2936,7 @@ namespace GeometryHelper.Dxf
             GeoVector3 normalNow,
             GeoTransform3 transform,
             string parameter,
+            bool exploded,
             out GeoVector3 scale,
             out double degrees,
             out GeoVector3 normal,
@@ -2989,10 +2998,34 @@ namespace GeometryHelper.Dxf
             GeoVector3 expected = DxfOcsTransform.Cross(uz, ux);
             double halfTurn = 0.0;
 
+            // Scaled unevenly, as by EXPLODE of a block of the factors (2, 1, 1), the factors along x and y are written
+            // positive, whatever they were, the normal the one their images turn about and the factor along z signed by it, as
+            // AutoCAD 2021 writes it (probe G20: 37 nestings under an uneven INSERT); the array's spacings turn with x and y.
+            if (exploded && !DxfOcsTransform.IsUniform3D(transform))
+            {
+                if (xScale < 0.0)
+                {
+                    ux = ux.Multiply(-1.0);
+                    xScale = -xScale;
+                    xStretch = -xStretch;
+                    halfTurn = 180.0;
+                }
+
+                if (yScale < 0.0)
+                {
+                    uy = uy.Multiply(-1.0);
+                    yScale = -yScale;
+                    yStretch = -yStretch;
+                }
+
+                GeoVector3 about = DxfOcsTransform.Normalized(DxfOcsTransform.Cross(ux, uy));
+                zScale = about.DotProduct(uz) < 0.0 ? -zScale : zScale;
+                uz = about;
+            }
             // A mirror turns the factor along x round and keeps the sign of the one along y, the angle half a turn on, as
             // AutoCAD 2021's MIRROR, MIRROR3D and EXPLODE write it (probe G20: 60 nestings, and a MINSERT, whose column spacing
             // is turned round with x).
-            if (!Close(expected.X, uy.X) || !Close(expected.Y, uy.Y) || !Close(expected.Z, uy.Z))
+            else if (!Close(expected.X, uy.X) || !Close(expected.Y, uy.Y) || !Close(expected.Z, uy.Z))
             {
                 xScale = -xScale;
                 xStretch = -xStretch;
@@ -3301,6 +3334,27 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Moves the INSERT out of one whose three axes are not scaled alike, or that is mirrored, as AutoCAD 2021's EXPLODE
+        /// does: under an uneven scale its factors along x and y written positive, and where
+        /// <paramref name="readableAttributes"/> is true its ATTRIBs moved as texts exploded out of it, so that those of a
+        /// mirrored one stay readable.
+        /// </summary>
+        internal void ExplodeBy(GeoTransform3 transform, bool readableAttributes)
+        {
+            _exploding = true;
+            _readableAttributes = readableAttributes;
+
+            try
+            {
+                TransformBy(transform);
+            }
+            finally
+            {
+                _exploding = false;
+            }
+        }
+
+        /// <summary>
         /// Moves the ATTRIBs by a transformation, all in one writing of the INSERT; one whose groups would land in the wrong
         /// part of its record, as an ATTRIB with an embedded MTEXT may, is moved alone. The contexts of an annotative one are
         /// carried with it, before its record is written.
@@ -3312,6 +3366,12 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfAttributeReference attribute in attributes)
             {
+                if (_exploding && _readableAttributes)
+                {
+                    attribute.ExplodeBy(transform);
+                    continue;
+                }
+
                 KeyValuePair<int, string>[] groups = attribute.CarriedGroups(transform);
 
                 if (groups == null)

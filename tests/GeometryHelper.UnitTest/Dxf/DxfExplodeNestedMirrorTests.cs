@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -13,12 +14,18 @@ namespace GeometryHelper.UnitTest.Dxf
     /// </summary>
     public class DxfExplodeNestedMirrorTests
     {
-        private static void Is(DxfBlockReference insert, GeoVector3 factors, double angle, GeoVector3 normal)
+        private static void Is(
+            DxfBlockReference insert,
+            GeoVector3 factors,
+            double angle,
+            GeoVector3 normal,
+            int digits = 7
+        )
         {
             Assert.Equal(factors.X, insert.ScaleFactors.X, 9);
             Assert.Equal(factors.Y, insert.ScaleFactors.Y, 9);
             Assert.Equal(factors.Z, insert.ScaleFactors.Z, 9);
-            Assert.Equal(angle, insert.Rotation, 7);
+            Assert.Equal(angle, insert.Rotation, digits);
             Assert.Equal(normal.X, insert.Normal.X, 6);
             Assert.Equal(normal.Y, insert.Normal.Y, 6);
             Assert.Equal(normal.Z, insert.Normal.Z, 6);
@@ -110,6 +117,201 @@ namespace GeometryHelper.UnitTest.Dxf
             insert.TransformBy(GeoTransform3.Mirror(new GeoPlane3(new GeoPoint3(0, 0, 0), across)));
 
             Is(insert, new GeoVector3(sx, sy, 1), angle, GeoVector3.ZAxis);
+        }
+
+        [Theory]
+        // Inner: factors, angle, normal's z; outer: the same; then what AutoCAD leaves: factors, angle, normal's z.
+        [InlineData(
+            new double[] { 1, -1, 1, 0, -1 },
+            new double[] { 0.5, 1, 0.5, 0, -1 },
+            new double[] { 0.5, 1, -0.5, 180, -1 }
+        )]
+        [InlineData(
+            new double[] { 2, -2, -2, 90, -1 },
+            new double[] { 2, -1, 1, 181.93212063141732, 1 },
+            new double[] { 2, 4, -2, 88.0679, -1 }
+        )]
+        [InlineData(
+            new double[] { -0.5, -0.5, 0.5, 0, -1 },
+            new double[] { -2, 1, 2, 0, -1 },
+            new double[] { 1, 0.5, -1, 180, -1 }
+        )]
+        [InlineData(
+            new double[] { -2, -2, -2, 90, -1 },
+            new double[] { 1, -2, -2, 316.69484644974335, 1 },
+            new double[] { 4, 2, -4, 46.6948, 1 }
+        )]
+        public void ExplodedOutOfAnUnevenInsert_ItsFactorsAlongXAndYArePositive(
+            double[] inner,
+            double[] outer,
+            double[] left
+        )
+        {
+            DxfBlockReference piece = Nested(inner, outer, null).Explode().OfType<DxfBlockReference>().Single();
+
+            Is(
+                piece,
+                new GeoVector3(left[0], left[1], left[2]),
+                left[3] * Math.PI / 180.0,
+                new GeoVector3(0, 0, left[4]),
+                4
+            );
+        }
+
+        [Fact]
+        public void AnArrayExplodedOutOfAnUnevenInsert_ItsSpacingsTurnWithItsAxes()
+        {
+            // An array of 3 columns 30 apart by 2 rows 20 apart, scaled (1, 1, -1) and turned 270 degrees, out of an INSERT of
+            // (1, -2, 2) turned 270 degrees: AutoCAD 2021 leaves (2, 1, 2) at 180 degrees about -z, spacings 60 and 20.
+            var array = new DxfMInsertBlock
+            {
+                Columns = 3,
+                Rows = 2,
+                ColumnSpacing = 30,
+                RowSpacing = 20,
+            };
+            DxfBlockReference placed = Nested(
+                new double[] { 1, 1, -1, 270, 1 },
+                new double[] { 1, -2, 2, 270, 1 },
+                array
+            );
+
+            var piece = (DxfMInsertBlock)placed.Explode().Single();
+
+            Is(piece, new GeoVector3(2, 1, 2), Math.PI, new GeoVector3(0, 0, -1), 4);
+            Assert.Equal(60.0, piece.ColumnSpacing, 9);
+            Assert.Equal(20.0, piece.RowSpacing, 9);
+        }
+
+        [Theory]
+        [InlineData(-2, 2, 2)]
+        [InlineData(2, -2, 2)]
+        [InlineData(-3, 1, 1)]
+        public void TheAttributeOfAnInsertExplodedOutOfAMirroredOne_IsReadableAsATextBesideItIs(
+            double x,
+            double y,
+            double z
+        )
+        {
+            var db = new DxfDatabase("AC1032")
+            {
+                FontSearchPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts),
+            };
+            var style = new DxfTextStyleTableRecord { Name = "AR", FileName = "arial.ttf" };
+            db.TextStyleTable.Add(style);
+            var inner = new DxfBlockTableRecord { Name = "A" };
+            var outer = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(inner);
+            db.BlockTable.Add(outer);
+            outer.AppendEntity(
+                new DxfDBText
+                {
+                    TextString = "ABC",
+                    Height = 10,
+                    TextStyleName = "AR",
+                    Position = new GeoPoint3(20, 8, 0),
+                }
+            );
+            var held = new DxfBlockReference(new GeoPoint3(0, 0, 0), inner);
+            outer.AppendEntity(held);
+            held.AttributeCollection.AppendAttribute(
+                new DxfAttributeReference(new GeoPoint3(20, 8, 0), "ABC", "T", style) { Height = 10 }
+            );
+            var placed = new DxfBlockReference(new GeoPoint3(100, 50, 0), outer)
+            {
+                ScaleFactors = new GeoVector3(x, y, z),
+            };
+            db.ModelSpace.AppendEntity(placed);
+
+            IReadOnlyList<DxfEntity> pieces = placed.Explode();
+
+            DxfDBText text = pieces.OfType<DxfDBText>().Single();
+            DxfAttributeReference mark = pieces.OfType<DxfBlockReference>().Single().AttributeCollection.Single();
+            Assert.Equal(text.Position.X, mark.Position.X, 6);
+            Assert.Equal(text.Position.Y, mark.Position.Y, 6);
+            Assert.Equal(text.Rotation, mark.Rotation, 7);
+            Assert.Equal(text.Normal.Z, mark.Normal.Z, 6);
+            Assert.Equal(text.Height, mark.Height, 6);
+            Assert.Equal(text.IsMirroredInX, mark.IsMirroredInX);
+            Assert.Equal(text.IsMirroredInY, mark.IsMirroredInY);
+        }
+
+        [Fact]
+        public void UnderMirrtext_TheAttributeOfAnInsertExplodedOutOfAMirroredOne_StaysMirrored()
+        {
+            // AutoCAD 2021 with MIRRTEXT 1 leaves the attribute as the mirror takes it, backwards (probe G20: 71 of 2).
+            var db = new DxfDatabase("AC1032")
+            {
+                FontSearchPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts),
+                Mirrtext = true,
+            };
+            var style = new DxfTextStyleTableRecord { Name = "AR", FileName = "arial.ttf" };
+            db.TextStyleTable.Add(style);
+            var inner = new DxfBlockTableRecord { Name = "A" };
+            var outer = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(inner);
+            db.BlockTable.Add(outer);
+            var held = new DxfBlockReference(new GeoPoint3(0, 0, 0), inner);
+            outer.AppendEntity(held);
+            held.AttributeCollection.AppendAttribute(
+                new DxfAttributeReference(new GeoPoint3(20, 8, 0), "ABC", "T", style) { Height = 10 }
+            );
+            var placed = new DxfBlockReference(new GeoPoint3(100, 50, 0), outer)
+            {
+                ScaleFactors = new GeoVector3(-2, 2, 2),
+            };
+            db.ModelSpace.AppendEntity(placed);
+
+            DxfAttributeReference mark = placed
+                .Explode()
+                .OfType<DxfBlockReference>()
+                .Single()
+                .AttributeCollection.Single();
+
+            // Its point the mirror image of (20, 8), its letters running from it towards -x.
+            GeoPoint3 at = mark.Position;
+            Assert.Equal(60.0, at.X, 6);
+            Assert.Equal(66.0, at.Y, 6);
+            Assert.Equal(mark.Normal.Z < 0.0, !mark.IsMirroredInX);
+        }
+
+        private static DxfBlockReference Nested(double[] inner, double[] outer, DxfMInsertBlock array)
+        {
+            var db = new DxfDatabase("AC1032");
+            var a = new DxfBlockTableRecord { Name = "A" };
+            var b = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(a);
+            db.BlockTable.Add(b);
+            a.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 3, 1)));
+
+            DxfBlockReference held;
+
+            if (array == null)
+            {
+                held = Insert(
+                    b,
+                    a,
+                    new GeoVector3(inner[0], inner[1], inner[2]),
+                    inner[3] * Math.PI / 180.0,
+                    new GeoVector3(0, 0, inner[4])
+                );
+            }
+            else
+            {
+                array.BlockTableRecord = a;
+                b.AppendEntity(array);
+                array.ScaleFactors = new GeoVector3(inner[0], inner[1], inner[2]);
+                array.Rotation = inner[3] * Math.PI / 180.0;
+                held = array;
+            }
+
+            return Insert(
+                db.ModelSpace,
+                b,
+                new GeoVector3(outer[0], outer[1], outer[2]),
+                outer[3] * Math.PI / 180.0,
+                new GeoVector3(0, 0, outer[4])
+            );
         }
     }
 }

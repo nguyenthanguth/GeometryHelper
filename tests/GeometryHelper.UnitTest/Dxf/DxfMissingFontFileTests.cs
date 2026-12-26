@@ -79,6 +79,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("nosuch", "GH Test", 6.1, "GH Test")]
         [InlineData("txt", null, 0.0, "txt")]
         [InlineData("ROMANS", null, 0.0, "romans")]
+        [InlineData("gdt", null, 0.0, "GDT")]
         [InlineData("txt.ttf", null, 6.1, "txt")]
         public void ABorrowWhoseBareNamesAreShxAsksNoFamilyOfAutoCadsOwnShxNames(
             string file,

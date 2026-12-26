@@ -16,7 +16,15 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **FIXED.** An INSERT or MINSERT mirrored, or exploded out of a mirrored one, turns its scale along x and keeps the one
   along y, and writes its rotation from 0 to 360 degrees, as AutoCAD 2021's MIRROR and EXPLODE: scales (1, 1) mirrored
   about the y axis are (-1, 1) at 0 degrees, where they were (1, -1) at 180. The column spacing of a mirrored MINSERT is
-  negated.
+  negated. An INSERT exploded out of one scaled unevenly, as of the factors (2, 1, 1), is written with its factors along
+  x and y positive, whatever they were: (1, -1, 1) about -z exploded out of (0.5, 1, 0.5) about -z is (0.5, 1, -0.5) at
+  180 degrees. `TransformBy` of an INSERT keeps the signs as it did.
+
+- **FIXED.** `Explode` of a mirrored INSERT leaves the attributes of the INSERTs inside it readable, as the texts beside
+  them and as AutoCAD 2021's EXPLODE; under MIRRTEXT 1 (`Mirrtext`) they stay mirrored, as AutoCAD leaves them.
+
+- **FIXED.** A DWG written of a drawing whose entities name a layer its LAYER table has not has the layer, as AutoCAD
+  2021 makes it reading such a DXF: the entities had no layer, and AUDIT reported "Invalid layer eNullObjectId" for each.
 
 - **CHANGED.** A program that borrows fonts and draws a missing SHX font in its own replacement
   (`BorrowFonts(path, true)`) gets only AutoCAD's own SHX names ("txt", "romans") left unmeasured: "Tahoma" or "arial"
