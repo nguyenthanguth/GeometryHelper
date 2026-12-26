@@ -8,7 +8,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **NEW.** `DwgReader.Recover(path, out report)`, and the same of a stream, opens a damaged DWG as AutoCAD's RECOVER does,
 with a `DxfRepairReport` of what was found: a lost header or map is read from its copy or walked over, a broken object is
-left out and named, a lost table or model space is made anew. `Open` stays as strict. `DxfRepairKind` gains
+left out and named, a lost table, space or layout is made anew, and a data page of R2007 with a few wrong bytes is mended
+by its parity. `Open` stays as strict. `DxfRepairKind` gains
 `WrongCheckSum`, `DamagedMap`, `LostData` and `Rebuilt`. Of 822 damaged copies of drawings of R2000 to R2018, `Open`
 reads 70 and `Recover` opens 808.
 

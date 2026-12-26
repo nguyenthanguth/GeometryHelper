@@ -1018,6 +1018,8 @@ namespace GeometryHelper.Dwg
                 PutThePaperFirst(order);
                 Assign(order);
             }
+
+            NumberViewportsOfLostLayouts(active);
         }
 
         /// <summary>Whether a viewport is one of the entities of the block of a layout: owned by it, or in paper space for the current one.</summary>
@@ -1109,6 +1111,8 @@ namespace GeometryHelper.Dwg
                     }
                 }
             }
+
+            SayLeftOutWithWhatIsLost(dropped);
 
             // The graph of a solid's history names nodes that are not read, and so is left out above: it is kept as the file
             // holds it with them, for a DWG of the drawing to hold the history. Any other graph left out stays out.

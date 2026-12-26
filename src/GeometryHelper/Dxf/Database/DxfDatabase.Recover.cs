@@ -213,24 +213,25 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            return RecoverText(bytes, length, source, new List<DxfRepair>(), null, out report);
+            return RecoverText(bytes, length, source, new List<DxfRepair>(), false, null, out report);
         }
 
         /// <summary>
         /// The drawing of the text of a DXF, repaired and audited, what is found added after <paramref name="repairs"/>: a
-        /// damaged DXF, or the DXF made of what was read of a damaged DWG.
+        /// damaged DXF, or, <paramref name="ofDwg"/>, the DXF made of what was read of a damaged DWG.
         /// </summary>
         internal static DxfDatabase RecoverText(
             byte[] bytes,
             int length,
             string source,
             List<DxfRepair> repairs,
+            bool ofDwg,
             Action<DxfDatabase> prepare,
             out DxfRepairReport report
         )
         {
             DxfRecovery recovery = DxfRecovery.Run(bytes, length, true, true, repairs);
-            DxfDatabase database = Repaired(recovery, source, repairs);
+            DxfDatabase database = Repaired(recovery, source, ofDwg, repairs);
             prepare?.Invoke(database);
 
             try
@@ -262,13 +263,13 @@ namespace GeometryHelper.Dxf
         /// The drawing of the repaired bytes; where they still cannot be read, the code page of the header set to ANSI_1252,
         /// then the entities alone, then an empty drawing, each said in the report.
         /// </summary>
-        private static DxfDatabase Repaired(DxfRecovery recovery, string source, List<DxfRepair> repairs)
+        private static DxfDatabase Repaired(DxfRecovery recovery, string source, bool ofDwg, List<DxfRepair> repairs)
         {
             Exception first;
 
             try
             {
-                return new DxfDatabase(DxfFile.Recovered(recovery.Bytes, recovery.Length, source));
+                return new DxfDatabase(DxfFile.Recovered(recovery.Bytes, recovery.Length, source), ofDwg: ofDwg);
             }
             catch (Exception e) when (!(e is OutOfMemoryException))
             {
@@ -279,7 +280,10 @@ namespace GeometryHelper.Dxf
             {
                 try
                 {
-                    var database = new DxfDatabase(DxfFile.Recovered(recovery.Bytes, recovery.Length, source));
+                    var database = new DxfDatabase(
+                        DxfFile.Recovered(recovery.Bytes, recovery.Length, source),
+                        ofDwg: ofDwg
+                    );
                     repairs.Add(
                         new DxfRepair(
                             DxfRepairKind.Encoding,
@@ -301,7 +305,7 @@ namespace GeometryHelper.Dxf
             try
             {
                 byte[] entities = recovery.EntitiesOnly(out int length);
-                var database = new DxfDatabase(DxfFile.Recovered(entities, length, source));
+                var database = new DxfDatabase(DxfFile.Recovered(entities, length, source), ofDwg: ofDwg);
                 repairs.Add(
                     new DxfRepair(
                         DxfRepairKind.Unreadable,

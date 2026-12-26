@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -217,6 +218,220 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Contains("lost applications", Said(report));
         }
 
+        [Theory]
+        [InlineData("LAYER", "WALLS", "layer")]
+        [InlineData("STYLE", "NOTES", "text style")]
+        [InlineData("LTYPE", "DASHES", "linetype")]
+        public void ARecordThatGivesAnEntityItsLooksLost_TheChangeIsSaid(string table, string name, string what)
+        {
+            var made = new DxfDatabase("AC1032");
+            made.LayerTable.Add(new DxfLayerTableRecord { Name = "WALLS" });
+            made.LinetypeTable.Add(new DxfLinetypeTableRecord { Name = "DASHES" });
+            made.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "NOTES" });
+            made.ModelSpace.AppendEntity(
+                new DxfDBText
+                {
+                    Position = new GeoPoint3(0, 0, 0),
+                    Height = 5,
+                    TextString = "Kept",
+                    Layer = "WALLS",
+                    Linetype = "DASHES",
+                    TextStyleName = "NOTES",
+                }
+            );
+            byte[] file = DwgWriter.ToDwg(made, "AC1015");
+            ulong handle = HandleOf(Saved(DwgReader.Open(new MemoryStream(file))), table, name);
+            Break(file, handle);
+
+            Recover(file, out DxfRepairReport report);
+
+            string said = "The " + what + " " + handle.ToString("X") + " is lost; the one object that had it has ";
+            Assert.Contains(report.Repairs, r => r.Message.StartsWith(said, StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void PartOfTheDataOfADynamicBlockLost_AllThatLeanedOnItIsNamed()
+        {
+            var made = new DxfDatabase("AC1024");
+            var bar = new DxfBlockTableRecord { Name = "BAR" };
+            made.BlockTable.Add(bar);
+            var side = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            bar.AppendEntity(side);
+            DxfBlockLinearParameter length = bar.AddLinearParameter(
+                "Length",
+                string.Empty,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                -10,
+                null
+            );
+            bar.AddStretchAction(length, new GeoPoint2(90, -5), new GeoPoint2(110, 5), new DxfEntity[] { side });
+            made.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(10, 50, 0), bar));
+            byte[] file = DwgWriter.ToDwg(made, "AC1015");
+            var sound = Records(Saved(DwgReader.Open(new MemoryStream(file))));
+            string HandleOfKind(string type) => sound.First(r => r[0].Value == type).First(g => g.Code == "5").Value;
+            string graph = HandleOfKind("ACAD_EVALUATION_GRAPH").Trim();
+            Break(file, Convert.ToUInt64(HandleOfKind("BLOCKSTRETCHACTION").Trim(), 16));
+
+            DxfDatabase database = Recover(file, out DxfRepairReport report);
+
+            Assert.DoesNotContain(Records(Saved(database)), r => r[0].Value == "ACAD_EVALUATION_GRAPH");
+            Assert.Contains(report.Repairs, r => r.Handle == graph && r.Kind == DxfRepairKind.LostData);
+        }
+
+        // Rubbish after the end of a file may hold whole objects, as what is left on a disk of an older file does: one whose
+        // handle the drawing has not given out yet is none of its objects.
+        [Fact]
+        public void AnObjectAfterTheEndOfTheFile_OfAHandleNotGivenOut_DoesNotEnterTheDrawing()
+        {
+            byte[] file = Small();
+            DxfDatabase older = DwgReader.Open(new MemoryStream(file));
+
+            for (int i = 0; i < 2000; i++)
+            {
+                older.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(i, 900, 0), new GeoPoint3(i, 999, 0)));
+            }
+
+            byte[] other = DwgWriter.ToDwg(older, "AC1015");
+            ulong handle = Convert.ToUInt64(older.ModelSpace.Last().Handle, 16);
+            KeyValuePair<ulong, long> last = DwgContainer.Read(other).ObjectMap.Single(entry => entry.Key == handle);
+            var head = new DwgBitReader(other, last.Value * 8, other.Length * 8L);
+            int size = (int)head.ModularShort();
+            int whole = (int)((head.Position / 8) + size + 2 - last.Value);
+
+            // The first entity of model space broken, so that its chain does not say which entities are its own.
+            Break(file, Convert.ToUInt64(older.ModelSpace.OfType<DxfBlockReference>().Single().Handle, 16));
+
+            // The object map, which the third locator places, and the locators lost: the objects are walked over.
+            Zero(file, BitConverter.ToUInt32(file, 0x19 + 18 + 1), (int)BitConverter.ToUInt32(file, 0x19 + 18 + 5));
+            Zero(file, 0x15, 4 + (6 * 9) + 2);
+            byte[] longer = file.Concat(other.Skip((int)last.Value).Take(whole)).ToArray();
+
+            DxfDatabase database = Recover(longer, out DxfRepairReport report);
+
+            Assert.True(database.ModelSpace.OfType<DxfLine>().Count() == 1, Said(report));
+        }
+
+        // AutoCAD 2007 writes each page with its Reed-Solomon parity, which mends two wrong bytes in each block of 255: a
+        // short run of wrong bytes is mended whole wherever it stands.
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void WrongBytesInAPageOfR2007_AreMendedByItsParity(int count)
+        {
+            byte[] sound = Drawing("AC1021");
+            int mended = 0;
+
+            for (int at = 0x800; at + count < sound.Length - 0x800; at += 977)
+            {
+                byte[] file = (byte[])sound.Clone();
+
+                for (int i = 0; i < count; i++)
+                {
+                    file[at + i] ^= 0x5A;
+                }
+
+                DxfDatabase database = Recover(file, out DxfRepairReport report);
+
+                if (report.Count > 0)
+                {
+                    mended++;
+                    Assert.True(report.CountOf(DxfRepairKind.LostData) == 0, at + Environment.NewLine + Said(report));
+                    HasEverything(database);
+                }
+            }
+
+            Assert.True(mended > 0);
+        }
+
+        [Fact]
+        public void TheHeaderVariablesLost_TheReportSaysTheUnitsMayNotBeTheDrawingsOwn()
+        {
+            byte[] file = Drawing("AC1015");
+
+            // The first locator of the file header places the header variables.
+            Zero(file, BitConverter.ToUInt32(file, 0x19 + 1), (int)BitConverter.ToUInt32(file, 0x19 + 5));
+
+            DxfDatabase database = Recover(file, out DxfRepairReport report);
+
+            HasEverything(database);
+            Assert.Contains("INSUNITS", Said(report));
+        }
+
+        [Fact]
+        public void APlotStylePlaceholderLost_TheLayersThatLoseItAreSaid()
+        {
+            byte[] file = Small();
+            string sound = Saved(DwgReader.Open(new MemoryStream(file)));
+            var placeholder = Records(sound).First(r => r[0].Value == "ACDBPLACEHOLDER");
+            Break(file, Convert.ToUInt64(placeholder.First(g => g.Code == "5").Value, 16));
+
+            Recover(file, out DxfRepairReport report);
+
+            Assert.Contains("plot style of", Said(report));
+        }
+
+        [Fact]
+        public void TheCurrentLayerAndStylesLost_TheUsualOnesAreCurrent()
+        {
+            var made = new DxfDatabase("AC1032");
+            made.LayerTable.Add(new DxfLayerTableRecord { Name = "WALLS" });
+            made.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "NOTES" });
+            made.DimStyleTable.Add(new DxfDimStyleTableRecord { Name = "MINE" });
+            made.Clayer = "WALLS";
+            made.Textstyle = "NOTES";
+            made.Dimstyle = "MINE";
+            byte[] file = DwgWriter.ToDwg(made, "AC1015");
+            string dxf = Saved(DwgReader.Open(new MemoryStream(file)));
+            Break(file, HandleOf(dxf, "LAYER", "WALLS"));
+            Break(file, HandleOf(dxf, "STYLE", "NOTES"));
+            Break(file, HandleOf(dxf, "DIMSTYLE", "MINE"));
+
+            DxfDatabase database = Recover(file, out DxfRepairReport report);
+
+            Assert.Equal("0", database.Clayer);
+            Assert.Equal("Standard", database.Textstyle);
+            Assert.Equal("Standard", database.Dimstyle);
+        }
+
+        [Fact]
+        public void APolylineWithoutItsEnd_TheReportNamesNoLineOfADxf()
+        {
+            byte[] file = Small();
+            string dxf = Saved(DwgReader.Open(new MemoryStream(file)));
+            Break(file, HandleOf(dxf, "SEQEND", null));
+
+            Recover(file, out DxfRepairReport report);
+
+            Assert.Contains("SEQEND", Said(report));
+            Assert.All(report.Repairs, one => Assert.Equal(0, one.Line));
+            Assert.DoesNotContain(report.Repairs, one => one.Message.Contains(" on line "));
+        }
+
+        [Fact]
+        public void ADamagedDrawingWithHistoriesOfSolids_SaysNothingOfThem()
+        {
+            byte[] file;
+
+            using (
+                Stream packed = typeof(DwgReaderRecoverTests).Assembly.GetManifestResourceStream(
+                    "GeometryHelper.UnitTest.Dwg.Data.extrusions_AC1024.dwg.gz"
+                )
+            )
+            using (var unpacked = new MemoryStream())
+            {
+                new GZipStream(packed, CompressionMode.Decompress).CopyTo(unpacked);
+                file = unpacked.ToArray();
+            }
+
+            // The file header is read from its copy: the file is recovered, and nothing of the drawing is lost.
+            Zero(file, 0x80, 0x6C);
+            Recover(file, out DxfRepairReport report);
+
+            Assert.Contains("copy", Said(report));
+            Assert.DoesNotContain("dynamic or constraint data", Said(report));
+        }
+
         private static void Zero(byte[] file, long at, int count)
         {
             for (long i = at; i < Math.Min(file.LongLength, at + count); i++)
@@ -298,7 +513,8 @@ namespace GeometryHelper.UnitTest.Dwg
             DxfDatabase database = Recover(file, out DxfRepairReport report);
 
             HasEverything(database);
-            Assert.True(report.CountOf(DxfRepairKind.DamagedMap) > 0, Said(report));
+            Assert.Contains("it was found by its check sums", Said(report));
+            Assert.DoesNotContain("more may be missing", Said(report));
         }
 
         [Fact]
@@ -369,6 +585,33 @@ namespace GeometryHelper.UnitTest.Dwg
 
             HasEverything(database);
             Assert.Contains("second header", Said(report));
+        }
+
+        [Theory]
+        [InlineData("AC1018")]
+        [InlineData("AC1032")]
+        public void APageTwiceInTheFile_TheWholeOneIsTaken(string version)
+        {
+            byte[] file = Drawing(version);
+
+            // A data page says where it was written, masked by that place: the largest is copied to the end of the file, and
+            // the one in its place broken.
+            uint Head(long at, int word) => BitConverter.ToUInt32(file, (int)at + (4 * word)) ^ 0x4164536Bu ^ (uint)at;
+            long page = Enumerable
+                .Range(8, (file.Length - 32) / 32 - 8)
+                .Select(i => 32L * i)
+                .Where(at => Head(at, 0) == 0x4163043Bu)
+                .OrderByDescending(at => Head(at, 2))
+                .ThenBy(at => at)
+                .First();
+            byte[] copy = file.Skip((int)page).Take(32 + (int)Head(page, 2)).ToArray();
+            file[page + 32 + (Head(page, 2) / 2)] ^= 0x5A;
+
+            DxfDatabase database = Recover(file.Concat(copy).ToArray(), out DxfRepairReport report);
+
+            HasEverything(database);
+            Assert.DoesNotContain(report.Repairs, one => one.Kind == DxfRepairKind.LostData);
+            Assert.Equal(0, report.CountOf(DxfRepairKind.WrongCheckSum));
         }
 
         [Theory]

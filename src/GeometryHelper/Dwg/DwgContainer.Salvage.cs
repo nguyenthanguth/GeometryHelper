@@ -106,7 +106,10 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            log.Rebuilt("The header variables could not be read; those of a new drawing were taken.");
+            log.Rebuilt(
+                "The header variables could not be read; those of a new drawing were taken, so the units (INSUNITS), the "
+                    + "linetype scale (LTSCALE) and the other settings may not be the drawing's own."
+            );
         }
 
         private static DwgContainer SalvageR15(byte[] file, string version, DwgSalvage log)
@@ -521,6 +524,9 @@ namespace GeometryHelper.Dwg
                         ? "The object map could not be read; the objects were found by walking over them."
                         : "The object map is broken; the objects it could not place were looked for one after another."
                 );
+                log.Lost(
+                    "Objects whose place was lost with them cannot all be named; more may be missing than is listed."
+                );
             }
 
             if (!whole || lacking.Count > 0)
@@ -552,6 +558,23 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        // The handle the header says is given out next; no bound where the header is lost.
+        private ulong HandleSeed()
+        {
+            ulong seed = 0;
+
+            if (Header != null)
+            {
+                try
+                {
+                    seed = DwgHeaderVariables.Read(this).Handle("HANDSEED");
+                }
+                catch (FormatException) { }
+            }
+
+            return seed == 0 ? ulong.MaxValue : seed;
+        }
+
         private void Walk(
             bool r2010,
             SortedDictionary<ulong, long> places,
@@ -561,6 +584,10 @@ namespace GeometryHelper.Dwg
             DwgSalvage log
         )
         {
+            // A run of bytes may pass for an object, and what is left in a file of an older one is whole objects. The header
+            // says which handle the drawing gives out next: at it and past it nothing is its own.
+            ulong seed = HandleSeed();
+
             // The check sums of chance runs of bytes are not to cost more than a few readings of the whole.
             long budget = (Objects.LongLength * 64) + Allowance;
             int added = 0;
@@ -582,6 +609,7 @@ namespace GeometryHelper.Dwg
                 if (
                     budget > 0
                     && DwgObjectReader.TryHead(Objects, at, r2010, out ulong handle, out long total)
+                    && handle < seed
                     && !places.ContainsKey(handle)
                     && (!whole || lacking.ContainsKey(handle))
                 )
@@ -604,8 +632,11 @@ namespace GeometryHelper.Dwg
             {
                 log.Map(
                     added.ToString(CultureInfo.InvariantCulture)
-                        + (added == 1 ? " object was" : " objects were")
-                        + " found by walking over the file, its place lost."
+                        + (
+                            added == 1
+                                ? " object was found by walking over the file, its place lost."
+                                : " objects were found by walking over the file, their places lost."
+                        )
                 );
             }
         }

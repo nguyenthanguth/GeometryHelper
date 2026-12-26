@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 namespace GeometryHelper.Dwg
@@ -349,6 +350,7 @@ namespace GeometryHelper.Dwg
             var data = new byte[total];
             int lost = section.Pages.Count - sound.Count;
             int doubtful = 0;
+            int mended = 0;
 
             foreach (Page21 page in sound)
             {
@@ -380,6 +382,19 @@ namespace GeometryHelper.Dwg
                     continue;
                 }
 
+                if (!whole)
+                {
+                    byte[] made = MendedPage(file, place[0], page, section.Encoding, seed)
+                        ?? (moved == 0 ? null : MendedPage(file, place[0] + moved, page, section.Encoding, seed));
+
+                    if (made != null)
+                    {
+                        coded = made;
+                        whole = true;
+                        mended++;
+                    }
+                }
+
                 if (page.Compressed < page.Size)
                 {
                     var plain = new byte[page.Size];
@@ -401,8 +416,64 @@ namespace GeometryHelper.Dwg
                 Array.Copy(coded, 0, data, page.Offset, Math.Min(coded.LongLength, total - page.Offset));
             }
 
+            if (mended > 0)
+            {
+                log.WrongCheckSum(
+                    mended.ToString(CultureInfo.InvariantCulture)
+                        + " of "
+                        + section.Pages.Count.ToString(CultureInfo.InvariantCulture)
+                        + (section.Pages.Count == 1 ? " page" : " pages")
+                        + " of the section "
+                        + section.Name
+                        + " had wrong bytes, mended by their parity."
+                );
+            }
+
             Tell(section.Name, lost, doubtful, section.Pages.Count, log);
             return data;
+        }
+
+        // The compressed bytes of a page at a place with each block of them mended by its parity; null where their CRC is
+        // still not that of the section map.
+        private static byte[] MendedPage(byte[] file, long offset, Page21 page, long encoding, ulong seed)
+        {
+            long aligned = (page.Compressed + 7) & ~7L;
+            long blocks = (aligned + 250) / 251;
+            long stored = encoding == 4 ? blocks * 255 : aligned + (4 * blocks);
+            long from = PagesStart + offset;
+
+            if (offset < 0 || from + stored > file.LongLength)
+            {
+                return null;
+            }
+
+            var coded = new byte[page.Compressed];
+            var block = new byte[255];
+
+            for (long j = 0; j * 251 < page.Compressed; j++)
+            {
+                if (encoding == 4)
+                {
+                    // Interleaved: a byte of each block after the other.
+                    for (int i = 0; i < 255; i++)
+                    {
+                        block[i] = file[from + (i * blocks) + j];
+                    }
+                }
+                else
+                {
+                    // The data blocks one after another, the last made up with zeros, the parity after them all.
+                    Array.Clear(block, 0, block.Length);
+                    Array.Copy(file, from + (j * 251), block, 0, Math.Min(251, aligned - (j * 251)));
+                    Array.Copy(file, from + aligned + (j * 4), block, 251, 4);
+                }
+
+                DwgReedSolomon.Of251.Mend(block);
+                Array.Copy(block, 0, coded, j * 251, Math.Min(251, page.Compressed - (j * 251)));
+            }
+
+            ulong sum = DwgCrc.Of64(coded, 0, coded.LongLength, DwgCrc.Seed1(seed, coded.LongLength), true);
+            return sum == page.Crc ? coded : null;
         }
 
         // The compressed bytes of a page at a place, and whether their CRC is that of the section map; null where they end

@@ -452,6 +452,34 @@ namespace GeometryHelper.Dxf
                 tab = Math.Max(tab, layout.TabOrder);
             }
 
+            Write(file, dictionary, record, tab + 1, "688");
+            GeometryHelperLog.Info(
+                "DxfLayout: the layout "
+                    + _name
+                    + " was added on tab "
+                    + (tab + 1).ToString(CultureInfo.InvariantCulture)
+                    + "."
+            );
+        }
+
+        /// <summary>
+        /// Gives a block of a space the layout it lost with a damaged DWG, the page setup of a new layout and the name given,
+        /// which the layout dictionary has not: model space too, whose layout <see cref="AddToLayoutDictionary"/> does not
+        /// make.
+        /// </summary>
+        internal void AddForRecovery(DxfDatabase database, DxfBlockTableRecord space, int tab)
+        {
+            DxfFile file = database.File;
+            file.AddClass("LAYOUT", "AcDbLayout", 0);
+            bool model = string.Equals(space.Name, DxfBlockTableRecord.ModelSpace, StringComparison.OrdinalIgnoreCase);
+
+            // 1024 marks the layout of model space, as AutoCAD writes it.
+            Write(file, database.LayoutDictionary, space.Item, tab, model ? "1712" : "688");
+        }
+
+        // The record of the layout under its name in the dictionary, and the block record naming it.
+        private void Write(DxfFile file, DxfDBDictionary dictionary, DxfItem record, int tab, string plotFlags)
+        {
             string owner = record.Handle;
             string layoutName = _name;
             Bind(dictionary.Add(layoutName, "LAYOUT", b =>
@@ -475,7 +503,7 @@ namespace GeometryHelper.Dxf
 
                     b.Group(142, "1.0");
                     b.Group(143, "1.0");
-                    b.Group(70, "688");
+                    b.Group(70, plotFlags);
                     b.Group(72, "1");
                     b.Group(73, "0");
                     b.Group(74, "5");
@@ -495,7 +523,7 @@ namespace GeometryHelper.Dxf
                     b.Group(100, Marker);
                     b.Group(1, layoutName);
                     b.Group(70, "1");
-                    b.Group(71, (tab + 1).ToString(CultureInfo.InvariantCulture));
+                    b.Group(71, tab.ToString(CultureInfo.InvariantCulture));
                     b.Group(10, "-7.5");
                     b.Group(20, "-20.0");
                     b.Group(11, "412.5");
@@ -544,13 +572,6 @@ namespace GeometryHelper.Dxf
                 }));
 
             file.SetValues(record, new[] { Pair(340, Handle) }, BlockRecordOrder, false);
-            GeometryHelperLog.Info(
-                "DxfLayout: the layout "
-                    + layoutName
-                    + " was added on tab "
-                    + (tab + 1).ToString(CultureInfo.InvariantCulture)
-                    + "."
-            );
         }
 
         /// <summary>

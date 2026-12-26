@@ -10,8 +10,9 @@ namespace GeometryHelper.Dwg
     /// in the field made by <c>x^8 + x^6 + x^5 + x^3 + 1</c> with the roots 2^239 to 2^254; the data pages use (255, 251),
     /// 251 data bytes and 4 of parity, in the field of <c>x^8 + x^4 + x^3 + x^2 + 1</c> with the roots 2^251 to 2^254. Both
     /// were found by taking the blocks of AutoCAD's files and testing which field and which roots make them codewords.
-    /// The reader does not use the parity (<see cref="DwgContainer"/> takes the data bytes out and lets the CRCs say
-    /// whether they are whole); AutoCAD may, so the writer lays it down right.
+    /// The strict reader does not use the parity (<see cref="DwgContainer"/> takes the data bytes out and lets the CRCs say
+    /// whether they are whole); the recovery of a damaged file mends a data page by it (<see cref="Mend"/>), and AutoCAD may,
+    /// so the writer lays it down right.
     /// </summary>
     internal sealed class DwgReedSolomon
     {
@@ -27,12 +28,16 @@ namespace GeometryHelper.Dwg
         /// <summary>For each term of the generator below the first, the product of the term with each byte: one run of 256 per term.</summary>
         private readonly byte[][] _times;
 
+        // The powers of 2 in the field, twice over so that the sum of two logarithms needs no remainder, and the logarithms.
+        private readonly int[] _exp = new int[512];
+        private readonly int[] _log = new int[256];
+
         private DwgReedSolomon(int polynomial, int data, int parity)
         {
             _data = data;
             _parity = parity;
-            var exp = new int[512];
-            var log = new int[256];
+            int[] exp = _exp;
+            int[] log = _log;
             int x = 1;
 
             for (int i = 0; i < 255; i++)
@@ -108,6 +113,81 @@ namespace GeometryHelper.Dwg
 
             Array.Copy(remainder, 0, block, _data, _parity);
         }
+
+        /// <summary>
+        /// Mends a block of 255 bytes of the code (255, 251), its data and then its parity, in which one or two bytes are
+        /// wrong. The four syndromes of the block give where they stand and what they should be; a block with more wrong
+        /// bytes is left as it is, or now and then changed into another one, which the check sum of the page tells.
+        /// </summary>
+        public void Mend(byte[] block)
+        {
+            var s = new int[4];
+
+            for (int k = 0; k < 4; k++)
+            {
+                int root = 255 - _parity + k;
+
+                for (int i = 0; i < 255; i++)
+                {
+                    s[k] = Times(s[k], _exp[root % 255]) ^ block[i];
+                }
+            }
+
+            if ((s[0] | s[1] | s[2] | s[3]) == 0)
+            {
+                return;
+            }
+
+            // One wrong byte, at the power x of 2 counted from the last: each syndrome is x times the one before.
+            int determinant = Times(s[1], s[1]) ^ Times(s[0], s[2]);
+
+            if (determinant == 0)
+            {
+                if (s[0] != 0 && s[1] != 0 && (Times(s[2], s[2]) ^ Times(s[1], s[3])) == 0)
+                {
+                    Put(block, Over(s[1], s[0]), s[0]);
+                }
+
+                return;
+            }
+
+            // Two: they are the roots of x^2 + a x + b, where each syndrome is a times the one before and b times the one
+            // before that.
+            int a = Over(Times(s[1], s[2]) ^ Times(s[0], s[3]), determinant);
+            int b = Over(Times(s[1], s[3]) ^ Times(s[2], s[2]), determinant);
+
+            for (int p = 0; p < 255; p++)
+            {
+                int first = _exp[p];
+
+                if ((Times(first, first) ^ Times(a, first) ^ b) == 0)
+                {
+                    int second = first ^ a;
+
+                    if (second != 0 && second != first)
+                    {
+                        int share = Over(s[1] ^ Times(s[0], second), a);
+                        Put(block, first, share);
+                        Put(block, second, s[0] ^ share);
+                    }
+
+                    return;
+                }
+            }
+        }
+
+        // The error at the place a root names, taken out: its share of the first syndrome holds the root to the power of
+        // the first root of the generator.
+        private void Put(byte[] block, int root, int share)
+        {
+            int place = _log[root];
+            int error = Over(share, _exp[place * (255 - _parity) % 255]);
+            block[254 - place] ^= (byte)error;
+        }
+
+        private int Times(int x, int y) => x == 0 || y == 0 ? 0 : _exp[_log[x] + _log[y]];
+
+        private int Over(int x, int y) => x == 0 ? 0 : _exp[_log[x] + 255 - _log[y]];
 
         /// <summary>
         /// Codes <paramref name="data"/> as <paramref name="blocks"/> blocks of 255 bytes laid out one byte of each block

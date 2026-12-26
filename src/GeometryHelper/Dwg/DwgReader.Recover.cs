@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using GeometryHelper.Dxf;
@@ -25,10 +27,11 @@ namespace GeometryHelper.Dwg
         /// <remarks>
         /// <para>
         /// A file the strict reader reads whole is opened as it opens it. Else it is taken apart as far as it can be: a wrong
-        /// check sum is reported and read past; a header or a map of the file that is lost is read from its copy, or replaced
-        /// by a walk over the pages and the objects, each of which says what it is and ends with its check sum; an object that
-        /// cannot be read is left out and named by handle and kind; a table, model space, paper space or the named object
-        /// dictionary that is lost is made anew. What was read is then repaired and audited as
+        /// check sum is reported and read past, and a data page of R2007 with a few wrong bytes is mended by its parity; a
+        /// header or a map of the file that is lost is read from its copy, or replaced by a walk over the pages and the
+        /// objects, each of which says what it is and ends with its check sum; an object that cannot be read is left out and
+        /// named by handle and kind; a table, model space, paper space, a layout or the named object dictionary that is lost
+        /// is made anew. What was read is then repaired and audited as
         /// <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/> repairs a DXF. Whatever was passed over stands in
         /// the report.
         /// </para>
@@ -107,19 +110,27 @@ namespace GeometryHelper.Dwg
                     options?.SupportFolders
                 );
                 stop.ThrowIfCancellationRequested();
-                return DxfDatabase.RecoverText(
+                DxfDatabase database = DxfDatabase.RecoverText(
                     dxf,
                     length,
                     source,
                     log.Repairs,
-                    database =>
+                    true,
+                    recovered =>
                     {
-                        Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
-                        KeepTheStandardRecords(database, log);
+                        stop.ThrowIfCancellationRequested();
+                        Carry(recovered, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
+                        KeepTheStandardRecords(recovered, log);
                         ForgetTheLines(log);
                     },
                     out report
                 );
+                stop.ThrowIfCancellationRequested();
+
+                // After the audit, which takes out of the dictionary the layouts that are not there.
+                MakeTheLayoutsLost(database, log);
+                report = new DxfRepairReport(log.Repairs);
+                return database;
             }
             catch (Exception fault)
                 when (!(fault is FormatException)
@@ -178,6 +189,113 @@ namespace GeometryHelper.Dwg
             database.AuditObjects(true, log.Repairs);
             report = new DxfRepairReport(log.Repairs);
             return database;
+        }
+
+        // A layout for model space and for each block of paper space that no layout has, the lowest tabs and names free.
+        private static void MakeTheLayoutsLost(DxfDatabase database, DwgSalvage log)
+        {
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var tabs = new HashSet<int>();
+
+            // An entry that names a layout the file has not: an object of a lost class is kept as bytes, not as a layout.
+            DxfDBDictionary layouts = database.LayoutDictionary;
+
+            if (layouts != null)
+            {
+                foreach (string name in layouts.Where(e => !(e.Value is DxfLayout)).Select(e => e.Key).ToList())
+                {
+                    layouts.Remove(name);
+                }
+            }
+
+            foreach (DxfLayout layout in database.Layouts)
+            {
+                taken.Add(layout.BlockTableRecord?.Name ?? string.Empty);
+                tabs.Add(layout.TabOrder);
+            }
+
+            var lost = new List<KeyValuePair<long, DxfBlockTableRecord>>();
+
+            foreach (DxfBlockTableRecord block in database.BlockTable)
+            {
+                string name = block.Name ?? string.Empty;
+                long order = TabOfSpace(name);
+
+                if (order >= 0 && !taken.Contains(name))
+                {
+                    lost.Add(new KeyValuePair<long, DxfBlockTableRecord>(order, block));
+                }
+            }
+
+            if (lost.Count == 0 || database.NamedObjectsDictionary == null)
+            {
+                return;
+            }
+
+            if (database.LayoutDictionary == null)
+            {
+                database.NamedObjectsDictionary.SetAt("ACAD_LAYOUT", new DxfDBDictionary());
+            }
+
+            // Model, then *Paper_Space, then those with a number.
+            lost.Sort(
+                (a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : string.CompareOrdinal(a.Value.Name, b.Value.Name)
+            );
+
+            foreach (KeyValuePair<long, DxfBlockTableRecord> one in lost)
+            {
+                string name = "Model";
+                int tab = 0;
+
+                if (one.Key > 0)
+                {
+                    for (tab = 1; tabs.Contains(tab); tab++) { }
+
+                    int number = 1;
+
+                    do
+                    {
+                        name = "Layout" + number++.ToString(CultureInfo.InvariantCulture);
+                    } while (database.LayoutDictionary.Contains(name));
+                }
+                else if (database.LayoutDictionary.Contains(name))
+                {
+                    continue;
+                }
+
+                tabs.Add(tab);
+                new DxfLayout { LayoutName = name }.AddForRecovery(database, one.Value, tab);
+                log.Rebuilt(
+                    "The layout "
+                        + name
+                        + " of the block "
+                        + one.Value.Name
+                        + " was lost and was made anew, its page setup that of a new layout."
+                );
+            }
+        }
+
+        // 0 for model space, 1 for *Paper_Space, 2 and on for those with a number; -1 for a block that is no space.
+        private static long TabOfSpace(string name)
+        {
+            if (string.Equals(name, DxfBlockTableRecord.ModelSpace, StringComparison.OrdinalIgnoreCase))
+            {
+                return 0;
+            }
+
+            if (!name.StartsWith(DxfBlockTableRecord.PaperSpace, StringComparison.OrdinalIgnoreCase))
+            {
+                return -1;
+            }
+
+            string number = name.Substring(DxfBlockTableRecord.PaperSpace.Length);
+
+            if (number.Length == 0)
+            {
+                return 1;
+            }
+
+            return uint.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out uint n) ? 2L + n : -1;
         }
 
         // Layer 0 and the linetype Continuous, which every drawing has and a damaged one may have lost with its records.

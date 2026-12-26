@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using System.Threading;
+using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
 {
@@ -15,6 +16,12 @@ namespace GeometryHelper.Dwg
     {
         // Every object left out: its handle (0 where it has none to tell), its kind and what was wrong with it.
         private readonly List<(ulong Handle, string Name, string Fault)> _leftOut = new List<(ulong, string, string)>();
+
+        // The extension dictionaries named by what was read, and not in the file.
+        private readonly List<ulong> _lostDictionaries = new List<ulong>();
+
+        // What is told of the file where it is a damaged one, mended before it is written; null for a sound one.
+        private DwgSalvage _salvage;
 
         /// <summary>A damaged file on its way to DXF: what is found wrong is told to the log it carries.</summary>
         internal sealed class DwgSalvaged
@@ -33,6 +40,8 @@ namespace GeometryHelper.Dwg
                 {
                     Log.LostObject(handle, name, fault ?? "what it belongs to is lost.");
                 }
+
+                transcoder.SayEntitiesMissed(Log);
             }
         }
 
@@ -71,6 +80,7 @@ namespace GeometryHelper.Dwg
 
         private void Mend(DwgSalvage log)
         {
+            _salvage = log;
             ulong next = 0;
             var records = new Dictionary<string, List<DwgObject>>(StringComparer.Ordinal);
 
@@ -92,14 +102,108 @@ namespace GeometryHelper.Dwg
             blocks = blocks ?? new List<DwgObject>();
             DwgObject model = MendSpace("_MODELSPACE", "*Model_Space", blocks, ref next, log);
             DwgObject paper = MendSpace("_PAPERSPACE", "*Paper_Space", blocks, ref next, log);
+            MendSheets(blocks, ref next, log);
             MendBlocks(blocks, model, paper, ref next, log);
             MendDictionary(ref next, log);
-            MendCurrent("CLAYER", "LAYER", "0", records);
-            MendCurrent("TEXTSTYLE", "STYLE", "Standard", records);
-            MendCurrent("DIMSTYLE", "DIMSTYLE", "Standard", records);
-            MendCurrent("CELTYPE", "LTYPE", "ByLayer", records);
+            ListLayoutsAgain(ref next, log);
+            MendCurrentDimensionStyle(records);
             MendReferences(log);
             _header.Set("HANDSEED", Math.Max(_header.Handle("HANDSEED"), Highest() + 1));
+        }
+
+        // What a damaged file left of the data of a dynamic block or of constraints that lean on each other, left out whole
+        // with the part of it that is lost: named, as nothing else would say the block is an ordinary one now. Only what
+        // leans on a loss is named: of a sound drawing some is left out too, or kept as it is (the history of a solid).
+        private void SayLeftOutWithWhatIsLost(HashSet<ulong> dropped)
+        {
+            if (_salvage == null)
+            {
+                return;
+            }
+
+            var lost = new HashSet<ulong>(Told(_salvage));
+            lost.UnionWith(_leftOut.ConvertAll(one => one.Handle));
+
+            bool Lost(object target) =>
+                target is ulong at && at != 0 && (lost.Contains(at) || !_byHandle.ContainsKey(at));
+
+            var waiting = new List<ulong>(dropped);
+            waiting.Sort();
+            bool more = true;
+
+            while (more)
+            {
+                more = false;
+
+                foreach (ulong handle in waiting)
+                {
+                    DwgObject one = lost.Contains(handle) ? null : Find(handle);
+
+                    if (
+                        one != null
+                        && (
+                            Lost(one.Owner)
+                            || one.Body.Exists(group => (group.Code == 330 || group.Code == 360) && Lost(group.Value))
+                        )
+                    )
+                    {
+                        lost.Add(handle);
+                        _leftOut.Add((handle, one.Name, "the dynamic or constraint data it is part of is not whole."));
+                        more = true;
+                    }
+                }
+            }
+        }
+
+        // The handles the log has named already.
+        private static IEnumerable<ulong> Told(DwgSalvage log)
+        {
+            foreach (DxfRepair one in log.Repairs)
+            {
+                if (one.Handle != null)
+                {
+                    yield return ulong.Parse(one.Handle, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                }
+            }
+        }
+
+        // A block of paper space whose layout is lost, which the recovery makes anew: its viewports are numbered in the order
+        // of their handles, the one that shows the paper first. Without a viewport numbered 1 AutoCAD makes one of its own.
+        private void NumberViewportsOfLostLayouts(ulong active)
+        {
+            if (_salvage == null)
+            {
+                return;
+            }
+
+            var laidOut = new HashSet<ulong>();
+
+            foreach (DwgObject one in _objects)
+            {
+                if (one.Decoded && one.Name == "LAYOUT")
+                {
+                    laidOut.Add(Owned330(one));
+                }
+            }
+
+            foreach (DwgObject block in _objects)
+            {
+                if (
+                    !IsBlockRecord(block)
+                    || laidOut.Contains(block.Handle)
+                    || !RecordNameOf(block).StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    continue;
+                }
+
+                List<DwgObject> order = _objects.FindAll(one =>
+                    one.Type == 0x22 && one.Decoded && InBlock(one, block.Handle, active)
+                );
+                order.Sort((a, b) => a.Handle.CompareTo(b.Handle));
+                PutThePaperFirst(order);
+                Assign(order);
+            }
         }
 
         // What names a record or an object that is lost: AutoCAD refuses a drawing, or its AUDIT finds errors in it, where
@@ -108,6 +212,9 @@ namespace GeometryHelper.Dwg
         {
             var lost = new List<(DwgObject, string)>();
             int applications = 0;
+            int materials = 0;
+            int plotStyles = 0;
+            var unnamed = new SortedDictionary<(string What, ulong Handle), int>();
 
             foreach (DwgObject one in _objects)
             {
@@ -118,6 +225,7 @@ namespace GeometryHelper.Dwg
 
                 if (one.XDictionary != 0 && Find(one.XDictionary) == null)
                 {
+                    _lostDictionaries.Add(one.XDictionary);
                     one.XDictionary = 0;
                 }
 
@@ -130,12 +238,17 @@ namespace GeometryHelper.Dwg
                 {
                     // A material and a plot style are objects of classes: with the classes lost they are not the drawing's.
                     one.Body.RemoveAll(group =>
-                        group.Value is ulong target
-                        && (
-                            group.Code == 347 && Find(target)?.Name != "MATERIAL"
-                            || group.Code == 390 && Find(target)?.Name != "ACDBPLACEHOLDER"
-                        )
-                    );
+                    {
+                        if (!(group.Value is ulong target) || group.Code != 347 && group.Code != 390)
+                        {
+                            return false;
+                        }
+
+                        bool gone = Find(target)?.Name != (group.Code == 347 ? "MATERIAL" : "ACDBPLACEHOLDER");
+                        materials += gone && group.Code == 347 && target != 0 ? 1 : 0;
+                        plotStyles += gone && group.Code == 390 && target != 0 ? 1 : 0;
+                        return gone;
+                    });
                 }
 
                 string why = one.IsEntity ? CannotStand(one) : null;
@@ -144,6 +257,15 @@ namespace GeometryHelper.Dwg
                 {
                     lost.Add((one, why));
                 }
+                else
+                {
+                    CountLostLooks(one, unnamed);
+                }
+            }
+
+            foreach (KeyValuePair<(string What, ulong Handle), int> looks in unnamed)
+            {
+                SayLostLooks(looks.Key.What, looks.Key.Handle, looks.Value, log);
             }
 
             foreach ((DwgObject one, string why) in lost)
@@ -153,12 +275,95 @@ namespace GeometryHelper.Dwg
                 _byHandle.Remove(one.Handle);
             }
 
+            SayLayersWithout("material", materials, log);
+            SayLayersWithout("plot style", plotStyles, log);
+
             if (applications > 0)
             {
                 log.Lost(
                     "Extended data of "
                         + applications.ToString(CultureInfo.InvariantCulture)
                         + " lost applications was left out."
+                );
+            }
+        }
+
+        // The layer, linetype and styles an entity or a layer names whose records are lost: it is written with the usual ones,
+        // which changes how it looks, and no audit of the DXF can know.
+        private void CountLostLooks(DwgObject one, SortedDictionary<(string What, ulong Handle), int> lost)
+        {
+            void Count(string what, ulong handle)
+            {
+                if (handle != 0 && NameOf(handle) == null)
+                {
+                    lost.TryGetValue((what, handle), out int count);
+                    lost[(what, handle)] = count + 1;
+                }
+            }
+
+            if (one.IsEntity)
+            {
+                Count("layer", one.Layer);
+            }
+            else if (one.Name != "LAYER" || !one.IsTableRecord)
+            {
+                return;
+            }
+
+            foreach (List<DwgGroup> groups in new[] { one.CommonIfAny, one.BodyIfAny })
+            {
+                foreach (DwgGroup group in groups ?? new List<DwgGroup>())
+                {
+                    // The names an entity or a layer gives by code: its linetype, text style and dimension style.
+                    if (group.Value is DwgName name && (group.Code == 6 || group.Code == 7 || group.Code == 3))
+                    {
+                        Count(
+                            group.Code == 6 ? "linetype"
+                                : group.Code == 7 ? "text style"
+                                : "dimension style",
+                            name.Handle
+                        );
+                    }
+                }
+            }
+        }
+
+        private static void SayLostLooks(string what, ulong handle, int count, DwgSalvage log)
+        {
+            string usual =
+                what == "layer" ? "the layer 0"
+                : what == "linetype" ? "the usual linetype"
+                : "Standard";
+            log.Lost(
+                "The "
+                    + what
+                    + " "
+                    + handle.ToString("X", CultureInfo.InvariantCulture)
+                    + " is lost; "
+                    + (
+                        count == 1
+                            ? "the one object that had it has "
+                            : "the " + count.ToString(CultureInfo.InvariantCulture) + " objects that had it have "
+                    )
+                    + usual
+                    + " instead."
+            );
+        }
+
+        private static void SayLayersWithout(string what, int count, DwgSalvage log)
+        {
+            if (count > 0)
+            {
+                log.Lost(
+                    "The "
+                        + what
+                        + " of "
+                        + (count == 1 ? "1 layer" : count.ToString(CultureInfo.InvariantCulture) + " layers")
+                        + " is lost; "
+                        + (count == 1 ? "it has" : "they have")
+                        + " none of "
+                        + (count == 1 ? "its" : "their")
+                        + " own now."
                 );
             }
         }
@@ -259,6 +464,63 @@ namespace GeometryHelper.Dwg
                     );
         }
 
+        // The entities a block, an insert or a polyline names that the file no longer holds anywhere, where the object map
+        // that named them is lost with them: what names them is all that tells they were there.
+        private void SayEntitiesMissed(DwgSalvage log)
+        {
+            var missed = new SortedSet<ulong>();
+            var lasts = new HashSet<ulong>();
+
+            void Expect(ulong handle)
+            {
+                if (handle != 0 && !_byHandle.ContainsKey(handle))
+                {
+                    missed.Add(handle);
+                }
+            }
+
+            foreach (ulong handle in _lostDictionaries)
+            {
+                Expect(handle);
+            }
+
+            foreach (DwgObject one in _objects)
+            {
+                if (!one.Decoded)
+                {
+                    continue;
+                }
+
+                lasts.Add(one.Last);
+                Expect(one.First);
+                Expect(one.Last);
+
+                foreach (ulong handle in one.Owned ?? new List<ulong>())
+                {
+                    Expect(handle);
+                }
+            }
+
+            // Before AutoCAD 2004 each entity names the next; the last of a block names none that is there.
+            foreach (DwgObject one in _objects)
+            {
+                if (_version < 1018 && one.Decoded && one.IsEntity && !lasts.Contains(one.Handle))
+                {
+                    if (one.EntityMode != 0 || IsBlockRecord(Find(one.Owner)))
+                    {
+                        Expect(one.Next);
+                    }
+                }
+            }
+
+            missed.ExceptWith(Told(log));
+
+            foreach (ulong handle in missed)
+            {
+                log.LostObject(handle, null, "it could not be found in the file.");
+            }
+        }
+
         private ulong Highest()
         {
             ulong highest = 0;
@@ -339,42 +601,87 @@ namespace GeometryHelper.Dwg
             DwgSalvage log
         )
         {
-            DwgObject space = Find(_header.Handle(variable));
+            ulong named = _header.Handle(variable);
+            DwgObject space = Find(named);
 
-            if (!IsBlockRecord(space))
+            // Every block of paper space is *Paper_Space in a DWG: where the header says which record was the current one and
+            // that record is lost, another of the name is another sheet's. Where the header is lost, its BLOCK tells the
+            // current one, which paper space itself holds.
+            if (!IsBlockRecord(space) && (named == 0 || variable == "_MODELSPACE"))
             {
-                space = blocks.Find(one => string.Equals(RecordNameOf(one), name, StringComparison.OrdinalIgnoreCase));
+                List<DwgObject> found = blocks.FindAll(one =>
+                    string.Equals(RecordNameOf(one), name, StringComparison.OrdinalIgnoreCase)
+                );
+                space = found.Find(one => Find(one.BlockEntity)?.EntityMode != 0)
+                    ?? (found.Count > 0 ? found[0] : null);
+            }
+            else if (!IsBlockRecord(space))
+            {
+                space = null;
             }
 
-            if (space == null)
-            {
-                byte[] written = Encoding.ASCII.GetBytes(name);
-                space = new DwgObject
-                {
-                    Name = "BLOCK_RECORD",
-                    IsTableRecord = true,
-                    RecordName = written,
-                    BlockBody = new List<DwgGroup>
-                    {
-                        new DwgGroup(2, written),
-                        new DwgGroup(70, 0),
-                        new DwgGroup(10, 0.0),
-                        new DwgGroup(20, 0.0),
-                        new DwgGroup(30, 0.0),
-                        new DwgGroup(3, written),
-                        new DwgGroup(1, new byte[0]),
-                    },
-                };
-                space.Body.Add(new DwgGroup(100, "AcDbBlockTableRecord"));
-                space.Body.Add(new DwgGroup(2, written));
-                Made(space, ref next);
-                Find(_header.Handle("_BLOCKS"))?.Entries.Add(space.Handle);
-                blocks.Add(space);
-                log.Rebuilt("The block record " + name + " was lost and was made anew, so that its entities show.");
-            }
-
+            space = space ?? MakeSpace(named, name, blocks, ref next, log);
             _header.Set(variable, space.Handle);
             return space;
+        }
+
+        private DwgObject MakeSpace(ulong named, string name, List<DwgObject> blocks, ref ulong next, DwgSalvage log)
+        {
+            byte[] written = Encoding.ASCII.GetBytes(name);
+            var space = new DwgObject
+            {
+                Name = "BLOCK_RECORD",
+                IsTableRecord = true,
+                RecordName = written,
+                BlockBody = new List<DwgGroup>
+                {
+                    new DwgGroup(2, written),
+                    new DwgGroup(70, 0),
+                    new DwgGroup(10, 0.0),
+                    new DwgGroup(20, 0.0),
+                    new DwgGroup(30, 0.0),
+                    new DwgGroup(3, written),
+                    new DwgGroup(1, new byte[0]),
+                },
+            };
+            space.Body.Add(new DwgGroup(100, "AcDbBlockTableRecord"));
+            space.Body.Add(new DwgGroup(2, written));
+
+            // Under the handle it had, where nothing stands there: its layout and its entities name it still.
+            if (named != 0 && !_byHandle.ContainsKey(named))
+            {
+                space.Handle = named;
+                space.Decoded = true;
+                _objects.Add(space);
+                _byHandle[named] = space;
+            }
+            else
+            {
+                Made(space, ref next);
+            }
+
+            Find(_header.Handle("_BLOCKS"))?.Entries.Add(space.Handle);
+            blocks.Add(space);
+            log.Rebuilt("The block record " + name + " was lost and was made anew, so that its entities show.");
+            return space;
+        }
+
+        // A sheet other than the current one whose block record is lost, its layout naming it: made anew under its handle.
+        private void MendSheets(List<DwgObject> blocks, ref ulong next, DwgSalvage log)
+        {
+            List<ulong> lost = _objects
+                .FindAll(one => one.Decoded && one.Name == "LAYOUT")
+                .ConvertAll(Owned330)
+                .FindAll(handle => handle != 0 && !_byHandle.ContainsKey(handle));
+            lost.Sort();
+
+            foreach (ulong handle in lost)
+            {
+                if (!_byHandle.ContainsKey(handle))
+                {
+                    MakeSpace(handle, "*Paper_Space", blocks, ref next, log);
+                }
+            }
         }
 
         private void MendBlocks(
@@ -518,7 +825,7 @@ namespace GeometryHelper.Dwg
 
                 foreach (KeyValuePair<string, DwgObject> entry in named)
                 {
-                    root.Body.Add(new DwgGroup(3, entry.Key));
+                    root.Body.Add(new DwgGroup(3, Encoding.ASCII.GetBytes(entry.Key)));
                     root.Body.Add(new DwgGroup(350, entry.Value.Handle));
                     entry.Value.Owner = root.Handle;
                 }
@@ -527,6 +834,80 @@ namespace GeometryHelper.Dwg
             }
 
             _header.Set("_NAMEDOBJECTS", root.Handle);
+        }
+
+        // The layouts that stand in the file and no dictionary lists, their own lost: listed again under their names.
+        private void ListLayoutsAgain(ref ulong next, DwgSalvage log)
+        {
+            var listed = new HashSet<ulong>();
+
+            foreach (DwgObject one in _objects)
+            {
+                if (one.Decoded && one.Name == "DICTIONARY")
+                {
+                    foreach (DwgGroup group in one.Body)
+                    {
+                        if (group.Value is ulong target)
+                        {
+                            listed.Add(target);
+                        }
+                    }
+                }
+            }
+
+            List<DwgObject> unlisted = _objects.FindAll(one =>
+                one.Decoded && one.Name == "LAYOUT" && !listed.Contains(one.Handle)
+            );
+            DwgObject root = Find(_header.Handle("_NAMEDOBJECTS"));
+
+            if (unlisted.Count == 0 || root == null)
+            {
+                return;
+            }
+
+            DwgObject layouts = null;
+
+            for (int i = 0; i + 1 < root.Body.Count; i++)
+            {
+                if (
+                    root.Body[i].Code == 3
+                    && root.Body[i].Value is byte[] key
+                    && Latin1.GetString(key) == "ACAD_LAYOUT"
+                    && root.Body[i + 1].Value is ulong at
+                )
+                {
+                    layouts = Find(at);
+
+                    if (layouts == null || !layouts.Decoded)
+                    {
+                        root.Body.RemoveRange(i, 2);
+                        layouts = null;
+                    }
+
+                    break;
+                }
+            }
+
+            if (layouts == null)
+            {
+                layouts = new DwgObject { Name = "DICTIONARY", Owner = root.Handle };
+                layouts.Body.Add(new DwgGroup(100, "AcDbDictionary"));
+                layouts.Body.Add(new DwgGroup(281, 1));
+                Made(layouts, ref next);
+                root.Body.Add(new DwgGroup(3, Encoding.ASCII.GetBytes("ACAD_LAYOUT")));
+                root.Body.Add(new DwgGroup(350, layouts.Handle));
+            }
+
+            unlisted.Sort((a, b) => a.Handle.CompareTo(b.Handle));
+
+            foreach (DwgObject one in unlisted)
+            {
+                layouts.Body.Add(new DwgGroup(3, one.RecordName));
+                layouts.Body.Add(new DwgGroup(350, one.Handle));
+                one.Owner = layouts.Handle;
+            }
+
+            log.Rebuilt("The dictionary of the layouts was lost; the layouts found were listed again.");
         }
 
         private static string DictionaryOf(string kind)
@@ -556,27 +937,24 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        private void MendCurrent(
-            string variable,
-            string table,
-            string name,
-            Dictionary<string, List<DwgObject>> records
-        )
+        // A current dimension style that is lost: Standard. A lost current layer, text style or linetype is written by the
+        // usual name as it is (NameWhereNoneIsNamed), which a dimension style has not.
+        private void MendCurrentDimensionStyle(Dictionary<string, List<DwgObject>> records)
         {
-            DwgObject current = Find(_header.Handle(variable));
+            DwgObject current = Find(_header.Handle("DIMSTYLE"));
 
-            if ((current != null && current.Name == table) || !records.TryGetValue(table, out List<DwgObject> found))
+            if (current?.Name == "DIMSTYLE" || !records.TryGetValue("DIMSTYLE", out List<DwgObject> found))
             {
                 return;
             }
 
-            DwgObject named = found.Find(one =>
-                string.Equals(RecordNameOf(one), name, StringComparison.OrdinalIgnoreCase)
+            DwgObject standard = found.Find(one =>
+                string.Equals(RecordNameOf(one), "Standard", StringComparison.OrdinalIgnoreCase)
             );
 
-            if (named != null)
+            if (standard != null)
             {
-                _header.Set(variable, named.Handle);
+                _header.Set("DIMSTYLE", standard.Handle);
             }
         }
     }

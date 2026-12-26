@@ -447,12 +447,20 @@ namespace GeometryHelper.Dwg
 
         private static void Tell(string section, int lost, int doubtful, int count, DwgSalvage log)
         {
-            string of = " of " + count.ToString(CultureInfo.InvariantCulture) + " pages of the section " + section;
+            string of =
+                " of "
+                + count.ToString(CultureInfo.InvariantCulture)
+                + (count == 1 ? " page" : " pages")
+                + " of the section "
+                + section;
 
             if (doubtful > 0)
             {
                 log.WrongCheckSum(
-                    doubtful.ToString(CultureInfo.InvariantCulture) + of + " have a wrong check sum or a broken head."
+                    doubtful.ToString(CultureInfo.InvariantCulture)
+                        + of
+                        + (doubtful == 1 ? " has" : " have")
+                        + " a wrong check sum or a broken head."
                 );
             }
 
