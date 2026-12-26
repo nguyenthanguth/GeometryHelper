@@ -14,6 +14,15 @@ namespace GeometryHelper.Dxf
         /// <summary>The objects of a source DWG that were broken and left out, how many of each type; null for none.</summary>
         internal IReadOnlyDictionary<string, int> BrokenObjects { get; set; }
 
+        /// <summary>What the reading of the file left out or mended, as <see cref="DxfDatabase.Unread"/> gives it; null for nothing.</summary>
+        internal IReadOnlyList<DxfUnread> ReadLosses { get; set; }
+
+        /// <summary>
+        /// Whether the drawing was made by <c>new DxfDatabase(version)</c> and not read: one of millimetres, whose settings the
+        /// header does not give read as those of AutoCAD's metric drawing.
+        /// </summary>
+        internal bool MadeInCode { get; set; }
+
         /// <summary>
         /// The objects and entities of a source DWG that are not read: kept as that file holds them, for a DWG saved of the
         /// drawing, or, an entity that cannot be kept, only named where the drawing is saved; null for none.
@@ -483,6 +492,9 @@ namespace GeometryHelper.Dxf
             var broken = new List<Tuple<DxfItem, int, int, string, string>>();
             HashSet<ulong> handles = null;
 
+            // The named object dictionary, the first object, is held by none: an entry that points at it makes a ring.
+            ulong root = 0;
+
             foreach (Section section in _sections)
             {
                 foreach (Rec record in section.Name == "OBJECTS" ? Inside(section) : new List<Rec>())
@@ -495,6 +507,7 @@ namespace GeometryHelper.Dxf
                     if (handles == null)
                     {
                         handles = LiveHandles();
+                        HandleOf(record, out root);
                     }
 
                     var found = new List<Tuple<DxfItem, int, int, string, string>>();
@@ -522,6 +535,7 @@ namespace GeometryHelper.Dxf
                             !DxfRecovery.TryHex(pointerText, out ulong pointed)
                             || pointed == 0
                             || !handles.Contains(pointed)
+                            || pointed == root
                         )
                         {
                             if (pointerIndex == nameIndex + 1)

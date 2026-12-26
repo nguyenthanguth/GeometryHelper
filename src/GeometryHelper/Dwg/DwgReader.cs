@@ -175,6 +175,7 @@ namespace GeometryHelper.Dwg
                 out HashSet<ulong> skippedHandles,
                 out List<DwgRawObject> rawObjects,
                 out IReadOnlyDictionary<string, int> brokenObjects,
+                out IReadOnlyList<Dxf.DxfUnread> unread,
                 out int isolines,
                 out Dictionary<ulong, DwgMTextSize> textSizes,
                 options?.SupportFolders,
@@ -186,7 +187,7 @@ namespace GeometryHelper.Dwg
 
             // The bytes are the DXF's own from here, made for it alone: no copy of them is made to read them.
             DxfDatabase database = DxfDatabase.OpenDwg(dxf, length, stop);
-            Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
+            Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, unread, isolines, textSizes);
             steps?.Done();
             return database;
         }
@@ -213,6 +214,7 @@ namespace GeometryHelper.Dwg
                 out _,
                 out _,
                 out _,
+                out _,
                 supportFolders,
                 progress,
                 stop,
@@ -226,6 +228,7 @@ namespace GeometryHelper.Dwg
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
+            out IReadOnlyList<Dxf.DxfUnread> unread,
             out int isolines,
             out Dictionary<ulong, DwgMTextSize> textSizes,
             IList<string> supportFolders = null,
@@ -243,6 +246,7 @@ namespace GeometryHelper.Dwg
                     out skippedHandles,
                     out rawObjects,
                     out brokenObjects,
+                    out unread,
                     out isolines,
                     out textSizes,
                     supportFolders,
@@ -309,6 +313,7 @@ namespace GeometryHelper.Dwg
                 out _,
                 out _,
                 out _,
+                out _,
                 options?.SupportFolders
             );
 
@@ -327,12 +332,13 @@ namespace GeometryHelper.Dwg
                 out HashSet<ulong> skippedHandles,
                 out List<DwgRawObject> rawObjects,
                 out IReadOnlyDictionary<string, int> brokenObjects,
+                out IReadOnlyList<Dxf.DxfUnread> unread,
                 out int isolines,
                 out Dictionary<ulong, DwgMTextSize> textSizes,
                 options?.SupportFolders
             );
             DxfDatabase database = DxfDatabase.OpenDwg(dxf, length, CancellationToken.None);
-            Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, isolines, textSizes);
+            Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, unread, isolines, textSizes);
             return database;
         }
 

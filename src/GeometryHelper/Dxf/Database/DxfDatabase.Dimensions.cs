@@ -7,9 +7,10 @@ namespace GeometryHelper.Dxf
 {
     // The dimension variables AutoCAD's Database has as properties, those new dimensions take, each a variable of the
     // HEADER section read and set as Ltscale is: Dimasz is $DIMASZ, Dimfxlen
-    // $DIMFXL. Where the header gives none, the value of AutoCAD's metric drawing (acadiso.dwt), which a new drawing of
-    // ezdxf 1.4.5 is given too: arrowheads and texts 2.5, extension lines 1.25 past the dimension line and 0.625 off the points,
-    // a gap of 0.625, two decimal places, a comma, trailing zeros left out, the text above the line. A variable R2000 (AC1015),
+    // $DIMFXL. Where the header gives none, the value AutoCAD 2021 gives on opening such a file, that of its imperial drawing
+    // (acad.dwt) whatever MEASUREINIT says: arrowheads and texts 0.18, extension lines 0.18 past the dimension line and 0.0625
+    // off the points, a gap of 0.09, four decimal places, a point, every zero written, the text on the line. A drawing made in
+    // code says the values of AutoCAD's metric drawing (acadiso.dwt) in its header. A variable R2000 (AC1015),
     // R2004 (AC1018), R2007 (AC1021) or R2010 (AC1024) brought is refused in a file of an older version, as AutoCAD writes
     // none there, and reads there as a dimension style of that file reads it, AutoCAD's own of acad.dwt (DIMDEC 4, DIMDSEP
     // '.' and no text style in a file of R12), so that the header's data and a style's agree. Values are as AutoCAD's .NET gives them, as DxfDimStyleTableRecord's are: a colour as a
@@ -19,20 +20,20 @@ namespace GeometryHelper.Dxf
     public sealed partial class DxfDatabase
     {
         // The dimension variables of the header by AutoCAD's name: each its variable, group and version, what it holds, the
-        // value of AutoCAD's metric drawing, and what AutoCAD takes, a range of whole numbers or a bound of reals.
+        // value where the header gives none, and what AutoCAD takes, a range of whole numbers or a bound of reals.
         private static readonly Dictionary<string, DimHeader> DimHeaders = DimNamed(
             new Dictionary<string, DimHeader>(StringComparer.Ordinal)
             {
                 ["Dimadec"] = DimWhole("$DIMADEC", 1015, 0, -1, 8),
                 ["Dimalt"] = DimOf("$DIMALT", 70, 1009, DxfDimKind.Flag, "0"),
-                ["Dimaltd"] = DimWhole("$DIMALTD", 1009, 3, 0, 8),
-                ["Dimaltf"] = DimReal("$DIMALTF", 1009, 1.0 / 25.4, Bound.Positive),
+                ["Dimaltd"] = DimWhole("$DIMALTD", 1009, 2, 0, 8),
+                ["Dimaltf"] = DimReal("$DIMALTF", 1009, 25.4, Bound.Positive),
                 ["Dimaltmzf"] = DimReal("$DIMALTMZF", 1024, 100.0, Bound.Finite),
                 ["Dimaltmzs"] = DimOf("$DIMALTMZS", 1, 1024, DxfDimKind.Text, string.Empty),
                 ["Dimmzf"] = DimReal("$DIMMZF", 1024, 100.0, Bound.Finite),
                 ["Dimmzs"] = DimOf("$DIMMZS", 1, 1024, DxfDimKind.Text, string.Empty),
                 ["Dimaltrnd"] = DimReal("$DIMALTRND", 1015, 0.0, Bound.NonNegative),
-                ["Dimalttd"] = DimWhole("$DIMALTTD", 1015, 3, 0, 8),
+                ["Dimalttd"] = DimWhole("$DIMALTTD", 1015, 2, 0, 8),
                 ["Dimalttz"] = DimWhole("$DIMALTTZ", 1015, 0, 0, 15),
                 ["Dimaltu"] = DimWhole("$DIMALTU", 1015, 2, 1, 8),
                 ["Dimaltz"] = DimWhole("$DIMALTZ", 1015, 0, 0, 15),
@@ -40,27 +41,27 @@ namespace GeometryHelper.Dxf
                 ["Dimarcsym"] = DimWhole("$DIMARCSYM", 1021, 0, 0, 2),
                 ["Dimaso"] = DimOf("$DIMASO", 70, 1009, DxfDimKind.Flag, "1"),
                 ["DimAssoc"] = DimWhole("$DIMASSOC", 1018, 2, 0, 2, 280),
-                ["Dimasz"] = DimReal("$DIMASZ", 1009, 2.5, Bound.NonNegative),
+                ["Dimasz"] = DimReal("$DIMASZ", 1009, 0.18, Bound.NonNegative),
                 ["Dimatfit"] = DimWhole("$DIMATFIT", 1015, 3, 0, 3),
                 ["Dimaunit"] = DimWhole("$DIMAUNIT", 1015, 0, 0, 3),
                 ["Dimazin"] = DimWhole("$DIMAZIN", 1015, 0, 0, 3),
                 ["Dimblk"] = DimOf("$DIMBLK", 1, 1009, DxfDimKind.Block, string.Empty),
                 ["Dimblk1"] = DimOf("$DIMBLK1", 1, 1009, DxfDimKind.Block, string.Empty),
                 ["Dimblk2"] = DimOf("$DIMBLK2", 1, 1009, DxfDimKind.Block, string.Empty),
-                ["Dimcen"] = DimReal("$DIMCEN", 1009, 2.5, Bound.Finite),
+                ["Dimcen"] = DimReal("$DIMCEN", 1009, 0.09, Bound.Finite),
                 ["Dimclrd"] = DimOf("$DIMCLRD", 70, 1009, DxfDimKind.Colour, "0"),
                 ["Dimclre"] = DimOf("$DIMCLRE", 70, 1009, DxfDimKind.Colour, "0"),
                 ["Dimclrt"] = DimOf("$DIMCLRT", 70, 1009, DxfDimKind.Colour, "0"),
-                ["Dimdec"] = DimWhole("$DIMDEC", 1015, 2, 0, 8),
+                ["Dimdec"] = DimWhole("$DIMDEC", 1015, 4, 0, 8),
                 ["Dimdle"] = DimReal("$DIMDLE", 1009, 0.0, Bound.NonNegative),
-                ["Dimdli"] = DimReal("$DIMDLI", 1009, 3.75, Bound.NonNegative),
-                ["Dimdsep"] = DimOf("$DIMDSEP", 70, 1015, DxfDimKind.Letter, "44"),
-                ["Dimexe"] = DimReal("$DIMEXE", 1009, 1.25, Bound.NonNegative),
-                ["Dimexo"] = DimReal("$DIMEXO", 1009, 0.625, Bound.NonNegative),
+                ["Dimdli"] = DimReal("$DIMDLI", 1009, 0.38, Bound.NonNegative),
+                ["Dimdsep"] = DimOf("$DIMDSEP", 70, 1015, DxfDimKind.Letter, "46"),
+                ["Dimexe"] = DimReal("$DIMEXE", 1009, 0.18, Bound.NonNegative),
+                ["Dimexo"] = DimReal("$DIMEXO", 1009, 0.0625, Bound.NonNegative),
                 ["Dimfrac"] = DimWhole("$DIMFRAC", 1015, 0, 0, 2),
                 ["Dimfxlen"] = DimReal("$DIMFXL", 1021, 1.0, Bound.Finite),
                 ["DimfxlenOn"] = DimOf("$DIMFXLON", 70, 1021, DxfDimKind.Flag, "0"),
-                ["Dimgap"] = DimReal("$DIMGAP", 1009, 0.625, Bound.Finite),
+                ["Dimgap"] = DimReal("$DIMGAP", 1009, 0.09, Bound.Finite),
                 ["Dimjogang"] = DimReal("$DIMJOGANG", 1021, Math.PI / 4.0, Bound.Finite),
                 ["Dimjust"] = DimWhole("$DIMJUST", 1015, 0, 0, 4),
                 ["Dimldrblk"] = DimOf("$DIMLDRBLK", 1, 1015, DxfDimKind.Block, string.Empty),
@@ -82,28 +83,28 @@ namespace GeometryHelper.Dxf
                 ["Dimse2"] = DimOf("$DIMSE2", 70, 1009, DxfDimKind.Flag, "0"),
                 ["Dimsho"] = DimOf("$DIMSHO", 70, 1009, DxfDimKind.Flag, "1"),
                 ["Dimsoxd"] = DimOf("$DIMSOXD", 70, 1009, DxfDimKind.Flag, "0"),
-                ["Dimtad"] = DimWhole("$DIMTAD", 1009, 1, 0, 4),
-                ["Dimtdec"] = DimWhole("$DIMTDEC", 1015, 2, 0, 8),
+                ["Dimtad"] = DimWhole("$DIMTAD", 1009, 0, 0, 4),
+                ["Dimtdec"] = DimWhole("$DIMTDEC", 1015, 4, 0, 8),
                 ["Dimtfac"] = DimReal("$DIMTFAC", 1009, 1.0, Bound.Positive),
                 ["Dimtfill"] = DimWhole("$DIMTFILL", 1021, 0, 0, 2),
                 ["Dimtfillclr"] = DimOf("$DIMTFILLCLR", 70, 1021, DxfDimKind.Colour, "0"),
-                ["Dimtih"] = DimOf("$DIMTIH", 70, 1009, DxfDimKind.Flag, "0"),
+                ["Dimtih"] = DimOf("$DIMTIH", 70, 1009, DxfDimKind.Flag, "1"),
                 ["Dimtix"] = DimOf("$DIMTIX", 70, 1009, DxfDimKind.Flag, "0"),
                 ["Dimtm"] = DimReal("$DIMTM", 1009, 0.0, Bound.Finite),
                 ["Dimtmove"] = DimWhole("$DIMTMOVE", 1015, 0, 0, 2),
-                ["Dimtofl"] = DimOf("$DIMTOFL", 70, 1009, DxfDimKind.Flag, "1"),
-                ["Dimtoh"] = DimOf("$DIMTOH", 70, 1009, DxfDimKind.Flag, "0"),
+                ["Dimtofl"] = DimOf("$DIMTOFL", 70, 1009, DxfDimKind.Flag, "0"),
+                ["Dimtoh"] = DimOf("$DIMTOH", 70, 1009, DxfDimKind.Flag, "1"),
                 ["Dimtol"] = DimOf("$DIMTOL", 70, 1009, DxfDimKind.Flag, "0"),
-                ["Dimtolj"] = DimWhole("$DIMTOLJ", 1015, 0, 0, 2),
+                ["Dimtolj"] = DimWhole("$DIMTOLJ", 1015, 1, 0, 2),
                 ["Dimtp"] = DimReal("$DIMTP", 1009, 0.0, Bound.Finite),
                 ["Dimtsz"] = DimReal("$DIMTSZ", 1009, 0.0, Bound.NonNegative),
                 ["Dimtvp"] = DimReal("$DIMTVP", 1009, 0.0, Bound.Finite),
                 ["Dimtxsty"] = DimOf("$DIMTXSTY", 7, 1015, DxfDimKind.TextStyle, "Standard"),
-                ["Dimtxt"] = DimReal("$DIMTXT", 1009, 2.5, Bound.Positive),
+                ["Dimtxt"] = DimReal("$DIMTXT", 1009, 0.18, Bound.Positive),
                 ["Dimtxtdirection"] = DimOf("$DIMTXTDIRECTION", 70, 1024, DxfDimKind.Flag, "0"),
-                ["Dimtzin"] = DimWhole("$DIMTZIN", 1015, 8, 0, 15),
+                ["Dimtzin"] = DimWhole("$DIMTZIN", 1015, 0, 0, 15),
                 ["Dimupt"] = DimOf("$DIMUPT", 70, 1015, DxfDimKind.Flag, "0"),
-                ["Dimzin"] = DimWhole("$DIMZIN", 1009, 8, 0, 15),
+                ["Dimzin"] = DimWhole("$DIMZIN", 1009, 0, 0, 15),
             }
         );
 
@@ -123,7 +124,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimalt", value);
         }
 
-        /// <summary>Gets or sets the decimal places of alternate units (<c>$DIMALTD</c>), as AutoCAD's <c>Dimaltd</c>; 3 where the header gives none.</summary>
+        /// <summary>Gets or sets the decimal places of alternate units (<c>$DIMALTD</c>), as AutoCAD's <c>Dimaltd</c>; 2 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
         public int Dimaltd
         {
@@ -133,8 +134,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets the factor a measurement is multiplied by in alternate units (<c>$DIMALTF</c>), as AutoCAD's
-        /// <c>Dimaltf</c>: 25.4 for inches shown as millimetres; 1 / 25.4, millimetres shown as inches, where the header gives
-        /// none.
+        /// <c>Dimaltf</c>: 25.4 for inches shown as millimetres, which is what a header that gives none reads as.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is not a finite number above nought.</exception>
         public double Dimaltf
@@ -190,7 +190,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimaltrnd", value);
         }
 
-        /// <summary>Gets or sets the decimal places of the tolerances in alternate units (<c>$DIMALTTD</c>), as AutoCAD's <c>Dimalttd</c>; 3 where the header gives none.</summary>
+        /// <summary>Gets or sets the decimal places of the tolerances in alternate units (<c>$DIMALTTD</c>), as AutoCAD's <c>Dimalttd</c>; 2 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public int Dimalttd
@@ -268,7 +268,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("DimAssoc", value);
         }
 
-        /// <summary>Gets or sets the size of the arrowheads (<c>$DIMASZ</c>), as AutoCAD's <c>Dimasz</c>; 2.5 where the header gives none.</summary>
+        /// <summary>Gets or sets the size of the arrowheads (<c>$DIMASZ</c>), as AutoCAD's <c>Dimasz</c>; 0.18 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is not a finite number of nought or more.</exception>
         public double Dimasz
         {
@@ -332,7 +332,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimblk2", value);
         }
 
-        /// <summary>Gets or sets the centre marks of radial dimensions (<c>$DIMCEN</c>), as AutoCAD's <c>Dimcen</c>: above nought a mark that long, below nought a centre line, nought none; 2.5 where the header gives none.</summary>
+        /// <summary>Gets or sets the centre marks of radial dimensions (<c>$DIMCEN</c>), as AutoCAD's <c>Dimcen</c>: above nought a mark that long, below nought a centre line, nought none; 0.09 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is not a finite number.</exception>
         public double Dimcen
         {
@@ -368,7 +368,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimclrt", value);
         }
 
-        /// <summary>Gets or sets the decimal places of measurements (<c>$DIMDEC</c>), as AutoCAD's <c>Dimdec</c>; 2 where the header gives none.</summary>
+        /// <summary>Gets or sets the decimal places of measurements (<c>$DIMDEC</c>), as AutoCAD's <c>Dimdec</c>; 4 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public int Dimdec
@@ -385,7 +385,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimdle", value);
         }
 
-        /// <summary>Gets or sets how far apart baseline dimensions stand (<c>$DIMDLI</c>), as AutoCAD's <c>Dimdli</c>; 3.75 where the header gives none.</summary>
+        /// <summary>Gets or sets how far apart baseline dimensions stand (<c>$DIMDLI</c>), as AutoCAD's <c>Dimdli</c>; 0.38 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing set is not a finite number of nought or more.</exception>
         public double Dimdli
         {
@@ -393,7 +393,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimdli", value);
         }
 
-        /// <summary>Gets or sets the decimal separator (<c>$DIMDSEP</c>, the letter's number), as AutoCAD's <c>Dimdsep</c>: '.' is 46; ',' (44) where the header gives none.</summary>
+        /// <summary>Gets or sets the decimal separator (<c>$DIMDSEP</c>, the letter's number), as AutoCAD's <c>Dimdsep</c>: '.' is 46; '.' (46) where the header gives none.</summary>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public char Dimdsep
         {
@@ -401,7 +401,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimdsep", value);
         }
 
-        /// <summary>Gets or sets how far the extension lines run past the dimension line (<c>$DIMEXE</c>), as AutoCAD's <c>Dimexe</c>; 1.25 where the header gives none.</summary>
+        /// <summary>Gets or sets how far the extension lines run past the dimension line (<c>$DIMEXE</c>), as AutoCAD's <c>Dimexe</c>; 0.18 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not a finite number of nought or more.</exception>
         public double Dimexe
         {
@@ -409,7 +409,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimexe", value);
         }
 
-        /// <summary>Gets or sets how far the extension lines stand off the points measured (<c>$DIMEXO</c>), as AutoCAD's <c>Dimexo</c>; 0.625 where the header gives none.</summary>
+        /// <summary>Gets or sets how far the extension lines stand off the points measured (<c>$DIMEXO</c>), as AutoCAD's <c>Dimexo</c>; 0.0625 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the offset set is not a finite number of nought or more.</exception>
         public double Dimexo
         {
@@ -443,7 +443,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("DimfxlenOn", value);
         }
 
-        /// <summary>Gets or sets the gap about the text of a dimension (<c>$DIMGAP</c>), as AutoCAD's <c>Dimgap</c>: below nought a box drawn about it; 0.625 where the header gives none.</summary>
+        /// <summary>Gets or sets the gap about the text of a dimension (<c>$DIMGAP</c>), as AutoCAD's <c>Dimgap</c>: below nought a box drawn about it; 0.09 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the gap set is not a finite number.</exception>
         public double Dimgap
         {
@@ -626,7 +626,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimsoxd", value);
         }
 
-        /// <summary>Gets or sets where the text stands across the dimension line (<c>$DIMTAD</c>), as AutoCAD's <c>Dimtad</c>: 0 centred on it, 1 above it, 2 on the side away from the points, 3 as JIS, 4 below; 1 where the header gives none.</summary>
+        /// <summary>Gets or sets where the text stands across the dimension line (<c>$DIMTAD</c>), as AutoCAD's <c>Dimtad</c>: 0 centred on it, 1 above it, 2 on the side away from the points, 3 as JIS, 4 below; 0 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 4.</exception>
         public int Dimtad
         {
@@ -634,7 +634,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimtad", value);
         }
 
-        /// <summary>Gets or sets the decimal places of tolerances (<c>$DIMTDEC</c>), as AutoCAD's <c>Dimtdec</c>; 2 where the header gives none.</summary>
+        /// <summary>Gets or sets the decimal places of tolerances (<c>$DIMTDEC</c>), as AutoCAD's <c>Dimtdec</c>; 4 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public int Dimtdec
@@ -670,7 +670,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimtfillclr", value);
         }
 
-        /// <summary>Gets or sets whether a text between the extension lines stands level (<c>$DIMTIH</c>), as AutoCAD's <c>Dimtih</c>; false, along the dimension line, where the header gives none.</summary>
+        /// <summary>Gets or sets whether a text between the extension lines stands level (<c>$DIMTIH</c>), as AutoCAD's <c>Dimtih</c>; true, level, where the header gives none.</summary>
         public bool Dimtih
         {
             get => (bool)Dim("Dimtih");
@@ -701,14 +701,14 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimtmove", value);
         }
 
-        /// <summary>Gets or sets whether a dimension line is drawn between the extension lines though the text stands outside (<c>$DIMTOFL</c>), as AutoCAD's <c>Dimtofl</c>; true where the header gives none.</summary>
+        /// <summary>Gets or sets whether a dimension line is drawn between the extension lines though the text stands outside (<c>$DIMTOFL</c>), as AutoCAD's <c>Dimtofl</c>; false where the header gives none.</summary>
         public bool Dimtofl
         {
             get => (bool)Dim("Dimtofl");
             set => SetDim("Dimtofl", value);
         }
 
-        /// <summary>Gets or sets whether a text outside the extension lines stands level (<c>$DIMTOH</c>), as AutoCAD's <c>Dimtoh</c>; false, along the dimension line, where the header gives none.</summary>
+        /// <summary>Gets or sets whether a text outside the extension lines stands level (<c>$DIMTOH</c>), as AutoCAD's <c>Dimtoh</c>; true, level, where the header gives none.</summary>
         public bool Dimtoh
         {
             get => (bool)Dim("Dimtoh");
@@ -722,7 +722,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimtol", value);
         }
 
-        /// <summary>Gets or sets where tolerances stand against the measurement (<c>$DIMTOLJ</c>), as AutoCAD's <c>Dimtolj</c>: 0 bottom, 1 middle, 2 top; 0 where the header gives none.</summary>
+        /// <summary>Gets or sets where tolerances stand against the measurement (<c>$DIMTOLJ</c>), as AutoCAD's <c>Dimtolj</c>: 0 bottom, 1 middle, 2 top; 1 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public int Dimtolj
@@ -769,7 +769,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimtxsty", value);
         }
 
-        /// <summary>Gets or sets the height of the texts (<c>$DIMTXT</c>), as AutoCAD's <c>Dimtxt</c>; 2.5 where the header gives none.</summary>
+        /// <summary>Gets or sets the height of the texts (<c>$DIMTXT</c>), as AutoCAD's <c>Dimtxt</c>; 0.18 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
         public double Dimtxt
         {
@@ -785,7 +785,7 @@ namespace GeometryHelper.Dxf
             set => SetDim("Dimtxtdirection", value);
         }
 
-        /// <summary>Gets or sets which zeros of tolerances are left out (<c>$DIMTZIN</c>), as AutoCAD's <c>Dimtzin</c>, as <see cref="Dimzin"/> says; 8, the trailing ones, where the header gives none.</summary>
+        /// <summary>Gets or sets which zeros of tolerances are left out (<c>$DIMTZIN</c>), as AutoCAD's <c>Dimtzin</c>, as <see cref="Dimzin"/> says; 0, none, where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public int Dimtzin
@@ -805,7 +805,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets or sets which zeros of measurements are left out (<c>$DIMZIN</c>), as AutoCAD's <c>Dimzin</c>: 4 the leading
         /// ones, so that 0.50 is .50, 8 the trailing ones, so that 12.50 is 12.5, and of feet and inches 0 nought feet and nought
-        /// inches, 1 neither, 2 nought inches, 3 nought feet; 8 where the header gives none.
+        /// inches, 1 neither, 2 nought inches, 3 nought feet; 0 where the header gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
         public int Dimzin

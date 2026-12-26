@@ -170,22 +170,31 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets or sets the height new polysolids are given (<c>$PSOLHEIGHT</c>), as AutoCAD's <c>PsolHeight</c>, in drawing units; 80 where the header gives none, as AutoCAD's metric drawing (acadiso.dwt) has it, where a new drawing of ezdxf has 0.08.</summary>
+        /// <summary>Gets or sets the height new polysolids are given (<c>$PSOLHEIGHT</c>), as AutoCAD's <c>PsolHeight</c>, in drawing units; 4 where the header of a drawing read gives none, as AutoCAD reads it, and 80 of one made in code, as AutoCAD's metric drawing acadiso.dwt has it.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021), which has no such variable.</exception>
         public double PsolHeight
         {
-            get => Real("$PSOLHEIGHT", 40, 80.0);
-            set => PutReal("$PSOLHEIGHT", 40, value, PsolHeight, Bound.Positive, 1021);
+            get => Real("$PSOLHEIGHT", 40, File.MadeInCode ? 80.0 : 4.0);
+            set =>
+                PutReal(
+                    "$PSOLHEIGHT",
+                    40,
+                    value,
+                    Unsaid("$PSOLHEIGHT") ? double.NaN : PsolHeight,
+                    Bound.Positive,
+                    1021
+                );
         }
 
-        /// <summary>Gets or sets the width new polysolids are given (<c>$PSOLWIDTH</c>), as AutoCAD's <c>PsolWidth</c>, in drawing units; 5 where the header gives none, as AutoCAD's metric drawing (acadiso.dwt) has it, where a new drawing of ezdxf has 0.005.</summary>
+        /// <summary>Gets or sets the width new polysolids are given (<c>$PSOLWIDTH</c>), as AutoCAD's <c>PsolWidth</c>, in drawing units; 0.25 where the header of a drawing read gives none, as AutoCAD reads it, and 5 of one made in code, as AutoCAD's metric drawing acadiso.dwt has it.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is not a finite number above nought.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021), which has no such variable.</exception>
         public double PsolWidth
         {
-            get => Real("$PSOLWIDTH", 40, 5.0);
-            set => PutReal("$PSOLWIDTH", 40, value, PsolWidth, Bound.Positive, 1021);
+            get => Real("$PSOLWIDTH", 40, File.MadeInCode ? 5.0 : 0.25);
+            set =>
+                PutReal("$PSOLWIDTH", 40, value, Unsaid("$PSOLWIDTH") ? double.NaN : PsolWidth, Bound.Positive, 1021);
         }
 
         /// <summary>Gets or sets the draft angle of a loft through its first section (<c>$LOFTANG1</c>), as AutoCAD's <c>LoftAng1</c>, in radians: nought to less than two pi, as AutoCAD takes 0 to less than 360 degrees; a quarter turn where the header gives none.</summary>

@@ -43,6 +43,26 @@ namespace GeometryHelper.Dxf
         private double _firstRight = double.NaN;
         private bool _tracked;
 
+        // Whether no letter but spaces has come since a run of another look began, or the line did.
+        private bool _runBegins = true;
+
+        /// <summary>
+        /// Where the pen stands for a run of another look that follows the letters so far: of a TrueType line, where the last
+        /// letter is inked to where that is past the pen, as AutoCAD 2021 places it (Arial's A is inked to 1370 units of the
+        /// font and moves the pen 1366; its italic f overhangs far more).
+        /// </summary>
+        internal double RunEnd => PastPen ? _lastRight : Advance;
+
+        /// <summary>Whether the last letter of a TrueType line is inked past the pen.</summary>
+        internal bool PastPen => _lastRight > Advance && _font is DxfTrueTypeFont;
+
+        /// <summary>Begins a run of another look: the pen goes to <see cref="RunEnd"/>.</summary>
+        internal void NewRun()
+        {
+            Advance = RunEnd;
+            _runBegins = true;
+        }
+
         // Where the pen stood at the start of the last word, and the ink of its letters, for where an MTEXT wraps; the last letter.
         private double _fitPen;
         private bool _fitInked;
@@ -244,6 +264,10 @@ namespace GeometryHelper.Dxf
 
             _lastRight = glyph.HasInk ? right : Advance;
 
+            // The letter that begins a run is measured by both its sides, which tracking can put the wrong way about.
+            double reach = _runBegins && font is DxfTrueTypeFont ? Math.Max(_lastRight, left) : _lastRight;
+            _runBegins &= EndsWithSpace || !glyph.HasInk;
+
             if (font is DxfShxFont shx && shx.IsBig)
             {
                 _penLow = Math.Min(_penLow, _vertical ? AdvanceY + (scale * glyph.PenBottom) : scale * glyph.PenBottom);
@@ -254,7 +278,7 @@ namespace GeometryHelper.Dxf
             {
                 _wordsInked = true;
                 _wordsLeft = double.IsNaN(_firstLeft) ? InkLeft : _firstLeft;
-                _wordsRight = (font is DxfTrueTypeFont ? _lastRight : InkRight) - _overhang;
+                _wordsRight = (font is DxfTrueTypeFont ? reach : InkRight) - _overhang;
             }
 
             if (_font is DxfTrueTypeFont && font is DxfTrueTypeFont && glyph.HasInk)

@@ -1315,16 +1315,6 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            // A block another table draws by too is left to it: this one is given a copy of its own to turn.
-            if (!NamesAlone(block.Name))
-            {
-                block = DxfFile.CopyOfPicture(Item.File.Database, block, "*T");
-                DxfDimGroups own = Own();
-                own.Set(2, block.Name, own.Base, Order);
-                own.Set(343, block.Handle, Head(own), Order);
-                own.Write(Order);
-            }
-
             // The block's entities stand in the system of the table's normal, placed at its point: turned by the transformation
             // seen from that system, without its move, which the point carries.
             var turn = new GeoTransform3(
@@ -1338,6 +1328,22 @@ namespace GeometryHelper.Dxf
             );
 
             turn = DxfDimension.Frame(turnedNormal, true) * turn * DxfDimension.Frame(normal, false);
+
+            // A block another table draws by too is left to it: this one is given a copy of its own to turn. Where the move
+            // alone changes, the block's entities do not, and it stays shared, as a copy of a table in its drawing shares it.
+            if (!NamesAlone(block.Name))
+            {
+                if (turn.IsIdentity(Tolerance.Default))
+                {
+                    return;
+                }
+
+                block = DxfFile.CopyOfPicture(Item.File.Database, block, "*T");
+                DxfDimGroups own = Own();
+                own.Set(2, block.Name, own.Base, Order);
+                own.Set(343, block.Handle, Head(own), Order);
+                own.Write(Order);
+            }
 
             foreach (DxfEntity entity in block)
             {

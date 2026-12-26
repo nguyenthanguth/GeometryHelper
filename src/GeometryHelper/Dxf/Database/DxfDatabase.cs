@@ -101,7 +101,10 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the version is none of those six: a drawing of R12 to R14 is not
         /// made this way, its records not those of the writer's drawing.</exception>
         public DxfDatabase(string version)
-            : this(DxfFile.Parse(Empty(version))) { }
+            : this(DxfFile.Parse(Empty(version)))
+        {
+            File.MadeInCode = true;
+        }
 
         /// <summary>The file the drawing is kept in.</summary>
         internal DxfFile File { get; }
@@ -283,6 +286,48 @@ namespace GeometryHelper.Dxf
         /// </summary>
         public IReadOnlyDictionary<string, int> BrokenObjects =>
             File.BrokenObjects ?? new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Gets what the reading of the drawing left out of it or mended, one entry for each object: of a DWG, the broken
+        /// objects, those of types that are not read yet, and the data of its 3D solids where that could not be read; of a
+        /// drawing opened by <c>Recover</c>, what the report says was fixed or lost too. Empty for a drawing read whole, for one
+        /// opened from a DXF by <see cref="Open(string)"/>, which keeps every record, and for one made in code. Unlike
+        /// <see cref="UnreadEntityCounts"/> it says what the reading did, and stays when the drawing is changed or saved.
+        /// </summary>
+        public IReadOnlyList<DxfUnread> Unread => File.ReadLosses ?? Array.Empty<DxfUnread>();
+
+        // What a report of the reading says was left out or mended goes before what the reader of a DWG listed, and takes the
+        // place of its entry of the same object.
+        internal void TakeUnread(DxfRepairReport report)
+        {
+            var all = new List<DxfUnread>();
+            var handles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var reasons = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (DxfRepair repair in report.Repairs)
+            {
+                if (repair.IsFixed || repair.Kind == DxfRepairKind.LostData || repair.Kind == DxfRepairKind.Unreadable)
+                {
+                    all.Add(new DxfUnread(repair.ObjectType, repair.Handle, repair.Message));
+                    reasons.Add(repair.Message);
+
+                    if (repair.Handle != null)
+                    {
+                        handles.Add(repair.Handle);
+                    }
+                }
+            }
+
+            foreach (DxfUnread read in Unread)
+            {
+                if (!reasons.Contains(read.Reason) && (read.Handle == null || !handles.Contains(read.Handle)))
+                {
+                    all.Add(read);
+                }
+            }
+
+            File.ReadLosses = all.Count > 0 ? all.AsReadOnly() : null;
+        }
 
         /// <summary>
         /// The entities of the source DWG that are not read, how many of each class, in ordinal order; empty where there is
@@ -656,6 +701,8 @@ namespace GeometryHelper.Dxf
             File.RawObjects = from.File.RawObjects;
             File.MTextSizes = from.File.MTextSizes;
             File.BrokenObjects = from.File.BrokenObjects;
+            File.ReadLosses = from.File.ReadLosses;
+            File.MadeInCode = from.File.MadeInCode;
             File.SetSkippedHandles(from.File.SkippedHandles);
         }
 

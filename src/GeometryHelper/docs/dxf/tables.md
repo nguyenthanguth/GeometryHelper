@@ -72,7 +72,8 @@ lineweight are those of the upper one's bottom, as AutoCAD 2021 draws it: a head
 data.
 
 `new DxfTable(position, rows, columns, rowHeight, columnWidth)` makes a table in no file; appended, it names the drawing's
-current table style, its first row is merged across as AutoCAD's title, and it is drawn in a new anonymous block, `*T1`
+current table style, its first row is merged across as AutoCAD's title, and it is drawn in a new anonymous block (of two tables drawn by one block, the one turned or scaled is given a block of its
+own), `*T1`
 and on (`new DxfBlockTableRecord { Name = "*T" }` names one so too); in a drawing before R2007 its cells take the form of
 R2000. `RecomputeTableBlock()` draws a table anew in its block from its cells, as AutoCAD's does: a SOLID for each filled
 cell, a LINE for each run of a grid line of one look, none inside merged cells, an MTEXT for each cell's text at its

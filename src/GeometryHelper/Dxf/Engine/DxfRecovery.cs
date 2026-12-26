@@ -229,6 +229,7 @@ namespace GeometryHelper.Dxf
             recovery.CheckHandles();
             recovery.CloseBlocks();
             recovery.CheckOwners();
+            recovery.CheckReferences();
             recovery.CheckSeed();
 
             if (fix && !inPlace && recovery._changed)
@@ -1390,6 +1391,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 string head = null;
+                string last = null;
                 var kept = new List<Record>(section.Records.Count);
 
                 foreach (Record record in section.Records)
@@ -1425,6 +1427,28 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
+                    // A second ENDBLK after a block's own: AutoCAD 2021 aborts on such a file written again.
+                    if (record.Type == "ENDBLK" && last == "ENDBLK")
+                    {
+                        Report(
+                            DxfRepairKind.SectionStructure,
+                            "The ENDBLK on line " + Number(record.Line) + " closes no block",
+                            "it was left out",
+                            record.Line,
+                            Value(record, 5),
+                            !_inPlace,
+                            DxfRepairAction.Erased,
+                            record.Type
+                        );
+
+                        if (_fix && !_inPlace)
+                        {
+                            _changed = true;
+                            continue;
+                        }
+                    }
+
+                    last = record.Type;
                     head =
                         record.Type == "POLYLINE" || record.Type == "INSERT" ? record.Type
                         : part && follows && record.Type != "SEQEND" ? head
@@ -1905,10 +1929,14 @@ namespace GeometryHelper.Dxf
                 return blockRecords.TryGetValue(name, out Record found) ? found : null;
             }
 
+            // Read when a record first needs it; an audit of an open drawing goes by the place alone, as before.
+            Dictionary<ulong, Record> holders = null;
+
             foreach (Section section in _sections)
             {
                 Record holder = null;
                 Record head = null;
+                Record root = section.Name == "OBJECTS" && section.Records.Count > 0 ? section.Records[0] : null;
 
                 foreach (Record record in section.Records)
                 {
@@ -1921,6 +1949,17 @@ namespace GeometryHelper.Dxf
                             : record.Type == "ENDTAB" ? null
                             : holder;
                         place = record.Type == "TABLE" ? null : holder;
+                    }
+                    else if (
+                        !_inPlace
+                        && section.Name == "OBJECTS"
+                        && record != root
+                        && record.Handle != 0
+                        && !HasGoodOwner(record)
+                    )
+                    {
+                        // The named object dictionary, the first object, is owned by nothing; any other by what holds it.
+                        (holders = holders ?? HardOwners()).TryGetValue(record.Handle, out place);
                     }
                     else if (section.Name == "BLOCKS" || section.Name == "ENTITIES")
                     {
@@ -1938,7 +1977,7 @@ namespace GeometryHelper.Dxf
                             : null;
                     }
 
-                    CheckOwner(record, place);
+                    CheckOwner(record, place, section.Name == "TABLES" || section.Name == "OBJECTS");
 
                     if (section.Name == "BLOCKS" && record.Type == "ENDBLK")
                     {
@@ -1982,11 +2021,18 @@ namespace GeometryHelper.Dxf
             return -1;
         }
 
-        private void CheckOwner(Record record, Record place)
+        // Of a table entry or an object (held), an owner that is no handle or nought is wrong too where the record that holds it
+        // is known.
+        private void CheckOwner(Record record, Record place, bool held)
         {
             int tag = OwnerTag(record);
 
-            if (tag < 0 || !TryHex(Text(tag), out ulong owner) || owner == 0)
+            if (tag < 0)
+            {
+                return;
+            }
+
+            if ((!TryHex(Text(tag), out ulong owner) || owner == 0) && (_inPlace || !held || place == null))
             {
                 return;
             }
@@ -2060,6 +2106,357 @@ namespace GeometryHelper.Dxf
                     edit.NewOwner = Hex(place.Handle);
                     edit.Repairs.Add(_repairs.Count - 1);
                 }
+            }
+        }
+
+        private bool HasGoodOwner(Record record)
+        {
+            int tag = OwnerTag(record);
+            return tag < 0 || TryHex(Text(tag), out ulong owner) && Names(owner);
+        }
+
+        // The record that hard-owns each handle: the dictionary whose entry names it (350, 360), or the record whose extension
+        // dictionary it is.
+        private Dictionary<ulong, Record> HardOwners()
+        {
+            var owners = new Dictionary<ulong, Record>();
+
+            foreach (Section section in _sections)
+            {
+                foreach (Record record in section.Records)
+                {
+                    bool dictionary = record.Type == "DICTIONARY" || record.Type == "ACDBDICTIONARYWDFLT";
+                    bool extension = false;
+
+                    for (int i = 1; i < record.Tags.Count; i++)
+                    {
+                        int tag = record.Tags[i];
+                        int code = _tags[tag].Code;
+
+                        if (code == 102)
+                        {
+                            extension = Text(tag).Trim() == "{ACAD_XDICTIONARY";
+                        }
+                        else if (
+                            (code == 360 && (extension || dictionary) || code == 350 && dictionary)
+                            && TryHex(Text(tag), out ulong target)
+                            && !owners.ContainsKey(target)
+                        )
+                        {
+                            owners.Add(target, record);
+                        }
+                    }
+                }
+            }
+
+            return owners;
+        }
+
+        private bool Names(ulong handle) =>
+            Handles.Contains(handle) || (_skippedHandles != null && _skippedHandles.Contains(handle));
+
+        // What a damage breaks among the records and AutoCAD's AUDIT finds in the drawing read of them: a handle of extended
+        // data that names nothing, a HATCH that says it follows objects which do not know of it or are not there, and the nodes
+        // of an evaluation graph given twice, which AutoCAD 2021 never ends opening where they are written to a DWG.
+        private void CheckReferences()
+        {
+            if (_inPlace || !_markers)
+            {
+                return;
+            }
+
+            var hatches = new List<Record>();
+
+            foreach (Section section in _sections)
+            {
+                foreach (Record record in section.Records)
+                {
+                    if (
+                        record.Type == "HATCH"
+                        && (section.Name == "BLOCKS" || section.Name == "ENTITIES")
+                        && Value(record, 71) != "0"
+                    )
+                    {
+                        hatches.Add(record);
+                    }
+                    else if (record.Type == "ACAD_EVALUATION_GRAPH")
+                    {
+                        CheckGraph(record);
+                    }
+
+                    CheckExtendedData(record);
+                }
+            }
+
+            if (hatches.Count == 0)
+            {
+                return;
+            }
+
+            var records = new Dictionary<ulong, Record>();
+
+            foreach (Section section in _sections)
+            {
+                foreach (Record record in section.Records)
+                {
+                    if (record.Handle != 0 && !records.ContainsKey(record.Handle))
+                    {
+                        records.Add(record.Handle, record);
+                    }
+                }
+            }
+
+            hatches.ForEach(hatch => CheckAssociation(hatch, records));
+        }
+
+        private void CheckExtendedData(Record record)
+        {
+            bool data = false;
+
+            for (int i = 1; i < record.Tags.Count; i++)
+            {
+                int tag = record.Tags[i];
+                int code = _tags[tag].Code;
+                data |= code == 1001;
+
+                if (code != 1005 || !data || TryHex(Text(tag), out ulong handle) && (handle == 0 || Names(handle)))
+                {
+                    continue;
+                }
+
+                string named = Text(tag).Trim();
+                Report(
+                    DxfRepairKind.BrokenExtendedDataHandle,
+                    "The extended data of the "
+                        + record.Type
+                        + " on line "
+                        + Number(record.Line)
+                        + " names the handle "
+                        + Said(named)
+                        + ", which no record has",
+                    "it was set to nought",
+                    record.Line,
+                    record.Handle != 0 ? Hex(record.Handle) : null,
+                    true,
+                    DxfRepairAction.Fixed,
+                    record.Type,
+                    named
+                );
+
+                if (_fix)
+                {
+                    SetValue(tag, "0");
+                }
+            }
+        }
+
+        // The boundary objects of an associative HATCH: the 330s that follow a count of them (97) in a loop.
+        private void CheckAssociation(Record hatch, Dictionary<ulong, Record> records)
+        {
+            int associative = Find(hatch, 71);
+
+            if (associative < 0 || Text(associative).Trim() == "0" || hatch.Handle == 0)
+            {
+                return;
+            }
+
+            var counts = new List<int>();
+            var sources = new List<int>();
+            bool counted = false;
+
+            for (int i = 1; i < hatch.Tags.Count; i++)
+            {
+                int code = _tags[hatch.Tags[i]].Code;
+
+                if (code == 97)
+                {
+                    counted = i + 1 < hatch.Tags.Count && _tags[hatch.Tags[i + 1]].Code == 330;
+
+                    if (counted)
+                    {
+                        counts.Add(hatch.Tags[i]);
+                    }
+                }
+                else if (code == 330 && counted)
+                {
+                    sources.Add(hatch.Tags[i]);
+                }
+                else
+                {
+                    counted = false;
+                }
+            }
+
+            bool lost = sources.Exists(tag => !TryHex(Text(tag), out ulong handle) || handle == 0 || !Names(handle));
+
+            if (lost)
+            {
+                Report(
+                    DxfRepairKind.BrokenHatchAssociation,
+                    "The HATCH on line " + Number(hatch.Line) + " follows a boundary object that is not there",
+                    "it was made not associative",
+                    hatch.Line,
+                    Hex(hatch.Handle),
+                    true,
+                    DxfRepairAction.Fixed,
+                    hatch.Type
+                );
+
+                if (_fix)
+                {
+                    SetValue(associative, "     0");
+                    counts.ForEach(tag => SetValue(tag, "        0"));
+                    var gone = new HashSet<int>(sources);
+                    hatch.Tags.RemoveAll(gone.Contains);
+                }
+
+                return;
+            }
+
+            foreach (int tag in sources)
+            {
+                if (
+                    TryHex(Text(tag), out ulong handle)
+                    && records.TryGetValue(handle, out Record source)
+                    && !HasReactor(source, hatch.Handle)
+                )
+                {
+                    Report(
+                        DxfRepairKind.BrokenHatchAssociation,
+                        "The "
+                            + source.Type
+                            + " on line "
+                            + Number(source.Line)
+                            + " is a boundary of the HATCH "
+                            + Hex(hatch.Handle)
+                            + " and does not name it among its reactors",
+                        "it was given the reactor",
+                        source.Line,
+                        Hex(source.Handle),
+                        true,
+                        DxfRepairAction.Fixed,
+                        source.Type,
+                        Hex(hatch.Handle)
+                    );
+
+                    if (_fix)
+                    {
+                        AddReactor(source, hatch.Handle);
+                    }
+                }
+            }
+        }
+
+        // Where the brace that opens the persistent reactors of a record stands among its tags; -1 where it has none.
+        private int Reactors(Record record) =>
+            record.Tags.FindIndex(tag => _tags[tag].Code == 102 && Text(tag).Trim() == "{ACAD_REACTORS");
+
+        private bool HasReactor(Record record, ulong handle)
+        {
+            int at = Reactors(record);
+
+            for (int i = at + 1; at >= 0 && i < record.Tags.Count && _tags[record.Tags[i]].Code == 330; i++)
+            {
+                if (TryHex(Text(record.Tags[i]), out ulong named) && named == handle)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The reactor written over an entry of the list that names nothing, or added to the list, or the list made after the
+        // record's handle.
+        private void AddReactor(Record record, ulong handle)
+        {
+            int line = record.Line;
+            int at = Reactors(record);
+            _changed = true;
+
+            if (at < 0)
+            {
+                int after = record.Tags.FindIndex(tag => _tags[tag].Code == (record.Type == "DIMSTYLE" ? 105 : 5));
+                record.Tags.InsertRange(
+                    after + 1,
+                    new[]
+                    {
+                        NewTag(102, "{ACAD_REACTORS", line),
+                        NewTag(330, Hex(handle), line),
+                        NewTag(102, "}", line),
+                    }
+                );
+                return;
+            }
+
+            for (at++; at < record.Tags.Count && _tags[record.Tags[at]].Code == 330; at++)
+            {
+                if (!TryHex(Text(record.Tags[at]), out ulong named) || !Names(named))
+                {
+                    SetValue(record.Tags[at], Hex(handle));
+                    return;
+                }
+            }
+
+            record.Tags.Insert(at, NewTag(330, Hex(handle), line));
+        }
+
+        // A node is a 91 with its 93, 95 and 360; of two nodes of one number the later is kept, the earlier taken out with
+        // whatever follows it up to the next, which is what a damage that doubled lines cut short.
+        private void CheckGraph(Record graph)
+        {
+            var starts = new List<int>();
+
+            for (int i = 1; i + 3 < graph.Tags.Count; i++)
+            {
+                if (
+                    _tags[graph.Tags[i]].Code == 91
+                    && _tags[graph.Tags[i + 1]].Code == 93
+                    && _tags[graph.Tags[i + 2]].Code == 95
+                    && _tags[graph.Tags[i + 3]].Code == 360
+                )
+                {
+                    starts.Add(i);
+                }
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            int twice = 0;
+
+            for (int n = starts.Count - 1; n >= 0; n--)
+            {
+                if (seen.Add(Text(graph.Tags[starts[n]]).Trim()))
+                {
+                    continue;
+                }
+
+                twice++;
+
+                if (_fix)
+                {
+                    // The last node is never one taken out: there is a next.
+                    graph.Tags.RemoveRange(starts[n], starts[n + 1] - starts[n]);
+                    _changed = true;
+                }
+            }
+
+            if (twice > 0)
+            {
+                Report(
+                    DxfRepairKind.SectionStructure,
+                    "The evaluation graph on line "
+                        + Number(graph.Line)
+                        + " has "
+                        + Number(twice)
+                        + (twice == 1 ? " node" : " nodes")
+                        + " given twice",
+                    "the earlier of each two was left out",
+                    graph.Line,
+                    graph.Handle != 0 ? Hex(graph.Handle) : null,
+                    true,
+                    DxfRepairAction.Erased,
+                    graph.Type
+                );
             }
         }
 

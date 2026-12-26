@@ -6,6 +6,39 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**CHANGED.** A DXF whose header leaves a variable out is read with the value AutoCAD 2021 gives on opening it, that of its
+imperial drawing: `Measurement` English (it was Metric), `Dimdsep` a point (it was a comma), the dimension sizes 0.18 (they
+were ISO-25's 2.5), `Dimstyle` Standard, `PsolWidth` 0.25 and `PsolHeight` 4. A drawing made in code stays metric, and
+is saved byte for byte as before; its header says no `$MEASUREMENT`, so it is read again as one of inches, as AutoCAD
+opens it, unless `Measurement` is set, which now writes it though it read so already.
+
+- **NEW.** `DxfDatabase.Unread` lists what the reading of a drawing left out or mended, one `DxfUnread` (kind, handle,
+  reason) each: the broken and unread objects of a DWG, and what `Recover` fixed or lost.
+
+- **NEW.** `DxfRepairKind` gains `BrokenExtendedDataHandle` and `BrokenHatchAssociation`.
+
+- **FIXED.** A damaged DXF recovered and saved passes AutoCAD 2021's AUDIT where it had errors, or aborted or hung
+  AutoCAD: dangling handles of extended data, owners that are none, hatches that follow lost objects, a second ENDBLK,
+  doubled nodes of an evaluation graph, an entry pointing at the named object dictionary, and vertices and attributes
+  that follow no entity. A dynamic block record with no BLOCK no longer throws a `NullReferenceException`. Of 72 files
+  saved from 18 damaged ones, AUDIT finds 0 errors in all.
+
+- **FIXED.** `Purge` of a drawing with no block table threw, and so did a clone of a text or attribute whose style has no
+  name.
+
+- **FIXED.** A state kept for undo joins the records written since the last: 200 edits on a drawing of 30,000 lines
+  allocate 49 MB, not 835 MB, and collect the oldest generation no more (17 times before). The file saved is the same byte
+  for byte.
+
+- **FIXED.** Two tables or two dimensions that share the block they are drawn by no longer change each other's picture:
+  a table turned or scaled, and a dimension moved, is given a block of its own.
+
+- **FIXED.** The hatch styles `Outer` and `Ignore` take the loops by their flags, as AutoCAD 2021 does.
+
+- **FIXED.** In a TrueType MTEXT a run of another look begins where the letter before it is inked to, where that is past
+  the pen (Arial's A, italic letters), and letters narrow enough to be turned about by `\T` are placed and measured as
+  AutoCAD 2021 does.
+
 **NEW.** `DwgReader.Recover(path, out report)`, and the same of a stream, opens a damaged DWG as AutoCAD's RECOVER does,
 with a `DxfRepairReport` of what was found: a lost header or map is read from its copy or walked over, a broken object is
 left out and named, a lost table, space or layout is made anew, and a data page of R2007 with a few wrong bytes is mended

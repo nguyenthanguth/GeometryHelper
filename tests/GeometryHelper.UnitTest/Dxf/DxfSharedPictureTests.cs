@@ -127,5 +127,23 @@ namespace GeometryHelper.UnitTest.Dxf
                 tables[1].BlockTableRecord.OfType<DxfLine>().Count()
             );
         }
+
+        [Fact]
+        public void ATableMovedWithoutATurn_StillSharesThePicture()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(new DxfTable(new GeoPoint3(0, 0, 0), 3, 2, 10.0, 30.0));
+            var first = db.ModelSpace.OfType<DxfTable>().Single();
+            var second = (DxfTable)first.Clone();
+            db.ModelSpace.AppendEntity(second);
+            string name = first.BlockTableRecord.Name;
+            Assert.Equal(name, second.BlockTableRecord.Name);
+            string before = Lines(first.BlockTableRecord);
+
+            second.TransformBy(GeoTransform3.Translation(new GeoVector3(0, 600, 0)));
+
+            Assert.Equal(name, second.BlockTableRecord.Name);
+            Assert.Equal(before, Lines(first.BlockTableRecord));
+        }
     }
 }

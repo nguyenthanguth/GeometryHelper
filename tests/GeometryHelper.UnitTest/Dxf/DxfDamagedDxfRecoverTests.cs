@@ -192,5 +192,294 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(0, report.CountOf(DxfRepairKind.MissingLayer));
             Assert.NotEqual(0, report.CountOf(DxfRepairKind.SectionStructure));
         }
+
+        // A drawing saved, its text changed, and recovered.
+        private static DxfDatabase Recovered(
+            DxfDatabase db,
+            System.Func<string, string> damage,
+            out DxfRepairReport report
+        )
+        {
+            string text = damage(Saved(db));
+            return DxfDatabase.Recover(
+                new MemoryStream(Encoding.UTF8.GetBytes(text.Replace("\n", "\r\n"))),
+                out report
+            );
+        }
+
+        private static string Saved(DxfDatabase db)
+        {
+            var saved = new MemoryStream();
+            db.Save(saved);
+            return Encoding.UTF8.GetString(saved.ToArray()).Replace("\r\n", "\n");
+        }
+
+        // The text with the value of the first group of a code after a place replaced.
+        private static string Set(string text, int from, string code, string value)
+        {
+            int at = text.IndexOf("\n" + code + "\n", from, System.StringComparison.Ordinal) + code.Length + 2;
+            return text.Substring(0, at) + value + text.Substring(text.IndexOf('\n', at));
+        }
+
+        private static int RecordOf(string text, string type) =>
+            text.IndexOf("\n" + type + "\n", System.StringComparison.Ordinal);
+
+        [Fact]
+        public void AHandleOfExtendedDataThatNamesNothing_IsSetToNought()
+        {
+            var db = new DxfDatabase("AC1032");
+            var first = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            var second = new DxfLine(new GeoPoint3(0, 10, 0), new GeoPoint3(100, 10, 0));
+            db.ModelSpace.AppendEntity(first);
+            db.ModelSpace.AppendEntity(second);
+            first.XData = new[] { new DxfTypedValue(1001, "MINE"), new DxfTypedValue(1005, "FFFFF") };
+            second.XData = new[] { new DxfTypedValue(1001, "MINE"), new DxfTypedValue(1005, first.Handle) };
+
+            DxfDatabase read = Recovered(db, text => text, out DxfRepairReport report);
+
+            Assert.Equal(1, report.CountOf(DxfRepairKind.BrokenExtendedDataHandle));
+            DxfEntity[] lines = read.ModelSpace.ToArray();
+            Assert.Equal("0", lines[0].XData[1].Value);
+            Assert.Equal(lines[0].Handle, lines[1].XData[1].Value);
+        }
+
+        [Theory]
+        [InlineData("zz")]
+        [InlineData("0")]
+        [InlineData("FFFFFFF0")]
+        public void AnOwnerThatIsNoHandle_IsTheDictionaryOrTheTableThatHoldsTheRecord(string damaged)
+        {
+            var db = new DxfDatabase("AC1032");
+            db.LayerTable.Add(new DxfLayerTableRecord { Name = "WALLS" });
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            db.ModelSpace.AppendEntity(line);
+            line.CreateExtensionDictionary();
+            line.ExtensionDictionary.SetAt("NOTE", new DxfXrecord());
+            string dictionary = line.ExtensionDictionary.Handle;
+            string table = db.LayerTable["WALLS"].OwnerHandle;
+
+            DxfDatabase read = Recovered(
+                db,
+                text =>
+                {
+                    int brace = text.IndexOf("\n}\n", RecordOf(text, "XRECORD"), System.StringComparison.Ordinal);
+                    text = Set(text, brace, "330", damaged);
+                    int layer = text.LastIndexOf(
+                        "\nLAYER\n",
+                        text.IndexOf("\nWALLS\n", System.StringComparison.Ordinal)
+                    );
+                    return Set(text, layer, "330", damaged);
+                },
+                out DxfRepairReport report
+            );
+
+            Assert.Equal(2, report.CountOf(DxfRepairKind.BadOwner));
+            string saved = Saved(read);
+            int xrecord = RecordOf(saved, "XRECORD");
+            Assert.Contains("\n}\n330\n" + dictionary + "\n", saved.Substring(xrecord));
+            Assert.Equal(table, read.LayerTable["WALLS"].OwnerHandle);
+        }
+
+        [Fact]
+        public void ASecondEndOfABlock_IsLeftOut()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0)));
+
+            DxfDatabase read = Recovered(
+                db,
+                text =>
+                {
+                    int end = text.IndexOf("  0\nENDBLK\n", System.StringComparison.Ordinal);
+                    int next = text.IndexOf("  0\n", end + 4, System.StringComparison.Ordinal);
+                    return text.Insert(next, text.Substring(end, next - end));
+                },
+                out DxfRepairReport report
+            );
+
+            Assert.Contains(report.Repairs, repair => repair.Message.Contains("ENDBLK"));
+            string saved = Saved(read);
+            Assert.Equal(Count(saved, "\nBLOCK\n"), Count(saved, "\nENDBLK\n"));
+        }
+
+        private static int Count(string text, string part) =>
+            (text.Length - text.Replace(part, string.Empty).Length) / part.Length;
+
+        // A hatch over a closed polyline, its source and the reactor of the source written by hand.
+        private static DxfDatabase HatchOver(out DxfHatch hatch, out DxfEntity source)
+        {
+            var db = new DxfDatabase("AC1032");
+            source = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            db.ModelSpace.AppendEntity(source);
+            hatch = new DxfHatch();
+            db.ModelSpace.AppendEntity(hatch);
+            hatch.AppendLoop(
+                DxfHatchLoopTypes.External | DxfHatchLoopTypes.Polyline,
+                new[] { new GeoPoint2(0, 0), new GeoPoint2(100, 0), new GeoPoint2(100, 100) },
+                null
+            );
+            return db;
+        }
+
+        private static string Associated(string text, string source)
+        {
+            int at = RecordOf(text, "HATCH");
+            text = Set(text, at, " 71", "     1");
+            int count = text.IndexOf("\n 97\n", at, System.StringComparison.Ordinal) + 1;
+            int next = text.IndexOf('\n', count + 4) + 1;
+            return text.Substring(0, count) + " 97\n        1\n330\n" + source + "\n" + text.Substring(next);
+        }
+
+        [Fact]
+        public void AHatchThatFollowsAnObjectThatIsNotThere_IsNoLongerAssociative()
+        {
+            DxfDatabase db = HatchOver(out _, out _);
+
+            DxfDatabase read = Recovered(db, text => Associated(text, "zz"), out DxfRepairReport report);
+
+            DxfHatch hatch = read.ModelSpace.OfType<DxfHatch>().Single();
+            Assert.False(hatch.Associative);
+            Assert.DoesNotContain("\nzz\n", Saved(read));
+            Assert.Equal(1, report.CountOf(DxfRepairKind.BrokenHatchAssociation));
+        }
+
+        [Fact]
+        public void TheSourceOfAHatchThatLacksItsReactor_IsGivenIt()
+        {
+            DxfDatabase db = HatchOver(out DxfHatch made, out DxfEntity source);
+            string line = source.Handle;
+
+            DxfDatabase read = Recovered(db, text => Associated(text, line), out DxfRepairReport report);
+
+            DxfHatch hatch = read.ModelSpace.OfType<DxfHatch>().Single();
+            Assert.True(hatch.Associative);
+            Assert.Equal(1, report.CountOf(DxfRepairKind.BrokenHatchAssociation));
+            Assert.Contains("{ACAD_REACTORS\n330\n" + hatch.Handle + "\n", Saved(read));
+        }
+
+        [Fact]
+        public void ANodeOfAnEvaluationGraphGivenTwice_IsKeptOnce()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0)));
+            db.NamedObjectsDictionary.SetAt("GRAPH", new DxfXrecord());
+
+            string Node(int index, int expression) =>
+                " 91\n" + index + "\n 93\n32\n 95\n" + expression + "\n360\n0\n 92\n-1\n 92\n-1\n 92\n-1\n 92\n-1\n";
+
+            DxfDatabase read = Recovered(
+                db,
+                text =>
+                {
+                    int at = RecordOf(text, "XRECORD");
+                    int body = text.IndexOf("100\nAcDbXrecord\n", at, System.StringComparison.Ordinal);
+                    int end = text.IndexOf("\n  0\n", body, System.StringComparison.Ordinal) + 1;
+                    string graph = "100\nAcDbEvalGraph\n 96\n2\n 97\n2\n" + Node(0, 7) + Node(1, 8) + Node(0, 7);
+                    text = text.Substring(0, body) + graph + text.Substring(end);
+                    return text.Substring(0, at)
+                        + "\nACAD_EVALUATION_GRAPH\n"
+                        + text.Substring(at + "\nXRECORD\n".Length);
+                },
+                out DxfRepairReport report
+            );
+
+            string saved = Saved(read);
+            int graphAt = RecordOf(saved, "ACAD_EVALUATION_GRAPH");
+            string record = saved.Substring(
+                graphAt,
+                saved.IndexOf("\n  0\n", graphAt, System.StringComparison.Ordinal) - graphAt
+            );
+            Assert.Equal(2, Count(record, "\n 91\n"));
+            Assert.Contains(report.Repairs, repair => repair.Message.Contains("node"));
+        }
+
+        [Fact]
+        public void AnEntryThatPointsAtTheNamedObjectsDictionary_IsTakenOut()
+        {
+            var db = new DxfDatabase("AC1032");
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            db.ModelSpace.AppendEntity(line);
+            line.CreateExtensionDictionary();
+            line.ExtensionDictionary.SetAt("NOTE", new DxfXrecord());
+            string root = db.NamedObjectsDictionary.Handle;
+
+            DxfDatabase read = Recovered(
+                db,
+                text => text.Replace("\n  3\nNOTE\n", "\n  3\nRING\n350\n" + root + "\n  3\nNOTE\n"),
+                out DxfRepairReport report
+            );
+
+            Assert.Equal(1, report.CountOf(DxfRepairKind.BrokenDictionaryEntry));
+            Assert.False(read.ModelSpace.Single().ExtensionDictionary.Contains("RING"));
+        }
+
+        [Fact]
+        public void PurgeOfADrawingWithNoTables_GivesNothingOfTheSpaces()
+        {
+            byte[] bytes = Encoding.ASCII.GetBytes(G(0, "SECTION") + G(2, "ENTITIES") + G(0, "ENDSEC") + G(0, "EOF"));
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(bytes));
+
+            Assert.Empty(db.Purge(db.BlockTable.Cast<DxfDBObject>().ToList()));
+        }
+
+        [Fact]
+        public void AnAttributeAndATextOfAStyleOfNoName_AreCloned()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+            insert.AttributeCollection.AppendAttribute(new DxfAttributeReference { Tag = "TAG", TextString = "a" });
+            db.ModelSpace.AppendEntity(new DxfDBText { TextString = "b", Height = 2.5 });
+            DxfDatabase read = Recovered(
+                db,
+                text =>
+                {
+                    foreach (string type in new[] { "ATTRIB", "TEXT" })
+                    {
+                        int data = text.IndexOf(
+                            "100\nAcDbText\n",
+                            RecordOf(text, type),
+                            System.StringComparison.Ordinal
+                        );
+                        text = text.Insert(data + "100\nAcDbText\n".Length, "  7\n\n");
+                    }
+
+                    return text;
+                },
+                out _
+            );
+            var other = new DxfDatabase("AC1032");
+
+            Assert.Equal(2, read.WblockCloneObjects(read.ModelSpace.ToList(), other.ModelSpace).Count);
+        }
+
+        [Fact]
+        public void WhatARecoveryLeftOutOrMended_IsListedOnTheDrawing()
+        {
+            DxfDatabase db = DxfDatabase.Recover(new MemoryStream(PartsOfNothing()), out DxfRepairReport report);
+
+            Assert.Equal(new[] { "ATTRIB", "VERTEX", "SEQEND" }, db.Unread.Select(unread => unread.ObjectType));
+            Assert.Equal(new[] { "F001", "F002", "F003" }, db.Unread.Select(unread => unread.Handle));
+            Assert.Equal(report.Repairs.Select(repair => repair.Message), db.Unread.Select(unread => unread.Reason));
+        }
+
+        [Fact]
+        public void ADrawingReadWhole_HasNothingUnread()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0)));
+            var saved = new MemoryStream();
+            db.Save(saved);
+            var dwg = new MemoryStream();
+            GeometryHelper.Dwg.DwgWriter.Write(db, dwg, "AC1032");
+
+            Assert.Empty(db.Unread);
+            Assert.Empty(DxfDatabase.Open(new MemoryStream(saved.ToArray())).Unread);
+            Assert.Empty(GeometryHelper.Dwg.DwgReader.Open(new MemoryStream(dwg.ToArray())).Unread);
+        }
     }
 }
