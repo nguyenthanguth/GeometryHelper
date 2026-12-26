@@ -48,7 +48,9 @@ namespace GeometryHelper.Dwg
         /// <summary>The SAT of a body of one face of the body in <paramref name="lines"/>, as <see cref="FaceBody(byte[], int)"/>.</summary>
         internal static List<string> FaceBody(IReadOnlyList<string> lines, int face)
         {
-            SatBody sat = ParseSat(lines);
+            // A face cut out is written in the form it was read in, ACIS 4.00 too, which holds no parameters of its edges:
+            // one whose parameters are not worked out (an edge run against its curve) does not stop the cut.
+            SatBody sat = ParseSat(lines, cut: true);
             AcisFormat form = sat == null ? null : AcisFormatOf(sat.Version);
             List<List<Token>> one = form == null ? null : OneFace(sat.Records, face);
 

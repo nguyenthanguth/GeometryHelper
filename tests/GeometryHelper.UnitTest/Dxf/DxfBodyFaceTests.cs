@@ -7,6 +7,7 @@ using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
+using GeometryHelper.UnitTest.Dwg;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dxf
@@ -432,6 +433,36 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.All(bodies, e => Assert.NotEmpty(e.GetBodyFaces(Tolerance.Default).Faces));
         }
 
+        // Back up from R2010, each tolerant coedge ends in the curve it runs along, of none, as AutoCAD 2021's SAVEAS writes
+        // it: without it AutoCAD gives the sweep and the loft no area and drops the solid. From R2007 and R2004 the splines
+        // have no form in R2018, and the bodies are left out by name.
+        [Fact]
+        public void TolerantBodiesGoneToR2010ComeUpAgainWithTheirCoedgesEnded()
+        {
+            var down = new MemoryStream();
+            DwgWriter.Write(Open("tolerant_2018.dxf"), down, "AC1024");
+            var up = new MemoryStream();
+            DwgWriter.Write(DwgReader.Open(new MemoryStream(down.ToArray())), up, "AC1032");
+
+            var coedges = new List<string>();
+
+            foreach (
+                DxfUnknownEntity body in DwgReader
+                    .Open(new MemoryStream(up.ToArray()))
+                    .ModelSpace.OfType<DxfUnknownEntity>()
+            )
+            {
+                string sat = DwgSat.ToSat(body.StoredSab(), AcisFormat.For("AC1032"), false);
+                coedges.AddRange(
+                    sat.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Where(line => line.StartsWith("tcoedge-coedge ", StringComparison.Ordinal))
+                );
+            }
+
+            Assert.NotEmpty(coedges);
+            Assert.All(coedges, line => Assert.EndsWith(" 0 null_curve #", line.TrimEnd()));
+        }
+
         // Bodies of the wireframe tests' drawings that cut through a pole or a seam: a sphere cut by a plane, a cone to its
         // apex, a sphere with a part taken off, and a loft whose seam meets a closed spline between its ends.
         [Theory]
@@ -460,6 +491,127 @@ namespace GeometryHelper.UnitTest.Dxf
                 AssertClosed(triangles);
                 Measure(triangles, out _, out double volume);
                 Assert.True(volume > 0.0);
+            }
+        }
+
+        // The review's own bodies, whose meshes closed on a wrong shape or were refused: a box, a cylinder and a sphere on its
+        // corner, tori cut by a plane and a box, a cone sliced beside its axis. AutoCAD's MASSPROP of each.
+        [Theory]
+        [InlineData("ubcs", 2636.106096521, 7346.8434)]
+        [InlineData("bto", 2268.2165120585, 2212.7123)]
+        [InlineData("sltz", 1075.7223956972, 1258.1530)]
+        [InlineData("sltx", 810.3935611923, 1121.5506)]
+        [InlineData("torf", 1075.7223956972, 1258.1530)]
+        [InlineData("slpar", 1135.3359978, 2397.2594)]
+        public void ACutSphereTorusOrConeIsMeshedAsMassPropMeasuresIt(string layer, double area, double volume)
+        {
+            GeoTriangle3[] triangles = Solid(Open("review_2018.dxf"), layer).GetTriangles(0.005, Tolerance.Default);
+
+            AssertClosed(triangles);
+            Measure(triangles, out double ours, out double held);
+            Assert.InRange(held, volume - area * 0.006, volume + area * 0.006);
+            Assert.InRange(ours, area * 0.995, area * 1.005);
+        }
+
+        // Bodies of the library's test drawings, AutoCAD's MASSPROP of each: a window cut across the seam of a cylinder, lemon
+        // tori cut by a plane.
+        [Theory]
+        [InlineData("c_07.dxf", "170", 10621.3423280392, 73440.29)]
+        [InlineData("x_18.dxf", "193", 699.8625686049, 1418.2394)]
+        [InlineData("x_18.dxf", "19B", 546.2808126293, 994.651)]
+        public void ABodyCutAcrossASeamOrALemonTorusIsMeshedAsMassPropMeasuresIt(
+            string file,
+            string handle,
+            double area,
+            double volume
+        )
+        {
+            GeoTriangle3[] triangles = Wireframe(file, handle).GetTriangles(0.005, Tolerance.Default);
+
+            AssertClosed(triangles);
+            Measure(triangles, out double ours, out double held);
+            Assert.InRange(held, volume - area * 0.006, volume + area * 0.006);
+            Assert.InRange(ours, area * 0.995, area * 1.005);
+        }
+
+        // A plate with 400 holes: its two faces with a loop a hole are cut into ears by bridges that meet in corners.
+        [Fact]
+        public void APlateOfFourHundredHolesHasClosedTriangles()
+        {
+            DxfUnknownEntity plate = DwgReader
+                .Open(new MemoryStream(DwgAnswerKey.Dwg("acisbig_AC1032")))
+                .ModelSpace.OfType<DxfUnknownEntity>()
+                .Single(e => e.Handle == "78");
+            GeoTriangle3[] triangles = plate.GetTriangles(0.05, Tolerance.Default);
+
+            AssertClosed(triangles);
+            Measure(triangles, out _, out double held);
+            // AutoCAD's MASSPROP gives 1 398 938.0702.
+            Assert.InRange(held, 1398938.07 - 396318.58 * 0.05, 1398938.07 + 396318.58 * 0.05);
+        }
+
+        // AutoCAD writes a solid of R2000 with edges run against their curves, after a shell, a fillet or a draft.
+        [Theory]
+        [InlineData("shb", 12, 4456.0)]
+        [InlineData("fc3", 10, 2284.4247478164)]
+        [InlineData("ftp", 6, 1929.1643335368)]
+        public void ASolidOfR2000WithEdgesRunBackExplodesIntoItsFaces(string layer, int count, double area)
+        {
+            DxfDatabase database = Open("review_2000.dxf");
+            IReadOnlyList<DxfEntity> parts = Solid(database, layer).Explode();
+
+            Assert.Equal(count, parts.Count);
+
+            foreach (DxfEntity part in parts)
+            {
+                database.ModelSpace.AppendEntity(part);
+            }
+
+            var saved = new MemoryStream();
+            database.Save(saved);
+            DxfDatabase again = DxfDatabase.Open(new MemoryStream(saved.ToArray()));
+            double sum = 0.0;
+
+            foreach (
+                DxfUnknownEntity made in again
+                    .ModelSpace.OfType<DxfUnknownEntity>()
+                    .Where(e => e.Layer == layer && (e.DxfName == "SURFACE" || e.DxfName == "REGION"))
+            )
+            {
+                Measure(made.GetTriangles(0.002, Tolerance.Default), out double one, out _);
+                sum += one;
+            }
+
+            Assert.InRange(sum, area * 0.998, area * 1.002);
+        }
+
+        // Surfaces of splines whose parameters do not lay them flat: refused, rather than handed out as triangles off them.
+        [Theory]
+        [InlineData("turned_AC1032", "15E")]
+        [InlineData("surfkinds_none_AC1032", "15C")]
+        public void ASurfaceNotLaidFlatIsRefusedRatherThanMeshedOffItself(string key, string handle)
+        {
+            DxfUnknownEntity surface = DxfDatabase
+                .Open(new MemoryStream(DwgAnswerKey.Key(key)))
+                .ModelSpace.OfType<DxfUnknownEntity>()
+                .Single(e => e.Handle == handle);
+
+            Assert.Throws<NotSupportedException>(() => surface.GetTriangles(0.01, Tolerance.Default));
+        }
+
+        private static DxfUnknownEntity Wireframe(string file, string handle)
+        {
+            var assembly = typeof(DxfBodyFaceTests).Assembly;
+            string found = assembly
+                .GetManifestResourceNames()
+                .Single(n => n.EndsWith(".Dxf.Data.Wireframe." + file + ".gz", StringComparison.Ordinal));
+
+            using (var unpack = new GZipStream(assembly.GetManifestResourceStream(found), CompressionMode.Decompress))
+            {
+                var copy = new MemoryStream();
+                unpack.CopyTo(copy);
+                copy.Position = 0;
+                return DxfDatabase.Open(copy).ModelSpace.OfType<DxfUnknownEntity>().Single(e => e.Handle == handle);
             }
         }
     }

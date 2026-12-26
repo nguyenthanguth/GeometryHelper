@@ -107,7 +107,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>Reads the SAT of a body into its head and records; null where it holds a record, a subtype or a value the grammars do not place.</summary>
-        private static SatBody ParseSat(IReadOnlyList<string> lines, int sabVersion = 0)
+        private static SatBody ParseSat(IReadOnlyList<string> lines, int sabVersion = 0, bool cut = false)
         {
             var text = new StringBuilder();
 
@@ -202,7 +202,7 @@ namespace GeometryHelper.Dwg
                 read.Records.Add(reader.Result);
             }
 
-            if (read.Records.Count == 0 || (read.Version == Acis4Version && !Finish(read)))
+            if (read.Records.Count == 0 || (read.Version == Acis4Version && !Finish(read, cut)))
             {
                 return null;
             }
@@ -1252,6 +1252,14 @@ namespace GeometryHelper.Dwg
                     {
                         record.Add(new Token { Kind = 'r', Whole = -1 });
                     }
+                }
+
+                // A tolerant coedge of R2013 and later ends in the curve it runs along, of no curve where it comes from an earlier
+                // version, as AutoCAD 2021's SAVEAS writes it; without it AutoCAD 2021 gives a surface no area.
+                if (name == "tcoedge-coedge" && !hadCoedge && to.CoedgeNumber)
+                {
+                    record.Add(new Token { Kind = 'i', Whole = 0 });
+                    record.Add(new Token { Kind = 'N', Text = "null_curve" });
                 }
 
                 if ((name == "coedge" || name == "tcoedge-coedge") && hadCoedge != to.CoedgeNumber)

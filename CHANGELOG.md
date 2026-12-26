@@ -11,15 +11,20 @@ surface (plane, cylinder, cone, sphere, torus or B-spline) with its numbers, its
 (`DxfBodyFace`, `DxfBodyFaces`, `DxfSurfaceKind`, `DxfNurbsSurface`).
 
 **CHANGED.** `Explode()` of a 3DSOLID no longer refuses: it gives a REGION for each flat face and a SURFACE for each curved
-one, in AutoCAD 2021's order and with its areas (19 solids of ours, 80 parts, AUDIT 0 in DXF and DWG R2010 and R2018). A BODY
-and a surface are refused as before.
+one, in AutoCAD 2021's order and with its areas (80 solids of ours, AUDIT 0 in DXF and DWG R2000 to R2018; of R2000 a solid
+with a spline face is refused). A BODY and a surface are refused as before.
 
 **NEW.** `DxfUnknownEntity.GetTriangles(chordTolerance, tolerance)`, the closed triangle mesh of a solid within a chord
-tolerance, and `StlWriter`, STL in binary or text.
+tolerance, and `StlWriter`, STL in binary or text. A face that cannot be cut within the tolerance is refused, not handed out
+as triangles off it.
+
+**CHANGED.** A stretch of a dynamic block takes a REGION and a surface as it takes a 3DSOLID: each moves whole, as AutoCAD
+2021 moved them. A BODY is refused as before.
 
 - **FIXED.** A 3DSOLID or a swept or lofted surface of R2018 whose data holds tolerant edges and vertices, or a tolerant
   coedge with the curve it runs along, was left out of a drawing saved as R2010, R2007 or R2004: it is written now, its area
-  and volume as AutoCAD 2021's SAVEAS keeps them. R2000 still leaves out a sweep and a loft, which ACIS 4.00 cannot hold.
+  and volume as AutoCAD 2021's SAVEAS keeps them. From R2010 they go up to R2018 again. R2000 still leaves out a sweep and a
+  loft, which ACIS 4.00 cannot hold.
 
 - **FIXED.** An annotative dimension keeps the pictures and points of its scales where it goes. Copied, or inserted from
   another drawing, it brings the pictures of every scale, where the copy named blocks the drawing did not have and

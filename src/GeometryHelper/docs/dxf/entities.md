@@ -419,7 +419,9 @@ read is refused whole.
 `GetTriangles(chordTolerance, tolerance)` cuts the faces into triangles whose chords stand no further off the surface than
 the chord tolerance, the edges between two faces sampled once, so that a solid's triangles close. At 0.005 the 18 solids
 AutoCAD made for the tests close and fill the volume of its MASSPROP within the area times 0.006. A 3DSOLID whose triangles
-do not close is refused rather than given open. `StlWriter` writes them as an STL file, binary or text:
+do not close is refused rather than given open, and so is a face that cannot be cut within the chord tolerance, as some
+spline surfaces cannot, and a face of a closed spline surface bounded along its seam alone. `StlWriter` writes them as an STL
+file, binary or text:
 
 ```csharp
 new StlWriter().Add(solid.GetTriangles(0.01, Tolerance.Default)).Save("part.stl", true);

@@ -349,8 +349,7 @@ namespace GeometryHelper.Dxf
             if (loops.Any(l => l.RoundY != 0) && loops.All(l => l.RoundX == 0))
             {
                 sheet.Swapped = true;
-                loops =
-                    loops.Count == 0 ? loops : face.Loops.Select(c => Walk(sheet, c)).Where(l => l != null).ToList();
+                loops = face.Loops.Select(c => Walk(sheet, c)).Where(l => l != null).ToList();
             }
 
             if (loops.Any(l => l.RoundY != 0 || Math.Abs(l.RoundX) > 1))
@@ -405,6 +404,18 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
+                // On a surface closed this way too (the tube of a torus), the loop above is the one met going up from the loop
+                // below, a whole turn on where its numbers are the lower ones; holes lie between the two.
+                if (below != null && sheet.PeriodY > 0.0)
+                {
+                    Raise(sheet.PeriodY, below.Y.Average(), above);
+
+                    foreach (Loop hole in holes)
+                    {
+                        Raise(sheet.PeriodY, below.Y.Average(), hole);
+                    }
+                }
+
                 Band(sheet, below, above, holes, outer);
             }
 
@@ -433,76 +444,121 @@ namespace GeometryHelper.Dxf
             Cut(sheet, outer, rings);
         }
 
-        // A face of a sphere laid flat by seeing it from a point of the sphere the face has not, as a map is: no seam and no
-        // pole cuts it. The chart turns the way round as the face does.
-        private void Ball(Sheet sheet, AcisSphereSurface sphere, AcisFrameFace face)
+        // Moves a loop up by whole turns until its middle lies above a height.
+        private static void Raise(double period, double height, Loop loop)
         {
-            AcisVec away = Outside(sphere, face);
-            AcisVec helper = Math.Abs(away.Z) < 0.9 ? new AcisVec(0.0, 0.0, 1.0) : new AcisVec(1.0, 0.0, 0.0);
-            AcisVec east = helper.Cross(away).Unit;
-            AcisVec north = east.Cross(away);
-            // Seen from outside at the far side, east and north turn as the outward normal there does.
-            double turn = east.Cross(north).Dot(away) < 0.0 ? 1.0 : -1.0;
-            double side = turn * sheet.Sense * (sphere.Inward ? -1.0 : 1.0);
-            double radius = sphere.Radius;
-
-            sheet.Chart = (x, y) =>
+            if (loop == null)
             {
-                double a = x * side / (2.0 * radius);
-                double b = y / (2.0 * radius);
-                double square = a * a + b * b;
-                AcisVec direction =
-                    (east * (2.0 * a) + north * (2.0 * b) + away * (square - 1.0)) * (1.0 / (square + 1.0));
-                return sphere.Center + direction * radius;
-            };
-
-            var rings = new List<List<int>>();
-
-            foreach (List<AcisCoedge> coedges in face.Loops)
-            {
-                var ring = new List<int>();
-
-                foreach (KeyValuePair<AcisVec, int> place in Places(coedges))
-                {
-                    AcisVec d = (place.Key - sphere.Center) * (1.0 / radius);
-                    double depth = 1.0 - d.Dot(away);
-                    double x = 2.0 * radius * d.Dot(east) / depth * side;
-                    ring.Add(sheet.Add(x, 2.0 * radius * d.Dot(north) / depth, place.Value));
-                }
-
-                if (ring.Count > 0)
-                {
-                    rings.Add(ring);
-                }
+                return;
             }
 
-            List<int> outer = rings.OrderByDescending(r => AreaOf(sheet, r)).First();
-            rings.Remove(outer);
-            Cut(sheet, outer, rings);
+            double shift = period * Math.Ceiling((height - loop.Y.Average()) / period - 1E-9);
+
+            for (int i = 0; i < loop.Y.Count; i++)
+            {
+                loop.Y[i] += shift;
+            }
         }
 
-        private static double AreaOf(Sheet sheet, List<int> ring)
+        // A face of a sphere laid flat by seeing it from a point of the sphere the face has not, as a map is: no seam and no
+        // pole cuts it. The chart turns the way round as the face does, so that the outer loop runs counter-clockwise; seen
+        // from a point of the face every loop would run the other way, and that point is passed over.
+        private void Ball(Sheet sheet, AcisSphereSurface sphere, AcisFrameFace face)
+        {
+            var loops = face.Loops.Select(Places).Where(l => l.Count > 0).ToList();
+            double radius = sphere.Radius;
+
+            foreach (AcisVec away in Outside(sphere, face))
+            {
+                AcisVec helper = Math.Abs(away.Z) < 0.9 ? new AcisVec(0.0, 0.0, 1.0) : new AcisVec(1.0, 0.0, 0.0);
+                AcisVec east = helper.Cross(away).Unit;
+                AcisVec north = east.Cross(away);
+                // Seen from outside at the far side, east and north turn as the outward normal there does.
+                double turn = east.Cross(north).Dot(away) < 0.0 ? 1.0 : -1.0;
+                double side = turn * sheet.Sense * (sphere.Inward ? -1.0 : 1.0);
+                var flat = new List<double[][]>(loops.Count);
+
+                foreach (List<KeyValuePair<AcisVec, int>> loop in loops)
+                {
+                    flat.Add(
+                        loop.ConvertAll(place =>
+                            {
+                                AcisVec d = (place.Key - sphere.Center) * (1.0 / radius);
+                                double depth = 1.0 - d.Dot(away);
+                                return new[]
+                                {
+                                    2.0 * radius * d.Dot(east) / depth * side,
+                                    2.0 * radius * d.Dot(north) / depth,
+                                };
+                            })
+                            .ToArray()
+                    );
+                }
+
+                int largest = Enumerable.Range(0, flat.Count).OrderByDescending(i => AreaOf(flat[i])).First();
+
+                if (!(AreaOf(flat[largest]) > 0.0))
+                {
+                    continue;
+                }
+
+                sheet.Chart = (x, y) =>
+                {
+                    double a = x * side / (2.0 * radius);
+                    double b = y / (2.0 * radius);
+                    double square = a * a + b * b;
+                    AcisVec direction =
+                        (east * (2.0 * a) + north * (2.0 * b) + away * (square - 1.0)) * (1.0 / (square + 1.0));
+                    return sphere.Center + direction * radius;
+                };
+
+                var rings = new List<List<int>>(flat.Count);
+
+                for (int l = 0; l < flat.Count; l++)
+                {
+                    var ring = new List<int>(flat[l].Length);
+
+                    for (int i = 0; i < flat[l].Length; i++)
+                    {
+                        ring.Add(sheet.Add(flat[l][i][0], flat[l][i][1], loops[l][i].Value));
+                    }
+
+                    rings.Add(ring);
+                }
+
+                List<int> outer = rings[largest];
+                rings.RemoveAt(largest);
+                Cut(sheet, outer, rings);
+                return;
+            }
+
+            throw new NotSupportedException("A sphere with no part outside its face is not cut into triangles.");
+        }
+
+        private static double AreaOf(double[][] ring)
         {
             double twice = 0.0;
 
-            for (int i = 0; i < ring.Count; i++)
+            for (int i = 0; i < ring.Length; i++)
             {
-                int a = ring[i];
-                int b = ring[(i + 1) % ring.Count];
-                twice += sheet.X[a] * sheet.Y[b] - sheet.X[b] * sheet.Y[a];
+                int j = (i + 1) % ring.Length;
+                twice += ring[i][0] * ring[j][1] - ring[j][0] * ring[i][1];
             }
 
             return 0.5 * twice;
         }
 
-        // A direction from the centre to a point of the sphere the face has not, as far from the loops as is found.
-        private AcisVec Outside(AcisSphereSurface sphere, AcisFrameFace face)
+        private static double AreaOf(Sheet sheet, List<int> ring) =>
+            AreaOf(ring.Select(i => new[] { sheet.X[i], sheet.Y[i] }).ToArray());
+
+        // The directions from the centre to points of the sphere to see the face from: those the face has not by its loops
+        // first, the farthest from them first.
+        private IEnumerable<AcisVec> Outside(AcisSphereSurface sphere, AcisFrameFace face)
         {
             var frame = new AcisFrame();
             var trimmed = new AcisTrimmedFace(face, frame);
             var on = face.Loops.SelectMany(Places).Select(p => p.Key).ToList();
-            double best = -1.0;
-            AcisVec chosen = default;
+            var found = new List<(bool Has, double Near, AcisVec Way)>();
 
             for (int i = 0; i < 24; i++)
             {
@@ -510,29 +566,18 @@ namespace GeometryHelper.Dxf
                 {
                     double u = Turn * i / 24.0;
                     double v = -Math.PI / 2.0 + Math.PI * (j + 0.01) / 12.02;
-
-                    if (trimmed.Contains(u, v))
-                    {
-                        continue;
-                    }
-
                     AcisVec point = sphere.Point(u, v);
                     double near = on.Min(p => p.DistanceTo(point));
 
-                    if (near > best)
+                    if (near > 1E-3 * sphere.Radius)
                     {
-                        best = near;
-                        chosen = (point - sphere.Center).Unit;
+                        found.Add((trimmed.Contains(u, v), near, (point - sphere.Center).Unit));
                     }
                 }
             }
 
-            if (!(best > 0.0))
-            {
-                throw new NotSupportedException("A sphere with no part outside its face is not cut into triangles.");
-            }
-
-            return chosen;
+            // Equal ones stay in the order of the grid, as OrderBy keeps them.
+            return found.OrderBy(f => f.Has).ThenByDescending(f => f.Near).Select(f => f.Way);
         }
 
         // A face of a cone that runs to its apex, laid flat about the apex: the distance along the side from it, at the
@@ -554,8 +599,7 @@ namespace GeometryHelper.Dxf
             }
 
             double slope = cone.Point(0.0, apex - 1.0).DistanceTo(cone.Point(0.0, apex));
-            double below = apex > 0.0 || double.IsInfinity(cone.VMin) ? 1.0 : -1.0;
-            below = double.IsInfinity(cone.VMax) ? -1.0 : 1.0;
+            double below = double.IsInfinity(cone.VMax) ? -1.0 : 1.0;
             double side = sheet.Sense * below;
 
             sheet.Chart = (x, y) =>
@@ -715,20 +759,21 @@ namespace GeometryHelper.Dxf
         }
 
         // The domain of a face that is its whole surface but for holes (a sphere or a torus): the rectangle of its
-        // parameters, its sides the seam, its ends the poles of a sphere or the other seam of a torus.
+        // parameters, its sides the seam, its ends the poles of a sphere (the tips of a lemon) or the other seam of a torus.
         private void Around(Sheet sheet, List<Loop> holes, List<int> outer)
         {
             AcisSurface surface = sheet.Surface;
-            bool sphere = surface is AcisSphereSurface;
+            // A sphere, an apple and a lemon end in points; a torus closes on itself the other way too.
+            bool tips = surface is AcisSphereSurface || (surface is AcisTorusSurface && !(surface.VPeriod > 0.0));
 
-            if (sheet.Swapped || !(sphere || (surface is AcisTorusSurface && surface.VPeriod > 0.0)))
+            if (sheet.Swapped || !(tips || surface is AcisTorusSurface))
             {
                 throw new NotSupportedException("A face bounded by holes alone is not cut into triangles.");
             }
 
             double period = surface.UPeriod;
-            double low = sphere ? surface.VMin : holes.Min(h => h.Y.Min()) - surface.VPeriod / 16.0;
-            double high = sphere ? surface.VMax : low + surface.VPeriod;
+            double low = tips ? surface.VMin : holes.Min(h => h.Y.Min()) - surface.VPeriod / 16.0;
+            double high = tips ? surface.VMax : low + surface.VPeriod;
 
             // The seam clear of the holes, at an x none of them spans.
             double x0 = holes.Max(h => h.X.Max()) + 1E-3;
@@ -759,7 +804,7 @@ namespace GeometryHelper.Dxf
             {
                 double x = x0 + period * k / across;
                 bottom[k] = Point(sheet.At(x, low));
-                top[k] = sphere ? Point(sheet.At(x, high)) : bottom[k];
+                top[k] = tips ? Point(sheet.At(x, high)) : bottom[k];
             }
 
             side[0] = bottom[0];
@@ -767,22 +812,22 @@ namespace GeometryHelper.Dxf
 
             for (int k = 0; k < across; k++)
             {
-                outer.Add(sheet.Add(x0 + period * k / across, low, bottom[k], sphere));
+                outer.Add(sheet.Add(x0 + period * k / across, low, bottom[k], tips));
             }
 
             for (int k = 0; k < up; k++)
             {
-                outer.Add(sheet.Add(x0 + period, low + (high - low) * k / up, side[k], sphere && k == 0));
+                outer.Add(sheet.Add(x0 + period, low + (high - low) * k / up, side[k], tips && k == 0));
             }
 
             for (int k = across; k > 0; k--)
             {
-                outer.Add(sheet.Add(x0 + period * k / across, high, top[k], sphere));
+                outer.Add(sheet.Add(x0 + period * k / across, high, top[k], tips));
             }
 
             for (int k = up; k > 0; k--)
             {
-                outer.Add(sheet.Add(x0, low + (high - low) * k / up, side[k], sphere && k == up));
+                outer.Add(sheet.Add(x0, low + (high - low) * k / up, side[k], tips && k == up));
             }
         }
 
@@ -985,6 +1030,8 @@ namespace GeometryHelper.Dxf
         private static double Cross(double ax, double ay, double bx, double by, double cx, double cy) =>
             (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 
+        // Whether two segments meet, touching too: a seam through a corner of a hole, or along its side, cuts the hole as
+        // one through a side does.
         private static bool Meets(
             double ax,
             double ay,
@@ -996,11 +1043,33 @@ namespace GeometryHelper.Dxf
             double dy
         )
         {
-            double d1 = Cross(cx, cy, dx, dy, ax, ay);
-            double d2 = Cross(cx, cy, dx, dy, bx, by);
-            double d3 = Cross(ax, ay, bx, by, cx, cy);
-            double d4 = Cross(ax, ay, bx, by, dx, dy);
-            return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+            // A side of the sign of nought within the rounding of the numbers.
+            static int Side(double px, double py, double qx, double qy, double rx, double ry)
+            {
+                double cross = Cross(px, py, qx, qy, rx, ry);
+                double size = Math.Abs(qx - px) + Math.Abs(qy - py) + Math.Abs(rx - px) + Math.Abs(ry - py);
+                return Math.Abs(cross) <= 1E-12 * size * size ? 0 : Math.Sign(cross);
+            }
+
+            int d1 = Side(cx, cy, dx, dy, ax, ay);
+            int d2 = Side(cx, cy, dx, dy, bx, by);
+            int d3 = Side(ax, ay, bx, by, cx, cy);
+            int d4 = Side(ax, ay, bx, by, dx, dy);
+
+            if (d1 * d2 > 0 || d3 * d4 > 0)
+            {
+                return false;
+            }
+
+            // In one line: they meet where their boxes do.
+            return d1 != 0
+                || d2 != 0
+                || (
+                    Math.Max(ax, bx) >= Math.Min(cx, dx) - 1E-9
+                    && Math.Max(cx, dx) >= Math.Min(ax, bx) - 1E-9
+                    && Math.Max(ay, by) >= Math.Min(cy, dy) - 1E-9
+                    && Math.Max(cy, dy) >= Math.Min(ay, by) - 1E-9
+                );
         }
 
         // The arc length a unit of x or of y spans at a place.
@@ -1121,16 +1190,52 @@ namespace GeometryHelper.Dxf
                 return (x, 0.5 * (sheet.Y[a] + sheet.Y[b]));
             }
 
+            // How far the chord of an edge stands off the surface: its points from the surface, not the chord from a place of
+            // the chart, which lies to one side along the surface where the chart is not to scale and would never come near.
             double Deviation(int a, int b)
             {
+                AcisVec from = _points[sheet.Ids[a]];
+                AcisVec to = _points[sheet.Ids[b]];
                 (double x, double y) = Middle(a, b);
-                return Off(sheet.At(x, y), _points[sheet.Ids[a]], _points[sheet.Ids[b]]);
+
+                if (sheet.Surface is AcisSplineSurface)
+                {
+                    return Off(sheet.At(x, y), from, to);
+                }
+
+                double worst = 0.0;
+
+                for (int i = 1; i <= 3; i++)
+                {
+                    AcisVec on = from + (to - from) * (i / 4.0);
+                    double u = 0.0;
+                    double v = 0.0;
+
+                    if (!sheet.Surface.TryParam(on, ref u, ref v))
+                    {
+                        return Off(sheet.At(x, y), from, to);
+                    }
+
+                    worst = Math.Max(worst, on.DistanceTo(sheet.Surface.Point(u, v)));
+                }
+
+                return worst;
             }
 
             var pending = new Stack<KeyValuePair<int, int>>(mesh.Interior());
 
-            while (pending.Count > 0 && sheet.X.Count < MostPoints)
+            // An edge split once is not split again: where corners stand in a line in (x, y) a flip makes it anew, and it
+            // would be split for ever.
+            var split = new HashSet<(int, int)>();
+
+            while (pending.Count > 0)
             {
+                // A face this would take more points than any real one is not given part refined.
+                if (sheet.X.Count >= MostPoints)
+                {
+                    throw new NotSupportedException("A face is not cut into triangles within the chord tolerance.");
+                }
+
                 KeyValuePair<int, int> edge = pending.Pop();
 
                 if (!mesh.IsInterior(edge.Key, edge.Value))
@@ -1140,18 +1245,42 @@ namespace GeometryHelper.Dxf
 
                 bool across = sheet.Across(sheet.Ids[edge.Key], sheet.Ids[edge.Value]);
 
-                if (Deviation(edge.Key, edge.Value) <= (across ? 0.01 * _chord : _chord))
+                if (
+                    Deviation(edge.Key, edge.Value) <= (across ? 0.01 * _chord : _chord)
+                    || !split.Add((Math.Min(edge.Key, edge.Value), Math.Max(edge.Key, edge.Value)))
+                )
                 {
                     continue;
                 }
 
                 (double x, double y) = Middle(edge.Key, edge.Value);
-                int middle = sheet.Add(x, y, Point(sheet.At(x, y)));
+                int middle = sheet.Add(x, y, -1);
+
+                // Along the x of its other end, the middle of an edge to a pole may fall outside the two triangles.
+                if (!mesh.Holds(edge.Key, edge.Value, middle))
+                {
+                    x = sheet.X[middle] = 0.5 * (sheet.X[edge.Key] + sheet.X[edge.Value]);
+
+                    // A corner beside the edge stands on it: no cut of it leaves four triangles.
+                    if (!mesh.Holds(edge.Key, edge.Value, middle))
+                    {
+                        continue;
+                    }
+                }
+
+                sheet.Ids[middle] = Point(sheet.At(x, y));
 
                 foreach (KeyValuePair<int, int> changed in mesh.Split(edge.Key, edge.Value, middle))
                 {
                     pending.Push(changed);
                 }
+            }
+
+            // Triangles that do not lie on the surface are not handed out as it: an edge left far off it (a face the
+            // parameters of its surface do not lay flat) refuses the face.
+            if (mesh.Interior().Exists(e => Deviation(e.Key, e.Value) > 4.0 * _chord))
+            {
+                throw new NotSupportedException("A face is not cut into triangles within the chord tolerance.");
             }
         }
     }

@@ -108,6 +108,16 @@ namespace GeometryHelper.Dxf
                 visible = chosen;
             }
 
+            // A corner an earlier bridge ran to stands in the ring twice or more: the bridge leaves from the copy whose two
+            // sides it runs between, or it would cross the ring.
+            for (int i = 0; i < ring.Count && !Opens(ring, visible, x, y, mx, my); i++)
+            {
+                if (ring[i] == ring[visible] && Opens(ring, i, x, y, mx, my))
+                {
+                    visible = i;
+                }
+            }
+
             var joined = new List<int>(ring.GetRange(0, visible + 1));
 
             for (int i = 0; i <= hole.Count; i++)
@@ -118,6 +128,17 @@ namespace GeometryHelper.Dxf
             joined.AddRange(ring.GetRange(visible, ring.Count - visible));
             ring.Clear();
             ring.AddRange(joined);
+        }
+
+        // Whether a point lies within the angle of a counter-clockwise ring at one of its corners.
+        private static bool Opens(List<int> ring, int i, Func<int, double> x, Func<int, double> y, double px, double py)
+        {
+            int p = ring[(i + ring.Count - 1) % ring.Count];
+            int v = ring[i];
+            int n = ring[(i + 1) % ring.Count];
+            bool afterIn = Cross(x(p), y(p), x(v), y(v), px, py) > 0.0;
+            bool beforeOut = Cross(x(v), y(v), x(n), y(n), px, py) > 0.0;
+            return Cross(x(p), y(p), x(v), y(v), x(n), y(n)) > 0.0 ? afterIn && beforeOut : afterIn || beforeOut;
         }
 
         private static bool Inside(
@@ -367,6 +388,17 @@ namespace GeometryHelper.Dxf
         private double Cross(int a, int b, int c) =>
             (_x(b) - _x(a)) * (_y(c) - _y(a)) - (_y(b) - _y(a)) * (_x(c) - _x(a));
 
+        // Whether c is left of a-b by more than the rounding of its own numbers: a flip that leaves three corners of a line in
+        // one triangle would make again the edge just split, and be split for ever.
+        private bool Turns(int a, int b, int c)
+        {
+            double abx = _x(b) - _x(a);
+            double aby = _y(b) - _y(a);
+            double acx = _x(c) - _x(a);
+            double acy = _y(c) - _y(a);
+            return abx * acy - aby * acx > 1E-10 * (abx * abx + aby * aby + acx * acx + acy * acy);
+        }
+
         // Whether d lies within the circle through a, b and c, counter-clockwise.
         private bool InCircle(int a, int b, int c, int d)
         {
@@ -409,7 +441,7 @@ namespace GeometryHelper.Dxf
             }
 
             // One runs a-b-c, the other b-a-d.
-            if (!InCircle(a, b, c, d) || !(Cross(c, a, d) > 0.0) || !(Cross(d, b, c) > 0.0))
+            if (!InCircle(a, b, c, d) || !Turns(c, a, d) || !Turns(d, b, c))
             {
                 return null;
             }
@@ -481,6 +513,23 @@ namespace GeometryHelper.Dxf
                     return;
                 }
             }
+        }
+
+        /// <summary>Whether a corner lies so that splitting an edge at it leaves all four triangles the right way round.</summary>
+        internal bool Holds(int a, int b, int m)
+        {
+            List<int> pair = _edges[Key(a, b)];
+            int one = pair[0];
+            int other = pair[1];
+
+            if (!Runs(one, a, b))
+            {
+                (one, other) = (other, one);
+            }
+
+            int c = Apex(one, a, b);
+            int d = Apex(other, a, b);
+            return Turns(a, m, c) && Turns(m, b, c) && Turns(b, m, d) && Turns(m, a, d);
         }
 
         /// <summary>Splits an edge between two triangles at a corner in its middle; the edges made or turned.</summary>

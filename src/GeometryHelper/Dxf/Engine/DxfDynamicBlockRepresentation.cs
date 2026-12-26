@@ -9364,10 +9364,10 @@ namespace GeometryHelper.Dxf
                     // An attribute definition a flip mirrors is worked out where the drawing's fonts measure its words.
                     if (
                         !entities.TryGetValue(handle, out DxfEntity entity)
-                        // A stretch moves a solid it holds whole, as AutoCAD 2021 does.
+                        // A stretch moves a solid, a region or a surface it holds whole, as AutoCAD 2021 does.
                         || (
                             entity is DxfUnknownEntity body
-                            && !(Kind == ActionKind.Stretch && body.DxfName == "3DSOLID")
+                            && !(Kind == ActionKind.Stretch && DxfBlockTableRecord.StretchedWhole(body.DxfName))
                         )
                         || entity is DxfOle2Frame
                         || (

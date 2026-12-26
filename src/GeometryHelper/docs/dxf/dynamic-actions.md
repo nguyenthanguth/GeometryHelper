@@ -10,8 +10,9 @@ The other parameters and actions of AutoCAD's Block Editor are made the same way
 AutoCAD 2021 saved ACadSharp's sample of it, and each set on an INSERT as AutoCAD sets it. A stretch takes, besides lines
 and polylines, an arc with both its ends in the frame, a circle by its centre, a text by the point it is held by (its
 position, or its alignment point where it is not left on its baseline), a multiline text by its location and an INSERT by
-its insertion point; each moves whole, and so does a 3DSOLID, listed by the middle of its box, as AutoCAD 2021 moved solids
-its frame crossed by their whole change (a REGION, a BODY and a surface are refused). An arc with one end only in the frame is stretched as AutoCAD stretches it, below. A
+its insertion point; each moves whole, and so do a 3DSOLID, a REGION and a surface, listed by the middle of its box, as
+AutoCAD 2021 moved those its frame crossed by their whole change: of a region and a plane surface from x = 40 to 50 and a
+frame from x = 48, each went to 60 to 70 where the distance grew by 20 (a BODY is refused). An arc with one end only in the frame is stretched as AutoCAD stretches it, below. A
 text aligned or fitted between two points and an INSERT of rows and columns are refused. A stretch, a move, a scale and a
 rotate take an attribute definition locked in its block (`LockPositionInBlock`), a stretch by its point as a text, and the
 ATTRIB of its tag on each INSERT follows it, below; one not locked is refused. Each kind in a few lines, added to the
