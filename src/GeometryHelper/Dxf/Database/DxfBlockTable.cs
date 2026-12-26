@@ -2533,7 +2533,7 @@ namespace GeometryHelper.Dxf
 
                 List<GeoPoint3> points = StretchPoints(entity, true)
                     ?? throw new ArgumentException(
-                        "A stretch action takes lines, polylines, arcs, circles, ellipses, hatches, 3D solids, leaders, wipeouts, texts and attribute definitions held by one point, multiline texts and INSERTs; the entity "
+                        "A stretch action takes lines, polylines, arcs, circles, ellipses, hatches, 3D solids, regions, surfaces, leaders, wipeouts, texts and attribute definitions held by one point, multiline texts and INSERTs; the entity "
                             + entity.Handle
                             + " is a "
                             + entity.GetType().Name
@@ -2784,8 +2784,10 @@ namespace GeometryHelper.Dxf
                         middle - ellipse.MajorAxis,
                         middle - ellipse.MinorAxis,
                     };
-                // A solid goes whole, by the middle of its box, as AutoCAD 2021's STRETCH took one the window crossed.
-                case DxfUnknownEntity body when attributes && body.DxfName == "3DSOLID":
+                // A solid, a region and a surface go whole, listed by the middle of their box: AutoCAD 2021 moved a 3DSOLID, a
+                // REGION, a PLANESURFACE and an EXTRUDEDSURFACE a stretch lists by their whole change, listed with a point or
+                // with none.
+                case DxfUnknownEntity body when attributes && StretchedWhole(body.DxfName):
                     GeoAabb3 volume = body.GeometricExtents;
                     return volume.IsEmpty
                         ? null
@@ -2813,6 +2815,10 @@ namespace GeometryHelper.Dxf
                     return null;
             }
         }
+
+        /// <summary>Whether a stretch moves an entity of this DXF name whole: a body of ACIS data but a BODY, not measured.</summary>
+        internal static bool StretchedWhole(string dxfName) =>
+            dxfName != "BODY" && DxfUnknownEntity.IsAcisBody(dxfName);
 
         /// <summary>Refuses a parameter of another block than this one.</summary>
         private void Own(DxfBlockTableRecord block, string name)

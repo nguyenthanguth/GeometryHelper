@@ -45,6 +45,11 @@
         <EmbeddedResource Include="Dxf\Data\Wireframe\*.gz" />
     </ItemGroup>
 
+    <!-- Solids, a region and surfaces AutoCAD 2021 made headless; its EXPLODE and MASSPROP of them are the tests' numbers. -->
+    <ItemGroup>
+        <EmbeddedResource Include="Dxf\Data\Faces\*.gz" />
+    </ItemGroup>
+
     <!-- Blocks of our geometry with constraints AutoCAD 2021 made headless: DIMCONSTRAINT in a block is what the library does
        not write. -->
     <ItemGroup>

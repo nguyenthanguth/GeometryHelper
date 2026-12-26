@@ -193,9 +193,9 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// Completes the records of an ACIS 4.00 SAT read as ASM's: the asmheader in front (its version that of the modeler
         /// in the head), the head's version and roots those of R2004, the parameters of every edge. False where an edge's
-        /// parameters cannot be worked out.
+        /// parameters cannot be worked out, unless a face is only being cut out.
         /// </summary>
-        private static bool Finish(SatBody read)
+        private static bool Finish(SatBody read, bool cut)
         {
             string modeler = read.Strings[1];
             string[] words = modeler.Split(' ');
@@ -214,7 +214,7 @@ namespace GeometryHelper.Dwg
 
             for (int i = 0; i < read.Records.Count; i++)
             {
-                if (NameOf(read.Records[i]) == "edge" && !EdgeParameters(read.Records, read.Records[i]))
+                if (NameOf(read.Records[i]) == "edge" && !EdgeParameters(read.Records, read.Records[i]) && !cut)
                 {
                     return false;
                 }

@@ -46,6 +46,26 @@ everywhere). A drawing of R2000 or R2004 that keeps them, or the size of polysol
   the pen (Arial's A, italic letters), and letters narrow enough to be turned about by `\T` are placed and measured as
   AutoCAD 2021 does.
 
+**NEW.** The faces of a 3DSOLID, a BODY, a REGION or a surface, read only: `DxfUnknownEntity.GetBodyFaces` gives each face's
+surface (plane, cylinder, cone, sphere, torus or B-spline) with its numbers, its sense and its loops of curves
+(`DxfBodyFace`, `DxfBodyFaces`, `DxfSurfaceKind`, `DxfNurbsSurface`).
+
+**CHANGED.** `Explode()` of a 3DSOLID no longer refuses: it gives a REGION for each flat face and a SURFACE for each curved
+one, in AutoCAD 2021's order and with its areas (80 solids of ours, AUDIT 0 in DXF and DWG R2000 to R2018; of R2000 a solid
+with a spline face is refused). A BODY and a surface are refused as before.
+
+**NEW.** `DxfUnknownEntity.GetTriangles(chordTolerance, tolerance)`, the closed triangle mesh of a solid within a chord
+tolerance, and `StlWriter`, STL in binary or text. A face that cannot be cut within the tolerance is refused, not handed out
+as triangles off it.
+
+**CHANGED.** A stretch of a dynamic block takes a REGION and a surface as it takes a 3DSOLID: each moves whole, as AutoCAD
+2021 moved them. A BODY is refused as before.
+
+- **FIXED.** A 3DSOLID or a swept or lofted surface of R2018 whose data holds tolerant edges and vertices, or a tolerant
+  coedge with the curve it runs along, was left out of a drawing saved as R2010, R2007 or R2004: it is written now, its area
+  and volume as AutoCAD 2021's SAVEAS keeps them. From R2010 they go up to R2018 again. R2000 still leaves out a sweep and a
+  loft, which ACIS 4.00 cannot hold.
+
 - **FIXED.** A set on a dynamic block is laid on the drawn block as the change it makes, as AutoCAD 2021 lays it: a scale
   by the ratio of the values, a turn by the difference of the angles, a move or a stretch by the difference of the places.
   An entity under both a scale and a rotate, or a move or stretch with either, came out up to tens of millimetres from

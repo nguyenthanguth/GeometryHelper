@@ -78,6 +78,12 @@ namespace GeometryHelper.Dxf
             _y = normal.Unit.Cross(_x);
         }
 
+        internal AcisVec Origin => _origin;
+
+        internal AcisVec X => _x;
+
+        internal AcisVec Normal => _x.Cross(_y);
+
         internal override double UPeriod => 0.0;
 
         internal override bool TryParam(AcisVec point, ref double u, ref double v)
@@ -113,7 +119,21 @@ namespace GeometryHelper.Dxf
             // The share of the base radius the radius gains over a unit of height.
             _grow = sine / cosine / major.Length;
             _apex = Math.Abs(sine) > 1E-12 ? -1.0 / _grow : double.NaN;
+            Ratio = ratio;
+            HalfAngle = Math.Abs(sine) > 1E-9 ? Math.Atan(sine / cosine) : 0.0;
         }
+
+        /// <summary>The centre of the base ellipse.</summary>
+        internal AcisVec Center => _center;
+
+        /// <summary>The half-axis of the base ellipse where <c>u</c> is nought.</summary>
+        internal AcisVec Major => _major;
+
+        /// <summary>The share of the major half-axis the other one has.</summary>
+        internal double Ratio { get; }
+
+        /// <summary>The angle the radius grows by along the axis; nought on a cylinder.</summary>
+        internal double HalfAngle { get; }
 
         internal override double VMin => _apex < 0.0 ? _apex : double.NegativeInfinity;
 
@@ -173,6 +193,10 @@ namespace GeometryHelper.Dxf
         internal AcisVec Center { get; }
 
         internal double Radius { get; }
+
+        internal AcisVec Pole => _pole;
+
+        internal AcisVec X => _x;
 
         internal override double VMin => -Math.PI / 2.0;
 
@@ -236,6 +260,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The radius of the tube.</summary>
         internal double Minor { get; }
+
+        internal AcisVec X => _x;
 
         // The tube of a spindle (an apple) and of a lemon meets the axis: the surface is the part on its one side, from one
         // tip to the other, and v goes round no more.
@@ -323,6 +349,21 @@ namespace GeometryHelper.Dxf
 
         /// <summary>How many control points the surface has.</summary>
         internal int Count => _pw.Count;
+
+        internal int DegreeU => _pu;
+
+        internal int DegreeV => _pv;
+
+        internal List<double> KnotsU => _u;
+
+        internal List<double> KnotsV => _v;
+
+        /// <summary>The control points in homogeneous coordinates, u running fastest.</summary>
+        internal List<double[]> Homogeneous => _pw;
+
+        internal int CountU => _nu;
+
+        internal bool Rational => _rational;
 
         /// <summary>The curves along v the control points of the surface run by, of the part of it in a range each way.</summary>
         internal List<AcisPiece> Patch(double u0, double u1, double v0, double v1)
