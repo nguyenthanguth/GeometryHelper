@@ -498,7 +498,9 @@ namespace GeometryHelper.UnitTest.Dxf
                         // AutoCAD 2021 (F2) draws a style by its typeface where it has one: arial.ttf named Arial bold in arialbd.ttf,
                         // and Times New Roman in times.ttf; a collection named by no typeface it does not load, one of a typeface it draws in that face,
                         // whatever its place (MS PGothic of msgothic.ttc).
-                        foreach (string measured in new[] { "FACE", "BOLDFILE", "FIRST", "SECOND" })
+                        // A style of no file but a typeface it draws in that face too (AutoCAD 2021: an empty file name with Arial,
+                        // Times New Roman or Times New Roman bold measures as arial.ttf, times.ttf and timesbd.ttf do).
+                        foreach (string measured in new[] { "FACE", "BOLDFILE", "TYPEFACE", "FIRST", "SECOND" })
                         {
                             Is(P(96.5, 50), Text(db, "H", 1, 0, P(100, 50), style: measured).Position);
                         }
@@ -509,7 +511,6 @@ namespace GeometryHelper.UnitTest.Dxf
                                 "OTHER",
                                 "BOLD",
                                 "ITALIC",
-                                "TYPEFACE",
                                 "NOFACE",
                                 "CFF",
                                 "SYMBOLS",
@@ -531,9 +532,6 @@ namespace GeometryHelper.UnitTest.Dxf
                     );
                     Assert.Single(logged, m =>
                         m.StartsWith("Debug", StringComparison.Ordinal) && m.Contains("no typeface")
-                    );
-                    Assert.Single(logged, m =>
-                        m.StartsWith("Debug", StringComparison.Ordinal) && m.Contains("of no name")
                     );
                     Assert.Single(logged, m =>
                         m.StartsWith("Debug", StringComparison.Ordinal) && m.Contains("gh-cff.otf")

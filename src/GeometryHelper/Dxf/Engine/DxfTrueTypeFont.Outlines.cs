@@ -18,7 +18,7 @@ namespace GeometryHelper.Dxf
         /// The outline of the letter of a Unicode number (its byte at U+F000 on in a font of symbols), each contour a closed
         /// run of points as x, y, x, y in the font's units, y up, the last point not repeating the first. The outer contours of a
         /// letter run clockwise and its holes counter-clockwise, as the font draws them. Empty for a letter of no outline, a space;
-        /// null where the font maps the number to none.
+        /// null where the font maps the number to none. The letter is moved across as Windows places it (<see cref="Shift"/>).
         /// </summary>
         /// <param name="number">The Unicode number.</param>
         /// <returns>The contours.</returns>
@@ -37,7 +37,7 @@ namespace GeometryHelper.Dxf
             }
 
             var contours = new List<double[]>();
-            AddOutline(index, contours, new Placing(1.0, 0.0, 0.0, 1.0, 0.0, 0.0), 0);
+            AddOutline(index, contours, new Placing(1.0, 0.0, 0.0, 1.0, Shift(index, 0), 0.0), 0);
             return contours;
         }
 

@@ -398,7 +398,7 @@ namespace GeometryHelper.Dxf
         private void MTextContextGroups(List<KeyValuePair<int, string>> groups)
         {
             var mtext = (DxfMText)this;
-            GeoVector3 along = mtext.Direction;
+            GeoVector3 along = mtext.ReadingDirection;
             groups.Add(Pair(70, (int)Rec(71, 1.0)));
             groups.Add(Pair(10, along.X));
             groups.Add(Pair(20, along.Y));

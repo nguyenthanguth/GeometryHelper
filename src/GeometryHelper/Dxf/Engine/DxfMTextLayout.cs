@@ -110,7 +110,8 @@ namespace GeometryHelper.Dxf
                 double height,
                 double width,
                 DxfStackShape stack = null,
-                int color = -1
+                int color = -1,
+                double slant = 0.0
             )
             {
                 Stack = stack;
@@ -120,7 +121,11 @@ namespace GeometryHelper.Dxf
                 Height = height;
                 Width = width;
                 Color = color;
+                Slant = slant;
             }
+
+            /// <summary>The tangent of the angle the run's letters are slanted by, where <c>\Q</c> slants them and it is laid out.</summary>
+            internal double Slant { get; }
 
             /// <summary>The run's words as a TEXT of it reads them: that of <c>\~</c> a space, the spaces at the end of the line left out, and <c>%%U</c>, <c>%%O</c> and <c>%%K</c> before it where it is lined under, over or through.</summary>
             internal string Words { get; }
@@ -190,10 +195,21 @@ namespace GeometryHelper.Dxf
             bool exactly,
             bool stacks = false,
             bool strikes = false,
-            DxfFonts.CellWords cell = null
+            DxfFonts.CellWords cell = null,
+            DxfFonts fonts = null,
+            bool slants = false
         )
         {
-            List<DxfFonts.Letter> letters = DxfFonts.MTextLetters(font, big, contents, height, stacks, cell);
+            List<DxfFonts.Letter> letters = DxfFonts.MTextLetters(
+                font,
+                big,
+                contents,
+                height,
+                stacks,
+                cell,
+                fonts,
+                slants
+            );
 
             if (letters == null)
             {
@@ -599,7 +615,7 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                runs.Add(new Run(words.ToString(), pen, rise, look.Height, look.Width, stack, look.Color));
+                runs.Add(new Run(words.ToString(), pen, rise, look.Height, look.Width, stack, look.Color, look.Slant));
                 start = k;
             }
 
@@ -776,6 +792,7 @@ namespace GeometryHelper.Dxf
             && a.Track == b.Track
             && a.Align == b.Align
             && (a.Marks & (strikes ? 3 : 7)) == (b.Marks & (strikes ? 3 : 7))
-            && a.Color == b.Color;
+            && a.Color == b.Color
+            && a.Slant == b.Slant;
     }
 }

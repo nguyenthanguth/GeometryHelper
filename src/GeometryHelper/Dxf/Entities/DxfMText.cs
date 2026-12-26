@@ -752,6 +752,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfDatabase MeasuredIn { get; set; }
 
+        /// <summary>
+        /// Whether a change of slant (<c>\Q</c>) is laid out, a TEXT of each run, as the saving of an attribute of several lines
+        /// to an older version wants; else the words are not measured, AutoCAD 2021 setting the words after it on otherwise.
+        /// </summary>
+        internal bool LaySlants { get; set; }
+
         /// <summary>The MTEXT's words laid out in lines, as <see cref="ActualWidth"/> measures them; null where they are not.</summary>
         /// <summary>Whether the words flow in one column: an MTEXT with no columns, or dynamic columns of a count of one, which AutoCAD 2021 writes for the MTEXT of a box it has wrapped.</summary>
         private bool OneColumn() =>
@@ -793,7 +799,9 @@ namespace GeometryHelper.Dxf
                         LayingStyle().XScale,
                         Math.Tan(LayingStyle().ObliquingAngle)
                     )
-                    : null
+                    : null,
+                LayingFonts(),
+                LaySlants
             );
         }
 
@@ -844,8 +852,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets or sets how far the MTEXT is turned, as AutoCAD's <c>Rotation</c>: in radians from the x axis of the system of
         /// its normal's plane, from nought up to 2 pi; read from its direction (11) where it has one, which wins, else from its
-        /// angle (50, in degrees), else from the direction it reads along where it has neither, as <see cref="Direction"/>
-        /// says: pi on the normal (0, 0, -1), as AutoCAD 2021 reads it. An annotative MTEXT's is that of the direction of the context it is read at (its 10, 20, 30),
+        /// angle (50, in degrees), else, where it has neither, that of the world's x axis put into its plane, as AutoCAD 2021
+        /// reads it: pi on the normal (0, 0, -1). An annotative MTEXT's is that of the direction of the context it is read at (its 10, 20, 30),
         /// as <see cref="Location"/> says.
         /// </summary>
         /// <value>Set, written as the record has it: as its direction where it has one, as its angle too where it has that; an
@@ -913,11 +921,12 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets or sets the direction the MTEXT reads along (groups 11, 21, 31), as AutoCAD's <c>Direction</c>: in world
+        /// Gets or sets the direction of the MTEXT (groups 11, 21, 31), as AutoCAD's <c>Direction</c>: in world
         /// coordinates, of unit length; where the record gives none, the x axis of the system of its plane turned by its angle (50);
-        /// where it gives no angle either, the world's x axis put into its plane, as AutoCAD 2021 reads it (check mirror-3
-        /// GHM3A): (1, 0, 0) on the normal (0, 0, -1), whose x axis is the world's -x, and (0.8, 0, 0.6) on (0.6, 0, -0.8); the
-        /// x axis of the system of its plane where the plane holds no part of the world's x axis, as on the normal (1, 0, 0).
+        /// where it gives no angle either, the world's x axis (1, 0, 0) whatever its normal, as AutoCAD 2021 gives it. It need
+        /// not lie in the plane of the <see cref="Normal"/>: the words are turned by <see cref="Rotation"/> in the plane, so that
+        /// one of no direction on the normal (0.6, 0, -0.8) gives (1, 0, 0) and reads along (0.8, 0, 0.6), and on the normal
+        /// (1, 0, 0), whose plane holds no part of the world's x axis, along the plane's x axis (0, 1, 0).
         /// An annotative MTEXT's is that of the context it is read at (its 10, 20, 30), as <see cref="Location"/> says.
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length; the angle (50) the record has, written to agree.</value>
@@ -925,25 +934,10 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public GeoVector3 Direction
         {
-            get
-            {
-                if (
-                    Shown(out ContextGroups shown) != null
-                    && shown.Has(MTextContext.AlongX)
-                    && shown.Has(MTextContext.AlongY)
-                )
-                {
-                    return DxfOcsTransform.Normalized(
-                        new GeoVector3(
-                            shown.Value(MTextContext.AlongX, 0.0),
-                            shown.Value(MTextContext.AlongY, 0.0),
-                            shown.Value(MTextContext.AlongZ, 0.0)
-                        )
-                    );
-                }
-
-                return OwnDirection;
-            }
+            get =>
+                ContextDirection(out GeoVector3 shown) ? shown
+                : !HasDirection() && Value(50) == null ? new GeoVector3(1.0, 0.0, 0.0)
+                : OwnDirection;
             set
             {
                 GeoVector3 now = Direction;
@@ -1000,7 +994,36 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>The direction as the record gives it, as <see cref="Direction"/> reads one of no contexts.</summary>
+        /// <summary>The direction of the context an annotative MTEXT is read at; false where it is read from its record.</summary>
+        private bool ContextDirection(out GeoVector3 direction)
+        {
+            if (
+                Shown(out ContextGroups shown) != null
+                && shown.Has(MTextContext.AlongX)
+                && shown.Has(MTextContext.AlongY)
+            )
+            {
+                direction = DxfOcsTransform.Normalized(
+                    new GeoVector3(
+                        shown.Value(MTextContext.AlongX, 0.0),
+                        shown.Value(MTextContext.AlongY, 0.0),
+                        shown.Value(MTextContext.AlongZ, 0.0)
+                    )
+                );
+                return true;
+            }
+
+            direction = default;
+            return false;
+        }
+
+        /// <summary>
+        /// The direction the words are laid along: <see cref="Direction"/>, but for an MTEXT of neither direction nor angle
+        /// the world's x axis put into its plane, which AutoCAD 2021 explodes it along.
+        /// </summary>
+        internal GeoVector3 ReadingDirection => ContextDirection(out GeoVector3 shown) ? shown : OwnDirection;
+
+        /// <summary>The direction an MTEXT of no contexts is drawn along, as <see cref="ReadingDirection"/> says.</summary>
         private GeoVector3 OwnDirection
         {
             get
@@ -1947,7 +1970,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            GeoVector3 along = Direction;
+            GeoVector3 along = ReadingDirection;
             GeoVector3 up = DxfOcsTransform.Cross(Normal, along);
             GeoVector3 shift = new GeoVector3(0.0, 0.0, 0.0);
 
@@ -2355,7 +2378,7 @@ namespace GeometryHelper.Dxf
         private GeoTransform3 Frame()
         {
             GeoVector3 z = Normal;
-            GeoVector3 x = Direction;
+            GeoVector3 x = ReadingDirection;
             GeoVector3 y = DxfOcsTransform.Cross(z, x);
             GeoPoint3 o = Location;
             return new GeoTransform3(
@@ -2604,7 +2627,7 @@ namespace GeometryHelper.Dxf
             double height = TextHeight;
             double pitch = LineSpaceDistance;
             GeoVector3 normal = Normal;
-            GeoVector3 along = Direction;
+            GeoVector3 along = ReadingDirection;
             GeoVector3 up = DxfOcsTransform.Normalized(normal.CrossProduct(along));
             int attachment = (int)Attachment;
             attachment = attachment >= 1 && attachment <= 9 ? attachment - 1 : 0;
@@ -2646,7 +2669,15 @@ namespace GeometryHelper.Dxf
 
             // A TEXT of the MTEXT's look: the words at a place of its plane, so high, at a width factor, held at the left
             // of its baseline or, as an MTEXT with no fonts is written, at the column it is held at.
-            DxfEntity TextAt(GeoPoint3 at, double size, string words, double stretch, bool held, int color = -1)
+            DxfEntity TextAt(
+                GeoPoint3 at,
+                double size,
+                string words,
+                double stretch,
+                bool held,
+                int color = -1,
+                double slant = 0.0
+            )
             {
                 var own = new List<KeyValuePair<int, string>>
                 {
@@ -2662,6 +2693,11 @@ namespace GeometryHelper.Dxf
                 if (stretch != 1.0)
                 {
                     own.Add(G(41, Numbers.Exact(stretch + 0.0)));
+                }
+
+                if (slant != 0.0)
+                {
+                    own.Add(G(51, Numbers.Exact(DxfOcsTransform.Degrees(Math.Atan(slant)) + 0.0)));
                 }
 
                 if (style != null)
@@ -2796,7 +2832,8 @@ namespace GeometryHelper.Dxf
                         words,
                         run == null ? 1.0 : run.Width,
                         column != 0 && layout == null,
-                        run == null ? -1 : run.Color
+                        run == null ? -1 : run.Color,
+                        run == null ? 0.0 : run.Slant
                     )
                 );
             }
@@ -2891,7 +2928,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            GeoVector3 along = Direction;
+            GeoVector3 along = ReadingDirection;
             GeoVector3 up = DxfOcsTransform.Normalized(Normal.CrossProduct(along));
             GeoPoint3 location = Location;
             GeoPoint3 Corner(double x, double y) =>
@@ -2921,7 +2958,7 @@ namespace GeometryHelper.Dxf
         {
             double height = TextHeight;
             GeoVector3 normal = Normal;
-            GeoVector3 along = Direction;
+            GeoVector3 along = ReadingDirection;
             GeoVector3 up = DxfOcsTransform.Normalized(normal.CrossProduct(along));
             GeoPoint3 location = Location;
             GeoPoint3 at = WorldToOcs(

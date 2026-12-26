@@ -98,6 +98,15 @@ measures it (check F2):
   as the style says, as AutoCAD draws such a style by its typeface: arial.ttf named Arial bold is not measured, since AutoCAD
   draws it in arialbd.ttf. A collection (.ttc) is measured by the face whose typeface the
   style names (NSimSun in simsun.ttc); AutoCAD loads none of a style that names no typeface.
+- A style that names no file but a typeface, or a file that is in none of the folders, is measured in the face of that
+  typeface, bold and italic as it says; one of a missing file and no typeface in the family the file is named after ("Times
+  New Roman.ttf"). A missing SHX file named by itself stays unmeasured.
+- A TEXT takes a Chinese or Japanese letter, or a symbol, its font has not from the fonts Windows links to the font's family
+  (the `SystemLink` list of the registry, read once, and Windows' own Fonts folder), as AutoCAD does: the diameter sign of
+  `%%c25` aligned over 100 in Tahoma is 45.675 high. What AutoCAD draws otherwise than the linked font has it is left
+  unmeasured: a letter of a scaled entry, of a linked face whose line is higher than its em, a symbol as wide as the linked
+  font's em, and Korean. So is a family whose list opens with a scaled entry (Ebrima, Segoe UI Light). Where there is no
+  registry, outside Windows, no fonts are linked. An MTEXT takes no linked letter.
 
 ### Big fonts
 
@@ -205,13 +214,11 @@ The results follow the fonts supplied, so they differ between machines and betwe
 do. Fonts of shapes are not measured, nor the lines of `%%u`, `%%o` and `%%k` of an SHX font
 and of `%%k` of a TrueType one; nor TrueType fonts of CFF outlines or of symbols (Symbol, Wingdings, some of whose letters
 AutoCAD draws from other fonts; but the TCVN fonts, .VnTimeH, whose subtable of symbols holds the codes themselves, are), a
-style named by its typeface alone, a letter a TrueType font has not (but U+00B7, drawn by the font's U+2219), which Windows
-may draw from another font, and in an MTEXT a change of width or height after its first letter; their entities stay as they
-are without fonts. Windows draws `%%c` of a font that has no U+2205 from the fonts it links that font to, where it links it
-(Tahoma, Segoe UI, Malgun Gothic, SimSun): the library, which reads no such link, draws the font's U+00D8. A font in none of
-the folders is said once at Debug in the log, and a file that is found but is no font, or cannot be read, once at Warn;
-nothing throws. No other folder is looked in, not the Fonts folder of Windows, and no font is put in for another as
-AutoCAD's FONTALT puts one.
+letter a TrueType font has not and no linked font gives (but U+00B7, drawn by the font's U+2219), and in an MTEXT a change
+of width or height after its first letter; their entities stay as they are without fonts. A font in none of the folders is
+said once at Debug in the log, and a file that is found but is no font, or cannot be read, once at Warn; nothing throws. No
+other folder is looked in for a style's font, not the Fonts folder of Windows, and AutoCAD's FONTALT, which a drawing does
+not say, puts in no font.
 
 ## Text
 
@@ -473,9 +480,10 @@ the world, where AutoCAD lays its dimension line and text on the new plane. An a
 several lines keeps its width factor, its MTEXT's words opening with `\W0.7000;`.
 
 An MTEXT whose record gives neither a direction (11) nor an angle (50) reads along the world's x axis put into its plane,
-as AutoCAD 2021 reads it, not along the plane's own x axis: on the normal (0, 0, -1) its `Direction` is (1, 0, 0) and its
-`Rotation` pi; on (0.6, 0, -0.8), (0.8, 0, 0.6) turned a quarter; on (1, 0, 0), whose plane holds no part of that axis,
-the plane's x axis. So an MTEXT along x mirrored across a level line is written with no direction, as AutoCAD writes it,
+as AutoCAD 2021 draws it, not along the plane's own x axis, and its `Direction` is (1, 0, 0) whatever the normal, as
+AutoCAD gives it: on the normal (0, 0, -1) its `Rotation` is pi; on (0.6, 0, -0.8) it is turned a quarter, reading along
+(0.8, 0, 0.6); on (1, 0, 0), whose plane holds no part of that axis, it reads along the plane's x axis. Take the direction
+an MTEXT is drawn along from its `Rotation`. So an MTEXT along x mirrored across a level line is written with no direction, as AutoCAD writes it,
 and one given a normal whose plane's x axis reads otherwise is written with that direction, 11 of (-1, 0, 0) for
 (0, 0, -1). A direction is left out only where it is the world's own x axis (1, 0, 0), whether the record gave one or not,
 as AutoCAD 2021 leaves it: an MTEXT with none, turned 25 degrees about y, reads along (0.906, 0, -0.423) as the world's
