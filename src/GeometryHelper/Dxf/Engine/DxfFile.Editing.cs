@@ -548,6 +548,7 @@ namespace GeometryHelper.Dxf
                     {
                         _decoding = _decoding.WithLetters(Version, _namedPage) ?? _decoding;
                         _tableNames?.Clear();
+                        _applications = null;
                         _objects = null;
                         _insertNames = null;
                         ForgetInserted();
@@ -795,7 +796,7 @@ namespace GeometryHelper.Dxf
                 ClassWritten();
             }
 
-            if (_tableNames != null && InTables(record))
+            if (KeepsTableNames && InTables(record))
             {
                 TablesWritten(Current(record, record + 1));
                 pieces.ForEach(piece => TablesWritten(piece.Records));
@@ -845,7 +846,7 @@ namespace GeometryHelper.Dxf
                 ClassWritten();
             }
 
-            if (_tableNames != null && InTables(record))
+            if (KeepsTableNames && InTables(record))
             {
                 TablesAdded(record, slot, piece);
             }
@@ -875,7 +876,7 @@ namespace GeometryHelper.Dxf
         private void SetRecords(DxfItem item, List<Rec> records, bool namesKept = false)
         {
             // A record of no space, as one of a table or an object, may be one of the tables read by name, or of the objects.
-            if (_tableNames != null && item.Parent == null && item.Space == null)
+            if (KeepsTableNames && item.Parent == null && item.Space == null)
             {
                 TablesWritten(RecordsOf(item));
                 TablesWritten(records);
@@ -3243,6 +3244,16 @@ namespace GeometryHelper.Dxf
         private Dictionary<string, TableNames> _tableNames;
         private int _tableNamesHeld;
 
+        // The records of the table of applications by name, kept from the first one asked for, each write into the table taken
+        // as for the names above: each block copied asks for its applications, and reading them passed over every BLOCK_RECORD,
+        // so that a property set on 8 000 INSERTs, each copying its block, read 32 000 000 records. Null until asked for.
+        private TableNames _applications;
+
+        /// <summary>How many times the table of applications was read by name, for the tests of the cost of copying blocks.</summary>
+        internal int ApplicationReadings { get; private set; }
+
+        private bool KeepsTableNames => _tableNames != null || _applications != null;
+
         // While a call holds the records of the tables by name, the records of the TABLES and OBJECTS sections by handle, as
         // Objects reads them, read once rather than for each pointer copied: null again after any write into those sections.
         private Dictionary<ulong, KeyValuePair<Rec, bool>> _objects;
@@ -3335,7 +3346,19 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private Rec? TableRecord(string type, string name, bool trimmed)
         {
-            if (_tableNames == null)
+            TableNames names = null;
+
+            if (type == "APPID")
+            {
+                if (_applications == null)
+                {
+                    _applications = ReadTableNames(type);
+                    ApplicationReadings++;
+                }
+
+                names = _applications;
+            }
+            else if (_tableNames == null)
             {
                 foreach (Rec record in TableRecords(type))
                 {
@@ -3350,7 +3373,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            if (!_tableNames.TryGetValue(type, out TableNames names))
+            if (names == null && !_tableNames.TryGetValue(type, out names))
             {
                 names = ReadTableNames(type);
                 _tableNames.Add(type, names);
@@ -3445,7 +3468,19 @@ namespace GeometryHelper.Dxf
         {
             foreach (Rec added in piece.Records)
             {
-                if (added.Type == null || !_tableNames.TryGetValue(added.Type, out TableNames names))
+                TableNames names = null;
+                bool application = added.Type == "APPID";
+
+                if (application)
+                {
+                    names = _applications;
+                }
+                else if (added.Type != null)
+                {
+                    _tableNames?.TryGetValue(added.Type, out names);
+                }
+
+                if (names == null)
                 {
                     continue;
                 }
@@ -3458,6 +3493,10 @@ namespace GeometryHelper.Dxf
                 )
                 {
                     names.Take(added, DxfReader.NameOf(Record(added).Text(2) ?? string.Empty), record);
+                }
+                else if (application)
+                {
+                    _applications = null;
                 }
                 else
                 {
@@ -3478,14 +3517,19 @@ namespace GeometryHelper.Dxf
         /// <summary>Takes the type of a record of the TABLES sections rewritten or taken out, and of what it became, out of the records by name.</summary>
         private void TableWritten(Rec record, Rec? now)
         {
+            if (record.Type == "APPID" || now?.Type == "APPID")
+            {
+                _applications = null;
+            }
+
             if (record.Type != null)
             {
-                _tableNames.Remove(record.Type);
+                _tableNames?.Remove(record.Type);
             }
 
             if (now?.Type != null)
             {
-                _tableNames.Remove(now.Value.Type);
+                _tableNames?.Remove(now.Value.Type);
             }
         }
 
@@ -4043,7 +4087,7 @@ namespace GeometryHelper.Dxf
                             continue;
                         }
 
-                        if (_tableNames != null && InTables(i))
+                        if (KeepsTableNames && InTables(i))
                         {
                             TableWritten(piece.Records[k], now);
                         }

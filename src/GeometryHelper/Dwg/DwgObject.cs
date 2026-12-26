@@ -511,7 +511,7 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        /// <summary>Of an MTEXT: the height and the width of the extents of its text; null for another type.</summary>
+        /// <summary>Of an MTEXT: the height and the width of the extents of its text, then its width, height of letters and defined height; null for another type.</summary>
         public double[] TextExtents
         {
             get => _extra?.TextExtents;

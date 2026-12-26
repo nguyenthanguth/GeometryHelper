@@ -482,6 +482,7 @@ namespace GeometryHelper.Dwg
                     out _,
                     out _,
                     out _,
+                    out _,
                     out _
                 )
                 .ToArray();
@@ -499,7 +500,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, out _, out _, supportFolders, progress, stop);
 
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/> as <see cref="ToDxfBuffer(byte[], out int, IList{string}, ProgressSteps, CancellationToken)"/>
@@ -515,6 +516,7 @@ namespace GeometryHelper.Dwg
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
             out int isolines,
+            out Dictionary<ulong, DwgMTextSize> textSizes,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default,
@@ -532,6 +534,7 @@ namespace GeometryHelper.Dwg
                     out rawObjects,
                     out brokenObjects,
                     out isolines,
+                    out textSizes,
                     restore
                 )
                 .Take(out length);
@@ -546,7 +549,7 @@ namespace GeometryHelper.Dwg
             ProgressSteps progress = null,
             CancellationToken stop = default
         ) =>
-            Transcode(container, supportFolders, progress, stop, out _, out skippedHandles, out _, out _, out _)
+            Transcode(container, supportFolders, progress, stop, out _, out skippedHandles, out _, out _, out _, out _)
                 .Take(out length);
 
         /// <summary>
@@ -558,7 +561,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out _, out _, out _, out _, out _).ToArray();
+        ) => Transcode(container, supportFolders, progress, stop, out _, out _, out _, out _, out _, out _).ToArray();
 
         private static DwgDxfWriter Transcode(
             DwgContainer container,
@@ -570,6 +573,7 @@ namespace GeometryHelper.Dwg
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
             out int isolines,
+            out Dictionary<ulong, DwgMTextSize> textSizes,
             bool restore = false
         )
         {
@@ -597,8 +601,69 @@ namespace GeometryHelper.Dwg
             progress?.Report(1.0);
             currentColor = transcoder.CurrentTrueColor();
             isolines = transcoder._header.Int("ISOLINES");
+            textSizes = transcoder.TextSizes();
             return transcoder._dxf;
         }
+
+        /// <summary>The extents the file gives its MTEXTs, which the DXF does not hold, by handle; null where it gives none.</summary>
+        private Dictionary<ulong, DwgMTextSize> TextSizes()
+        {
+            Dictionary<ulong, DwgMTextSize> sizes = null;
+            Dxf.DxfReader.TextDecoding page = Dxf.DxfReader.TextDecoding.OfPage(_container.CodePage);
+            Func<byte[], string> decode =
+                _version >= 1021 ? (Func<byte[], string>)Encoding.UTF8.GetString : b => page.GetString(b, 0, b.Length);
+
+            foreach (DwgObject one in _objects)
+            {
+                double[] read = one.TextExtents;
+
+                if (read == null || one.Handle == 0 || !one.Decoded || (read[0] == 0.0 && read[1] == 0.0))
+                {
+                    continue;
+                }
+
+                int words = one.Body.FindLastIndex(g => g.Code == DwgObjectReader.LongText);
+
+                if (words >= 0 && one.Body[words].Value is byte[] bytes)
+                {
+                    var size = new DwgMTextSize(read, bytes, decode) { InColumns = InColumns(one) };
+
+                    // The MTEXT's own groups after its words: the style (7), then the spacing style (73) and factor (44).
+                    int style = one.Body.FindIndex(words, g => g.Code == 7);
+                    int spacing = one.Body.FindIndex(words, g => g.Code == 73);
+                    int factor = one.Body.FindIndex(words, g => g.Code == 44);
+
+                    if (style >= 0 && one.Body[style].Value is DwgName name)
+                    {
+                        size.Style = (name.Handle, null);
+                    }
+
+                    if (spacing >= 0 && factor >= 0)
+                    {
+                        size.Spacing = (
+                            Convert.ToInt32(one.Body[spacing].Value, System.Globalization.CultureInfo.InvariantCulture),
+                            Convert.ToDouble(one.Body[factor].Value, System.Globalization.CultureInfo.InvariantCulture)
+                        );
+                    }
+
+                    (sizes ?? (sizes = new Dictionary<ulong, DwgMTextSize>()))[one.Handle] = size;
+                }
+            }
+
+            return sizes;
+        }
+
+        // Whether the columns of an MTEXT are embedded in its groups (101) or in its extended data, whose words R2007 and
+        // later hold two bytes a letter.
+        private static bool InColumns(DwgObject one) =>
+            one.Body.Exists(g => g.Code == 101)
+            || one.XDataIfAny?.Exists(g =>
+                g.Code == 1000
+                && g.Value is byte[] bytes
+                && Encoding
+                    .ASCII.GetString(Array.FindAll(bytes, b => b != 0))
+                    .StartsWith("ACAD_MTEXT_COLUMN", StringComparison.Ordinal)
+            ) == true;
 
         /// <summary>The true-colour (or colour-book) value of <c>CECOLOR</c> from the DWG header; null where it is an index.</summary>
         private Dxf.DxfColor CurrentTrueColor()

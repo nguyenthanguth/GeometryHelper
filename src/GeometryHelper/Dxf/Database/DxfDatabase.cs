@@ -658,6 +658,7 @@ namespace GeometryHelper.Dxf
             File.CurrentTrueColor = from.File.CurrentTrueColor;
             File.FromDwg = from.File.FromDwg;
             File.RawObjects = from.File.RawObjects;
+            File.MTextSizes = from.File.MTextSizes;
             File.BrokenObjects = from.File.BrokenObjects;
             File.SetSkippedHandles(from.File.SkippedHandles);
         }

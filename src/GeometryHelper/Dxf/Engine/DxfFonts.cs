@@ -1122,7 +1122,7 @@ namespace GeometryHelper.Dxf
             internal int Color { get; }
 
             /// <summary>Whether it begins a new paragraph (<c>\P</c>).</summary>
-            internal bool IsParagraph => Number == Paragraph;
+            internal bool IsParagraph => Number == Paragraph || Number == NewColumn;
 
             /// <summary>Whether it is a space a line breaks at (U+0020, not the space of <c>\~</c>, which does not break).</summary>
             internal bool IsSpace => Number == ' ';
@@ -1150,6 +1150,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The number <see cref="Letter"/> gives a new paragraph.</summary>
         internal const int Paragraph = -1;
+
+        /// <summary>The number of a column break (<c>\N</c>), a new paragraph too, read where the words are laid out in columns.</summary>
+        internal const int NewColumn = -4;
 
         /// <summary>The number <see cref="Letter"/> gives a stack (<c>\S1/2;</c>), whose words are its <see cref="Letter.Stack"/>.</summary>
         internal const int Stacked = -2;
@@ -1314,6 +1317,7 @@ namespace GeometryHelper.Dxf
             double height,
             bool stacks = false,
             CellWords cell = null,
+            bool columns = false,
             DxfFonts fonts = null,
             bool slants = false
         )
@@ -1416,6 +1420,12 @@ namespace GeometryHelper.Dxf
                     else if (code == 'P')
                     {
                         number = Paragraph;
+                        marks = (marks & 4) != 0 ? marks | 8 : marks;
+                        i += 2;
+                    }
+                    else if (code == 'N' && columns)
+                    {
+                        number = NewColumn;
                         marks = (marks & 4) != 0 ? marks | 8 : marks;
                         i += 2;
                     }

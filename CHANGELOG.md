@@ -23,6 +23,30 @@ each by itself, where one spline dropped the histories of every solid.
 equations are all independent they are decomposed by Gram-Schmidt rather than by Jacobi rotations. A width set on a box
 with a chain of 60 lines hung at a corner takes 1.3 s for 4.5 s on .NET Framework 4.8.
 
+**FIXED.** A dynamic property set on thousands of INSERTs no longer grows with the square of their number: the table of
+applications and, on a block with constraints, the header's extents were read at every set. 8 000 INSERTs of a stretched
+block take 4.2 s where they took 6.8 s, 2 000 of a constrained one 4.2 s where they took 18.7 s.
+
+**FIXED.** A property set on an INSERT that keeps its anonymous block grows the header's extents to the block written:
+after a read of `Extmax` between two sets they stayed at the block of the first.
+
+**FIXED.** An attribute definition of the anonymous block a property set writes is placed by its default value, as AutoCAD
+2021 places it, where the block's own stood by its tag.
+
+**NEW.** `ActualWidth`, `ActualHeight` and `GeometricExtents` of an MTEXT in columns are measured as AutoCAD 2021 measures
+them: two columns 30 wide with a gutter of 5 are 65 wide and as high as the highest. They gave 0 and a box of one point.
+Columns of paragraphs with a stack, a paragraph code (`\p`) or a height code (`\H`) in a TrueType font are not measured:
+they give the extents the file keeps.
+
+**FIXED.** A DWG keeps the extents (42, 43) of its MTEXTs: a drawing read from one and saved again wrote 0 by 0. An MTEXT
+whose words, height, width, line spacing, columns or text style changed takes its new measure.
+
+**FIXED.** `RenumberHandlesGivenTwice`: a line and its dictionary copied under the same handles stay together, the second
+line taking the second dictionary.
+
+**NEW.** DWF and DGN underlays are read from a DWG and written into one, also where an insert brought them into the
+drawing.
+
 **FIXED.** A text of a TrueType font is measured with the left bearing of its letters, and the box of its line goes from the
 first letter's ink to the last one's, as AutoCAD 2021 boxes it. `\f` and `\F` are measured outside table cells too (not beside a big
 font, nor to a font that is not found), and the box and width of an MTEXT with `\T` are spread as AutoCAD spreads them (`\T` kept to 0.75..4).
