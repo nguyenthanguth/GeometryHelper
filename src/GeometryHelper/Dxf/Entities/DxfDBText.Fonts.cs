@@ -353,14 +353,14 @@ namespace GeometryHelper.Dxf
         // The angle (group 50, in degrees) of an aligned or fitted text is that of the line from its first point to its second,
         // a quarter turn more in a vertical style and half a turn more written backwards, as AutoCAD 2021 gives it whatever the
         // record says: points 40 along and 10 up give 14.04, 104.04 in a vertical style and 194.04 backwards; points that are
-        // one give 0. Null for any other text, and where the record lacks a point.
+        // one give 0. AutoCAD 2021 reads such a text with no vertical mode, whatever its group 73 says. Null for any other
+        // text, and where the record lacks a point.
         private double? DegreesAlongPoints()
         {
             int horizontal = TextInt(72, 0);
 
             if (
                 (horizontal != 3 && horizontal != 5)
-                || TextInt(VerticalCode, 0) != 0
                 || !(TextPoint(10) is GeoPoint3 first)
                 || !(TextPoint(11) is GeoPoint3 second)
             )
@@ -368,6 +368,11 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
+            return DegreesAlong(first, second, IsMirroredInX, TextStyleName);
+        }
+
+        private double DegreesAlong(GeoPoint3 first, GeoPoint3 second, bool backwards, string style)
+        {
             if (first.DistanceTo(second) <= Tolerance.Default.EqualPoint)
             {
                 return 0.0;
@@ -375,12 +380,12 @@ namespace GeometryHelper.Dxf
 
             double radians = Math.Atan2(second.Y - first.Y, second.X - first.X);
 
-            if (TextStyle?.IsVertical == true)
+            if (TextStyleNamed(style)?.IsVertical == true)
             {
                 radians += Math.PI / 2.0;
             }
 
-            return DxfOcsTransform.Degrees(IsMirroredInX ? radians + Math.PI : radians);
+            return DxfOcsTransform.Degrees(backwards ? radians + Math.PI : radians);
         }
 
         private void TurnAlongPoints()
@@ -396,9 +401,56 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        // Group 50 in degrees; of an aligned or fitted text whose record has none, the angle its points give.
-        private double TextDegrees() =>
-            TextDouble(50, double.NaN) is double held && !double.IsNaN(held) ? held : DegreesAlongPoints() ?? 0.0;
+        // Group 50 in degrees. Of an aligned or fitted text whose record has none, the angle its points give; so too where the
+        // record of a text of a DXF says another, which AutoCAD 2021 works out anew on opening it (of a DWG it keeps it).
+        private double TextDegrees()
+        {
+            double held;
+
+            // One walk over the record: a drawing is asked the angle of each of its texts, and reading the justification and
+            // the points one by one after the angle took half as long again.
+            if (!IsAttribute && Item.File.TryTextGroups(Item, out DxfFile.TextGroups g))
+            {
+                held = (g.Have & DxfFile.TextGroups.HasDegrees) != 0 ? g.Degrees : double.NaN;
+                const int first = DxfFile.TextGroups.HasX | DxfFile.TextGroups.HasY | DxfFile.TextGroups.HasZ;
+                const int second =
+                    DxfFile.TextGroups.HasAlignedX | DxfFile.TextGroups.HasAlignedY | DxfFile.TextGroups.HasAlignedZ;
+                bool asHeld =
+                    g.Horizontal != 3 && g.Horizontal != 5
+                    || (g.Have & first) == 0
+                    || (g.Have & second) == 0
+                    || (!double.IsNaN(held) && (!IsResident || Item.File.FromDwg));
+
+                return asHeld
+                    ? (double.IsNaN(held) ? 0.0 : held)
+                    : Chosen(
+                        held,
+                        DegreesAlong(
+                            new GeoPoint3(g.X, g.Y, g.Z),
+                            new GeoPoint3(g.AlignedX, g.AlignedY, g.AlignedZ),
+                            (g.Mirror & 2) != 0,
+                            string.IsNullOrEmpty(g.Style) ? "Standard" : DxfReader.NameOf(g.Style)
+                        )
+                    );
+            }
+
+            held = TextDouble(50, double.NaN);
+
+            if (!double.IsNaN(held) && (!IsResident || Item.File.FromDwg))
+            {
+                return held;
+            }
+
+            return DegreesAlongPoints() is double along ? Chosen(held, along)
+                : double.IsNaN(held) ? 0.0
+                : held;
+
+            // The angle as written where it says what the points say, to the bit.
+            double Chosen(double written, double points) =>
+                !double.IsNaN(written) && Math.Abs(Math.IEEERemainder(points - written, 360.0)) <= 1E-9
+                    ? written
+                    : points;
+        }
 
         /// <summary><see cref="Realign"/> for a text in no file, measured in the fonts and the style of a drawing.</summary>
         private protected void MeasureIn(DxfDatabase database)
@@ -416,17 +468,20 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// <see cref="Realign"/> for a justified text whose first point is its second, as a DXF of R12 may give it; one aligned
-        /// left on its baseline, aligned or fitted, or whose points are apart, is left as it is.
+        /// Writes into the text what AutoCAD 2021 works out on opening a DXF, for a DWG written of one: a justified text whose
+        /// first point is its second, as a DXF of R12 may give it, is placed as <see cref="Realign"/> places it, and one aligned
+        /// or fitted takes the angle of its points. Any other is left as it is.
         /// </summary>
-        internal void RealignWherePointsMeet()
+        internal void RealignAsADxfOpens()
         {
             int horizontal = TextInt(72, 0);
 
-            if (
-                horizontal != 3
-                && horizontal != 5
-                && (horizontal != 0 || TextInt(VerticalCode, 0) != 0)
+            if (horizontal == 3 || horizontal == 5)
+            {
+                TurnAlongPoints();
+            }
+            else if (
+                (horizontal != 0 || TextInt(VerticalCode, 0) != 0)
                 && TextPoint(10) is GeoPoint3 first
                 && TextPoint(11) is GeoPoint3 second
                 && first.DistanceTo(second) <= Tolerance.Default.EqualPoint
@@ -572,11 +627,13 @@ namespace GeometryHelper.Dxf
         /// its contexts over so, by the words at that context's height (<see cref="TurnedContexts"/>), and its record as the
         /// default context. A text written backwards or upside down keeps its flags and is turned over so too, about its ink as
         /// it is drawn, mirrored about its first point: "Wpg 17" of Arial written backwards at (4, -6), turned 10 degrees,
-        /// mirrored about x = 40 stands at (102.30, -10.64), on the normal (0, 0, 1). Null where the words are not measured
-        /// (<see cref="IsMeasured"/>), as with no fonts, except for the turn across the upright of a text held by its two ends
-        /// or its middle, which needs none; a text of several lines, or written backwards or upside down in a vertical style;
-        /// and one of 72 of 3, 4 or 5 with a 73 not nought, which AutoCAD reads with no
-        /// vertical mode.
+        /// mirrored about x = 40 stands at (102.30, -10.64), on the normal (0, 0, 1). Where the words are not measured
+        /// (<see cref="IsMeasured"/>), as with no fonts, the turn-over needs none for a turn across the baseline, about the
+        /// middle of the height, and across the upright for a text its two points say the width of: "ABC" centred on (30, 45)
+        /// from (26, 45), mirrored about x = 40, stands at (46, 45) held at (50, 45), as AutoCAD 2021 gives it. Null for
+        /// one aligned left across its upright, which needs the width; unmeasured in a vertical style, backwards or upside
+        /// down, but for the upright turn of a text held by its two ends or its middle; a text of several lines; and one of
+        /// 72 of 3, 4 or 5 with a 73 not nought, which AutoCAD reads with no vertical mode.
         /// </summary>
         /// <param name="mirror">The mirror.</param>
         /// <param name="first">The point (world coordinates) the text's first point is to be left at after the mirror, where it
@@ -765,6 +822,11 @@ namespace GeometryHelper.Dxf
                 words = DxfFonts.Text(font, big, TextString.Trim(' '), height, WidthFactor);
             }
 
+            if (words == null && TextStyle?.IsVertical != true && !IsMirroredInX && !IsMirroredInY)
+            {
+                return FlipUnmeasured(position, second, along, up, upright, height, horizontal, vertical);
+            }
+
             if (words == null || !words.HasInk || (verticalStyle && (IsMirroredInX || IsMirroredInY)))
             {
                 return null;
@@ -789,6 +851,46 @@ namespace GeometryHelper.Dxf
                 : height / 2.0;
             across = IsMirroredInY ? -across : across;
             return GeoTransform3.Mirror(new GeoPlane3(position.Add(up.Multiply(across)), up));
+        }
+
+        // The turn-over of a text no font measures, neither aligned or fitted nor, across its upright, held by its right
+        // end or its middle on the baseline. Across its baseline it is turned about the middle of its height, taken from its
+        // second point where the mode says how far that is. Across its upright a centred one is turned about its second point,
+        // and one held by the right of its top, middle or bottom about the middle of its two points. Null where the width of
+        // the words is needed and no point says it (aligned left), and for the bottom held in the middle of its height.
+        private static GeoTransform3 FlipUnmeasured(
+            GeoPoint3 position,
+            GeoPoint3 second,
+            GeoVector3 along,
+            GeoVector3 up,
+            bool upright,
+            double height,
+            int horizontal,
+            int vertical
+        )
+        {
+            if (upright)
+            {
+                if (horizontal == 1)
+                {
+                    return GeoTransform3.Mirror(new GeoPlane3(second, along));
+                }
+
+                // The first point is to stand left of the second, within a letter and a half of its height: one never placed,
+                // as of a text made with no fonts, says no width.
+                double wide = position.GetVectorTo(second).DotProduct(along);
+                double high = Math.Abs(position.GetVectorTo(second).DotProduct(up));
+                return horizontal == 2 && wide >= 0.0 && high <= 1.5 * height
+                    ? GeoTransform3.Mirror(new GeoPlane3(position.Add(along.Multiply(wide / 2.0)), along))
+                    : null;
+            }
+
+            GeoPoint3 middle =
+                horizontal == 4 || vertical == 2 ? second
+                : vertical == 3 ? second.Add(up.Multiply(-height / 2.0))
+                : vertical == 0 && horizontal != 0 ? second.Add(up.Multiply(height / 2.0))
+                : position.Add(up.Multiply(height / 2.0));
+            return GeoTransform3.Mirror(new GeoPlane3(middle, up));
         }
 
         /// <summary>The height of an aligned text, or the width factor of a fitted one, worked out anew after its first point is set, as <see cref="Realign"/> works it out; nothing for a text of another justification, whose first point is its own.</summary>

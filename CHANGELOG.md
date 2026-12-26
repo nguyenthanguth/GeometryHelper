@@ -26,6 +26,35 @@ as triangles off it.
   and volume as AutoCAD 2021's SAVEAS keeps them. From R2010 they go up to R2018 again. R2000 still leaves out a sweep and a
   loft, which ACIS 4.00 cannot hold.
 
+- **FIXED.** A set on a dynamic block is laid on the drawn block as the change it makes, as AutoCAD 2021 lays it: a scale
+  by the ratio of the values, a turn by the difference of the angles, a move or a stretch by the difference of the places.
+  An entity under both a scale and a rotate, or a move or stretch with either, came out up to tens of millimetres from
+  AutoCAD's with nothing said.
+
+- **FIXED.** A clone of a dynamic INSERT (`Clone` appended, `WblockCloneObjects`) keeps the values it saved, as AutoCAD's
+  COPY and WBLOCK keep them: its properties read as the original's and a set on it draws as AutoCAD draws it.
+
+- **FIXED.** A dynamic block whose anonymous block holds other entities than its definition gives is changed as it stands,
+  as AutoCAD 2021 changes it: each entity is told by its tag, one erased stays erased, one added stays as it is.
+
+- **FIXED.** A copy of a dynamic INSERT into another drawing is changed as it was drawn there, not drawn anew from that
+  drawing's block of the name or from the values.
+
+- **CHANGED.** An INSERT of an anonymous block with no entry AcDbBlockRepresentation in its extension dictionary is no
+  dynamic block, as AutoCAD 2021 reads it: `IsDynamicBlock` false and no properties. Copy an INSERT by `Clone` to keep it
+  dynamic.
+
+- **CHANGED.** A set on a dynamic block drawn otherwise than its values say is refused with `NotSupportedException` where
+  it was drawn anew with nothing said: a block with constraints, one whose base point the set moves, and one with a
+  polyline of another number of vertices. A definition changed in memory is drawn from the values.
+
+- **FIXED.** An aligned or fitted TEXT, ATTDEF or ATTRIB of a DXF whose stored angle is not that of its two points has the
+  angle of the points, as AutoCAD 2021 gives it on opening; a DWG written of it holds it too. A DWG's own angle is kept.
+
+- **CHANGED.** A mirror with no fonts keeps a TEXT, ATTDEF or ATTRIB readable where no width is needed: across its
+  baseline however it is held, and across its upright where it is centred on a point or held by the right of its top,
+  middle or bottom. They were mirrored with their words backwards.
+
 - **FIXED.** An annotative dimension keeps the pictures and points of its scales where it goes. Copied, or inserted from
   another drawing, it brings the pictures of every scale, where the copy named blocks the drawing did not have and
   AutoCAD 2021 refused the DXF. `Explode` and `TransformBy` move the points of every context with it, `Purge` keeps the

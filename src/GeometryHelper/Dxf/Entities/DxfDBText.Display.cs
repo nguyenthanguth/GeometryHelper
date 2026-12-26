@@ -72,10 +72,10 @@ namespace GeometryHelper.Dxf
                 read.Normal = normal;
                 read.HorizontalMode = (DxfTextHorizontalMode)g.Horizontal;
                 read.VerticalMode = (DxfTextVerticalMode)g.Vertical;
-                // An aligned or fitted text with no angle takes its points', as Rotation gives it.
+                // An aligned or fitted text takes its points' angle where Rotation does.
                 double degrees =
-                    (have & DxfFile.TextGroups.HasDegrees) != 0 ? g.Degrees
-                    : g.Horizontal == 3 || g.Horizontal == 5 ? TextDegrees()
+                    g.Horizontal == 3 || g.Horizontal == 5 ? TextDegrees()
+                    : (have & DxfFile.TextGroups.HasDegrees) != 0 ? g.Degrees
                     : 0.0;
                 read.Rotation = degrees * (Math.PI / 180.0);
                 read.IsMirroredInX = (g.Mirror & 2) != 0;

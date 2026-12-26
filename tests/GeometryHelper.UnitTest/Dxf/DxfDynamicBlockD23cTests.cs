@@ -253,7 +253,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfDatabase source = Source();
             DxfBlockReference set = Panels(source.ModelSpace)[1];
             source.ModelSpace.AppendEntity(
-                new DxfBlockReference(new GeoPoint3(0, 400, 0), set.AnonymousBlockTableRecord)
+                set.GetTransformedCopy(GeoTransform3.Translation(new GeoVector3(0, 200, 0)))
             );
             var db = new DxfDatabase("AC1032");
             db.Insert(GeoTransform3.Identity, source, true);
