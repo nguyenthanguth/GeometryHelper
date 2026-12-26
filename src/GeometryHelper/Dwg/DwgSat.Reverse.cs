@@ -25,9 +25,9 @@ namespace GeometryHelper.Dwg
             ["straight-curve"] = "r i r P V I I",
             ["sphere-surface"] = "r i r P d V V b(forward_v,reverse_v) I I I I",
             ["edge"] = "r i r r d r d r r b(forward,reversed) s",
-            ["tedge-edge"] = "r i r r d r d r r b(forward,reversed) s d",
+            ["tedge-edge"] = "r i r r d r d r r b(forward,reversed) s d oi",
             ["tcoedge-coedge"] = "r i r r r r r b(forward,reversed) r oi r d d or",
-            ["tvertex-vertex"] = "r i r r oi r d",
+            ["tvertex-vertex"] = "r i r r oi r d od od",
             ["pcurve"] = "r i r i or o(forward,reversed) o{} d d",
             ["int64_attrib-name_attrib-gen-attrib"] = "r i r r r e(2=copy) e(4=keep_all) e(1=ignore) e(2=copy) s L",
         };
@@ -642,6 +642,9 @@ namespace GeometryHelper.Dwg
                         return Worded("F,T", 'b', false) && (!directed || Triple('V', false));
                     case "oi":
                         return Peek == null || !IsWhole(Peek) || Whole('i');
+                    case "od":
+                        // The tolerances a tolerant vertex of R2018 adds after its own.
+                        return Peek == null || Item("d");
                     case "ox":
                         return _version < 21500 || Item("b(F,T)");
                     case "ob":
@@ -1038,6 +1041,84 @@ namespace GeometryHelper.Dwg
             return at + 1;
         }
 
+        /// <summary>
+        /// Takes off each tolerant coedge of ASM 218 and later the curve that may stand after its values: a 1, the word
+        /// intcurve and the curve itself, which AutoCAD's SAVEAS to R2010 leaves out. The subtypes after one taken out are
+        /// numbered anew; false where another record names a subtype taken out.
+        /// </summary>
+        private static bool DropCoedgeCurves(List<List<Token>> records)
+        {
+            var dropped = new List<int>();
+            int subtype = 0;
+
+            foreach (List<Token> record in records)
+            {
+                int tail = -1;
+
+                if (NameOf(record) == "tcoedge-coedge")
+                {
+                    // r i r r r r r b r i r d d r, then the tail: i, N intcurve and the curve.
+                    int at = FirstValue(record) + 14;
+
+                    if (at + 1 < record.Count && record[at].Kind == 'i' && record[at + 1].Text == "intcurve")
+                    {
+                        tail = at;
+                    }
+                }
+
+                for (int i = 0; i < record.Count; i++)
+                {
+                    if (record[i].Kind == '{' && !(i + 1 < record.Count && record[i + 1].Text == "ref"))
+                    {
+                        if (tail >= 0 && i > tail)
+                        {
+                            dropped.Add(subtype);
+                        }
+
+                        subtype++;
+                    }
+                }
+
+                if (tail >= 0)
+                {
+                    record.RemoveRange(tail, record.Count - tail);
+                }
+            }
+
+            if (dropped.Count == 0)
+            {
+                return true;
+            }
+
+            foreach (List<Token> record in records)
+            {
+                for (int i = 0; i + 2 < record.Count; i++)
+                {
+                    if (record[i].Kind != '{' || record[i + 1].Text != "ref")
+                    {
+                        continue;
+                    }
+
+                    long named = record[i + 2].Whole;
+                    int before = 0;
+
+                    foreach (int gone in dropped)
+                    {
+                        if (gone == named)
+                        {
+                            return false;
+                        }
+
+                        before += gone < named ? 1 : 0;
+                    }
+
+                    record[i + 2] = new Token { Kind = record[i + 2].Kind, Whole = named - before };
+                }
+            }
+
+            return true;
+        }
+
         private static string NameOf(List<Token> record)
         {
             var name = new StringBuilder();
@@ -1104,6 +1185,12 @@ namespace GeometryHelper.Dwg
             // surface that approximates it, that is written in its place; else there is no form (Splines), and the SAT of
             // R2010 stays.
             if (cached && fromForm == 2 && toForm < 2 && !Cached(records, to))
+            {
+                return false;
+            }
+
+            // A tolerant coedge of R2013 and later may end with the curve it runs along, which the SAT before them has not.
+            if (hadCoedge && !to.CoedgeNumber && !DropCoedgeCurves(records))
             {
                 return false;
             }

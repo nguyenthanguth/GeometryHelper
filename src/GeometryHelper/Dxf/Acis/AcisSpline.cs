@@ -198,6 +198,10 @@ namespace GeometryHelper.Dxf
                 ? new AcisPiece(Spline.Transformed(transform))
                 : new AcisPiece(Conic.Transformed(transform, mirrors));
 
+        /// <summary>The same edge run the other way, the first point last.</summary>
+        internal AcisPiece Reversed() =>
+            Spline != null ? new AcisPiece(Spline.Reversed()) : new AcisPiece(Conic.Reversed());
+
         private AcisVec[] AtKnots()
         {
             if (_atKnots == null)
