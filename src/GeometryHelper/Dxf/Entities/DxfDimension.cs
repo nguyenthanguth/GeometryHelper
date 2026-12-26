@@ -1934,23 +1934,28 @@ namespace GeometryHelper.Dxf
 
             g.Write(BaseOrder);
 
+            // An annotative dimension holds a picture for each scale, and points in each context: the pictures move where the
+            // record's does, and the points with the record's, a shared picture or a copy in no file alike.
+            bool scaled =
+                (Item.CopiedContexts != null || Item.File.ExtensionDictionaryOf(Item) != null)
+                && Annotative == DxfAnnotativeStates.True;
+
             if (block != null)
             {
                 MovePicture(block, normal, turned, transform);
 
-                // An annotative dimension holds a picture for each scale: each moves with it, and the points of its contexts.
-                if (Annotative == DxfAnnotativeStates.True)
+                foreach (DimensionPicture picture in scaled ? DimensionPictures() : new List<DimensionPicture>())
                 {
-                    foreach (DimensionPicture picture in DimensionPictures())
+                    if (picture.Block != null && picture.Block != block)
                     {
-                        if (picture.Block != block)
-                        {
-                            MovePicture(picture.Block, normal, turned, transform);
-                        }
+                        MovePicture(picture.Block, normal, turned, transform);
                     }
-
-                    TransformDimensionContexts(transform);
                 }
+            }
+
+            if (scaled)
+            {
+                MoveDimensionContexts(transform, ocs);
             }
         }
 

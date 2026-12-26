@@ -218,7 +218,8 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             // ezdxf 1.4.5, Insert.transform() of the INSERT 65 of R2000 by M1: insert (74.84974487098928, -4.639436940955621,
             // 6.5943981460456715) in the new system, rotation -2.121572440350411, scale (1.5, -1.5, 1.9999999999999998), extrusion
-            // (0.3947397981737999, -0.07139249941787587, 0.9160150668873175); its ATTRIB at (74.11694572584005,
+            // (0.3947397981737999, -0.07139249941787587, 0.9160150668873175), the INSERT's angle written here from nought to a
+            // whole turn as AutoCAD 2021 writes one (357.88); its ATTRIB at (74.11694572584005,
             // -5.319881951862876, 6.59439814604567), rotation -47.1215724403504, height 2.5.
             DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2000);
             DxfBlockReference bolt = ByHandle<DxfBlockReference>(db, "65");
@@ -229,7 +230,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfBlockReference again = ByHandle<DxfBlockReference>(DxfDatabase.Parse(db.ToText()), "65");
             Near(normal, again.Normal);
             Near(Ocs(normal, new GeoPoint3(74.84974487098928, -4.639436940955621, 6.5943981460456715)), again.Position);
-            Near(-2.121572440350411 * (Math.PI / 180.0), again.Rotation);
+            Near((360.0 - 2.121572440350411) * (Math.PI / 180.0), again.Rotation);
             Near(new GeoVector3(1.5, -1.5, 1.9999999999999998), again.ScaleFactors);
 
             DxfAttributeReference mark = again.AttributeCollection[0];

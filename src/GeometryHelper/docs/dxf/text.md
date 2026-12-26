@@ -211,6 +211,9 @@ foreach (DxfDBText text in texts)
 }
 ```
 
+A style that names a family with no extension ("Tahoma", "arial") and finds no SHX file of the name is measured in the
+family, as AutoCAD 2021 draws it.
+
 The set is kept by the drawing under the path as it is spelled. A font file that changes on disk, or a code page registered
 after the set was first used, is not seen again by a borrow of that path: set `FontSearchPath` itself to read the fonts
 anew. Measuring the `GeometricExtents` of 2 000 TEXTs this way took 9.6 ms where setting and clearing the path round each
