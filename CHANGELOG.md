@@ -6,6 +6,18 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Where a dynamic block's only distance, nothing fixed, takes first the point of a hung line at a corner, the right or upper of its two points, the set moves that point with its line and keeps the other, as AutoCAD 2021 does: of a box 40 by 80 whose right side is measured from the corner a line hangs at, set to 104, the top goes up, where the library moved the bottom down or refused the value.
+
+**FIXED.** An attribute of several lines of an INSERT exploded out of a mirrored one is turned over about its point, across its upright or its baseline, its MTEXT's attachment with it, so that it reads, as AutoCAD 2021's EXPLODE keeps it: it came out mirrored. A transform that also mirrors through the plane of the words is not covered.
+
+**FIXED.** A dynamic block of constraints with a level, upright or point to line distance whose first point moves, its second held by a Fix of a line, carries the points of lines hung on the sides that move, as AutoCAD 2021 does: of a box 100 by 60 with its right side fixed, a line hung at (30, 0) on the bottom goes to (-20, 0) as the width, measured from the left, is set to 150. The library left it where it was, with nothing said, or refused the value. Held in a way of their own, or also by a side that stays, such lines are answered as before.
+
+**FIXED.** `DxfMText.ActualWidth`, `ActualHeight`, `GeometricExtents` and `Explode` measure words in an SHX font of shapes (`symap`, `iso`, `gdt`, `Roman`, `script`), as they did its TEXT: they were 0. Words of two heights, a paragraph that begins left of where it stands (`times.shx`) and stacks are not measured, as before.
+
+**FIXED.** `Rotation` of an aligned or fitted TEXT whose angle is worked out from its two points is from 0 up to a full turn, as AutoCAD 2021 holds it: points going down and to the left give 225 degrees, not -135.
+
+**CHANGED.** `TransformBy` that turns a TEXT held by its middle across its upright leaves its first point where it stood from the second, as AutoCAD 2021's MIRROR does: "ABC" held at (30, 45) with its first point (26, 43.5), mirrored about x = 40, is at (46, 43.5), where it was at (54, 43.5).
+
 - **FIXED.** A set on a dynamic block is laid on the drawn block as the change it makes, as AutoCAD 2021 lays it: a scale
   by the ratio of the values, a turn by the difference of the angles, a move or a stretch by the difference of the places.
   An entity under both a scale and a rotate, or a move or stretch with either, came out up to tens of millimetres from

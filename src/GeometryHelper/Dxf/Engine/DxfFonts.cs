@@ -1094,8 +1094,9 @@ namespace GeometryHelper.Dxf
         /// the codes <see cref="MTextLetters"/> reads besides (check F4). Null for any other code, a new paragraph or line among
         /// them (laid out by <see cref="DxfMTextLayout"/>), letters lined under or over, and a letter the font has not, which
         /// AutoCAD 2021 draws from another
-        /// font in an MTEXT (txt "中" 4.335 wide, not the 2 of its question mark); null for a font of shapes, whose MTEXT
-        /// AutoCAD 2021 measures otherwise than its TEXT (times.shx "A" 3.667 wide, its ink 3.933); and of a TrueType font, null
+        /// font in an MTEXT (txt "中" 4.335 wide, not the 2 of its question mark); null for a font of shapes where a paragraph
+        /// begins with a letter inked left of where it stands, which AutoCAD 2021 measures otherwise than its TEXT (times.shx "A" 3.667 wide, its ink
+        /// 3.933), and for a font of shapes beside a big font; and of a TrueType font, null
         /// for a change of width or height, or a brace that takes one back, after the first letter (check F2). Beside a big font that is read, each
         /// letter from the font or the big font as a TEXT draws it (<see cref="Pick"/>), a letter neither has null, and no
         /// letter inked where letters of the big font before it began (check F3: txt and gbcbig "中A" 4 high 5.049 wide, from
@@ -1379,12 +1380,13 @@ namespace GeometryHelper.Dxf
         {
             fonts = cell?.Fonts ?? fonts;
 
-            if (!ByUnicode(font))
+            bool drawn = big?.Font != null;
+
+            // A font of shapes beside a big font is not measured.
+            if (drawn && !ByUnicode(font))
             {
                 return null;
             }
-
-            bool drawn = big?.Font != null;
 
             // A multibyte code beside a big font is drawn from another font (check F3: chineset.shx "\M+5D6D0" 4 high 4.335
             // wide, not its own 中), and is not measured.
@@ -1685,6 +1687,30 @@ namespace GeometryHelper.Dxf
                 }
 
                 letters.Add(new Letter(number, width, high, track, align, marks, tint, null, color, other, slant));
+            }
+
+            // Of a font of shapes, a paragraph that begins with a letter inked left of where it stands is not measured:
+            // times.shx draws "A" from 0.667 left of it at a height of 10, and AutoCAD 2021 gave that MTEXT 9.167, not the
+            // 9.833 of its ink. Others (symap, iso, gdt, Roman, script, gbenor) it measured as their TEXT is inked.
+            if (!ByUnicode(font))
+            {
+                // Nor letters of two heights: script.shx "{\H2x;A}B" 10 high AutoCAD 2021 gave 40.1, its ink 35.5.
+                if (letters.Exists(l => l.Number >= 0 && l.Height != letters[0].Height))
+                {
+                    return null;
+                }
+
+                for (int k = 0; k < letters.Count; k++)
+                {
+                    if (
+                        letters[k].Number >= 0
+                        && (k == 0 || letters[k - 1].Number < 0)
+                        && Measure(font, big, letters, k, k + 1, height).InkLeft < -1E-9 * height
+                    )
+                    {
+                        return null;
+                    }
+                }
             }
 
             return letters;

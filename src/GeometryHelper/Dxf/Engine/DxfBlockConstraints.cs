@@ -1514,7 +1514,53 @@ namespace GeometryHelper.Dxf
             }
 
             at = Off(rule.Links[0]) <= Off(rule.Links[1]) ? rule.Ends[0] : rule.Ends[1];
+
+            if (at == rule.Ends[0] && Gives(rule, own))
+            {
+                at = rule.Ends[1];
+            }
+
             return true;
+        }
+
+        // Whether the only distance, nothing fixed, takes first a point of a hung line at a corner, to the right of its other
+        // point or right above it: AutoCAD 2021 moved that point with its line and kept the other. Of a box 40 by 80, its
+        // right side measured from a top corner a line hung there was picked by, set 104, the top went up to 104; picked by
+        // the side's own end, the line drawn after the distance, the bottom went down to -24.
+        private bool Gives(Rule rule, double[] start)
+        {
+            Node taken = rule.Ends[0];
+
+            if (
+                rule.Ends[1] == null
+                || taken?.Kind != Kind.Point
+                || rule.Ends[1].Kind != Kind.Point
+                || taken.Owner.Kind != Kind.Line
+                || rule.Ends[1].Owner.Kind != Kind.Line
+                || _rules.Exists(r =>
+                    r.Class == "AcFixedConstraint" || r.Class == "AcDistanceConstraint" && r.Variable != rule.Variable
+                )
+            )
+            {
+                return false;
+            }
+
+            HashSet<Node> loose = Loosely();
+            double[] at = Point(taken, start);
+            double[] apart = Minus(at, Point(rule.Ends[1], start));
+            List<Node> here = _shapes.FindAll(line => line.Kind == Kind.Line && Ends(line, at));
+
+            // At a corner of two lines of the geometry, one hung line besides. Of a polyline segment with other hung lines in
+            // the block, AutoCAD 2021 kept it (a case of 500 more).
+            return (apart[0] > Moved || (Math.Abs(apart[0]) <= Moved && apart[1] > 0.0))
+                && loose.Contains(taken.Owner)
+                && !loose.Contains(rule.Ends[1].Owner)
+                && here.Count(loose.Contains) == 1
+                && !(IsSegment(taken.Owner) && loose.Count > 1)
+                && here.Count(line => !loose.Contains(line)) >= 2;
+
+            bool Ends(Node line, double[] point) =>
+                Length(Place(line, 0, start), point) <= Moved || Length(Place(line, 1, start), point) <= Moved;
         }
 
         /// <summary>
@@ -2716,6 +2762,7 @@ namespace GeometryHelper.Dxf
                             )
                         )
                         .Concat(carried)
+                        .Concat(Drags(start, solved, before, after))
                         .ToList()
                 )
                 {
@@ -2782,7 +2829,7 @@ namespace GeometryHelper.Dxf
             RefuseUndecided(start, solved, used, turns, decomposed, before, after);
             RefuseLeft(start, solved, before, after);
             RefuseArcs(start, solved, before, after, bases);
-            RefuseUnheld(start, solved);
+            RefuseUnheld(start, solved, Dragged(start, solved, before, after).ConvertAll(d => d.Item1.Owner));
             RefuseOpen(start, solved, before, after);
             RefuseFirstArm(start, solved, before, after);
             RefuseHung(start, solved);
@@ -2954,6 +3001,139 @@ namespace GeometryHelper.Dxf
             {
                 double[] move = Minus(point(solved), point(start));
                 return Math.Abs(own[0] * move[1] - own[1] * move[0]) / Norm(own);
+            }
+        }
+
+        /// <summary>
+        /// The points of hung lines on the sides of the geometry that go with a level, upright or point to line distance
+        /// which moves its first point, where a Fix of a line through its second holds that one, each with the side and its
+        /// moving end: AutoCAD 2021 moved them as that end. Of a box 100 by 60 with its right side fixed, a line hung at
+        /// (30, 0) on the bottom went to (-20, 0) as the width, measured from the left, was set to 150; so did one hung on
+        /// the top. Taken from the right, or aligned, the distance left them where they were.
+        /// </summary>
+        private List<Tuple<Node, Node, int>> Dragged(
+            double[] start,
+            double[] solved,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after
+        )
+        {
+            HashSet<Node> loose = Loosely();
+            var found = new List<Tuple<Node, Node, int>>();
+
+            foreach (Rule rule in _rules)
+            {
+                if (
+                    rule.Class != "AcDistanceConstraint"
+                    || (rule.Along == null && !ToLine(rule))
+                    || !Changed(rule, before, after)
+                )
+                {
+                    continue;
+                }
+
+                double[] by = Minus(Point(rule.Ends[0], solved), Point(rule.Ends[0], start));
+                double[] held = Point(rule.Ends[1], start);
+
+                if (
+                    !(Norm(by) > Moved)
+                    || Length(Point(rule.Ends[1], solved), held) > Moved
+                    || !_rules.Exists(fix =>
+                        fix.Class == "AcFixedConstraint"
+                        && Is(fix.Links[0], Kind.Line)
+                        && !loose.Contains(fix.Links[0])
+                        && (
+                            Length(Place(fix.Links[0], 0, start), held) <= Moved
+                            || Length(Place(fix.Links[0], 1, start), held) <= Moved
+                        )
+                    )
+                )
+                {
+                    continue;
+                }
+
+                foreach (Rule on in _rules.Where(r => r.Class == "AcPointCurveConstraint"))
+                {
+                    Node point = on.Links[0],
+                        side = on.Links[1];
+
+                    if (
+                        point.Kind != Kind.Point
+                        || point.PointType > 1
+                        || side.Kind != Kind.Line
+                        || !loose.Contains(point.Owner)
+                        || loose.Contains(side)
+                    )
+                    {
+                        continue;
+                    }
+
+                    for (int end = 0; end < 2; end++)
+                    {
+                        if (
+                            Length(Minus(Place(side, end, solved), Place(side, end, start)), by) <= Moved
+                            && Length(Place(side, 1 - end, solved), Place(side, 1 - end, start)) <= Moved
+                        )
+                        {
+                            found.Add(Tuple.Create(point, side, end));
+                        }
+                    }
+                }
+            }
+
+            // Only where the lines joined to the point's are held in no way of their own, and by nothing but such points.
+            return found.FindAll(dragged =>
+            {
+                var chain = new List<Node> { dragged.Item1.Owner };
+
+                for (int i = 0; i < chain.Count; i++)
+                {
+                    if (_rules.Exists(r => Directs(r) && r.Links.Contains(chain[i])))
+                    {
+                        return false;
+                    }
+
+                    foreach (Rule rule in _rules.Where(r => Joins(r) && r.Links.Exists(n => Of(n) == chain[i])))
+                    {
+                        foreach (Node other in rule.Links.Where(n => Of(n) != chain[i]))
+                        {
+                            if (loose.Contains(Of(other)))
+                            {
+                                if (!chain.Contains(Of(other)))
+                                {
+                                    chain.Add(Of(other));
+                                }
+                            }
+                            else if (!rule.Links.Exists(n => found.Exists(f => f.Item1 == n)))
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+
+                return true;
+            });
+
+            Node Of(Node n) => n.Kind == Kind.Point ? n.Owner : n;
+        }
+
+        // Each dragged point kept where it is from the end of its side that moves.
+        private IEnumerable<Func<double[], double>> Drags(
+            double[] start,
+            double[] solved,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after
+        )
+        {
+            foreach (Tuple<Node, Node, int> dragged in Dragged(start, solved, before, after))
+            {
+                Node point = dragged.Item1,
+                    side = dragged.Item2;
+                int end = dragged.Item3;
+                double[] apart = Minus(Point(point, start), Place(side, end, start));
+                yield return x => Point(point, x)[0] - Place(side, end, x)[0] - apart[0];
+                yield return x => Point(point, x)[1] - Place(side, end, x)[1] - apart[1];
             }
         }
 
@@ -3285,7 +3465,7 @@ namespace GeometryHelper.Dxf
         /// end, where the side's left end, the lower one of an upright side, moves: of a box made 150 wide from its left, AutoCAD took a line on the middle of the top 50 to the
         /// left with the end, and left one on the bottom where it was.
         /// </summary>
-        private void RefuseUnheld(double[] start, double[] solved)
+        private void RefuseUnheld(double[] start, double[] solved, List<Node> dragged)
         {
             HashSet<Node> loose = Loosely();
 
@@ -3616,7 +3796,13 @@ namespace GeometryHelper.Dxf
             // A hung line that ends inside a side it is joined to or in one with.
             void Ending(Node hung, Node side)
             {
-                if (hung.Kind != Kind.Line || side.Kind != Kind.Line || !loose.Contains(hung) || loose.Contains(side))
+                if (
+                    hung.Kind != Kind.Line
+                    || side.Kind != Kind.Line
+                    || !loose.Contains(hung)
+                    || loose.Contains(side)
+                    || dragged.Contains(hung)
+                )
                 {
                     return;
                 }

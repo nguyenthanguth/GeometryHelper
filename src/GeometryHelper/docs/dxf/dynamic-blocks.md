@@ -78,7 +78,12 @@ its Door Elevation keeps the door's left side, where Width's base point is (chec
 that only their joins and Horizontal, Vertical, Parallel, Perpendicular or Collinear hold, hung on a corner that moves,
 go whole with it; one held in the way it runs and moving along itself keeps its far end and is stretched, so that a
 corner taken from (100, 50) to (150, 50) leaves a level line to (140, 50) running from (150, 50) to (140, 50). An angle
-turns the arm that does not stand, about the vertex, the arm keeping its length. A line the constraints leave free to
+turns the arm that does not stand, about the vertex, the arm keeping its length. Where a level, upright or point to line
+distance moves its first point and a Fix of a line holds its second, the points of hung lines on the sides that move go
+with them, those on a side the distance does not measure too: of a box 100 by 60 with its right side fixed, a line hung
+at (30, 0) goes to (-20, 0) as the width, measured from the left, is set to 150. Where the only distance, nothing fixed, takes first
+the point of a hung line at a corner, the right or upper of its two points, that point moves with its line and the other
+is kept. A line the constraints leave free to
 turn, to stretch or to stay is otherwise refused by name, as AutoCAD 2021 follows no rule found there. So are the places
 where AutoCAD 2021 was measured to work otherwise than the rules above: a distance read from a hung line's end at a
 corner towards a point left of it or below it; a hung line that ends inside a side, or stands in one with it, where the

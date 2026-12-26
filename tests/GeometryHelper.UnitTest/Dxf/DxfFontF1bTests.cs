@@ -596,6 +596,42 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        // AutoCAD 2021 measures an MTEXT in symap, iso, gdt, Roman or script, fonts of shapes named bare, as it measures one
+        // in a unifont; the one in times.shx, whose "A" begins left of where it stands, it measures otherwise.
+        [Fact]
+        public void AnMTextInAFontOfShapes_IsMeasured_UnlessALetterBeginsLeftOfWhereItStands()
+        {
+            Dictionary<int, byte[]> back = Letters();
+            back['A'] = new byte[] { 2, 0x18, 1, 0x40, 2, 0x10, 0 };
+            InFolder(
+                folder =>
+                {
+                    DxfDatabase db = Drawing(folder);
+                    db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "SHAPES", FileName = "gh-shapes" });
+                    db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "BACK", FileName = "gh-back" });
+
+                    DxfMText Words(string style)
+                    {
+                        var mtext = new DxfMText
+                        {
+                            Contents = "ABC",
+                            TextHeight = 4,
+                            Location = P(0, 0),
+                            TextStyleName = style,
+                        };
+                        db.ModelSpace.AppendEntity(mtext);
+                        return mtext;
+                    }
+
+                    Is(10.666666666666666, Words("SHAPES").ActualWidth);
+                    Is(4, Words("SHAPES").ActualHeight);
+                    Assert.Equal(0.0, Words("BACK").ActualWidth);
+                },
+                F("gh-shapes.shx", Shapes(6, 2, Letters())),
+                F("gh-back.shx", Shapes(6, 2, back))
+            );
+        }
+
         // ---- MTEXT of one line (check F1a) ---------------------------------------------------------------------------------------
 
         [Fact]

@@ -70,7 +70,8 @@ namespace GeometryHelper.UnitTest.Dxf
         // (V0), a level line going on as a free segment (U0), an angle to a hung line that does not meet its other arm
         // (P652), a hung line inside a side whose end moves (HA26c, RF13a), a triangle with a right corner (HA70d), a
         // hung line at the end a distance keeps (S1), a stair's riser (M417), and hung lines at a turning arm or at a
-        // corner a distance is read from (FB_60, FOt006, MtAL150).
+        // corner a distance is read from (FOt006, MtAL150; FB_60, a hung line's point the distance takes, is set since: see
+        // DxfDynamicBlockHungLineDragTests).
         [Theory]
         [InlineData("refused-sides", "W1", "d1", "104")]
         [InlineData("refused-sides", "V0", "d1", "50")]
@@ -80,7 +81,6 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("refused-fk", "RF13a", "ang1", "60")]
         [InlineData("refused-fk", "HA70d", "ang1", "90;75")]
         [InlineData("refused-gd", "S1", "d1;d2", "32;5")]
-        [InlineData("refused-fa", "FB_60", "d1", "60")]
         [InlineData("refused-ff", "FOt006", "d1", "60")]
         [InlineData("refused-m4", "M417", "d1", "266")]
         [InlineData("refused-fd", "MtAL150", "d1", "150")]

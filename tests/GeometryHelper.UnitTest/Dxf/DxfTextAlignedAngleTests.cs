@@ -33,6 +33,27 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(expected, read.Rotation, 9);
         }
 
+        // AutoCAD 2021 holds the angle from 0 up to a full turn, never below 0.
+        [Theory]
+        [InlineData(3, -40, -10, Along + Math.PI)]
+        [InlineData(5, -40, 10, Math.PI - Along)]
+        [InlineData(5, 40, -10, (2 * Math.PI) - Along)]
+        public void TheAngleOfPointsGoingDownOrBackIsOfAFullTurn(int align, double x, double y, double expected)
+        {
+            string text =
+                "0\nSECTION\n2\nENTITIES\n0\nTEXT\n8\n0\n10\n0\n20\n0\n30\n0\n40\n5\n1\nABC\n72\n"
+                + align
+                + "\n11\n"
+                + x
+                + "\n21\n"
+                + y
+                + "\n31\n0\n0\nENDSEC\n0\nEOF\n";
+
+            var read = Assert.IsType<DxfDBText>(Assert.Single(DxfDatabase.Parse(text).ModelSpace));
+
+            Assert.Equal(expected, read.Rotation, 9);
+        }
+
         private static DxfDBText Aligned(DxfDatabase database, DxfTextStyleTableRecord style, int align)
         {
             var text = new DxfDBText { TextString = "ABC", Height = 5 };
