@@ -6,6 +6,19 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **NEW.** The history of a solid is read out of a DWG (R2007 to R2018) into the groups of its DXF, all fourteen classes and
+  the BREP node, and written into a DWG from a DWG or a DXF, where a DWG written from a DXF held none.
+
+- **NEW.** A copy of a 3DSOLID (`Clone`, `WblockCloneObjects`, `Insert`, `Explode` of a block) has a history of its own,
+  as AutoCAD 2021's has. A move, turn, mirror or uniform scale moves the history of a solid made of primitives, booleans,
+  fillets and chamfers as AutoCAD moves it; one with a sweep, extrusion, revolution, loft or BREP is taken out, as before.
+
+- **FIXED.** A loft whose guides or path are splines is told by them when a drawing goes across R2013, and its history is
+  left out rather than written as AutoCAD cannot read it.
+
+- **FIXED.** `DwgReader.Recover` leaves out, and names, the XRECORDs and dictionaries whose owner a damaged file has lost
+  and no dictionary lists, as AutoCAD 2021 drops them: kept, `Audit` counted each as an owner that names nothing.
+
 - **FIXED.** A set on a dynamic block is laid on the drawn block as the change it makes, as AutoCAD 2021 lays it: a scale
   by the ratio of the values, a turn by the difference of the angles, a move or a stretch by the difference of the places.
   An entity under both a scale and a rotate, or a move or stretch with either, came out up to tens of millimetres from

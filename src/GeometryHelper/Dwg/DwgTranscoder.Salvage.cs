@@ -108,6 +108,7 @@ namespace GeometryHelper.Dwg
             ListLayoutsAgain(ref next, log);
             MendCurrentDimensionStyle(records);
             MendReferences(log);
+            MendOrphans();
             _header.Set("HANDSEED", Math.Max(_header.Handle("HANDSEED"), Highest() + 1));
         }
 
@@ -208,6 +209,55 @@ namespace GeometryHelper.Dwg
 
         // What names a record or an object that is lost: AutoCAD refuses a drawing, or its AUDIT finds errors in it, where
         // such a name stands. The name is taken out; an entity that cannot be drawn without what is lost is left out.
+        // A record of data or a dictionary whose owner is lost and that no dictionary lists is left out and named, as AutoCAD
+        // 2021 leaves out an object whose owner is not in the file when it opens a drawing: kept, it names an owner that no
+        // record has, which Audit counts. What it owned goes with it.
+        private void MendOrphans()
+        {
+            var gone = new HashSet<ulong>(_leftOut.ConvertAll(one => one.Handle));
+            bool more = true;
+
+            while (more)
+            {
+                more = false;
+
+                // Listed by a dictionary that stays: one left out in the pass before lists nothing any more.
+                var listed = new HashSet<ulong>();
+
+                foreach (DwgObject one in _objects)
+                {
+                    if (one.Decoded && (one.Name == "DICTIONARY" || one.Name == "ACDBDICTIONARYWDFLT"))
+                    {
+                        foreach (DwgGroup group in one.Body)
+                        {
+                            if ((group.Code == 350 || group.Code == 360) && group.Value is ulong target)
+                            {
+                                listed.Add(target);
+                            }
+                        }
+                    }
+                }
+
+                foreach (DwgObject one in _objects)
+                {
+                    if (
+                        one.Decoded
+                        && (one.Name == "XRECORD" || one.Name == "DICTIONARY")
+                        && one.Owner != 0
+                        && (Find(one.Owner) == null || gone.Contains(one.Owner))
+                        && !listed.Contains(one.Handle)
+                    )
+                    {
+                        one.Decoded = false;
+                        one.Raw = null;
+                        gone.Add(one.Handle);
+                        _leftOut.Add((one.Handle, one.Name, null));
+                        more = true;
+                    }
+                }
+            }
+        }
+
         private void MendReferences(DwgSalvage log)
         {
             var lost = new List<(DwgObject, string)>();

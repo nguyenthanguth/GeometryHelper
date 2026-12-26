@@ -45,44 +45,7 @@ namespace GeometryHelper.Dwg
                     continue;
                 }
 
-                int at = record.Body.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbModelerGeometry");
-
-                if (at < 0)
-                {
-                    continue;
-                }
-
-                int end = at + 1;
-                var lines = new List<string>();
-                var line = new StringBuilder();
-                bool named = false;
-
-                for (
-                    ;
-                    end < record.Body.Count
-                        && record.Body[end].Key != 100
-                        && record.Body[end].Key != 101
-                        && record.Body[end].Key != 102;
-                    end++
-                )
-                {
-                    KeyValuePair<int, string> group = record.Body[end];
-
-                    if (group.Key == 2)
-                    {
-                        named = true;
-                    }
-                    else if (group.Key == 1 || group.Key == 3)
-                    {
-                        line.Append(group.Value);
-
-                        if (group.Key == 1)
-                        {
-                            lines.Add(DxfUnknownEntity.Plain(line.ToString()));
-                            line.Clear();
-                        }
-                    }
-                }
+                List<string> lines = SatLines(record, "AcDbModelerGeometry", out int at, out int end, out bool named);
 
                 if (named || lines.Count == 0)
                 {
@@ -123,6 +86,48 @@ namespace GeometryHelper.Dwg
             }
 
             return turned;
+        }
+
+        /// <summary>
+        /// The SAT lines of the groups after the marker <paramref name="marker"/> (its groups 1 and 3, up to the next marker),
+        /// where they stand in the body (<paramref name="at"/> the marker, -1 for none, and <paramref name="end"/> past them)
+        /// and whether a GUID (group 2) names the data instead.
+        /// </summary>
+        internal static List<string> SatLines(DwgRecord record, string marker, out int at, out int end, out bool named)
+        {
+            at = record.Body.FindIndex(g => g.Key == 100 && g.Value.Trim() == marker);
+            var lines = new List<string>();
+            var line = new StringBuilder();
+            named = false;
+
+            for (
+                end = at < 0 ? record.Body.Count : at + 1;
+                end < record.Body.Count
+                    && record.Body[end].Key != 100
+                    && record.Body[end].Key != 101
+                    && record.Body[end].Key != 102;
+                end++
+            )
+            {
+                KeyValuePair<int, string> group = record.Body[end];
+
+                if (group.Key == 2)
+                {
+                    named = true;
+                }
+                else if (group.Key == 1 || group.Key == 3)
+                {
+                    line.Append(group.Value);
+
+                    if (group.Key == 1)
+                    {
+                        lines.Add(DxfUnknownEntity.Plain(line.ToString()));
+                        line.Clear();
+                    }
+                }
+            }
+
+            return lines;
         }
 
         /// <summary>A GUID made of a handle alone: its eight bytes, then their complements.</summary>

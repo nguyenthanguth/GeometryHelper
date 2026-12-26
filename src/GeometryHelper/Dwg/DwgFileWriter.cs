@@ -1168,7 +1168,14 @@ namespace GeometryHelper.Dwg
             switch (record.Type)
             {
                 case "ACAD_EVALUATION_GRAPH":
-                    return !PointersAreWritten(record, 360, null);
+                    // A graph goes with its history too: a node left out takes the graph, and the history, with it.
+                    return !PointersAreWritten(record, 360, null)
+                        || (_drawing.Find(record.Owner)?.Type == "ACSH_HISTORY_CLASS" && !IsWritten(record.Owner));
+                case "ACSH_HISTORY_CLASS":
+                    DwgRecord solid = _drawing.Find(record.Owner);
+                    return !PointersAreWritten(record, 360, null)
+                        || !IsWritten(record.Owner)
+                        || (solid != null && !NamesHistory(solid, record.Handle));
                 case "DIMASSOC":
                     return !TiesWrittenObjects(record);
                 case "ACDBASSOCNETWORK":
