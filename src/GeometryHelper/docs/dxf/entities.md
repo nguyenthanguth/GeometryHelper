@@ -358,7 +358,7 @@ written to R2000, and from there to R2018, have the area and perimeter AutoCAD 2
 
 ### The wires of a solid
 
-The library gives no shapes for a 3DSOLID, a BODY or a surface; their `GeometricExtents`, and a REGION's, is the box of their faces, which `UpdateExt` counts. A body inside an INSERT counts where the INSERT puts it, turned, mirrored or scaled unevenly, as AutoCAD 2021 boxes it: a box 10 by 20 by 30 inserted at (100, 0, 0), scaled 3 along y and turned 30 degrees, fills x from 70 to 108.66. A sphere scaled unevenly is boxed exactly here, where AutoCAD's box is up to 0.04 inside it on one of radius 24. A face on a spline counts by its control points, so that the box of a spline sweep, a loft or a helix sweep may differ from AutoCAD's: by some hundredths of a millimetre on most, by 5 on 158 for one loft through three circles. And `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives
+The library gives no `GetGeometry` shapes for a 3DSOLID, a BODY or a surface (their faces and triangles are below); their `GeometricExtents`, and a REGION's, is the box of their faces, which `UpdateExt` counts. A body inside an INSERT counts where the INSERT puts it, turned, mirrored or scaled unevenly, as AutoCAD 2021 boxes it: a box 10 by 20 by 30 inserted at (100, 0, 0), scaled 3 along y and turned 30 degrees, fills x from 70 to 108.66. A sphere scaled unevenly is boxed exactly here, where AutoCAD's box is up to 0.04 inside it on one of radius 24. A face on a spline counts by its control points, so that the box of a spline sweep, a loft or a helix sweep may differ from AutoCAD's: by some hundredths of a millimetre on most, by 5 on 158 for one loft through three circles. And `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives
 the wires AutoCAD 2021 draws them (and a REGION) by in its 2D Wireframe style, as curves in the coordinates of the entity's
 owner:
 
@@ -396,6 +396,40 @@ isolines are those AutoCAD keeps in its DWG of R2018, with these exceptions:
 - The box of a face on a spline is that of the control points of what its cut leaves of its surface, as AutoCAD's is to within
   0.04 in the data of R2018 and 0.17 in that of R2007, whose splines are approximated. AutoCAD bounds a torus cut in two by
   the whole torus; the library by what is left. The box of a spring stops up to 1.4 short of AutoCAD's.
+
+### Faces, EXPLODE and triangles
+
+`DxfUnknownEntity.GetBodyFaces(tolerance)` gives the faces of a 3DSOLID, a BODY, a REGION or a surface: for each the kind of
+its surface (plane, cylinder, cone, sphere, torus or B-spline) with its numbers, whether it faces against the surface's own
+normal (the wall of a hole does) and the loops of its edges, as curves in the coordinates of the entity's owner. A face whose
+surface is not read is left out and named in `Skipped`.
+
+```csharp
+foreach (DxfBodyFace face in solid.GetBodyFaces(Tolerance.Default).Faces)
+{
+    Console.WriteLine($"{face.Kind} radius {face.Radius}, {face.Loops.Count} loops");
+}
+```
+
+`Explode()` of a 3DSOLID gives, as AutoCAD 2021's, a REGION for each flat face and a SURFACE for each curved one, in the
+order of its data, each holding the face's own records (spline edges too): a box 10 by 20 by 30 gives six regions of 200,
+200, 300, 600, 300 and 600, and a cylinder a SURFACE of 942.48 and two regions of 78.54. A solid with a face that is not
+read is refused whole.
+
+`GetTriangles(chordTolerance, tolerance)` cuts the faces into triangles whose chords stand no further off the surface than
+the chord tolerance, the edges between two faces sampled once, so that a solid's triangles close. At 0.005 the 18 solids
+AutoCAD made for the tests close and fill the volume of its MASSPROP within the area times 0.006. A 3DSOLID whose triangles
+do not close is refused rather than given open, and so is a face that cannot be cut within the chord tolerance, as some
+spline surfaces cannot, and a face of a closed spline surface bounded along its seam alone. `StlWriter` writes them as an STL
+file, binary or text:
+
+```csharp
+new StlWriter().Add(solid.GetTriangles(0.01, Tolerance.Default)).Save("part.stl", true);
+```
+
+AutoCAD's STLOUT counts its triangles by FACETRES, not by a chord: 108, 216 and 484 for a cylinder of radius 5 and height
+30 at FACETRES 0.5, 2 and 10, and 1 368, 5 624 and 28 560 for a sphere of radius 8. It moves a solid that reaches below
+zero up to the positive side along those axes; the writer writes coordinates as given.
 
 ### Surfaces
 
