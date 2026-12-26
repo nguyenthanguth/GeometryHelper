@@ -881,7 +881,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal Look LookOf(DxfItem item, out string handle, out bool hidden, bool display, out bool noWidth)
         {
-            Rec record = HeadOf(item);
+            Rec record = ObjectHead(item);
             bool stopAtBody = BodyReusesLookCodes(record.Type);
             var width = default(WidthScan);
             bool widthed = display && record.Type == "LWPOLYLINE";
@@ -1068,7 +1068,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal string HandleOf(DxfItem item)
         {
-            Rec record = HeadOf(item);
+            Rec record = ObjectHead(item);
             int wanted = record.Type == "DIMSTYLE" ? 105 : 5;
             var walk = new GroupWalk(record);
 

@@ -338,7 +338,9 @@ namespace GeometryHelper.Dxf
             DxfTextLine last = measured[measured.Count - 1];
             double actualHeight =
                 exactly ? height + ((spans.Count - 1) * factor * height * 5.0 / 3.0) + (height / 3.0)
-                : spans.Count == 1 && (last.Count > 0 || letters.Count == 0) ? last.ActualHeight
+                // No words at all are as high as a line: AutoCAD 2021 read an empty MTEXT 10 high as 0 by 10.
+                : letters.Count == 0 ? height
+                : spans.Count == 1 && last.Count > 0 ? last.ActualHeight
                 : lastTop - top + last.Depth;
             return new DxfMTextLayout(lines, actualWidth, actualHeight)
             {
@@ -348,6 +350,14 @@ namespace GeometryHelper.Dxf
                 _trailing = trailing && columns,
             };
         }
+
+        /// <summary>
+        /// Whether a line reaches past the room for it, its width past the width it wraps at or its height past a column's:
+        /// by more than the rounding of a double. AutoCAD 2021 has no other tolerance: asked by halving for the least width
+        /// of one line, in txt.shx, romans.shx, Arial and Times New Roman at heights 2.5 and 100, it gave the line's own width
+        /// to the last bit, and a column exactly as high as its lines keeps them all.
+        /// </summary>
+        private static bool Over(double reach, double room) => reach > room + (Math.Abs(room) * 1E-14);
 
         private bool _trailing;
         private bool _exactly;
@@ -368,7 +378,6 @@ namespace GeometryHelper.Dxf
         /// <param name="highest">The height of the highest of them.</param>
         internal void Fold(Func<int, double> heightOf, int limit, out int filled, out double highest)
         {
-            double slack = Tolerance.Default.EqualPoint;
             int column = 0;
             int first = 0;
             double high = 0.0;
@@ -380,7 +389,7 @@ namespace GeometryHelper.Dxf
                 bool last = limit > 0 && column == limit - 1;
                 double reach = HeightOf(first, i);
 
-                if (i > first && !last && (Lines[i].BreaksColumn || reach > room + slack))
+                if (i > first && !last && (Lines[i].BreaksColumn || Over(reach, room)))
                 {
                     highest = Math.Max(highest, high);
                     column++;
@@ -451,7 +460,7 @@ namespace GeometryHelper.Dxf
                         return false;
                     }
 
-                    if (width > 0.0 && kept > start && !(line.FitWidth < width))
+                    if (width > 0.0 && kept > start && Over(line.FitWidth, width))
                     {
                         spans.Add(new KeyValuePair<int, int>(start, kept));
                         measured.Add(fits);
@@ -464,7 +473,7 @@ namespace GeometryHelper.Dxf
                     // its word here, and the letters are not measured; other words are broken between their letters.
                     if (breakWords && width > 0.0 && kept <= start)
                     {
-                        if (letters[start].Number == DxfFonts.CellTab && !(line.FitWidth < width))
+                        if (letters[start].Number == DxfFonts.CellTab && Over(line.FitWidth, width))
                         {
                             // A tab the paragraph begins with stands on a line of its own, its word on the next.
                             if (start > from || p - start < 2)

@@ -238,12 +238,17 @@ namespace GeometryHelper.UnitTest.Dxf
             {
                 DxfDatabase db = Drawing(folder);
 
-                // "AAA BBB" is inked 26.667 wide: at that width BBB moves down, a hair wider it stays (round GHF4B's sweep).
+                // "AAA BBB" is inked 26.667 wide: at that width it stays, as in AutoCAD 2021 (probe G17 f9: 2 lines at
+                // 26.666666666666668, 3 at the double below), a hair narrower BBB moves down.
                 double inked = Words(db, "AAA BBB").ActualWidth;
                 Is(26.666666666666668, inked);
                 Assert.Equal(
-                    new[] { "AAA", "BBB", "CCC" },
+                    new[] { "AAA BBB", "CCC" },
                     Exploded(Words(db, "AAA BBB CCC", inked)).Select(t => t.TextString)
+                );
+                Assert.Equal(
+                    new[] { "AAA", "BBB", "CCC" },
+                    Exploded(Words(db, "AAA BBB CCC", inked * (1 - 1E-12))).Select(t => t.TextString)
                 );
                 DxfMText kept = Words(db, "AAA BBB CCC", 26.67);
                 Assert.Equal(new[] { "AAA BBB", "CCC" }, Exploded(kept).Select(t => t.TextString));

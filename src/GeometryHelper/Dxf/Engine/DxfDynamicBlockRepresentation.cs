@@ -20,7 +20,7 @@ namespace GeometryHelper.Dxf
     /// or a radial constraint parameter AutoCAD's Block Editor wrote is set by solving the block's constraints
     /// (<see cref="DxfBlockConstraints"/>) before the actions work, as AutoCAD 2021 solved its samples (plugin D27).
     /// </summary>
-    internal static class DxfDynamicBlockRepresentation
+    internal static partial class DxfDynamicBlockRepresentation
     {
         private const double Turn = 2.0 * Math.PI;
 
@@ -528,7 +528,9 @@ namespace GeometryHelper.Dxf
                     - Standing(block, before, values)
                     + (flipped?.Transform(carriedBase) ?? carriedBase)
             );
-            Write(insert, dynamic, block, values, state, labels, users, solution, false, node);
+            List<OwnOffset> own = OwnState(insert, dynamic, block, before, values);
+            Write(insert, dynamic, block, values, state, labels, users, solution, false, node, own);
+            KeepOwnState(insert, own);
 
             if (block.Visibility != null && !string.Equals(state, shownBefore, StringComparison.Ordinal))
             {
@@ -3395,7 +3397,8 @@ namespace GeometryHelper.Dxf
             Dictionary<string, object> users,
             DxfBlockConstraints.Solution solution,
             bool fresh,
-            string set
+            string set,
+            List<OwnOffset> offsets = null
         )
         {
             DxfFile file = insert.Item.File;
@@ -3474,6 +3477,11 @@ namespace GeometryHelper.Dxf
             // the same lines for DoorWidth 1200 set before Flip Window and after it (plugin D27).
             solution?.Write(Own(dynamic), copyOf);
             Act(block, values, copyOf);
+
+            foreach (OwnOffset off in offsets ?? Enumerable.Empty<OwnOffset>())
+            {
+                Keep(copies[off.Index], off);
+            }
 
             // A dimension that names no block is a dimension of the block's constraints, which AutoCAD keeps hidden in its own
             // anonymous copies (Parking's six read as hidden, plugin D26b): its copy, which keeps no tie to the constraint, is
@@ -6288,7 +6296,7 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    IReadOnlyList<DxfTypedValue> groups = node.Groups;
+                    IReadOnlyList<DxfTypedValue> groups = node.SubclassGroups;
                     string id = DxfDynamicProperties
                         .Text(DxfDynamicProperties.Section(groups, "AcDbEvalExpr"), 90)
                         ?.Trim();

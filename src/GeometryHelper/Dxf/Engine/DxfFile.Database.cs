@@ -6512,7 +6512,7 @@ namespace GeometryHelper.Dxf
         /// <summary>How many records an entity is made of: its own, and a POLYLINE's vertices and SEQEND, an INSERT's attributes and SEQEND.</summary>
         internal int RecordCount(DxfItem item) =>
             item.Parent != null ? 1
-            : item.Piece != null ? item.Piece.Records.Count
+            : item.Piece != null ? item.Piece.Count
             : _slots?[item.First] == null ? item.Count
             : RecordsOf(item).Count;
 

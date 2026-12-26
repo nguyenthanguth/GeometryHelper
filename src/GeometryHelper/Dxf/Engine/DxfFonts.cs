@@ -833,7 +833,7 @@ namespace GeometryHelper.Dxf
                         numbers[k + taken - 1],
                         drawn[k].Width,
                         drawn[k].Height,
-                        drawn[k].Track,
+                        TrackOf(drawn, k, k + taken, from),
                         drawn[k].Marks
                     );
                 }
@@ -1678,7 +1678,7 @@ namespace GeometryHelper.Dxf
                             letter.Number,
                             letter.Width,
                             letter.Height,
-                            letter.Track,
+                            TrackOf(letters, k, k + 1, letter.Font),
                             letter.Marks,
                             letter.Slant
                         );
@@ -1691,7 +1691,7 @@ namespace GeometryHelper.Dxf
                                 letter.Width,
                                 letter.Height,
                                 true,
-                                letter.Track,
+                                TrackOf(letters, k, k + 1, font),
                                 letter.Marks,
                                 letter.Slant
                             )
@@ -1719,6 +1719,24 @@ namespace GeometryHelper.Dxf
             }
 
             return Drawn(line, font, big, numbers, drawn, 1.0, height, false) ? line : null;
+        }
+
+        // What letter k of a line's letters is spread by. AutoCAD 2021 spreads a letter of a font of shapes that is drawn in
+        // under 1 by 1 where the next letter's spread is another: AB{\T0.8;CD}EF in txt.shx 100 high is 546.67 wide, not
+        // the 526.67 of C and D both drawn in, and A{\T0.8;B}C{\T0.8;D}E is 466.67 wide, as if none were. A TrueType
+        // font's letters keep their own, and so does a letter drawn out. The next letter may be past the letters measured:
+        // a line is laid out run by run, each placed where the letters before it end.
+        private static double TrackOf(List<Letter> letters, int k, int next, DxfFont font)
+        {
+            double track = letters[k].Track;
+            return
+                track < 1.0
+                && font is DxfShxFont
+                && next < letters.Count
+                && !letters[next].IsParagraph
+                && Math.Abs(letters[next].Track - track) > 1E-12
+                ? 1.0
+                : track;
         }
 
         /// <summary>The number of a sign of %%c, %%d or %%p in a font: U+2205, U+00B0 and U+00B1 of a unifont, 129, 127 and 128 of a font of shapes, and of a TrueType font U+2205 where it has one and U+00D8 where it has not, as AutoCAD 2021 draws them (checks F1a and F2: Arial's U+00D8, isocpeur.ttf's U+2205).</summary>

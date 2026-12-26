@@ -308,6 +308,12 @@ namespace GeometryHelper.Dxf
         public IReadOnlyList<DxfTypedValue> Groups => _file.GroupsOf(this);
 
         /// <summary>
+        /// The groups for a reader of the subclasses, the reactors left out where they are kept apart from the record
+        /// (<see cref="DxfFile.SubclassGroupsOf"/>).
+        /// </summary>
+        internal IReadOnlyList<DxfTypedValue> SubclassGroups => _file.SubclassGroupsOf(this);
+
+        /// <summary>
         /// Gets the library's shapes for the entity, read from the file the first time they are asked for and kept: what
         /// <see cref="DxfReader"/> reads of it with its default options, in the coordinates of the file, the entity's own where
         /// it is in a block; for an INSERT, its <see cref="DxfInsert"/>.

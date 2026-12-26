@@ -286,6 +286,16 @@ again on each takes a third of a second, 3 to 4 seconds with constraints. 4 000 
 filled anew; a definition saved anew (as AutoCAD's `UpdateAnonymousBlocks`) makes new ones and leaves the old, which
 AutoCAD 2021 also keeps in a DXF, drops when it saves a DWG, and `Purge` takes out.
 
+An INSERT read from a file can be drawn otherwise than its values say: a block whose Width reads 130 and is drawn 70.
+AutoCAD 2021 does not draw it anew from the values: it lays what a change does on the block as it is drawn, so Width 80
+set on it draws 20, and Height set leaves the width drawn 70. The same is done for an anonymous block read from the file
+that the INSERT alone places: a stretched or moved point keeps how far off it stood, and a turn, a flip or a scale turns,
+mirrors or scales it (an entity 1 to the right and 2 up of a block turned by 45 degrees ends 0.707 to the left and 2.121
+up). Where that is not worked out the set is refused with `NotSupportedException`, naming it, and nothing is written: a
+block with an array or a HATCH, two actions of different kinds on an entity, or a shape that is not the one the values
+give, moved. A block with constraints is solved as before, and an INSERT that keeps no values, as a clone made without
+its dictionaries, is drawn from them.
+
 No two dimensions of the drawing name one `*D` block through this: as AutoCAD 2021 writes them, a dimension of the
 block's constraints (on `*ADSK_CONSTRAINTS`) is copied hidden, with no block, and any other copy has a block of its own,
 one of each scale where it is annotative, filled anew when the INSERT is set again. An array's copy of a dimension is drawn

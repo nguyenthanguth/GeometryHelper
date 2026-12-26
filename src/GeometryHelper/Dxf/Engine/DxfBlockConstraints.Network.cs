@@ -146,6 +146,23 @@ namespace GeometryHelper.Dxf
             }
 
             string status = network.Groups[action + 1].Value.Trim();
+
+            if (file.NetworkListOf(top) is DxfFile.PendingGroups lists)
+            {
+                if (status != "0")
+                {
+                    if (lists.Counts[0].Value == 0 && int.TryParse(status, out int now))
+                    {
+                        file.SetCount(lists.Counts[0], now, status);
+                    }
+
+                    file.SetCount(lists.Counts[3], lists.Counts[3].Value + 1);
+                    file.AddHandle(lists.Lists[1], network.Handle);
+                    file.ListsChanged(top, lists);
+                }
+
+                return;
+            }
             List<KeyValuePair<int, string>> groups = Raw(top);
             int head = Start(top.Groups, "AcDbAssocAction");
             int list = Start(top.Groups, "AcDbAssocNetwork");
@@ -199,6 +216,23 @@ namespace GeometryHelper.Dxf
 
             if (owner == null)
             {
+                return;
+            }
+
+            if (file.NetworkListOf(owner) is DxfFile.PendingGroups lists)
+            {
+                if (lists.Lists[0].Remove(network.Handle, false))
+                {
+                    file.SetCount(lists.Counts[2], lists.Counts[2].Value - 1);
+
+                    if (lists.Lists[1].Remove(network.Handle, false))
+                    {
+                        file.SetCount(lists.Counts[3], lists.Counts[3].Value - 1);
+                    }
+
+                    file.ListsChanged(owner, lists);
+                }
+
                 return;
             }
 
@@ -777,35 +811,10 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static void Indexed(DxfFile file, DxfItem top, DxfItem network, Dictionary<string, DxfItem> made)
         {
-            List<KeyValuePair<int, string>> groups = Raw(top);
-            int at = Start(top.Groups, "AcDbAssocNetwork");
-
-            if (
-                at < 0
-                || at + 2 >= groups.Count
-                || !int.TryParse(
-                    groups[at + 1].Value.Trim(),
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out int next
-                )
-                || !int.TryParse(
-                    groups[at + 2].Value.Trim(),
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out int count
-                )
-                || at + 3 + count > groups.Count
-            )
+            if (!ListedLast(file, top, network, out int next))
             {
                 return;
             }
-
-            next++;
-            groups[at + 1] = new KeyValuePair<int, string>(90, next.ToString(CultureInfo.InvariantCulture));
-            groups[at + 2] = new KeyValuePair<int, string>(90, (count + 1).ToString(CultureInfo.InvariantCulture));
-            groups.Insert(at + 3 + count, new KeyValuePair<int, string>(330, network.Handle));
-            file.ReplaceTail(top, 0, groups);
 
             List<KeyValuePair<int, string>> own = Raw(network);
             int action = Start(network.Groups, "AcDbAssocAction");
@@ -850,6 +859,55 @@ namespace GeometryHelper.Dxf
 
             file.ReplaceTail(network, 0, own);
             Pending(file, top, network);
+        }
+
+        /// <summary>
+        /// Lists a network last among the actions of the network that owns it, under the next index of an action there, which
+        /// it gives: false, nothing written, where the list of the owner is not one.
+        /// </summary>
+        private static bool ListedLast(DxfFile file, DxfItem top, DxfItem network, out int next)
+        {
+            if (file.NetworkListOf(top) is DxfFile.PendingGroups lists)
+            {
+                next = lists.Counts[1].Value + 1;
+                file.SetCount(lists.Counts[1], next);
+                file.SetCount(lists.Counts[2], lists.Counts[2].Value + 1);
+                file.AddHandle(lists.Lists[0], network.Handle);
+                file.ListsChanged(top, lists);
+                return true;
+            }
+
+            List<KeyValuePair<int, string>> groups = Raw(top);
+            int at = Start(top.Groups, "AcDbAssocNetwork");
+
+            if (
+                at < 0
+                || at + 2 >= groups.Count
+                || !int.TryParse(
+                    groups[at + 1].Value.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out next
+                )
+                || !int.TryParse(
+                    groups[at + 2].Value.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int count
+                )
+                || at + 3 + count > groups.Count
+            )
+            {
+                next = 0;
+                return false;
+            }
+
+            next++;
+            groups[at + 1] = new KeyValuePair<int, string>(90, next.ToString(CultureInfo.InvariantCulture));
+            groups[at + 2] = new KeyValuePair<int, string>(90, (count + 1).ToString(CultureInfo.InvariantCulture));
+            groups.Insert(at + 3 + count, new KeyValuePair<int, string>(330, network.Handle));
+            file.ReplaceTail(top, 0, groups);
+            return true;
         }
 
         /// <summary>The last dependency of the chain of dependencies on an object a dependency is in, followed by the next of each (330 of its slot 10).</summary>

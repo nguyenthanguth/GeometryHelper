@@ -36,7 +36,7 @@ namespace GeometryHelper.Dxf
             {
                 if (group.TypeCode == 360 && file.ObjectItem(group.Value) is DxfItem node)
                 {
-                    string id = Text(Section(node.Groups, "AcDbEvalExpr"), 90)?.Trim();
+                    string id = Text(Section(node.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim();
 
                     if (id != null && !byId.ContainsKey(id))
                     {
@@ -55,7 +55,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfItem node in nodes)
             {
-                IReadOnlyList<DxfTypedValue> groups = node.Groups;
+                IReadOnlyList<DxfTypedValue> groups = node.SubclassGroups;
                 string id = Text(Section(groups, "AcDbEvalExpr"), 90)?.Trim();
 
                 if (id == null)
@@ -236,7 +236,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                List<DxfTypedValue> own = Section(node.Groups, section);
+                List<DxfTypedValue> own = Section(node.SubclassGroups, section);
                 string id = Text(own, 92)?.Trim();
                 string by = Text(own, 301)?.Trim();
 
@@ -285,7 +285,7 @@ namespace GeometryHelper.Dxf
             GeoTransform3 placed
         )
         {
-            double[] at = PointOf(Section(gripNode.Groups, "AcDbBlockGrip"), 1010);
+            double[] at = PointOf(Section(gripNode.SubclassGroups, "AcDbBlockGrip"), 1010);
 
             if (
                 at == null
@@ -342,7 +342,7 @@ namespace GeometryHelper.Dxf
                     at[2] + from[2] - fromOwn[2]
                 );
                 GeoVector3 way =
-                    VectorOf(Section(gripNode.Groups, "AcDbBlockLinearGrip"), 140) is GeoVector3 kept
+                    VectorOf(Section(gripNode.SubclassGroups, "AcDbBlockLinearGrip"), 140) is GeoVector3 kept
                     && kept.Length > 0.0
                         ? kept
                         : new GeoVector3(-along.X, -along.Y, -along.Z);
@@ -366,7 +366,7 @@ namespace GeometryHelper.Dxf
             {
                 position = new GeoPoint3(at[0] + to[0] - toOwn[0], at[1] + to[1] - toOwn[1], at[2] + to[2] - toOwn[2]);
                 GeoVector3 way =
-                    VectorOf(Section(gripNode.Groups, "AcDbBlockLinearGrip"), 140) is GeoVector3 kept
+                    VectorOf(Section(gripNode.SubclassGroups, "AcDbBlockLinearGrip"), 140) is GeoVector3 kept
                     && kept.Length > 0.0
                         ? kept
                         : along;
@@ -417,7 +417,7 @@ namespace GeometryHelper.Dxf
             GeoTransform3 placed
         )
         {
-            double[] at = PointOf(Section(gripNode.Groups, "AcDbBlockGrip"), 1010);
+            double[] at = PointOf(Section(gripNode.SubclassGroups, "AcDbBlockGrip"), 1010);
             double[] ownAt = PointOf(Section(groups, "AcDbBlock1PtParameter"), 1010);
 
             if (at == null || ownAt == null)
@@ -474,12 +474,12 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            string id = Text(Section(visibility.Groups, "AcDbEvalExpr"), 90)?.Trim();
+            string id = Text(Section(visibility.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim();
             string state =
                 id != null && saved.TryGetValue(id, out DxfXrecord record) ? Saved(record.Data) : Led(nodes, saved);
             var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { visibility.Handle };
-            string grip = Text(Section(visibility.Groups, "AcDbBlock1PtParameter"), 93)?.Trim();
-            DxfItem gripNode = nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == grip);
+            string grip = Text(Section(visibility.SubclassGroups, "AcDbBlock1PtParameter"), 93)?.Trim();
+            DxfItem gripNode = nodes.Find(n => Text(Section(n.SubclassGroups, "AcDbEvalExpr"), 90)?.Trim() == grip);
 
             if (gripNode != null)
             {
@@ -489,7 +489,7 @@ namespace GeometryHelper.Dxf
             bool inside = false;
             bool first = true;
 
-            foreach (DxfTypedValue group in Section(visibility.Groups, "AcDbBlockVisibilityParameter"))
+            foreach (DxfTypedValue group in Section(visibility.SubclassGroups, "AcDbBlockVisibilityParameter"))
             {
                 if (group.TypeCode == 303)
                 {
@@ -525,7 +525,7 @@ namespace GeometryHelper.Dxf
             HashSet<string> shown
         )
         {
-            string show = Text(Section(node.Groups, "AcDbBlockParameter"), 280)?.Trim();
+            string show = Text(Section(node.SubclassGroups, "AcDbBlockParameter"), 280)?.Trim();
             bool visible = shown == null || node.Type == "BLOCKVISIBILITYPARAMETER" || shown.Contains(node.Handle);
 
             for (int i = from; i < properties.Count; i++)
@@ -587,7 +587,7 @@ namespace GeometryHelper.Dxf
             string name = null;
             var shown = new List<DxfEntity>();
 
-            foreach (DxfTypedValue group in Section(found.Groups, "AcDbBlockVisibilityParameter"))
+            foreach (DxfTypedValue group in Section(found.SubclassGroups, "AcDbBlockVisibilityParameter"))
             {
                 if (group.TypeCode == 303)
                 {

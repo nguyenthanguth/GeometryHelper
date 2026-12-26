@@ -416,7 +416,7 @@ namespace GeometryHelper.Dxf
             get
             {
                 bool held = TextContexts(out ContextGroups shown) != null && shown.Has(ContextText.Degrees);
-                return (held ? shown.Value(ContextText.Degrees, 0.0) : TextDouble(50, 0.0)) * (Math.PI / 180.0);
+                return (held ? shown.Value(ContextText.Degrees, 0.0) : TextDegrees()) * (Math.PI / 180.0);
             }
             set
             {
@@ -2292,7 +2292,7 @@ namespace GeometryHelper.Dxf
             // A text not aligned left on its baseline is held by the origin where its record gives no second point, as AutoCAD
             // reads it, and carries it (check D30).
             GeoPoint3? aligned = TextPoint(11) ?? (OwnDefaultAlignment ? (GeoPoint3?)null : Origin);
-            double oldRotation = TextDouble(50, 0.0);
+            double oldRotation = TextDegrees();
             double newRotation = ocs.TransformDegrees(oldRotation);
 
             // Turned in its own plane, its angle is written from nought to a whole turn, as AutoCAD 2021's ROTATE writes it; one
@@ -2444,7 +2444,7 @@ namespace GeometryHelper.Dxf
         {
             GeoVector3 normal = Normal;
             var old = new DxfOcsTransform.Axes(normal);
-            double oldRotation = TextDouble(50, 0.0);
+            double oldRotation = TextDegrees();
             double oldOblique = TextDouble(51, 0.0);
             GeoVector3 Image(double degrees) => transform.Transform(old.ToWorld(FromDegrees(degrees)));
 

@@ -157,6 +157,9 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            /// <summary>How many records there are, none of them put together to be counted.</summary>
+            internal int Count => _records.Count;
+
             /// <summary>What is written into the first record and not yet put in it; null where there is nothing.</summary>
             internal PendingRecord Pending => Volatile.Read(ref _pending);
 
@@ -3683,6 +3686,12 @@ namespace GeometryHelper.Dxf
 
             return false;
         }
+
+        /// <summary>
+        /// The anonymous blocks, by handle, a set of a dynamic property wrote drawn otherwise than the INSERT's values give:
+        /// the next set lays its change on them too (see <c>DxfDynamicBlockRepresentation.OwnState</c>).
+        /// </summary>
+        internal HashSet<string> BlocksLeftOtherwise { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// The last dependency of the chain of each object, by the object's handle, as
