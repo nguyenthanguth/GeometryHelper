@@ -73,6 +73,12 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether the line's font is a TrueType font.</summary>
         internal bool IsTrueType => _font is DxfTrueTypeFont;
 
+        // Whether the line has a letter of Hebrew or Arabic, and one that is neither such a letter nor a space; and where the
+        // pen stood after the last letter that is no space.
+        private bool _rightToLeft;
+        private bool _leftToRight;
+        private double _wordsPen;
+
         /// <summary>The pen's place along x after the last letter.</summary>
         internal double Advance { get; private set; }
 
@@ -129,7 +135,9 @@ namespace GeometryHelper.Dxf
         {
             // A TEXT's letter the font has not may be one of a font Windows links to it.
             DxfFont.Glyph glyph =
-                !strict && _font is DxfTrueTypeFont face ? face.TextGlyphOf(number) : _font.GlyphOf(number, _vertical);
+                number == DxfFonts.Diameter ? (_font as DxfTrueTypeFont)?.OwnDiameter()
+                : !strict && _font is DxfTrueTypeFont face ? face.TextGlyphOf(number)
+                : _font.GlyphOf(number, _vertical);
 
             if (glyph == null)
             {
@@ -271,7 +279,25 @@ namespace GeometryHelper.Dxf
             {
                 AdvanceY += track == 1.0 ? glyph.AdvanceY * scale : glyph.AdvanceY * scale * track;
             }
+
+            if (!EndsWithSpace)
+            {
+                bool rightToLeft = IsRightToLeft(number);
+                _rightToLeft |= rightToLeft;
+                _leftToRight |= !rightToLeft;
+                _wordsPen = Advance;
+            }
         }
+
+        // The letters of Hebrew and Arabic, the digits and marks of their blocks and their presentation forms among them.
+        private static bool IsRightToLeft(int number) =>
+            (number >= 0x0590 && number <= 0x08FF)
+            || (number >= 0xFB1D && number <= 0xFDFF)
+            || (number >= 0xFE70 && number <= 0xFEFF);
+
+        // A TrueType line all of Hebrew or Arabic, which AutoCAD 2021 measures by its pen, as one run of glyphs: the first
+        // letter of its words is drawn at its right end, and no ink of the first or last letter bounds it.
+        private bool RunsRightToLeft => _rightToLeft && !_leftToRight && !_stacked && _font is DxfTrueTypeFont;
 
         /// <summary>How high the tallest stack of the line reaches above its baseline; nought where the line holds none.</summary>
         internal double StackReach { get; private set; }
@@ -494,7 +520,10 @@ namespace GeometryHelper.Dxf
         /// txt "   ABC" 22.667. Of a TrueType font, ink left of the start of the line is not counted (check F1a): Arial "A" 4
         /// high is 3.735 wide, from 0 to its ink's right; nor of a line drawn beside a big font (check F3): whgdtxt.shx's
         /// "한국어" 4 high 14.083 wide, though inked from -0.208. Of a TrueType font the ink is the first letter's on the left and
-        /// the last letter's on the right, as <see cref="Box"/> takes them: the letters between are not asked.
+        /// the last letter's on the right, as <see cref="Box"/> takes them: the letters between are not asked. A TrueType line
+        /// all of Hebrew or Arabic letters is as wide as its words move the pen, its spaces between them taken in: three
+        /// letters of Hebrew in Arial 100 high 210.095 wide, though inked from 7.162 to 205.116, and two alefs of Arabic
+        /// 57.844, inked from 10.027 to 51.978.
         /// </summary>
         internal double ActualWidth
         {
@@ -503,6 +532,11 @@ namespace GeometryHelper.Dxf
                 if (AllSpaces)
                 {
                     return Advance;
+                }
+
+                if (RunsRightToLeft)
+                {
+                    return _wordsPen;
                 }
 
                 if (!_wordsInked)
@@ -567,7 +601,7 @@ namespace GeometryHelper.Dxf
         /// romans "A" 4 high from 0.190, where AutoCAD 2021 puts the ink of a line of an MTEXT at its left edge.
         /// </summary>
         internal double WordsStart =>
-            AllSpaces || !_wordsInked || StartsWithSpace ? 0.0
+            AllSpaces || !_wordsInked || StartsWithSpace || RunsRightToLeft ? 0.0
             : _font is DxfTrueTypeFont || !double.IsNaN(_firstLeft) || _besideBig ? Math.Max(0.0, _wordsLeft)
             : _wordsLeft;
     }

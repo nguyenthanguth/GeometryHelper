@@ -544,6 +544,8 @@ namespace GeometryHelper.Dxf
             // The new entity's own handle goes with the record it was written as; its followers keep theirs.
             Retire(head);
 
+            EndBulkPlace();
+
             if (written.Home.Remove(written.Piece) && _usage != null)
             {
                 UsageGone(written.Piece.Records);

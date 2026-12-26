@@ -13,7 +13,10 @@ namespace GeometryHelper.Dxf
     /// <remarks>
     /// The point and its derivatives are worked out by de Boor's basis functions and their derivatives (Piegl and Tiller,
     /// The NURBS Book, A2.1, A2.3 and A4.2); the length by Gauss-Legendre quadrature of 20 points over each knot span, halved
-    /// until the halves agree with the whole to 1E-15 of it, as the oracle's own integration is.
+    /// until the halves agree with the whole to 1E-13 of it, or to 1E-14 of the spline's size. The speed integrated is that of
+    /// the control points measured from the middle of their box, so that a spline 1.5E6 from the origin is integrated as one at
+    /// the origin: measured from the origin, the derivative is a difference of numbers a million times its size, the halves
+    /// never agreed, and the length of one cubic took seconds.
     /// </remarks>
     internal sealed class DxfNurbs
     {
@@ -25,6 +28,11 @@ namespace GeometryHelper.Dxf
         private readonly GeoPoint3[] _points;
         private readonly double[] _w;
         private readonly bool _rational;
+
+        // The control points less the middle of their box, whose speed is integrated, and the length two halves of a piece may
+        // differ by whatever its own: the rounding of a spline of this size.
+        private readonly GeoVector3[] _local;
+        private readonly double _floor;
 
         // The lengths to the knots, worked out at the first asking: the spline's data are fixed once made.
         private double[] _knotLengths;
@@ -154,6 +162,63 @@ namespace GeometryHelper.Dxf
             {
                 throw new InvalidOperationException("The spline runs over no span of its knots.");
             }
+
+            double minX = double.PositiveInfinity,
+                minY = double.PositiveInfinity,
+                minZ = double.PositiveInfinity;
+            double maxX = double.NegativeInfinity,
+                maxY = double.NegativeInfinity,
+                maxZ = double.NegativeInfinity;
+
+            foreach (GeoPoint3 c in _points)
+            {
+                minX = Math.Min(minX, c.X);
+                minY = Math.Min(minY, c.Y);
+                minZ = Math.Min(minZ, c.Z);
+                maxX = Math.Max(maxX, c.X);
+                maxY = Math.Max(maxY, c.Y);
+                maxZ = Math.Max(maxZ, c.Z);
+            }
+
+            var middle = new GeoPoint3(0.5 * (minX + maxX), 0.5 * (minY + maxY), 0.5 * (minZ + maxZ));
+            _local = new GeoVector3[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                _local[i] = middle.GetVectorTo(_points[i]);
+            }
+
+            _floor = 1E-14 * ((maxX - minX) + (maxY - minY) + (maxZ - minZ));
+        }
+
+        /// <summary>Whether another spline has this one's degree, knots, control points and weights, number for number.</summary>
+        internal bool SameAs(DxfNurbs other)
+        {
+            if (_p != other._p || _u.Length != other._u.Length || _points.Length != other._points.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < _u.Length; i++)
+            {
+                if (!_u[i].Equals(other._u[i]))
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < _points.Length; i++)
+            {
+                GeoPoint3 a = _points[i];
+                GeoPoint3 b = other._points[i];
+
+                if (!a.X.Equals(b.X) || !a.Y.Equals(b.Y) || !a.Z.Equals(b.Z) || !_w[i].Equals(other._w[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>The parameter at the start: the knot of index degree.</summary>
@@ -376,12 +441,12 @@ namespace GeometryHelper.Dxf
 
                 if (to > from)
                 {
-                    length += Integrate(from, to, 0, Loose);
+                    length += Integrate(from, to, Loose);
                     from = to;
                 }
             }
 
-            return from < b ? length + Integrate(from, b, 0, Loose) : length;
+            return from < b ? length + Integrate(from, b, Loose) : length;
         }
 
         /// <summary>The length of the whole spline as <see cref="LengthBetween"/> measures it, each span measured once and kept.</summary>
@@ -440,7 +505,7 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < 100; i++)
             {
-                double f = (t > a ? Integrate(a, t, 0, Loose) : 0.0) - target;
+                double f = (t > a ? Integrate(a, t, Loose) : 0.0) - target;
 
                 if (Math.Abs(f) <= Loose)
                 {
@@ -456,7 +521,7 @@ namespace GeometryHelper.Dxf
                     low = t;
                 }
 
-                double speed = Speed(t);
+                double speed = SpeedInSpan(Span(t), t, new BasisScratch(_p, 1));
                 double next = speed > 0.0 ? t - f / speed : 0.5 * (low + high);
 
                 if (!(next > low && next < high))
@@ -517,7 +582,7 @@ namespace GeometryHelper.Dxf
             {
                 double a = _u[k];
                 double b = _u[k + 1];
-                lengths[k - _p + 1] = lengths[k - _p] + (b > a ? Integrate(a, b, 0, Loose) : 0.0);
+                lengths[k - _p + 1] = lengths[k - _p] + (b > a ? Integrate(a, b, Loose) : 0.0);
             }
 
             Volatile.Write(ref _knotLengths, lengths);
@@ -691,12 +756,6 @@ namespace GeometryHelper.Dxf
             return t;
         }
 
-        private double Speed(double t)
-        {
-            Evaluate(t, out _, out GeoVector3 d, out _);
-            return d.Length;
-        }
-
         private double SpeedInSpan(int span, double t, BasisScratch scratch)
         {
             Derivatives(span, t, 1, scratch);
@@ -714,7 +773,7 @@ namespace GeometryHelper.Dxf
             {
                 int i = span - _p + j;
                 double w = _w[i];
-                GeoPoint3 c = _points[i];
+                GeoVector3 c = _local[i];
                 double n0 = ders[0, j] * w;
                 double n1 = ders[1, j] * w;
                 ax += n0 * c.X;
@@ -748,7 +807,7 @@ namespace GeometryHelper.Dxf
                 || middle == b
                 || !Guard.IsFinite(whole)
                 || !Guard.IsFinite(halves)
-                || Math.Abs(whole - halves) <= Math.Max(loose, 1E-15 * Math.Max(1.0, Math.Abs(halves)))
+                || Settled(whole, halves, loose)
             )
             {
                 return halves;
@@ -902,40 +961,13 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private double Integrate(double a, double b, int depth, double loose = 0.0)
-        {
-            double whole = Gauss(a, b);
-            double middle = 0.5 * (a + b);
-            double halves = Gauss(a, middle) + Gauss(middle, b);
+        // Whether the halves of a piece agree with the whole.
+        private bool Settled(double whole, double halves, double loose) =>
+            Math.Abs(whole - halves) <= Math.Max(Math.Max(loose, _floor), 1E-13 * Math.Abs(halves));
 
-            if (
-                depth > 30
-                || middle == a
-                || middle == b
-                || !Guard.IsFinite(whole)
-                || !Guard.IsFinite(halves)
-                || Math.Abs(whole - halves) <= Math.Max(loose, 1E-15 * Math.Max(1.0, Math.Abs(halves)))
-            )
-            {
-                return halves;
-            }
-
-            return Integrate(a, middle, depth + 1, loose) + Integrate(middle, b, depth + 1, loose);
-        }
-
-        private double Gauss(double a, double b)
-        {
-            double h = 0.5 * (b - a);
-            double m = 0.5 * (a + b);
-            double sum = 0.0;
-
-            for (int i = 0; i < Nodes.Length; i++)
-            {
-                sum += NodeWeights[i] * Speed(m + h * Nodes[i]);
-            }
-
-            return h * sum;
-        }
+        // The length of a piece that lies within one knot span.
+        private double Integrate(double a, double b, double loose) =>
+            IntegrateSpan(Span(0.5 * (a + b)), a, b, 0, new BasisScratch(_p, 1), loose);
 
         /// <summary>The span k of a parameter, u[k] &lt;= t &lt; u[k + 1], of non-zero length; the last such for the end.</summary>
         private int Span(double t)

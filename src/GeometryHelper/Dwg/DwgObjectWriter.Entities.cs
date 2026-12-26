@@ -233,7 +233,8 @@ namespace GeometryHelper.Dwg
                 // From R2013 AutoCAD writes the kind 1 and says by the flags and the knot parameterisation which it is:
                 // fit points 9 (13 when closed) and the parameterisation, control points 0 and 15.
                 _data.BitLong(1);
-                _data.BitLong(scenario == 2 ? (1 | 8 | ((flags & 1) != 0 ? 4 : 0)) : 0);
+                int shown = (flags & 512) != 0 ? 2 : 0;
+                _data.BitLong(shown | (scenario == 2 ? (1 | 8 | ((flags & 1) != 0 ? 4 : 0)) : 0));
                 _data.BitLong(scenario == 2 ? knotParam : 15);
             }
             else

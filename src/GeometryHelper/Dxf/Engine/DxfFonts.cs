@@ -1218,6 +1218,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal const int CellTab = -3;
 
+        /// <summary>
+        /// The number <see cref="Letter"/> gives the %%c of an MTEXT that AutoCAD 2021 draws with a diameter sign of its own,
+        /// no letter of any font: in a TrueType font that has no U+2205 and whose family Windows links other fonts to.
+        /// </summary>
+        internal const int Diameter = -5;
+
         /// <summary>The words of a stack, <c>\S1/2;</c>: the numerator above, the denominator below, and the sign between them, <c>/</c> for a bar, <c>#</c> for a slash, <c>^</c> for none, nought where the stack has no sign.</summary>
         internal sealed class StackWords
         {
@@ -1400,7 +1406,7 @@ namespace GeometryHelper.Dxf
             }
 
             string words = DxfReader.Decode(DxfReader.Carets(contents), true);
-            var letters = new List<Letter>();
+            var letters = new List<Letter>(words.Length);
             var kept = new Stack<Letter>();
             double width = cell?.WidthFactor ?? 1.0;
             double slant = cell?.Slant ?? 0.0;
@@ -1802,11 +1808,14 @@ namespace GeometryHelper.Dxf
             switch (code)
             {
                 case 'c':
-                    return font is DxfTrueTypeFont face
-                        && (text ? face.TextGlyphOf(0x2205) : face.GlyphOf(0x2205)) == null
-                            ? 0xD8
-                        : unicode ? 0x2205
-                        : 129;
+                    return
+                        font is DxfTrueTypeFont face && (text ? face.TextGlyphOf(0x2205) : face.GlyphOf(0x2205)) == null
+                        ? !text && face.IsLinked
+                            ? Diameter
+                            : 0xD8
+                        : unicode
+                            ? 0x2205
+                            : 129;
                 case 'd':
                     return unicode ? 0xB0 : 127;
                 default:

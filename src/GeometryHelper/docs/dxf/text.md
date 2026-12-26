@@ -115,6 +115,11 @@ measures it (check F2):
   unmeasured: a letter of a scaled entry, of a linked face whose line is higher than its em, a symbol as wide as the linked
   font's em, and Korean. So is a family whose list opens with a scaled entry (Ebrima, Segoe UI Light). Where there is no
   registry, outside Windows, no fonts are linked. An MTEXT takes no linked letter.
+- An MTEXT's `%%c` in a font with such a list and no U+2205 is AutoCAD's own sign, no letter of the font: inked from 10 to 80
+  at a height of 100 and moving the pen 90, so that "%%c" in Tahoma is 70 wide and "%%c%%c" 160; of its bold and italic faces
+  it is not measured.
+- A line of an MTEXT all of Hebrew or Arabic letters in a TrueType font is as wide as its words move the pen, as AutoCAD 2021
+  measures it: two alefs of Arabic in Arial 100 high are 57.844 wide, though inked from 10.027 to 51.978.
 
 ### Big fonts
 

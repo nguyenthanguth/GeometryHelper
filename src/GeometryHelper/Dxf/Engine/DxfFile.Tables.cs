@@ -113,6 +113,7 @@ namespace GeometryHelper.Dxf
         // Goes through the records put at the end of a section, before the record that ends it.
         private void VisitAppended(Section section, Rewrite rewrite)
         {
+            EndBulkPlace();
             List<Piece> last = _slots?[section.Last];
 
             for (int p = 0; last != null && p < last.Count - 1; p++)
@@ -1173,6 +1174,7 @@ namespace GeometryHelper.Dxf
 
             if (block.Home != null)
             {
+                EndBulkPlace();
                 int from = block.Home.IndexOf(block.Head.Piece);
                 int to = block.Home.IndexOf(block.EndPiece);
 
@@ -1297,6 +1299,8 @@ namespace GeometryHelper.Dxf
 
             if (item.First < 0)
             {
+                EndBulkPlace();
+
                 if (item.Home.Remove(item.Piece) && _usage != null)
                 {
                     UsageGone(item.Piece.Records);

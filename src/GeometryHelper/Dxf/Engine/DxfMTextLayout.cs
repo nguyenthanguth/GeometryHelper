@@ -716,7 +716,11 @@ namespace GeometryHelper.Dxf
                     for (int j = start; j < k; j++)
                     {
                         int c = letters[j].Number;
-                        words.Append(c == 0xA0 ? " " : char.ConvertFromUtf32(c));
+                        words.Append(
+                            c == 0xA0 ? " "
+                            : c == DxfFonts.Diameter ? "%%c"
+                            : char.ConvertFromUtf32(c)
+                        );
                     }
                 }
 

@@ -795,6 +795,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private HashSet<ulong> AbsentSkippedHandles(HashSet<ulong> skipped)
         {
+            EndBulkPlace();
             if (skipped == null || skipped.Count == 0)
             {
                 return null;
@@ -866,6 +867,7 @@ namespace GeometryHelper.Dxf
             Action<byte[], int, int> take
         )
         {
+            EndBulkPlace();
             int run = from;
             List<ByteRange> drops = null;
             int[] dropSlots = OriginalsOf(skipped).DropSlots;

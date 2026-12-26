@@ -4822,9 +4822,12 @@ namespace GeometryHelper.Dxf
             return false;
         }
 
-        // The block whose entities are being put in together, and the pieces of those not yet in its list: see BeginBulkPlace.
+        // Entities being put in together: whether they are, the one block they are held for (null for every block added in
+        // code), and the pieces not yet in the shared list, by block in the order the blocks were first given one.
+        private bool _holding;
         private DxfFileBlock _bulkBlock;
-        private List<Piece> _bulkPieces;
+        private readonly Dictionary<DxfFileBlock, List<Piece>> _held = new Dictionary<DxfFileBlock, List<Piece>>();
+        private readonly List<DxfFileBlock> _heldBlocks = new List<DxfFileBlock>();
 
         /// <summary>
         /// Begins putting many entities at the end of a block added in code: their pieces are held and go into the shared list
@@ -4833,35 +4836,98 @@ namespace GeometryHelper.Dxf
         /// one at a time, and once together. Nothing is held for a block read from a file.
         /// </summary>
         /// <param name="block">The block the entities are put into.</param>
-        /// <returns>Whether pieces are held now, for <see cref="EndBulkPlace"/> to put in: not for a block read from a file, nor
+        /// <returns>Whether pieces are held now, until <see cref="StopBulkPlace"/>: not for a block read from a file, nor
         /// where another call holds some already.</returns>
         internal bool BeginBulkPlace(DxfFileBlock block)
         {
-            if (block?.Home == null || _bulkBlock != null)
+            if (block?.Home == null || _holding)
             {
                 return false;
             }
 
+            _holding = true;
             _bulkBlock = block;
-            _bulkPieces = new List<Piece>();
             return true;
         }
 
-        /// <summary>Puts the pieces held since <see cref="BeginBulkPlace"/> into the list of their block, before its end.</summary>
+        /// <summary>
+        /// <see cref="BeginBulkPlace(DxfFileBlock)"/> for every block added in code at once, as for the pictures of 2 000
+        /// dimensions drawn anew: each block's pieces are held, and all of them go into the shared list in one pass over it.
+        /// </summary>
+        /// <returns>Whether pieces are held now, until <see cref="StopBulkPlace"/>: not where another call holds some already.</returns>
+        internal bool BeginBulkPlace()
+        {
+            if (_holding)
+            {
+                return false;
+            }
+
+            _holding = true;
+            return true;
+        }
+
+        /// <summary>Puts the pieces held into the list and ends the holding begun by <c>BeginBulkPlace</c>.</summary>
+        internal void StopBulkPlace()
+        {
+            EndBulkPlace();
+            _holding = false;
+            _bulkBlock = null;
+        }
+
+        /// <summary>
+        /// Puts the pieces held since <c>BeginBulkPlace</c> into the lists of their blocks, each before its end; what comes
+        /// after is held still. Whoever reads the list, or takes a piece out of it by looking for it, calls this first.
+        /// </summary>
         internal void EndBulkPlace()
         {
-            DxfFileBlock block = _bulkBlock;
-
-            if (block == null)
+            if (_heldBlocks.Count == 0)
             {
                 return;
             }
 
-            List<Piece> pieces = _bulkPieces;
-            _bulkBlock = null;
-            _bulkPieces = null;
-            block.Home.InsertRange(EndOf(block), pieces);
-            block.EndIndex += pieces.Count;
+            if (_heldBlocks.Count == 1)
+            {
+                DxfFileBlock only = _heldBlocks[0];
+                List<Piece> pieces = _held[only];
+                only.Home.InsertRange(EndOf(only), pieces);
+                only.EndIndex += pieces.Count;
+            }
+            else
+            {
+                // The blocks added in code share one list: it is written once, the held pieces going in as their ends pass.
+                var ends = new Dictionary<Piece, DxfFileBlock>();
+                var homes = new List<List<Piece>>();
+
+                foreach (DxfFileBlock block in _heldBlocks)
+                {
+                    ends.Add(block.EndPiece, block);
+
+                    if (!homes.Contains(block.Home))
+                    {
+                        homes.Add(block.Home);
+                    }
+                }
+
+                foreach (List<Piece> home in homes)
+                {
+                    Piece[] before = home.ToArray();
+                    home.Clear();
+
+                    foreach (Piece piece in before)
+                    {
+                        if (ends.TryGetValue(piece, out DxfFileBlock block))
+                        {
+                            home.AddRange(_held[block]);
+                            block.EndIndex = home.Count;
+                        }
+
+                        home.Add(piece);
+                    }
+                }
+            }
+
+            _held.Clear();
+            _heldBlocks.Clear();
         }
 
         /// <summary>
@@ -4894,9 +4960,16 @@ namespace GeometryHelper.Dxf
 
             if (block.Home != null)
             {
-                if (ReferenceEquals(_bulkBlock, block))
+                if (_holding && (_bulkBlock == null || ReferenceEquals(_bulkBlock, block)))
                 {
-                    _bulkPieces.Add(piece);
+                    if (!_held.TryGetValue(block, out List<Piece> held))
+                    {
+                        held = new List<Piece>();
+                        _held.Add(block, held);
+                        _heldBlocks.Add(block);
+                    }
+
+                    held.Add(piece);
                 }
                 else
                 {
@@ -8517,6 +8590,7 @@ namespace GeometryHelper.Dxf
         // more. The records are walked only where the table lacks a name, and no further than the last of the names is met.
         private List<string> StillNamed(List<string> names)
         {
+            EndBulkPlace();
             var standing = new ApplicationNames(this);
             int left = names.Count;
 

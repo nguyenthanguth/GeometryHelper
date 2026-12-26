@@ -1349,6 +1349,7 @@ namespace GeometryHelper.Dxf
         // The records of the types asked for in the sections asked for, as they stand, in the order of the file.
         private IEnumerable<Rec> RecordsOfType(Func<string, bool> inSection, Func<string, bool> type)
         {
+            EndBulkPlace();
             foreach (Section section in _sections)
             {
                 if (!inSection(section.Name))
@@ -1460,6 +1461,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether <paramref name="found"/> says true of a record in BLOCKS or ENTITIES whose type <paramref name="wanted"/> takes.</summary>
         private bool AnyDrawnRecord(Func<string, bool> wanted, Func<Rec, bool> found)
         {
+            EndBulkPlace();
             foreach (Section section in _sections)
             {
                 if (section.Name != "BLOCKS" && section.Name != "ENTITIES")

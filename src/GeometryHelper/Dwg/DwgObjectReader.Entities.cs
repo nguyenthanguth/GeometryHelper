@@ -168,6 +168,9 @@ namespace GeometryHelper.Dwg
 
             int degree = _data.BitLong();
             int flags = R2013Plus && scenario == 2 && (splineFlags & 4) != 0 ? 1 : 0;
+
+            // From R2013 the flag 2 is the control frame shown, which DXF has as 512.
+            flags |= (splineFlags & 2) != 0 ? 512 : 0;
             int knots = 0;
             int controls = 0;
             int fits = 0;

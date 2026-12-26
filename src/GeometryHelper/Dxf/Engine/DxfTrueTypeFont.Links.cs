@@ -24,6 +24,20 @@ namespace GeometryHelper.Dxf
 
         private readonly Dictionary<int, Glyph> _linked = new Dictionary<int, Glyph>();
 
+        /// <summary>Whether Windows links other fonts to the font's family: it has a <c>SystemLink</c> list.</summary>
+        internal bool IsLinked => !_symbol && _families.Length > 0 && LinksOf(TypeFace).Length > 0;
+
+        /// <summary>
+        /// The diameter sign AutoCAD 2021 draws for the %%c of an MTEXT in a linked font with no U+2205, in this font's units:
+        /// inked from 0.1 to 0.8 of the height of its A and moving the pen on 0.9 of it, so that in Tahoma, Segoe UI and
+        /// Microsoft Sans Serif "%%c" is 70 wide at 100 and "%%c%%c" 160. Null for a bold or italic face, whose sign follows no rule
+        /// measured (Tahoma Bold's is 70.99 wide).
+        /// </summary>
+        internal Glyph OwnDiameter() =>
+            (_style & 3) != 0
+                ? null
+                : new Glyph(0.9 * Above, new[] { 0.1 * Above, 0.8 * Above }, new[] { 0.0, (double)Above });
+
         /// <summary>
         /// The letter a TEXT draws for a Unicode number: the font's own (<see cref="GlyphOf(int)"/>), or, where it has none of
         /// a symbol or a letter of Chinese or Japanese, that of the first font Windows links to its family that has it, at the

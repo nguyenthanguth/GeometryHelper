@@ -6,6 +6,23 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfSpline.DisplayCVFrame`, AutoCAD's "Display CV frame" (the flag 512 of group 70), read and written in DXF and in
+DWG of R2013 and later.
+
+- **FIXED.** The length along a spline far from the origin took seconds: its integration never agreed with itself and halved
+  to its limit (the lengths of 380 splines, half of them 1.5E6 away, took more than 500 s, and take 2.2 s). It is integrated
+  about the spline's own middle, and the lengths worked out are kept while the spline stands unchanged, edits elsewhere in
+  the drawing included.
+
+- **FIXED.** An MTEXT line all of Hebrew or Arabic letters in a TrueType font is as wide as AutoCAD 2021 measures it, by its
+  pen and not by the ink of its first and last letters (two alefs of Arial 100 high: 57.844, was 41.951).
+
+- **FIXED.** `%%c` of an MTEXT in Tahoma, Segoe UI and the other fonts Windows links others to, where they have no U+2205, is
+  measured as AutoCAD 2021 draws it, 70 wide at 100, not as the font's Ø; in their bold and italic faces it is not measured.
+
+- **CHANGED.** The blue of a new gradient (`SetGradient`) is the index colour 5, as AutoCAD 2021 writes it (63 beside 421):
+  its colour reads by the index.
+
 **NEW.** The faces of a 3DSOLID, a BODY, a REGION or a surface, read only: `DxfUnknownEntity.GetBodyFaces` gives each face's
 surface (plane, cylinder, cone, sphere, torus or B-spline) with its numbers, its sense and its loops of curves
 (`DxfBodyFace`, `DxfBodyFaces`, `DxfSurfaceKind`, `DxfNurbsSurface`).

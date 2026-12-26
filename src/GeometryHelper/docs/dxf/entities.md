@@ -194,6 +194,15 @@ AutoCAD wrote the same cubic as asked a degree 3, as the library does. Three poi
 to a period, as AutoCAD fitted one through (0, 0), (30, 0) and (20, 15), and two a line there and back. Where two of the
 points are one, within 1E-3, which make no periodic spline, it is the closed spline the library fits through them.
 
+The length along a spline (`GetDistanceAtParameter`, `GetParameterAtDistance`, `GetPointAtDist`) is integrated span by span
+about the middle of its control points, to some 1E-13 of it, and kept while the spline stands unchanged, so that a spline
+1.5E6 from the origin is measured as one at it. AutoCAD 2021's own lengths are up to 8E-3 of the length off that (a rational
+spline; 1E-5 and less for most).
+
+`DisplayCVFrame` is AutoCAD's "Display CV frame", the flag 512 of group 70, read and written in a DXF and in a DWG of R2013
+and later. AutoCAD 2021 writes it to a DXF while `CVSHOW` shows the frame and reads it from a DWG the library writes, not
+from a DXF.
+
 Fit data of the parameters `SqrtChord` or `Uniform` give the same cubics, open, closed or periodic, their knots going up by
 the square root of each chord or by 1 from point to point: through (0, 0), (40, 1), (50, 30), (10, 25) and (-20, 40) one
 step each, the knots 0 to 4 and AutoCAD 2021's control points to 3E-14. They are written as AutoCAD writes them, with no fit

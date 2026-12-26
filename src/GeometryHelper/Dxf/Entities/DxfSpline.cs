@@ -38,6 +38,9 @@ namespace GeometryHelper.Dxf
         // those at its knots by parameters of its own (its CustomParameterization).
         private const int FitAtKnots = 256;
 
+        // The flag of group 70 AutoCAD 2021 sets while it shows a spline's control frame (CVSHOW).
+        private const int ControlFrameShown = 512;
+
         // The flags of group 70 AutoCAD 2021 writes for fit points given parameters by the square root of the chord (70 1096)
         // and one step each (1160), in place of the 32 of the chord, with no fit points (its D32b run).
         private const int FitBySquareRoot = 64;
@@ -306,6 +309,32 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets whether the spline has fit points, as AutoCAD's <c>HasFitData</c>: <see cref="NumFitPoints"/> above nought.</summary>
         public bool HasFitData => NumFitPoints > 0;
+
+        /// <summary>
+        /// Gets or sets whether the control frame of the spline is shown, "Display CV frame", as AutoCAD's <c>CVSHOW</c> and
+        /// <c>CVHIDE</c> set it: the flag 512 of group 70, in a DXF and in a DWG of R2013 and later. A DWG of an older version
+        /// has no place for it.
+        /// </summary>
+        /// <value>
+        /// False unless set. AutoCAD 2021 writes the flag to a DXF while it shows the frame (70 1576 for a spline of fit points
+        /// of 70 1064) and shows it on a spline of a DWG of R2018 the library writes; it takes none from a DXF, and its own
+        /// SAVEAS to DWG in the console kept none.
+        /// </value>
+        /// <exception cref="InvalidOperationException">Thrown when set on a spline that is erased.</exception>
+        public bool DisplayCVFrame
+        {
+            get => (GetInt(70, 0) & ControlFrameShown) != 0;
+            set
+            {
+                int flags = GetInt(70, 0);
+                int wanted = value ? flags | ControlFrameShown : flags & ~ControlFrameShown;
+
+                if (wanted != flags)
+                {
+                    SetInt(70, wanted, 0);
+                }
+            }
+        }
 
         /// <summary>Gets whether the spline has neither control points nor fit points, as AutoCAD's <c>IsNull</c>.</summary>
         public bool IsNull => NumControlPoints == 0 && NumFitPoints == 0;
@@ -1785,6 +1814,14 @@ namespace GeometryHelper.Dxf
             }
 
             DxfNurbs nurbs = ReadNurbs();
+
+            // Records of the file have changed, not this spline's: the one read before is walked on, with the lengths it has
+            // worked out.
+            if (kept != null && kept.Item3.SameAs(nurbs))
+            {
+                nurbs = kept.Item3;
+            }
+
             Volatile.Write(ref _nurbs, Tuple.Create(item, edits, nurbs));
             return nurbs;
         }

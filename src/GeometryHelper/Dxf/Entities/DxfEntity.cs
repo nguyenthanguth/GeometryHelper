@@ -2666,7 +2666,7 @@ namespace GeometryHelper.Dxf
         private protected DxfTextStyleTableRecord TextStyleNamed(string name)
         {
             DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
-            return database != null && database.TextStyleTable.Has(name) ? database.TextStyleTable[name] : null;
+            return database?.TextStyleTable.Named(name) as DxfTextStyleTableRecord;
         }
 
         /// <summary>
