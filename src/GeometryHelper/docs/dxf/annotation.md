@@ -423,7 +423,9 @@ number no block, INSERT, dimension or table of the drawing names, and marks it a
 BLOCK), as ezdxf writes the picture of a dimension. A rotated dimension of 100 whose `*D1` holds its dimension line and an
 MTEXT `100` is saved and read back drawn by `*D1` with its two entities; a drawing whose dimensions ezdxf drew as `*D1` to
 `*D11` names the next `*D12`. Where two dimensions of a file are drawn by one `*D` block, the one a transform would
-redraw is given a picture of its own, as AutoCAD 2021 gives it a new block, and the other's stays. An anonymous block given as `DimBlock` is marked as the dimension's own, flag 32 of its group
+redraw is given a picture of its own, and the other's stays (AutoCAD 2021 gives it a new block where its flag 32 is not
+set, and draws the shared block anew where it is). A `*D` block an INSERT places too is moved where it is, as AutoCAD
+draws it anew there, and the INSERT shows the dimension where it now stands. An anonymous block given as `DimBlock` is marked as the dimension's own, flag 32 of its group
 70, as AutoCAD 2021 writes a DIMLINEAR's 70 as 32, so that `TransformBy` moves the picture with it: the rotated dimension
 of 100 moved by (5, 20) has its dimension line moved by (5, 20) too. The `GeometricExtents` of a dimension is the box of
 that picture where it stands (placed as `Explode()` places it), its points of definition on the layer Defpoints among it, as

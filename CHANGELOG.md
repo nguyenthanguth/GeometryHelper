@@ -8,9 +8,15 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **CHANGED.** A DXF whose header leaves a variable out is read with the value AutoCAD 2021 gives on opening it, that of its
 imperial drawing: `Measurement` English (it was Metric), `Dimdsep` a point (it was a comma), the dimension sizes 0.18 (they
-were ISO-25's 2.5), `Dimstyle` Standard, `PsolWidth` 0.25 and `PsolHeight` 4. A drawing made in code stays metric, and
-is saved byte for byte as before; its header says no `$MEASUREMENT`, so it is read again as one of inches, as AutoCAD
-opens it, unless `Measurement` is set, which now writes it though it read so already.
+were ISO-25's 2.5), `Dimstyle` Standard, `PsolWidth` 0.25 and `PsolHeight` 4. `HideText` is 0 before R2004 and 1 from then
+on; `DimAssoc` is what `$DIMASO` says where that is given, else 1 before R2004 and 2 from then on (it was 2 and 1
+everywhere). A drawing of R2000 or R2004 that keeps them, or the size of polysolids, in a DICTIONARYVAR is read from there.
+`DwgWriter` writes of such a drawing what it reads, not the values of a new metric one.
+
+- **CHANGED.** A drawing made by `new DxfDatabase(version)` says in its file that it is metric: `$MEASUREMENT` 1,
+  `$HIDETEXT` 1, `$DIMASSOC` 2, `$PSOLWIDTH` 5 and `$PSOLHEIGHT` 80, in a DICTIONARYVAR where AutoCAD keeps them so before
+  R2007. Saved and read again it is the drawing made, and AutoCAD 2021 opens it as one of millimetres, where it opened it as
+  one of inches.
 
 - **NEW.** `DxfDatabase.Unread` lists what the reading of a drawing left out or mended, one `DxfUnread` (kind, handle,
   reason) each: the broken and unread objects of a DWG, and what `Recover` fixed or lost.
@@ -31,7 +37,8 @@ opens it, unless `Measurement` is set, which now writes it though it read so alr
   for byte.
 
 - **FIXED.** Two tables or two dimensions that share the block they are drawn by no longer change each other's picture:
-  a table turned or scaled, and a dimension moved, is given a block of its own.
+  a table turned or scaled, and a dimension moved, is given a block of its own. A block an INSERT places too is moved where
+  it is, as AutoCAD 2021 draws it anew there.
 
 - **FIXED.** The hatch styles `Outer` and `Ignore` take the loops by their flags, as AutoCAD 2021 does.
 

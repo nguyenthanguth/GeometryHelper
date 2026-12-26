@@ -82,8 +82,8 @@ namespace GeometryHelper.Dxf
         /// drawing of those versions, and the layouts' shade plot; from R2007 on the unit, explodability and scaling of model
         /// space and paper space. <c>new DxfDatabase("AC1024")</c> is a drawing of R2010, the oldest a
         /// dynamic block is made in (<see cref="DxfBlockTableRecord.AddLinearParameter"/>); <c>"AC1015"</c> gives the very
-        /// text <c>new DxfWriter().ToString()</c> gives, but for ISO-25 (below) and the code page its header names after the
-        /// version (<c>$DWGCODEPAGE</c> ANSI_1252), as AutoCAD's own empty drawings of every version from R2000 name it: so that a
+        /// text <c>new DxfWriter().ToString()</c> gives, but for ISO-25 and what says it is metric (both below) and the code
+        /// page its header names after the version (<c>$DWGCODEPAGE</c> ANSI_1252), as AutoCAD's own empty drawings of every version from R2000 name it: so that a
         /// reader that goes by it, as ezdxf does, takes the text of a drawing of R2007 or later, Korean text copied into it among
         /// it, for the UTF-8 it is written in, which it took for ANSI_1252 without it.
         /// <para>
@@ -94,6 +94,12 @@ namespace GeometryHelper.Dxf
         /// ISO-25 in every variable, and AutoCAD, which reads a variable the header leaves out as its imperial drawing has it,
         /// reads the same.
         /// </para>
+        /// <para>
+        /// The drawing says what else acadiso.dwt has and a header left out does not: <c>$MEASUREMENT</c> 1, <c>$HIDETEXT</c> 1,
+        /// <c>$DIMASSOC</c> 2, <c>$PSOLWIDTH</c> 5 and <c>$PSOLHEIGHT</c> 80, those AutoCAD keeps out of the header before
+        /// R2004 or R2007 each in a DICTIONARYVAR, so that AutoCAD 2021 opens a new drawing of any of the six versions as one of
+        /// millimetres.
+        /// </para>
         /// </summary>
         /// <param name="version">The version, as <see cref="Version"/> names it: AC1015 (R2000), AC1018 (R2004), AC1021
         /// (R2007), AC1024 (R2010), AC1027 (R2013) or AC1032 (R2018), letters of either case.</param>
@@ -103,7 +109,40 @@ namespace GeometryHelper.Dxf
         public DxfDatabase(string version)
             : this(DxfFile.Parse(Empty(version)))
         {
-            File.MadeInCode = true;
+            SayNewDrawing();
+        }
+
+        // What the writer's drawing does not say and a drawing of AutoCAD's acadiso.dwt has: written, so that the drawing saved
+        // and read again is the one made. AutoCAD 2021 opens a file that gives none of them as one of inches. Before R2004
+        // AutoCAD keeps DIMASSOC and HIDETEXT out of the header, and before R2007 the polysolid's size, each a DICTIONARYVAR.
+        private void SayNewDrawing()
+        {
+            Set("$MEASUREMENT", 70, "1");
+
+            if (File.Supports(1018))
+            {
+                Set("$HIDETEXT", 280, "1");
+                Set("$DIMASSOC", 280, "2");
+            }
+            else
+            {
+                SetVariable("DIMASSOC", "2");
+                SetVariable("HIDETEXT", "1");
+            }
+
+            if (File.Supports(1021))
+            {
+                Set("$PSOLWIDTH", 40, "5.0");
+                Set("$PSOLHEIGHT", 40, "80.0");
+            }
+            else
+            {
+                SetVariable("PSOLHEIGHT", "80.000000");
+                SetVariable("PSOLWIDTH", "5.000000");
+
+                // The class counts the first variable added alone; R2004 counts each, and nothing is counted before it.
+                File.CountClassBy("DICTIONARYVAR", 1);
+            }
         }
 
         /// <summary>The file the drawing is kept in.</summary>
@@ -702,7 +741,6 @@ namespace GeometryHelper.Dxf
             File.MTextSizes = from.File.MTextSizes;
             File.BrokenObjects = from.File.BrokenObjects;
             File.ReadLosses = from.File.ReadLosses;
-            File.MadeInCode = from.File.MadeInCode;
             File.SetSkippedHandles(from.File.SkippedHandles);
         }
 

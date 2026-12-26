@@ -37,6 +37,61 @@ namespace GeometryHelper.UnitTest.Dxf
             Near(0, 0, closed[6]);
         }
 
+        // The legs at the two ends a fraction of a degree from parallel: AutoCAD 2021 still takes where the tangents meet,
+        // however far. Each row: the third control point, then the two handles it added.
+        [Theory]
+        [InlineData(
+            123.84550189705473,
+            -104.42400214519735,
+            1984.5547741808,
+            5784.4643225425,
+            -1513.9649586496,
+            -4541.8948759488
+        )]
+        [InlineData(
+            122.25141753949744,
+            -103.90805292964426,
+            17304.3129797716,
+            51743.7389393511,
+            -13625.1312199950,
+            -40875.3936599849
+        )]
+        [InlineData(197.74858246050258, 123.90805292964426, 141.8806804190, -44.6758654062, -14.4, -43.2)]
+        public void LegsNearlyParallel_AreNotTakenForParallel(
+            double x,
+            double y,
+            double x4,
+            double y4,
+            double x5,
+            double y5
+        )
+        {
+            var spline = new DxfSpline();
+            spline.SetNurbsData(
+                3,
+                false,
+                false,
+                false,
+                new[]
+                {
+                    new GeoPoint3(0, 0, 0),
+                    new GeoPoint3(30, 90, 0),
+                    new GeoPoint3(x, y, 0),
+                    new GeoPoint3(160, 10, 0),
+                },
+                new[] { 0.0, 0, 0, 0, 25, 25, 25, 25 },
+                null
+            );
+            new DxfDatabase("AC1032").ModelSpace.AppendEntity(spline);
+
+            spline.CloseBySpan();
+
+            // AutoCAD's numbers to the ten places it wrote, of points up to 50 000 away.
+            Assert.Equal(7, spline.ControlPoints.Count);
+            Assert.InRange(spline.ControlPoints[4].DistanceTo(new GeoPoint3(x4, y4, 0)), 0.0, 1e-4);
+            Assert.InRange(spline.ControlPoints[5].DistanceTo(new GeoPoint3(x5, y5, 0)), 0.0, 1e-4);
+        }
+
         [Fact]
         public void ASplineOfDegreeTwo_IsRaisedToThreeAndClosed()
         {

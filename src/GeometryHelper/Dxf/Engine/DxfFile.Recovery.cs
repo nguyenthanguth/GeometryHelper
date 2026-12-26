@@ -18,12 +18,6 @@ namespace GeometryHelper.Dxf
         internal IReadOnlyList<DxfUnread> ReadLosses { get; set; }
 
         /// <summary>
-        /// Whether the drawing was made by <c>new DxfDatabase(version)</c> and not read: one of millimetres, whose settings the
-        /// header does not give read as those of AutoCAD's metric drawing.
-        /// </summary>
-        internal bool MadeInCode { get; set; }
-
-        /// <summary>
         /// The objects and entities of a source DWG that are not read: kept as that file holds them, for a DWG saved of the
         /// drawing, or, an entity that cannot be kept, only named where the drawing is saved; null for none.
         /// </summary>

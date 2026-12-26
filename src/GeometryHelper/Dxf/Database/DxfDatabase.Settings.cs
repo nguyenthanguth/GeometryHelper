@@ -619,13 +619,13 @@ namespace GeometryHelper.Dxf
             set => PutWhole("$MAXACTVP", 70, value, Maxactvp, 2, 64, 1009);
         }
 
-        /// <summary>Gets or sets whether the drawing takes its hatch patterns and linetypes from the imperial or the metric files (<c>$MEASUREMENT</c>), as AutoCAD's <c>Measurement</c>; <see cref="DxfMeasurementValue.English"/> where the header of a drawing read gives none, as AutoCAD reads it, and <see cref="DxfMeasurementValue.Metric"/> of one made in code.</summary>
+        /// <summary>Gets or sets whether the drawing takes its hatch patterns and linetypes from the imperial or the metric files (<c>$MEASUREMENT</c>), as AutoCAD's <c>Measurement</c>; <see cref="DxfMeasurementValue.English"/> where the header gives none, as AutoCAD reads it; a drawing made in code says it is metric.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not one of <see cref="DxfMeasurementValue"/>.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public DxfMeasurementValue Measurement
         {
-            get => (DxfMeasurementValue)Whole("$MEASUREMENT", 70, File.MadeInCode ? 1 : 0);
-            set => PutWhole("$MEASUREMENT", 70, (int)value, Unsaid("$MEASUREMENT") ? -1 : (int)Measurement, 0, 1, 1015);
+            get => (DxfMeasurementValue)Whole("$MEASUREMENT", 70, 0);
+            set => PutWhole("$MEASUREMENT", 70, (int)value, (int)Measurement, 0, 1, 1015);
         }
 
         /// <summary>Gets or sets whether OLE objects start their own applications when the drawing is plotted (<c>$OLESTARTUP</c> of 1), as AutoCAD's <c>OleStartUp</c>; false where the header gives none.</summary>
@@ -714,10 +714,6 @@ namespace GeometryHelper.Dxf
                 Set(name, code, value ? "1" : "0");
             }
         }
-
-        // A variable a drawing made in code reads by itself, its header not saying it: set, it is written even as it reads, since
-        // the file read again says otherwise.
-        private bool Unsaid(string name) => File.MadeInCode && GetHeader(name) == null;
 
         private void PutWhole(string name, int code, int value, int now, int least, int most, int since)
         {

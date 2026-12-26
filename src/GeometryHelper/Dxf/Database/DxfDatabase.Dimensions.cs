@@ -258,7 +258,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets or sets how new dimensions are tied to what they measure (<c>$DIMASSOC</c>, group 280), as AutoCAD's
         /// <c>DimAssoc</c>: 0 exploded into lines and texts, 1 one entity tied to nothing, 2 one entity that follows the points
-        /// it measures; 2 where the header gives none.
+        /// it measures. Where the header gives none, as AutoCAD reads it: before R2004 what the drawing's DICTIONARYVAR says;
+        /// else 1 or 0 as <see cref="Dimaso"/>'s variable says where the header gives that; else 2 from R2004 on and 1 before.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2004 (AC1018), which has no such variable.</exception>
@@ -908,6 +909,20 @@ namespace GeometryHelper.Dxf
 
         private object Dim(string name) => DimRead(DimHeaders[name], this);
 
+        // $DIMASSOC as AutoCAD 2021 reads it on opening a DXF: measured with files of R12, R2000, R2004 and R2018.
+        private int ReadDimAssoc()
+        {
+            bool old = !File.Supports(1018);
+            int unsaid =
+                First("$DIMASO", 70) == null ? (old ? 1 : 2)
+                : Whole("$DIMASO", 70, 1) != 0 ? 1
+                : 0;
+
+            return old && Numbers.TryRead(Variable("DIMASSOC"), out double kept)
+                ? (int)kept
+                : Whole("$DIMASSOC", 280, unsaid);
+        }
+
         private void SetDim(string name, object value)
         {
             DimHeader header = DimHeaders[name];
@@ -1003,7 +1018,10 @@ namespace GeometryHelper.Dxf
                     return database?.Named(header, database.Name(header.Variable, header.Code, header.Fallback));
             }
 
-            int whole = database == null ? header.Whole : database.Whole(header.Variable, header.Code, header.Whole);
+            int whole =
+                database == null ? header.Whole
+                : header.Name == "DimAssoc" ? database.ReadDimAssoc()
+                : database.Whole(header.Variable, header.Code, header.Whole);
 
             switch (header.Kind)
             {

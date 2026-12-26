@@ -3809,9 +3809,28 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            // Those erased since, and those that name another block now, are forgotten.
+            ForgetNoLonger(handles, name, handle);
+            return handles.Count == 1 && DxfDatabase.SameHandle(handles[0], handle);
+        }
+
+        /// <summary>Whether a dimension other than the one of a handle draws by a block.</summary>
+        internal bool DrawnByAnotherDimension(string name, string handle)
+        {
+            KeepInsertNames();
+
+            if (!_dimensionsNaming.TryGetValue(name, out List<string> handles))
+            {
+                return false;
+            }
+
+            ForgetNoLonger(handles, name, handle);
+            return handles.Exists(other => !DxfDatabase.SameHandle(other, handle));
+        }
+
+        // Those of the dimensions that named a block, erased since or naming another now, are forgotten.
+        private void ForgetNoLonger(List<string> handles, string name, string kept) =>
             handles.RemoveAll(other =>
-                !DxfDatabase.SameHandle(other, handle)
+                !DxfDatabase.SameHandle(other, kept)
                 && !(
                     Database.ItemByHandle(other) is DxfItem item
                     && !item.IsRemoved
@@ -3822,8 +3841,6 @@ namespace GeometryHelper.Dxf
                     )
                 )
             );
-            return handles.Count == 1 && DxfDatabase.SameHandle(handles[0], handle);
-        }
 
         /// <summary>Keeps the names the INSERTs of the file give from now on, read in one walk of the file where they are not kept.</summary>
         internal void KeepInsertNames()

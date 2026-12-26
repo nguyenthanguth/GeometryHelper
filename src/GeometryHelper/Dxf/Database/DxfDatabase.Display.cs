@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
@@ -47,12 +48,15 @@ namespace GeometryHelper.Dxf
             set => PutWhole("$INDEXCTL", 280, value, Indexctl, 0, 3, 1018);
         }
 
-        /// <summary>Gets or sets whether texts are hidden by what stands in front of them when hidden lines are removed (<c>$HIDETEXT</c>), as AutoCAD's <c>HideText</c>: 0 not, 1 they are; 1 where the header gives none.</summary>
+        /// <summary>Gets or sets whether texts are hidden by what stands in front of them when hidden lines are removed (<c>$HIDETEXT</c>), as AutoCAD's <c>HideText</c>: 0 not, 1 they are; where the header gives none, 1 from R2004 on, and before it what the drawing's DICTIONARYVAR says, 0 with none, as AutoCAD reads it.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not 0 or 1.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2004 (AC1018), which has no such variable.</exception>
         public int HideText
         {
-            get => Whole("$HIDETEXT", 280, 1);
+            get =>
+                File.Supports(1018) ? Whole("$HIDETEXT", 280, 1)
+                : Numbers.TryRead(Variable("HIDETEXT"), out double kept) ? (int)kept
+                : 0;
             set => PutWhole("$HIDETEXT", 280, value, HideText, 0, 1, 1018);
         }
 
@@ -170,32 +174,29 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets or sets the height new polysolids are given (<c>$PSOLHEIGHT</c>), as AutoCAD's <c>PsolHeight</c>, in drawing units; 4 where the header of a drawing read gives none, as AutoCAD reads it, and 80 of one made in code, as AutoCAD's metric drawing acadiso.dwt has it.</summary>
+        /// <summary>Gets or sets the height new polysolids are given (<c>$PSOLHEIGHT</c>), as AutoCAD's <c>PsolHeight</c>, in drawing units; 4 where the drawing gives none, as AutoCAD reads it, and 80 of one made in code, as AutoCAD's metric drawing acadiso.dwt has it. A drawing of R2000 or R2004 keeps it in a DICTIONARYVAR, which is read.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021), which has no such variable.</exception>
         public double PsolHeight
         {
-            get => Real("$PSOLHEIGHT", 40, File.MadeInCode ? 80.0 : 4.0);
-            set =>
-                PutReal(
-                    "$PSOLHEIGHT",
-                    40,
-                    value,
-                    Unsaid("$PSOLHEIGHT") ? double.NaN : PsolHeight,
-                    Bound.Positive,
-                    1021
-                );
+            get => Polysolid("PSOLHEIGHT", 4.0);
+            set => PutReal("$PSOLHEIGHT", 40, value, PsolHeight, Bound.Positive, 1021);
         }
 
-        /// <summary>Gets or sets the width new polysolids are given (<c>$PSOLWIDTH</c>), as AutoCAD's <c>PsolWidth</c>, in drawing units; 0.25 where the header of a drawing read gives none, as AutoCAD reads it, and 5 of one made in code, as AutoCAD's metric drawing acadiso.dwt has it.</summary>
+        /// <summary>Gets or sets the width new polysolids are given (<c>$PSOLWIDTH</c>), as AutoCAD's <c>PsolWidth</c>, in drawing units; 0.25 where the drawing gives none, as AutoCAD reads it, and 5 of one made in code, as AutoCAD's metric drawing acadiso.dwt has it. A drawing of R2000 or R2004 keeps it in a DICTIONARYVAR, which is read.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is not a finite number above nought.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021), which has no such variable.</exception>
         public double PsolWidth
         {
-            get => Real("$PSOLWIDTH", 40, File.MadeInCode ? 5.0 : 0.25);
-            set =>
-                PutReal("$PSOLWIDTH", 40, value, Unsaid("$PSOLWIDTH") ? double.NaN : PsolWidth, Bound.Positive, 1021);
+            get => Polysolid("PSOLWIDTH", 0.25);
+            set => PutReal("$PSOLWIDTH", 40, value, PsolWidth, Bound.Positive, 1021);
         }
+
+        // A size of polysolids: the header's from R2007 on, the DICTIONARYVAR's before, as AutoCAD 2021 keeps it.
+        private double Polysolid(string name, double fallback) =>
+            !File.Supports(1021) && Numbers.TryRead(Variable(name), out double kept)
+                ? kept
+                : Real("$" + name, 40, fallback);
 
         /// <summary>Gets or sets the draft angle of a loft through its first section (<c>$LOFTANG1</c>), as AutoCAD's <c>LoftAng1</c>, in radians: nought to less than two pi, as AutoCAD takes 0 to less than 360 degrees; a quarter turn where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not from nought to less than two pi.</exception>

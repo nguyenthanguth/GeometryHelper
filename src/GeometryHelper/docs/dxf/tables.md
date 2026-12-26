@@ -72,8 +72,7 @@ lineweight are those of the upper one's bottom, as AutoCAD 2021 draws it: a head
 data.
 
 `new DxfTable(position, rows, columns, rowHeight, columnWidth)` makes a table in no file; appended, it names the drawing's
-current table style, its first row is merged across as AutoCAD's title, and it is drawn in a new anonymous block (of two tables drawn by one block, the one turned or scaled is given a block of its
-own), `*T1`
+current table style, its first row is merged across as AutoCAD's title, and it is drawn in a new anonymous block, `*T1`
 and on (`new DxfBlockTableRecord { Name = "*T" }` names one so too); in a drawing before R2007 its cells take the form of
 R2000. `RecomputeTableBlock()` draws a table anew in its block from its cells, as AutoCAD's does: a SOLID for each filled
 cell, a LINE for each run of a grid line of one look, none inside merged cells, an MTEXT for each cell's text at its
@@ -101,6 +100,9 @@ its insertion point at (50, -42). A cell whose block is fitted (`SetAutoScale`) 
 the cell less its margins, 0.125 for that block (5 high within the margins over 40), and the 144 of the cell is left as it is.
 A block turned by exactly 90, 180 or 270 degrees stands where AutoCAD 2021 puts it, off the aligned box by the block's own
 width and height (0 and minus the width at 90).
+
+Of two tables drawn by one block, as a copy of a table in its own drawing is, the one turned or scaled is first given a
+copy of the block; moved alone, it goes on sharing it.
 
 The block is drawn as AutoCAD 2021 draws it (measured with `RecomputeTableBlock(true)`). Every part is on the table's layer,
 transparent by block, the lines by block in colour, lineweight and linetype, the texts and the blocks of the table's linetype

@@ -1672,7 +1672,9 @@ namespace GeometryHelper.Dxf
             double s;
             double t;
 
-            if (!end.IsParallelTo(start, Tolerance.Default))
+            // Legs a hundredth of a degree from parallel meet far away, and AutoCAD 2021 takes that meeting: parallel are those
+            // within 1E-8 of a radian; it switches between 1E-5 and 1E-7 of a degree.
+            if (end.CrossProduct(start).Length > 1e-8 * Math.Sqrt(a * c))
             {
                 double r1 = -chord.DotProduct(end);
                 double r2 = chord.DotProduct(start);

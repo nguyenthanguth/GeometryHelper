@@ -151,9 +151,13 @@ A few read differently from the file:
 
 A DXF whose header leaves a variable out is read with the value AutoCAD 2021 gives on opening such a file, that of its
 imperial drawing whatever `MEASUREINIT` says: `Measurement` English, `Dimasz` and `Dimtxt` 0.18, `Dimdsep` a point,
-`Dimstyle` Standard, `PsolWidth` 0.25. A drawing made with `new DxfDatabase(version)` is one of millimetres
-(`Measurement` Metric, ISO-25, `PsolWidth` 5 and `PsolHeight` 80); its header does not say `$MEASUREMENT`, so that it is
-read again, here and in AutoCAD, as one of inches unless `Measurement` is set, which writes it.
+`Dimstyle` Standard, `PsolWidth` 0.25. `HideText` and `DimAssoc` go by the version too: `HideText` is 0 before R2004 and 1
+from then on; `DimAssoc` is what `$DIMASO` says where the header gives that, else 1 before R2004 and 2 from then on. A
+drawing of R2000 or R2004 keeps some of these out of its header, in a DICTIONARYVAR, which is read.
+
+A drawing made with `new DxfDatabase(version)` is one of millimetres (`Measurement` Metric, ISO-25, `PsolWidth` 5,
+`PsolHeight` 80, `DimAssoc` 2, `HideText` 1), and its file says so, so that it is read again, here and in AutoCAD, as it was
+made.
 
 ### Dimension variables
 

@@ -9,7 +9,7 @@ namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
     /// Two entities drawn by one block, as a file can hold them: one of them moved or turned is given a block of its own, and
-    /// the other keeps its picture. AutoCAD 2021 gives the dimension moved a block of its own so.
+    /// the other keeps its picture. A block an INSERT places too is the dimension's picture still, and moves with it.
     /// </summary>
     public class DxfSharedPictureTests
     {
@@ -97,6 +97,34 @@ namespace GeometryHelper.UnitTest.Dxf
             string name = dimensions[1].DimBlock.Name;
             dimensions[1].TransformBy(GeoTransform3.Translation(new GeoVector3(0, 100, 0)));
             Assert.Equal(name, dimensions[1].DimBlock.Name);
+        }
+
+        // Measured with AutoCAD 2021: a dimension moved (flag 32 of group 70 set) whose *D an INSERT places too has that
+        // block drawn anew where it is, so that the INSERT shows the new picture.
+        [Fact]
+        public void ADimensionMovedWhoseBlockAnInsertPlaces_MovesTheBlockItself()
+        {
+            var db = new DxfDatabase("AC1032");
+            var picture = new DxfBlockTableRecord { Name = "*D" };
+            db.BlockTable.Add(picture);
+            picture.AppendEntity(new DxfLine(new GeoPoint3(0, 20, 0), new GeoPoint3(100, 20, 0)));
+            var dimension = new DxfRotatedDimension
+            {
+                XLine1Point = new GeoPoint3(0, 0, 0),
+                XLine2Point = new GeoPoint3(100, 0, 0),
+                DimLinePoint = new GeoPoint3(50, 20, 0),
+                DimBlock = picture,
+            };
+            db.ModelSpace.AppendEntity(dimension);
+            var insert = new DxfBlockReference(new GeoPoint3(0, 200, 0), picture);
+            db.ModelSpace.AppendEntity(insert);
+            string name = dimension.DimBlock.Name;
+
+            dimension.TransformBy(GeoTransform3.Translation(new GeoVector3(0, 500, 0)));
+
+            Assert.Equal(name, dimension.DimBlock.Name);
+            Assert.Equal(name, insert.Name);
+            Assert.Equal("0,520 100,520", Lines(dimension.DimBlock));
         }
 
         [Fact]

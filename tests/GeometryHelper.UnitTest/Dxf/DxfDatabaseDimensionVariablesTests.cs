@@ -48,7 +48,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Of("$DIMAPOST", 1, 1009, db => db.Dimapost, (db, v) => db.Dimapost = v, string.Empty, "[] in"),
             Of("$DIMARCSYM", 70, 1021, db => db.Dimarcsym, (db, v) => db.Dimarcsym = v, 0, 2),
             Of("$DIMASO", 70, 1009, db => db.Dimaso, (db, v) => db.Dimaso = v, true, false),
-            Of("$DIMASSOC", 280, 1018, db => db.DimAssoc, (db, v) => db.DimAssoc = v, 2, 1),
+            DimAssocRow(Of("$DIMASSOC", 280, 1018, db => db.DimAssoc, (db, v) => db.DimAssoc = v, 2, 0)),
             Of("$DIMASZ", 40, 1009, db => db.Dimasz, (db, v) => db.Dimasz = v, 0.18, 3.5, written: 2.5),
             Of("$DIMATFIT", 70, 1015, db => db.Dimatfit, (db, v) => db.Dimatfit = v, 3, 1),
             Of("$DIMAUNIT", 70, 1015, db => db.Dimaunit, (db, v) => db.Dimaunit = v, 0, 1),
@@ -380,7 +380,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains("R2010 (AC1024)", refused.Message, StringComparison.Ordinal);
             Assert.Contains(
                 "R2004 (AC1018)",
-                Assert.Throws<InvalidOperationException>(() => r2000.DimAssoc = 1).Message,
+                Assert.Throws<InvalidOperationException>(() => r2000.DimAssoc = 0).Message,
                 StringComparison.Ordinal
             );
         }
@@ -1304,6 +1304,13 @@ namespace GeometryHelper.UnitTest.Dxf
                 Changed = db => changed,
                 Written = written,
             };
+
+        // Without $DIMASO, a drawing before R2004 that gives no DIMASSOC reads 1, one from then on 2, as AutoCAD 2021 reads it.
+        private static Row DimAssocRow(Row row)
+        {
+            row.Fallback = db => db.File.Supports(1018) ? 2 : 1;
+            return row;
+        }
 
         private static Row OfBlock(
             string variable,

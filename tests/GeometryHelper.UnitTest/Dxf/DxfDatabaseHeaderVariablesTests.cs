@@ -307,7 +307,7 @@ namespace GeometryHelper.UnitTest.Dxf
                             + " "
                             + row.Variable
                             + " "
-                            + Show(db.GetHeader(row.Variable) != null ? row.InFiles : row.Fallback),
+                            + Show(db.GetHeader(row.Variable) != null ? row.InFiles : Fallback(db, row)),
                         db.Version + " " + row.Variable + " " + Show(row.Get(db))
                     );
                 }
@@ -325,7 +325,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 foreach (Row row in Rows)
                 {
                     Assert.Null(db.GetHeader(row.Variable));
-                    Assert.Equal(row.Variable + " " + Show(row.Fallback), row.Variable + " " + Show(row.Get(db)));
+                    Assert.Equal(row.Variable + " " + Show(Fallback(db, row)), row.Variable + " " + Show(row.Get(db)));
                 }
 
                 Assert.Equal(
@@ -438,7 +438,18 @@ namespace GeometryHelper.UnitTest.Dxf
 
                 foreach (Row row in Rows.Where(r => !db.File.Supports(r.Since)))
                 {
-                    Assert.Throws<InvalidOperationException>(() => row.Set(db));
+                    // HIDETEXT reads 0 before R2004, the value of its row: 1 is what differs there.
+                    Assert.Throws<InvalidOperationException>(() =>
+                    {
+                        if (row.Variable == "$HIDETEXT")
+                        {
+                            db.HideText = 1;
+                        }
+                        else
+                        {
+                            row.Set(db);
+                        }
+                    });
                 }
 
                 Assert.Equal(text, db.ToText());
@@ -1065,6 +1076,10 @@ namespace GeometryHelper.UnitTest.Dxf
                 Changed = changed,
                 Written = written,
             };
+
+        // What a header with none reads as: the row's, but HIDETEXT before R2004, which AutoCAD 2021 reads as 0 there.
+        private static object Fallback(DxfDatabase db, Row row) =>
+            row.Variable == "$HIDETEXT" && !db.File.Supports(1018) ? 0 : row.Fallback;
 
         /// <summary>A variable of the header: its name and group, the version it came with, and the values it is read and set to.</summary>
         private sealed class Row
