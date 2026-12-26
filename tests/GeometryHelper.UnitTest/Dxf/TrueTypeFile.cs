@@ -20,6 +20,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 Number = number;
                 Advance = advance;
                 Box = box.Length == 4 ? box : null;
+                Bearing = Box == null ? 0 : Box[0];
             }
 
             internal int Number { get; }
@@ -27,6 +28,9 @@ namespace GeometryHelper.UnitTest.Dxf
             internal int Advance { get; }
 
             internal int[] Box { get; }
+
+            /// <summary>The letter's left side bearing in hmtx, where Windows puts the left of its box: the box's own left unless a test says another.</summary>
+            internal int Bearing { get; set; }
 
             /// <summary>The whole record of the letter in glyf, its header and its contours, where it has outlines; null for the header alone, which draws none.</summary>
             internal byte[] Record { get; set; }
@@ -63,8 +67,9 @@ namespace GeometryHelper.UnitTest.Dxf
             IList<Letter> letters,
             string family = "GH Test",
             int style = 0,
-            bool symbols = false
-        ) => Face(0, letters, family, style, symbols);
+            bool symbols = false,
+            int average = 0
+        ) => Face(0, letters, family, style, symbols, average);
 
         /// <summary>The bytes of a .ttc of two faces of the letters given, the first of the family "GH Test", the second "GH Other".</summary>
         internal static byte[] Collection(IList<Letter> letters)
@@ -85,7 +90,14 @@ namespace GeometryHelper.UnitTest.Dxf
         internal static byte[] Cff() => Encoding.ASCII.GetBytes("OTTO").Concat(new byte[8]).ToArray();
 
         /// <summary>A face, its offset table and tables, the offsets in its tables counted from the start of the file it stands in at the place given.</summary>
-        private static byte[] Face(int at, IList<Letter> letters, string family, int style, bool symbols)
+        private static byte[] Face(
+            int at,
+            IList<Letter> letters,
+            string family,
+            int style,
+            bool symbols,
+            int average = 0
+        )
         {
             int n = letters.Count;
             var tables = new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
@@ -113,8 +125,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 },
                 { "hhea", Join(U32(0x00010000), U16(800), U16(-250), U16(0), U16(1000), new byte[20], U16(0), U16(n)) },
                 { "maxp", Join(U32(0x00005000), U16(n)) },
-                { "OS/2", Join(new byte[74], U16(900), U16(210)) },
-                { "hmtx", Join(letters.Select(l => Join(U16(l.Advance), U16(0))).ToArray()) },
+                { "OS/2", Join(U16(0), U16(average), new byte[70], U16(900), U16(210)) },
+                { "hmtx", Join(letters.Select(l => Join(U16(l.Advance), U16(l.Bearing))).ToArray()) },
                 {
                     "glyf",
                     Join(

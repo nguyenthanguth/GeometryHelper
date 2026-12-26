@@ -7,9 +7,11 @@ namespace GeometryHelper.Dxf
     /// <summary>
     /// A TrueType font, of a .ttf or .otf file of glyf outlines or a face of a .ttc, read as AutoCAD 2021 measures it
     /// (checks F1a and F2): its height the top of its letter A, its depth below the baseline its <c>usWinDescent</c>, each
-    /// letter's advance that of its <c>hmtx</c> and its ink the box its <c>glyf</c> header gives, as AutoCAD boxes it
-    /// (<see cref="Letter"/>), no pair of letters kerned. Arial's A reaches 1466 units up and is inked from -3 to 1369, so
-    /// that "A" 4 high is inked from -0.008 to 3.735, though Arial's capitals are written as 1467 high and its em is 2048.
+    /// letter's advance that of its <c>hmtx</c> and its ink the box its <c>glyf</c> header gives, its left at the left side
+    /// bearing of <c>hmtx</c> as Windows puts it, as AutoCAD boxes it (<see cref="Letter"/>), no pair of letters kerned.
+    /// Arial's A reaches 1466 units up and is inked from -3 to 1369, so that "A" 4 high is inked from -0.008 to 3.735, though
+    /// Arial's capitals are written as 1467 high and its em is 2048. The degree sign of timesi.ttf, its header from 98 to 713
+    /// and its bearing 212, is inked from 212 to 827.
     /// </summary>
     /// <remarks>
     /// The tables read are the offset table (of TrueType outlines, 0x00010000 or <c>true</c>, or a collection,
@@ -38,6 +40,7 @@ namespace GeometryHelper.Dxf
 
         private readonly byte[] _bytes;
         private readonly int _metrics;
+        private readonly int _metricsEnd;
         private readonly int _advances;
         private readonly int _letters;
         private readonly int _loca;
@@ -50,6 +53,7 @@ namespace GeometryHelper.Dxf
         private bool _symbol;
         private readonly string[] _families;
         private readonly int _style;
+        private readonly int _em;
         private readonly Dictionary<int, Glyph> _glyphs = new Dictionary<int, Glyph>();
         private double _above;
 
@@ -57,6 +61,7 @@ namespace GeometryHelper.Dxf
         {
             _bytes = bytes;
             _metrics = tables.Metrics;
+            _metricsEnd = tables.MetricsEnd;
             _advances = tables.Advances;
             _letters = tables.Letters;
             _loca = tables.Loca;
@@ -69,6 +74,8 @@ namespace GeometryHelper.Dxf
             _symbol = tables.Symbol;
             _families = tables.Families;
             _style = tables.Style;
+            _em = tables.Em;
+            AverageWidth = tables.Average;
             Below = tables.Descent;
             IsCollection = tables.Collection;
         }
@@ -78,6 +85,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The font's <c>usWinDescent</c>, which a text held at its bottom stands on: 434 for Arial; NaN where the font has no <c>OS/2</c>.</summary>
         internal override double Below { get; }
+
+        /// <summary>The font's <c>xAvgCharWidth</c> (<c>OS/2</c>), by which an MTEXT's tracking spreads its letters: 904 for Arial; NaN where the font has no <c>OS/2</c>.</summary>
+        internal double AverageWidth { get; }
 
         /// <summary>The bytes of the file the font was read from, which the other faces of a collection are read from too.</summary>
         internal byte[] Bytes => _bytes;
@@ -279,6 +289,7 @@ namespace GeometryHelper.Dxf
             var tables = new Tables
             {
                 Metrics = hmtx,
+                MetricsEnd = hmtx + hmtxLength,
                 Advances = advances,
                 Letters = letters,
                 Loca = loca,
@@ -291,6 +302,10 @@ namespace GeometryHelper.Dxf
                     ? Families(bytes, name, nameLength)
                     : new string[0],
                 Style = U16(bytes, head + 44),
+                Em = U16(bytes, head + 18),
+                Average = Table(bytes, at, count, "OS/2", 4, out int metrics, out _)
+                    ? S16(bytes, metrics + 2)
+                    : double.NaN,
                 Collection = U32(bytes, 0) == OfCollection,
             };
 
@@ -360,7 +375,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The letter of an index as AutoCAD 2021 boxes it (check F2): its advance, and its ink as two corners of the box its
-        /// glyf header gives, at least a unit wide and high as Windows boxes a letter (a space, of no outline, a unit square
+        /// glyf header gives, moved across as Windows places it (<see cref="Shift"/>), at least a unit wide and high as Windows boxes a letter (a space, of no outline, a unit square
         /// below the baseline at the pen), that box as high as it is from the lower of its bottom and the baseline, but up to
         /// the baseline at least: Arial's degree sign, inked from 936 to 1491 up, from 0 to 555, and its low line, inked from
         /// -407 to -277, from -407 to 0.
@@ -375,13 +390,64 @@ namespace GeometryHelper.Dxf
             }
 
             int wide = Math.Max(1, xMax - xMin);
+            int left = xMin + Shift(index, 0);
             int high = Math.Max(1, yMax - yMin);
             double bottom = Math.Min(0, yMax - high);
             return new Glyph(
                 advance,
-                new double[] { xMin, xMin + wide },
+                new double[] { left, left + wide },
                 new double[] { bottom, Math.Max(0.0, bottom + high) }
             );
+        }
+
+        /// <summary>
+        /// How far across Windows moves the outline of the letter of an index from where the font's <c>glyf</c> table has it:
+        /// its left side bearing in <c>hmtx</c> (its own or, past the letters that have an advance, in the bearings that follow)
+        /// less the left of its header, so that a letter of its own outline is inked from its bearing whatever its header says.
+        /// The two differ in 35 of the 476 faces of a Windows 11 with Office, by 986 units of 2048 in symbol.ttf. A letter made
+        /// of others takes the move of the part whose metrics it uses (flag 0x200), as Times New Roman's U+03CA takes its
+        /// iota's, and so is inked from its header's -10, not its own bearing of nought. Nought where the table stops short.
+        /// </summary>
+        private int Shift(int index, int depth)
+        {
+            if (!Header(index, out int xMin, out _, out _, out _))
+            {
+                return 0;
+            }
+
+            if (depth < DeepestComposite && Record(index, out int at, out int end) && S16(_bytes, at) < 0)
+            {
+                // The parts of the letter: flags, a letter's index, a move of two bytes or two shorts, and a scale if any.
+                for (int p = at + 10; p + 4 <= end; )
+                {
+                    int flags = U16(_bytes, p);
+                    int part = U16(_bytes, p + 2);
+
+                    if ((flags & 0x200) != 0 && part < _letters)
+                    {
+                        return Shift(part, depth + 1);
+                    }
+
+                    if ((flags & 0x20) == 0)
+                    {
+                        break;
+                    }
+
+                    p +=
+                        4
+                        + ((flags & 1) != 0 ? 4 : 2)
+                        + (
+                            (flags & 8) != 0 ? 2
+                            : (flags & 0x40) != 0 ? 4
+                            : (flags & 0x80) != 0 ? 8
+                            : 0
+                        );
+                }
+            }
+
+            int bearing =
+                index < _advances ? _metrics + (4 * index) + 2 : _metrics + (4 * _advances) + (2 * (index - _advances));
+            return bearing + 2 <= _metricsEnd ? S16(_bytes, bearing) - xMin : 0;
         }
 
         /// <summary>The box of the glyf header of the letter of an index; false where it has no outline, its header runs past the table, or its box is turned inside out.</summary>
@@ -662,6 +728,8 @@ namespace GeometryHelper.Dxf
         {
             internal int Metrics { get; set; }
 
+            internal int MetricsEnd { get; set; }
+
             internal int Advances { get; set; }
 
             internal int Letters { get; set; }
@@ -687,6 +755,10 @@ namespace GeometryHelper.Dxf
             internal string[] Families { get; set; }
 
             internal int Style { get; set; }
+
+            internal int Em { get; set; }
+
+            internal double Average { get; set; }
 
             internal bool Collection { get; set; }
         }

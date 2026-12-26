@@ -6,6 +6,29 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A text of a TrueType font is measured with the left bearing of its letters, and the box of its line goes from the
+first letter's ink to the last one's, as AutoCAD 2021 boxes it. `\f` and `\F` are measured in every MTEXT, not in table
+cells alone, and the box and width of an MTEXT with `\T` are spread as AutoCAD spreads them (`\T` kept to 0.75..4).
+
+**FIXED.** A TEXT draws the symbols and the Chinese and Japanese letters its TrueType font lacks from the fonts Windows links
+to the family, as AutoCAD 2021: the diameter sign of `%%c25` aligned in Tahoma is 45.675 high, it was 40.41. A family
+whose list of linked fonts opens with a scaled entry (Ebrima, Segoe UI Light) is left as it was.
+
+**FIXED.** A text style whose font file is missing is measured with the face of its typeface, or of the family the file is
+named after.
+
+**FIXED.** `GeometricExtents` of a backwards or upside-down TEXT, and of a slanted TrueType one, is the box of its letters,
+not its position alone.
+
+**CHANGED.** `$TEXTSIZE` a drawing does not hold reads the text size of the current style, else 0.2, as AutoCAD 2021; it
+was 2.5.
+
+**FIXED.** Dimension words: a length of 1E5 and more rounds a half as AutoCAD does; in Windows desktop units every number
+is grouped by thousands; degrees, minutes and seconds keep the zeros of the seconds under `DIMAZIN`.
+
+**FIXED.** A multiline ATTRIB with slanted words (`\Q`) saved to R2000 to R2010 is laid out with them: AutoCAD read 1 812
+of 2 016 boxes of the probe as its own R2000 save, and now reads all; the warning that no font measured them is gone.
+
 **FIXED.** A multiline ATTRIB under a mirrored INSERT (`SetAttributeFromBlock`, `TransformBy`) is turned over as AutoCAD
 2021 turns it, its normal +Z kept and its words read the right way; a justified leaning single-line one under an unevenly
 scaled INSERT too. Of 1 904 attributes 202 differed from AutoCAD and 10 threw; none does.

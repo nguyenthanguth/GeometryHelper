@@ -154,6 +154,11 @@ namespace GeometryHelper.Dxf
                 // AutoCAD 2021 writes scientific and engineering units with a point, whatever DIMDSEP says, but for the
                 // alternate units, which take it: 1,23E+02 and 10'-3,46" there.
                 char own = lunit == 1 || lunit == 3 ? '.' : separator;
+                // In a dimension of the Windows desktop's units (DIMLUNIT 6), AutoCAD 2021 groups the figures of every number of
+                // the words, the alternate units' among them whatever they are, 1,524,067 3/8 and 127,005'-7 3/8"; in any other,
+                // of none, the alternate desktop units' neither.
+                bool grouped = lunit == 6;
+
                 primary = FormatWithTolerance(
                     v => Length(v, lunit, dec, zin, own, fraction, tfac),
                     v => Length(v, lunit, tdec, tzin, own, 2, tfac),
@@ -213,9 +218,17 @@ namespace GeometryHelper.Dxf
                                     separator.ToString()
                                 )
                             : (Func<string, string>)(text => text);
+                    string Other(double v, int places, int zeros, int stacking)
+                    {
+                        string text = separated(
+                            Length(v, units == 6 && !grouped ? 2 : units, places, zeros, separator, stacking, tfac)
+                        );
+                        return grouped && units != 6 ? Grouped(text) : text;
+                    }
+
                     alternate = FormatWithTolerance(
-                        v => separated(Length(v, units, altd, altz, separator, alternateFraction, tfac)),
-                        v => separated(Length(v, units, alttd, alttz, separator, 2, tfac)),
+                        v => Other(v, altd, altz, alternateFraction),
+                        v => Other(v, alttd, alttz, 2),
                         Fuzzed(size),
                         tp * altFactor,
                         tm * altFactor,
@@ -316,9 +329,25 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// A measurement as AutoCAD 2021 rounds it in a dimension's words: 1E-10 further from nought, and by one part in 1E10
         /// under one, so that 4.4999999999, a length of two points 4.5 apart but for their arithmetic, is written 5 at no
-        /// places, and 4.49999999985 is written 4. The tolerances of DIMTOL take no such step; limits are added to it.
+        /// places, and 4.49999999985 is written 4. From 1E5 on it is moved further by one and a half units of its sixteenth
+        /// figure: 100000.49999999975 is written 100001 and 1000000.499999999 1000001. The tolerances of DIMTOL take no such
+        /// step; limits are added to it.
         /// </summary>
-        private static double Fuzzed(double value) => value + Math.Sign(value) * 1E-10 * Math.Min(1.0, Math.Abs(value));
+        private static double Fuzzed(double value)
+        {
+            double size = Math.Abs(value);
+            double step = 1E-10 * Math.Min(1.0, size);
+
+            if (size >= Large && Guard.IsFinite(size))
+            {
+                step += 1.5E-15 * Math.Pow(10.0, Math.Floor(Math.Log10(size)));
+            }
+
+            return value + Math.Sign(value) * step;
+        }
+
+        /// <summary>The size from which a number's fifteen figures are too few to round it as AutoCAD 2021 does.</summary>
+        private const double Large = 1E5;
 
         /// <summary>
         /// An angle in radians as AutoCAD 2021 rounds it in a dimension's words: up to six places, 1E-10 radians further from
@@ -480,7 +509,7 @@ namespace GeometryHelper.Dxf
             switch (units)
             {
                 case 1:
-                    text = Sexagesimal(size * 180.0 / Math.PI, places, zin, separator);
+                    text = Sexagesimal(size * 180.0 / Math.PI, places, separator);
                     break;
                 case 2:
                     text = Decimal(size * 200.0 / Math.PI, places, zin, separator) + "g";
@@ -521,7 +550,10 @@ namespace GeometryHelper.Dxf
                 return value;
             }
 
-            decimal steps = Math.Round(Exact(value) / stepExact, 0, MidpointRounding.ToEven);
+            // AutoCAD 2021 allows nothing here from 1E5 up to 1E7 (100001.4999999999 by 1 is 100001); beyond, about what the
+            // fifteen figures of a decimal do.
+            decimal exact = Math.Abs(value) < 1E7 ? Exact(value) : (decimal)value;
+            decimal steps = Math.Round(exact / stepExact, 0, MidpointRounding.ToEven);
             return (double)(steps * stepExact);
         }
 
@@ -650,23 +682,42 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static string Desktop(double size, int places, int zin)
         {
-            NumberFormatInfo format = CultureInfo.CurrentCulture.NumberFormat;
             string text = Zeros(Fixed(size, places), (zin & 4) != 0, (zin & 8) != 0);
             int point = text.IndexOf('.');
-            string whole = point < 0 ? text : text.Substring(0, point);
-            string rest = point < 0 ? string.Empty : format.NumberDecimalSeparator + text.Substring(point + 1);
+            return point < 0
+                ? Grouped(text)
+                : Grouped(text.Substring(0, point))
+                    + CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator
+                    + text.Substring(point + 1);
+        }
+
+        /// <summary>
+        /// A number's first figures, after its sign, grouped as the culture of the thread groups them: the feet of 127005'-7" and
+        /// the whole of 1524067 3/8; a number that begins with no figure as it is.
+        /// </summary>
+        private static string Grouped(string number)
+        {
+            NumberFormatInfo format = CultureInfo.CurrentCulture.NumberFormat;
+            int first = number.Length > 0 && number[0] == '-' ? 1 : 0;
+            int end = first;
+
+            while (end < number.Length && number[end] >= '0' && number[end] <= '9')
+            {
+                end++;
+            }
+
             int[] sizes = format.NumberGroupSizes;
             var grouped = new StringBuilder();
-            int end = whole.Length;
             int index = 0;
+            int last = end;
 
-            while (end > 0)
+            while (end > first)
             {
                 int group = sizes.Length == 0 ? 0 : sizes[Math.Min(index, sizes.Length - 1)];
-                int start = group <= 0 ? 0 : Math.Max(0, end - group);
-                grouped.Insert(0, whole.Substring(start, end - start));
+                int start = group <= 0 ? first : Math.Max(first, end - group);
+                grouped.Insert(0, number.Substring(start, end - start));
 
-                if (start > 0)
+                if (start > first)
                 {
                     grouped.Insert(0, format.NumberGroupSeparator);
                 }
@@ -675,14 +726,15 @@ namespace GeometryHelper.Dxf
                 index++;
             }
 
-            return grouped + rest;
+            return number.Substring(0, first) + grouped + number.Substring(last);
         }
 
         /// <summary>
         /// Degrees, minutes and seconds: whole degrees at nought places, minutes at one or two, seconds at three or four, and
         /// seconds of one to four places at five to eight, 45°30'15.5" at five; the whole rounded in the last unit shown first.
+        /// The noughts of the seconds stay whatever DIMAZIN says, 14°0'0.0" at five.
         /// </summary>
-        private static string Sexagesimal(double degrees, int places, int zin, char separator)
+        private static string Sexagesimal(double degrees, int places, char separator)
         {
             if (!(degrees < 1E20))
             {
@@ -716,7 +768,7 @@ namespace GeometryHelper.Dxf
                 "F" + decimals.ToString(CultureInfo.InvariantCulture),
                 CultureInfo.InvariantCulture
             );
-            secs = decimals == 0 ? secs : Zeros(secs, false, (zin & 8) != 0).Replace('.', separator);
+            secs = secs.Replace('.', separator);
             return deg.ToString("0", CultureInfo.InvariantCulture)
                 + Degree
                 + min.ToString("0", CultureInfo.InvariantCulture)
@@ -805,8 +857,22 @@ namespace GeometryHelper.Dxf
                 .ToString(format, CultureInfo.InvariantCulture);
         }
 
-        /// <summary>The .NET decimal of a double, its 15 significant figures.</summary>
-        private static decimal Exact(double value) => (decimal)value;
+        /// <summary>
+        /// The .NET decimal of a double: its 15 significant figures, and from 1E5 on those of its whole part and of what is left
+        /// apart, so that 100000.49999999975 is not made 100000.5.
+        /// </summary>
+        private static decimal Exact(double value)
+        {
+            double size = Math.Abs(value);
+
+            if (!(size >= Large && size < 1E15))
+            {
+                return (decimal)value;
+            }
+
+            double whole = Math.Truncate(value);
+            return (decimal)whole + (decimal)(value - whole);
+        }
 
         /// <summary>
         /// The noughts left out of a decimal written with a point, as AutoCAD 2021 leaves them out: leading suppression alone on

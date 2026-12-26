@@ -473,6 +473,7 @@ namespace GeometryHelper.Dxf
             // Where the drawing's fonts measure the words, each line is a text left on its baseline where its letters stand,
             // as AutoCAD 2021 saves one: read from texts held by their middle, AutoCAD moved the attribute by half their width.
             mtext.MeasuredIn = _measure?.Invoke();
+            mtext.LaySlants = true;
             double height = mtext.TextHeight;
             List<DxfDBText> lines = mtext.R12Texts(null).OfType<DxfDBText>().ToList();
             List<Group> xdata =

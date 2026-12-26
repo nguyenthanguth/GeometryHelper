@@ -752,6 +752,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfDatabase MeasuredIn { get; set; }
 
+        /// <summary>
+        /// Whether a change of slant (<c>\Q</c>) is laid out, a TEXT of each run, as the saving of an attribute of several lines
+        /// to an older version wants; else the words are not measured, AutoCAD 2021 setting the words after it on otherwise.
+        /// </summary>
+        internal bool LaySlants { get; set; }
+
         /// <summary>The MTEXT's words laid out in lines, as <see cref="ActualWidth"/> measures them; null where they are not.</summary>
         /// <summary>Whether the words flow in one column: an MTEXT with no columns, or dynamic columns of a count of one, which AutoCAD 2021 writes for the MTEXT of a box it has wrapped.</summary>
         private bool OneColumn() =>
@@ -793,7 +799,9 @@ namespace GeometryHelper.Dxf
                         LayingStyle().XScale,
                         Math.Tan(LayingStyle().ObliquingAngle)
                     )
-                    : null
+                    : null,
+                LayingFonts(),
+                LaySlants
             );
         }
 
@@ -2646,7 +2654,15 @@ namespace GeometryHelper.Dxf
 
             // A TEXT of the MTEXT's look: the words at a place of its plane, so high, at a width factor, held at the left
             // of its baseline or, as an MTEXT with no fonts is written, at the column it is held at.
-            DxfEntity TextAt(GeoPoint3 at, double size, string words, double stretch, bool held, int color = -1)
+            DxfEntity TextAt(
+                GeoPoint3 at,
+                double size,
+                string words,
+                double stretch,
+                bool held,
+                int color = -1,
+                double slant = 0.0
+            )
             {
                 var own = new List<KeyValuePair<int, string>>
                 {
@@ -2662,6 +2678,11 @@ namespace GeometryHelper.Dxf
                 if (stretch != 1.0)
                 {
                     own.Add(G(41, Numbers.Exact(stretch + 0.0)));
+                }
+
+                if (slant != 0.0)
+                {
+                    own.Add(G(51, Numbers.Exact(DxfOcsTransform.Degrees(Math.Atan(slant)) + 0.0)));
                 }
 
                 if (style != null)
@@ -2796,7 +2817,8 @@ namespace GeometryHelper.Dxf
                         words,
                         run == null ? 1.0 : run.Width,
                         column != 0 && layout == null,
-                        run == null ? -1 : run.Color
+                        run == null ? -1 : run.Color,
+                        run == null ? 0.0 : run.Slant
                     )
                 );
             }
