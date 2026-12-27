@@ -134,12 +134,31 @@ namespace GeometryHelper.UnitTest.Dxf
         [Theory]
         [InlineData("plan.dwg")]
         [InlineData("plan.dxf")]
+        public void AFileHeldByAProgramThatLetsItBeWritten_IsWritten_AndNothingIsLeftBesideIt(string name)
+        {
+            string path = Path.Combine(_folder, name);
+            OneLine("AC1032").Save(Path.Combine(_folder, "free-" + name));
+            byte[] whole = File.ReadAllBytes(Path.Combine(_folder, "free-" + name));
+            File.WriteAllText(path, new string('x', 200000));
+
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                OneLine("AC1032").Save(path);
+            }
+
+            Assert.Equal(whole.Length, new FileInfo(path).Length);
+            Assert.Equal(2, Directory.GetFiles(_folder).Length);
+        }
+
+        [Theory]
+        [InlineData("plan.dwg")]
+        [InlineData("plan.dxf")]
         public void AFileThatCannotBeWritten_StaysAsItWas_AndNothingIsLeftBesideIt(string name)
         {
             string path = Path.Combine(_folder, name);
             File.WriteAllText(path, "as it was");
 
-            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 Assert.ThrowsAny<IOException>(() => OneLine("AC1032").Save(path));
                 Assert.ThrowsAny<IOException>(() => OneLine("AC1032").Save(path, "AC1024"));

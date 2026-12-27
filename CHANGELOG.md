@@ -11,9 +11,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   name, which AutoCAD 2021 refused (ErrorStatus 434). A version no DWG is written of (R12 to R14) is refused with the DWG
   writer's message, and no file is touched. Any other path, and `Save(stream)` and `Save(stream, version)`, are given a DXF.
 
-- **CHANGED.** `DxfDatabase.Save` to a path writes the file beside the one there and puts it in its place when it is whole,
-  so that a disk that fills up half way leaves the old file: it was emptied first. A file another program holds open without
-  sharing its deletion is refused (`IOException`) where it was written over before.
+- **CHANGED.** `DxfDatabase.Save` and `DwgWriter.Write` to a path write the file beside the one there and put it in its place
+  when it is whole, so that a disk that fills up half way leaves the old file: it was emptied first. Where it cannot take
+  the old file's place (a network share, a program that holds the file and lets it be written but not deleted), the whole
+  file is copied over it.
 
 - **FIXED.** A DXF saved of a drawing made in code whose layout has viewports and no viewport 1 is given the viewport of
   the sheet, as `DxfLayout.Initialize` gives it, in the file alone: AutoCAD 2021 audited an error in it.

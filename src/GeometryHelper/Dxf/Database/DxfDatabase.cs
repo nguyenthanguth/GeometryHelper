@@ -366,7 +366,8 @@ namespace GeometryHelper.Dxf
         }
 
         // Writes a file beside the one at the path and puts it in its place once it is whole: a disk that fills up half way
-        // leaves the file that was there.
+        // leaves the file that was there. Where the disk or the program that holds the file lets no file take its place (a
+        // network share, a file open without leave to delete it), the whole file is copied over it.
         internal static void WriteWhole(string path, Action<Stream> write)
         {
             string whole = Path.GetFullPath(path);
@@ -381,7 +382,16 @@ namespace GeometryHelper.Dxf
 
                 if (System.IO.File.Exists(whole))
                 {
-                    System.IO.File.Replace(beside, whole, null);
+                    try
+                    {
+                        System.IO.File.Replace(beside, whole, null);
+                    }
+                    catch (Exception e)
+                        when (e is IOException || e is UnauthorizedAccessException || e is PlatformNotSupportedException
+                        )
+                    {
+                        System.IO.File.Copy(beside, whole, true);
+                    }
                 }
                 else
                 {

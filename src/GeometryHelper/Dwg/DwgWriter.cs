@@ -88,7 +88,8 @@ namespace GeometryHelper.Dwg
         {
             Need(database, nameof(database));
             Need(path, nameof(path));
-            File.WriteAllBytes(path, ToDwg(database, version));
+            byte[] bytes = ToDwg(database, version);
+            DxfDatabase.WriteWhole(path, stream => stream.Write(bytes, 0, bytes.Length));
         }
 
         /// <summary>
@@ -122,7 +123,8 @@ namespace GeometryHelper.Dwg
         {
             Need(document, nameof(document));
             Need(path, nameof(path));
-            File.WriteAllBytes(path, ToDwg(TextOf(document, version), version));
+            byte[] bytes = ToDwg(TextOf(document, version), version);
+            DxfDatabase.WriteWhole(path, stream => stream.Write(bytes, 0, bytes.Length));
         }
 
         /// <summary>
