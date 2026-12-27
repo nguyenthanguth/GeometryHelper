@@ -165,6 +165,13 @@ namespace GeometryHelper.Dxf
             return this;
         }
 
+        /// <summary>Words written into the SAT as they are: the data of a spline between its braces. Only SAT is written so.</summary>
+        internal AcisRecord Raw(string words)
+        {
+            Fields.Add(new AcisField('r', null, 0, 0.0, default(AcisVec), null, null, words));
+            return this;
+        }
+
         internal AcisRecord Text(string value)
         {
             Fields.Add(new AcisField('s', null, 0, 0.0, default(AcisVec), null, null, value));
@@ -184,7 +191,7 @@ namespace GeometryHelper.Dxf
     /// <summary>A value of a record of ACIS data, of the kind its first letter gives.</summary>
     internal readonly struct AcisField
     {
-        /// <summary>p a pointer, i a whole number, d a real, P a position, V a direction, b a flag, s a text, B a bound.</summary>
+        /// <summary>p a pointer, i a whole number, d a real, P a position, V a direction, b a flag, s a text, r words as they are, B a bound.</summary>
         internal AcisField(
             char kind,
             AcisRecord target,
@@ -321,6 +328,9 @@ namespace GeometryHelper.Dxf
                             break;
                         case 'b':
                             text.Append(field.Whole != 0 ? field.Second : field.First);
+                            break;
+                        case 'r':
+                            text.Append(field.Text);
                             break;
                         case 's':
                             text.Append('@')

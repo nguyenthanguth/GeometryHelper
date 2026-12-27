@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **NEW.** Regions edged by splines: `DxfRegionShape.Create` takes `DxfSpline`s, `GetRegionShape` reads the spline edges of a
+  REGION, `CreateRegion` writes them for every version from R2000, in DXF and DWG, `Unite`, `Subtract` and `Intersect` cut
+  the splines where they meet and keep the pieces as splines, and `Explode` gives them back. AutoCAD 2021 opens what is
+  written with `AUDIT` finding nothing and `MASSPROP` as for its own. A boolean whose answer cannot be traced back to
+  the splines throws rather than give a wrong shape.
+- **CHANGED.** `DxfEntity.Transparency` of an entity with no group 440 is answered from what the look was read with, the
+  record not read again: a drawing that asks it of 300 000 lines takes a fraction of the time it took.
+
 - **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
   moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
   refused. So it does where that point is taken of the side across the distance and a hung line goes on from the corner the

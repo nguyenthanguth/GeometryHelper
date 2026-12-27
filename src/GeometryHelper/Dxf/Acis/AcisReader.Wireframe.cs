@@ -794,38 +794,11 @@ namespace GeometryHelper.Dxf
 
                 if (curve.Name == "intcurve-curve")
                 {
-                    Record start = at(field(edge, o));
-                    Record end = at(field(edge, history ? o + 2 : o + 1));
-                    bool reversed = field(edge, history ? o + 6 : o + 4).Number != 0.0;
-                    bool turned = field(curve, o).Number != 0.0;
+                    AcisSpline spline = SplineEdge(curve, edge, o, history, subtypes, frame, at, field, out _);
 
-                    if (
-                        start != null
-                        && end != null
-                        && Subtype(curve, o, subtypes, out List<Token> tokens, out int open)
-                    )
+                    if (spline != null)
                     {
-                        frame.Read(1);
-                        int block = Block(tokens, open, false);
-                        AcisSpline whole =
-                            IsWord(tokens, open + 1, "helix_int_cur") || IsWord(tokens, open + 1, "helixintcur")
-                                ? Helix(tokens, open + 2)
-                            : block < 0 ? null
-                            : SplineCurve(tokens, block);
-
-                        if (whole != null)
-                        {
-                            frame.Read(whole.Points.Count);
-                            AcisVec a = PointOf(start, o, at, field);
-                            AcisVec b = PointOf(end, o, at, field);
-
-                            // The curve runs from the edge's start to its end, or back where one of the two is turned over.
-                            return new AcisPiece(
-                                reversed != turned
-                                    ? Between(whole, b, a, frame).Reversed()
-                                    : Between(whole, a, b, frame)
-                            );
-                        }
+                        return new AcisPiece(spline);
                     }
                 }
             }
@@ -836,6 +809,66 @@ namespace GeometryHelper.Dxf
 
             frame.Skip(curve.Name);
             return null;
+        }
+
+        // The spline of an intcurve edge between its two vertices, run as the edge runs; null where the data does not give it.
+        // Its closure, 0 open, 1 closed and 2 periodic, is that of the whole curve the edge takes all of, else 0.
+        private static AcisSpline SplineEdge(
+            Record curve,
+            Record edge,
+            int o,
+            bool history,
+            List<KeyValuePair<Record, int>> subtypes,
+            AcisFrame frame,
+            Func<Token, Record> at,
+            Func<Record, int, Token> field,
+            out int closure
+        )
+        {
+            closure = 0;
+            Record start = at(field(edge, o));
+            Record end = at(field(edge, history ? o + 2 : o + 1));
+            bool reversed = field(edge, history ? o + 6 : o + 4).Number != 0.0;
+            bool turned = field(curve, o).Number != 0.0;
+
+            if (start == null || end == null || !Subtype(curve, o, subtypes, out List<Token> tokens, out int open))
+            {
+                return null;
+            }
+
+            frame.Read(1);
+            int block = Block(tokens, open, false);
+            bool helix = IsWord(tokens, open + 1, "helix_int_cur") || IsWord(tokens, open + 1, "helixintcur");
+            AcisSpline whole =
+                helix ? Helix(tokens, open + 2)
+                : block < 0 ? null
+                : SplineCurve(tokens, block);
+
+            if (whole == null)
+            {
+                return null;
+            }
+
+            frame.Read(whole.Points.Count);
+            AcisVec a = PointOf(start, o, at, field);
+            AcisVec b = PointOf(end, o, at, field);
+
+            // The curve runs from the edge's start to its end, or back where one of the two is turned over.
+            bool back = reversed != turned;
+            AcisSpline piece = back ? Between(whole, b, a, frame) : Between(whole, a, b, frame);
+
+            if (piece == whole && !helix && block + 2 < tokens.Count)
+            {
+                // A word in SAT, a number in SAB.
+                Token word = tokens[block + 2];
+                closure =
+                    word.Kind == 'd' ? (int)Math.Max(0.0, Math.Min(2.0, word.Number))
+                    : word.Text == "periodic" ? 2
+                    : word.Text == "closed" ? 1
+                    : 0;
+            }
+
+            return back ? piece.Reversed() : piece;
         }
 
         // The piece of a spline from one point to another as its parameter grows, over its seam where it is closed.
