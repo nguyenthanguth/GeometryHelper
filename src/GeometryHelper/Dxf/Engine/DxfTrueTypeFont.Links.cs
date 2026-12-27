@@ -24,6 +24,44 @@ namespace GeometryHelper.Dxf
 
         private readonly Dictionary<int, Glyph> _linked = new Dictionary<int, Glyph>();
 
+        /// <summary>Whether Windows links other fonts to the font's family: it has a <c>SystemLink</c> list.</summary>
+        internal bool IsLinked => !_symbol && _families.Length > 0 && LinksOf(TypeFace).Length > 0;
+
+        // The diameter sign AutoCAD 2021 draws for an MTEXT, the same beside every linked font, in units of its own: those of
+        // its capital height, the pen's move, the left and right of its ink and the average width tracking spreads it by; for a
+        // regular, bold, italic and bold italic face (macStyle 0 to 3).
+        private static readonly int[][] DiameterSigns =
+        {
+            new[] { 1320, 1188, 132, 1056, 1001 },
+            new[] { 1334, 1189, 129, 1076, 1002 },
+            new[] { 1320, 1230, 331, 1255, 871 },
+            new[] { 1334, 1231, 324, 1271, 872 },
+        };
+
+        /// <summary>
+        /// The diameter sign AutoCAD 2021 draws for the %%c of an MTEXT in a linked font with no U+2205, in this font's units:
+        /// of a regular face inked from 0.1 to 0.8 of the height of its A and moving the pen on 0.9 of it, so that in Tahoma,
+        /// Segoe UI and Microsoft Sans Serif "%%c" is 70 wide at 100 and "%%c%%c" 160; a bold one's is 70.99 wide, and that of
+        /// an italic face inked from 25.08 to 95.08.
+        /// </summary>
+        internal Glyph OwnDiameter()
+        {
+            int[] sign = DiameterSigns[_style & 3];
+            double unit = (double)Above / sign[0];
+            return new Glyph(sign[1] * unit, new[] { sign[2] * unit, sign[3] * unit }, new[] { 0.0, (double)Above });
+        }
+
+        /// <summary>
+        /// What tracking (\T) spreads <see cref="OwnDiameter"/> by: its average width in units of its own, and one of those
+        /// units in this font's.
+        /// </summary>
+        internal void OwnDiameterSpread(out double average, out double unit)
+        {
+            int[] sign = DiameterSigns[_style & 3];
+            average = sign[4];
+            unit = (double)Above / sign[0];
+        }
+
         /// <summary>
         /// The letter a TEXT draws for a Unicode number: the font's own (<see cref="GlyphOf(int)"/>), or, where it has none of
         /// a symbol or a letter of Chinese or Japanese, that of the first font Windows links to its family that has it, at the

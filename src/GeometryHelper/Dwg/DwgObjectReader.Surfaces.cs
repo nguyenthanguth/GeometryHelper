@@ -152,7 +152,16 @@ namespace GeometryHelper.Dwg
 
         private SurfaceEntity ReadSurfaceEntity()
         {
-            var entity = new SurfaceEntity { Type = _data.BitLong(), Bits = _data.BitLong() };
+            int type = _data.BitLong();
+            SurfaceEntity entity = ReadEntityBits();
+            entity.Type = type;
+            return entity;
+        }
+
+        // The count of bits of an entity and the bits, past its type.
+        private SurfaceEntity ReadEntityBits()
+        {
+            var entity = new SurfaceEntity { Bits = _data.BitLong() };
 
             if (entity.Bits < 0 || entity.Bits > _data.Remaining)
             {

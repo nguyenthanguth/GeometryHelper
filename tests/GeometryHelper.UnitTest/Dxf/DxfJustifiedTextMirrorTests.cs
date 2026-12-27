@@ -227,7 +227,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ATextHeldByItsMiddle_MirroredAcrossAPlaneAlongItsUpright_IsMirroredAsItStands()
+        public void ATextHeldByItsMiddle_MirroredAcrossAPlaneAlongItsUpright_KeepsItsFirstPointWhereItStoodFromItsSecond()
         {
             var db = new DxfDatabase("AC1032");
             var text = new DxfDBText
@@ -242,9 +242,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             text.TransformBy(Across(new GeoPoint3(40, 0, 0), new GeoVector3(1, 0, 0)));
 
-            // AutoCAD 2021: the second point (50, 45) the middle of its words again, the first left where the mirror takes it,
-            // (54, 43.5), no angle.
-            Near(new GeoPoint3(54, 43.5, 0), text.Position);
+            // AutoCAD 2021's MIRROR, MIRRTEXT 0: the second point (50, 45) the middle of its words again, the first as far from
+            // it as before, (46, 43.5), no angle. (Its TransformBy leaves the first where the mirror takes it, (54, 43.5).)
+            Near(new GeoPoint3(46, 43.5, 0), text.Position);
             Near(new GeoPoint3(50, 45, 0), text.AlignmentPoint);
             Assert.Equal(0.0, text.Rotation, 12);
             Near(new GeoVector3(0, 0, 1), text.Normal);

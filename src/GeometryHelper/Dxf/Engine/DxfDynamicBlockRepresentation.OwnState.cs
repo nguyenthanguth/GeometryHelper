@@ -201,10 +201,20 @@ namespace GeometryHelper.Dxf
             }
 
             // A block of constraints is solved from its entities as they are drawn: told against what the values before give,
-            // and refused where it stands otherwise.
+            // and refused where one the constraints hold stands otherwise. One they hold nothing of stays as it is drawn, as
+            // AutoCAD 2021 left a circle moved by (3, 7) beside a box whose width was then set.
             if (block.Constraints != null)
             {
-                if (held && ConstrainedOtherwise(dynamic, matched?.ToList() ?? drawn, before, users) && Told())
+                List<int> otherwise = held
+                    ? ConstrainedOtherwise(dynamic, matched?.ToList() ?? drawn, before, users, found)
+                    : null;
+
+                if (otherwise == null || !Told())
+                {
+                    return new List<OwnOffset>();
+                }
+
+                if (arrayed || changed || block.Actions.Count > 0 || found.Count < otherwise.Count || Tied())
                 {
                     throw Unworked(
                         insert,
@@ -213,6 +223,12 @@ namespace GeometryHelper.Dxf
                 }
 
                 return found;
+
+                bool Tied()
+                {
+                    var sources = new List<DxfEntity>(dynamic);
+                    return block.Constraints.Ties(otherwise.Select(i => sources[i].Handle));
+                }
             }
 
             var copyOf = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
@@ -475,14 +491,16 @@ namespace GeometryHelper.Dxf
         private static bool Written(DxfEntity entity) => entity.Item.First < 0 || entity.Item.Piece != null;
 
         /// <summary>
-        /// Whether an entity of a constrained block's anonymous block stands other than what the values give it, solved as a
-        /// set solves them; not told where the values are not solved.
+        /// The places of the entities of a constrained block's anonymous block that stand other than what the values give
+        /// them, solved as a set solves them, each that can be told as a change of its own added to <paramref name="found"/>;
+        /// null where none does or the values are not solved.
         /// </summary>
-        private static bool ConstrainedOtherwise(
+        private static List<int> ConstrainedOtherwise(
             DxfBlockTableRecord dynamic,
             List<DxfEntity> drawn,
             Dictionary<string, double[]> before,
-            Dictionary<string, object> users
+            Dictionary<string, object> users,
+            List<OwnOffset> found
         )
         {
             // A block of its own: a solution places the points of the parameters it is solved on.
@@ -495,7 +513,7 @@ namespace GeometryHelper.Dxf
             }
             catch (NotSupportedException)
             {
-                return false;
+                return null;
             }
 
             var sources = new List<DxfEntity>(dynamic);
@@ -511,19 +529,26 @@ namespace GeometryHelper.Dxf
 
             solution?.Write(Own(dynamic), copyOf);
             Act(block, before, copyOf);
+            var otherwise = new List<int>();
 
             for (int i = 0; i < sources.Count; i++)
             {
                 if (
                     !(expected[i] is DxfDimension || expected[i] is DxfHatch || expected[i] is DxfAttributeDefinition)
-                    && Differs(drawn[i], expected[i], out _)
+                    && Differs(drawn[i], expected[i], out OwnOffset by)
                 )
                 {
-                    return true;
+                    otherwise.Add(i);
+
+                    if (by != null)
+                    {
+                        by.Index = i;
+                        found.Add(by);
+                    }
                 }
             }
 
-            return false;
+            return otherwise.Count > 0 ? otherwise : null;
         }
 
         /// <summary>A loose copy of an entity of the definition, as the anonymous block's stands before the actions work.</summary>

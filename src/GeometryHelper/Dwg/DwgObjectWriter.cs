@@ -200,6 +200,8 @@ namespace GeometryHelper.Dwg
                     || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
                     || (type == "ACDBASSOCGEOMDEPENDENCY" && R2013Plus && !EdgeNameIsKnown(record))
                     || (IsSurface(type) && (!HasAcisData(record) || !SurfaceDataIsWritable(record)))
+                    || (type == "ACSH_BREP_CLASS" && ShBody(record) == null)
+                    || (IsHistoryNode(type) && !ShCurvesAreWritable(record))
                     ? -1
                     : number;
             }
@@ -470,6 +472,35 @@ namespace GeometryHelper.Dwg
                     return WriteDynamicBlockPurgePreventer;
                 case "ACAD_EVALUATION_GRAPH":
                     return WriteEvaluationGraph;
+                case "ACSH_HISTORY_CLASS":
+                    return WriteShHistory;
+                case "ACSH_BOX_CLASS":
+                case "ACSH_WEDGE_CLASS":
+                    return () => WriteShLengths(3);
+                case "ACSH_CYLINDER_CLASS":
+                case "ACSH_CONE_CLASS":
+                    return () => WriteShLengths(4);
+                case "ACSH_SPHERE_CLASS":
+                    return () => WriteShLengths(1);
+                case "ACSH_TORUS_CLASS":
+                    return () => WriteShLengths(2);
+                case "ACSH_PYRAMID_CLASS":
+                    return WriteShPyramid;
+                case "ACSH_BOOLEAN_CLASS":
+                    return WriteShBoolean;
+                case "ACSH_FILLET_CLASS":
+                    return WriteShFillet;
+                case "ACSH_CHAMFER_CLASS":
+                    return WriteShChamfer;
+                case "ACSH_EXTRUSION_CLASS":
+                case "ACSH_SWEEP_CLASS":
+                    return WriteShSweep;
+                case "ACSH_REVOLVE_CLASS":
+                    return WriteShRevolve;
+                case "ACSH_LOFT_CLASS":
+                    return WriteShLoft;
+                case "ACSH_BREP_CLASS":
+                    return WriteShBrep;
                 case "BLOCKGRIPLOCATIONCOMPONENT":
                     return WriteBlockGripLocationComponent;
                 case "BLOCKLINEARGRIP":

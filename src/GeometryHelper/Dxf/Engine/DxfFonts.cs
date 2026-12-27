@@ -156,7 +156,12 @@ namespace GeometryHelper.Dxf
             bool unnamed = style.FileName.Trim().Length == 0 && style.Font.TypeFace.Length > 0;
             DxfFont font = unnamed ? null : Find(style.FileName);
 
-            if (font == null && (unnamed || IsMissing(style.FileName)))
+            // AutoCAD 2021 draws a TrueType file that Windows has not installed in its replacement, though it lies beside the
+            // drawing: a program that draws a missing font itself has it so too.
+            bool uninstalled = _bareNamesAreShx && font is DxfTrueTypeFont && !IsInstalled(style.FileName);
+            font = uninstalled ? null : font;
+
+            if (font == null && (unnamed || uninstalled || IsMissing(style.FileName)))
             {
                 return style.IsVertical ? null : InPlaceOf(style.FileName, style.Font);
             }
@@ -408,6 +413,21 @@ namespace GeometryHelper.Dxf
 
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Whether a font's file is one Windows has installed, by its name alone, whatever folder it is written with: in its
+        /// Fonts folder or the user's own. True where there is no such folder, outside Windows.
+        /// </summary>
+        private static bool IsInstalled(string fileName)
+        {
+            string machine = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            string user = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string file = Path.GetFileName(fileName.Trim());
+
+            return machine.Length == 0
+                || File.Exists(Path.Combine(machine, file))
+                || File.Exists(Path.Combine(user, "Microsoft", "Windows", "Fonts", file));
         }
 
         /// <summary>Whether no folder has the file a style names: not whether the file is read, and not for a style that names none.</summary>
@@ -1094,8 +1114,9 @@ namespace GeometryHelper.Dxf
         /// the codes <see cref="MTextLetters"/> reads besides (check F4). Null for any other code, a new paragraph or line among
         /// them (laid out by <see cref="DxfMTextLayout"/>), letters lined under or over, and a letter the font has not, which
         /// AutoCAD 2021 draws from another
-        /// font in an MTEXT (txt "中" 4.335 wide, not the 2 of its question mark); null for a font of shapes, whose MTEXT
-        /// AutoCAD 2021 measures otherwise than its TEXT (times.shx "A" 3.667 wide, its ink 3.933); and of a TrueType font, null
+        /// font in an MTEXT (txt "中" 4.335 wide, not the 2 of its question mark); null for a font of shapes where a paragraph
+        /// begins with a letter inked left of where it stands, which AutoCAD 2021 measures otherwise than its TEXT (times.shx "A" 3.667 wide, its ink
+        /// 3.933), and for a font of shapes beside a big font; and of a TrueType font, null
         /// for a change of width or height, or a brace that takes one back, after the first letter (check F2). Beside a big font that is read, each
         /// letter from the font or the big font as a TEXT draws it (<see cref="Pick"/>), a letter neither has null, and no
         /// letter inked where letters of the big font before it began (check F3: txt and gbcbig "中A" 4 high 5.049 wide, from
@@ -1217,6 +1238,12 @@ namespace GeometryHelper.Dxf
         /// a tab of an MTEXT elsewhere is a letter of its font, as before.
         /// </summary>
         internal const int CellTab = -3;
+
+        /// <summary>
+        /// The number <see cref="Letter"/> gives the %%c of an MTEXT that AutoCAD 2021 draws with a diameter sign of its own,
+        /// no letter of any font: in a TrueType font that has no U+2205 and whose family Windows links other fonts to.
+        /// </summary>
+        internal const int Diameter = -5;
 
         /// <summary>The words of a stack, <c>\S1/2;</c>: the numerator above, the denominator below, and the sign between them, <c>/</c> for a bar, <c>#</c> for a slash, <c>^</c> for none, nought where the stack has no sign.</summary>
         internal sealed class StackWords
@@ -1380,12 +1407,13 @@ namespace GeometryHelper.Dxf
             DxfFont style = font;
             fonts = cell?.Fonts ?? fonts;
 
-            if (!ByUnicode(font))
+            bool drawn = big?.Font != null;
+
+            // A font of shapes beside a big font is not measured.
+            if (drawn && !ByUnicode(font))
             {
                 return null;
             }
-
-            bool drawn = big?.Font != null;
 
             // A multibyte code beside a big font is drawn from another font (check F3: chineset.shx "\M+5D6D0" 4 high 4.335
             // wide, not its own 中), and is not measured.
@@ -1401,7 +1429,7 @@ namespace GeometryHelper.Dxf
             }
 
             string words = DxfReader.Decode(DxfReader.Carets(contents), true);
-            var letters = new List<Letter>();
+            var letters = new List<Letter>(words.Length);
             var kept = new Stack<Letter>();
             double width = cell?.WidthFactor ?? 1.0;
             double slant = cell?.Slant ?? 0.0;
@@ -1691,6 +1719,30 @@ namespace GeometryHelper.Dxf
                 letters.Add(new Letter(number, width, high, track, align, marks, tint, null, color, other, slant));
             }
 
+            // Of a font of shapes, a paragraph that begins with a letter inked left of where it stands is not measured:
+            // times.shx draws "A" from 0.667 left of it at a height of 10, and AutoCAD 2021 gave that MTEXT 9.167, not the
+            // 9.833 of its ink. Others (symap, iso, gdt, Roman, script, gbenor) it measured as their TEXT is inked.
+            if (!ByUnicode(font))
+            {
+                // Nor letters of two heights: script.shx "{\H2x;A}B" 10 high AutoCAD 2021 gave 40.1, its ink 35.5.
+                if (letters.Exists(l => l.Number >= 0 && l.Height != letters[0].Height))
+                {
+                    return null;
+                }
+
+                for (int k = 0; k < letters.Count; k++)
+                {
+                    if (
+                        letters[k].Number >= 0
+                        && (k == 0 || letters[k - 1].Number < 0)
+                        && Measure(font, big, letters, k, k + 1, height)?.InkLeft < -1E-9 * height
+                    )
+                    {
+                        return null;
+                    }
+                }
+            }
+
             return letters;
         }
 
@@ -1716,16 +1768,35 @@ namespace GeometryHelper.Dxf
                     Letter letter = letters[k];
 
                     // A stack and what follows it are placed by DxfMTextLayout. The looks are compared only where a new run
-                    // could be told: after a letter inked past its pen, or for a tracked letter.
+                    // could be told: after a letter inked past its pen, or for a tracked letter. The diameter sign AutoCAD draws
+                    // itself, and letters of Hebrew or Arabic, are runs apart from the other letters on either side.
                     if (
                         k > from
-                        && (letter.Track != 1.0 || line.PastPen)
                         && letter.Stack == null
                         && letters[k - 1].Stack == null
-                        && !DxfMTextLayout.SameLook(letters[k - 1], letter, false)
+                        && (
+                            (letter.Track != 1.0 || line.PastPen)
+                                && !DxfMTextLayout.SameLook(letters[k - 1], letter, false)
+                            || line.PastPen
+                                && letter.Number != ' '
+                                && KindOf(letter.Number) != KindOf(letters[k - 1].Number)
+                        )
                     )
                     {
                         line.NewRun();
+                    }
+
+                    // A space of another look or font than the letter before it is not of its run.
+                    if (
+                        k > from
+                        && letter.Number == ' '
+                        && (
+                            !ReferenceEquals(letters[k - 1].Font, letter.Font)
+                            || !DxfMTextLayout.SameLook(letters[k - 1], letter, false)
+                        )
+                    )
+                    {
+                        line.EndRun();
                     }
 
                     // A tab is read for a table's cell alone; its stops are every four heights of the MTEXT.
@@ -1737,7 +1808,10 @@ namespace GeometryHelper.Dxf
 
                     if (letter.Font != null && letter.Stack == null)
                     {
-                        DxfFont.Glyph glyph = letter.Font.GlyphOf(letter.Number);
+                        DxfFont.Glyph glyph =
+                            letter.Number == Diameter
+                                ? (letter.Font as DxfTrueTypeFont)?.OwnDiameter()
+                                : letter.Font.GlyphOf(letter.Number);
 
                         if (glyph == null)
                         {
@@ -1793,6 +1867,12 @@ namespace GeometryHelper.Dxf
             return Drawn(line, font, big, numbers, drawn, 1.0, height, false) ? line : null;
         }
 
+        // The kinds of letters AutoCAD 2021 draws in runs apart: its own diameter sign, those of Hebrew or Arabic, the others.
+        private static int KindOf(int number) =>
+            number == Diameter ? 1
+            : DxfTextLine.IsRightToLeft(number) ? 2
+            : 0;
+
         // What letter k of a line's letters is spread by. AutoCAD 2021 spreads a letter of a font of shapes that is drawn in
         // under 1 by 1 where the next letter's spread is another: AB{\T0.8;CD}EF in txt.shx 100 high is 546.67 wide, not
         // the 526.67 of C and D both drawn in, and A{\T0.8;B}C{\T0.8;D}E is 466.67 wide, as if none were. A TrueType
@@ -1819,11 +1899,14 @@ namespace GeometryHelper.Dxf
             switch (code)
             {
                 case 'c':
-                    return font is DxfTrueTypeFont face
-                        && (text ? face.TextGlyphOf(0x2205) : face.GlyphOf(0x2205)) == null
-                            ? 0xD8
-                        : unicode ? 0x2205
-                        : 129;
+                    return
+                        font is DxfTrueTypeFont face && (text ? face.TextGlyphOf(0x2205) : face.GlyphOf(0x2205)) == null
+                        ? !text && face.IsLinked
+                            ? Diameter
+                            : 0xD8
+                        : unicode
+                            ? 0x2205
+                            : 129;
                 case 'd':
                     return unicode ? 0xB0 : 127;
                 default:

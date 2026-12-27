@@ -168,6 +168,9 @@ namespace GeometryHelper.Dwg
 
             int degree = _data.BitLong();
             int flags = R2013Plus && scenario == 2 && (splineFlags & 4) != 0 ? 1 : 0;
+
+            // From R2013 the flag 2 is the control frame shown, which DXF has as 512.
+            flags |= (splineFlags & 2) != 0 ? 512 : 0;
             int knots = 0;
             int controls = 0;
             int fits = 0;
@@ -1948,17 +1951,9 @@ namespace GeometryHelper.Dwg
                     if (version == 2)
                     {
                         // SAB, as AutoCAD keeps it from R2004: turned into the SAT AutoCAD writes of it in DXF.
-                        byte[] sab = DwgSat.Read(_data);
-                        string sat = sab == null ? null : DwgSat.ToSat(sab);
-
-                        if (sat == null)
+                        if (!AddSat(text))
                         {
                             return false;
-                        }
-
-                        foreach (char letter in sat)
-                        {
-                            text.Add(letter > ' ' ? (byte)(159 - letter) : (byte)letter);
                         }
                     }
                     else if (version != 1)
@@ -2018,6 +2013,25 @@ namespace GeometryHelper.Dwg
             {
                 _object.Add(100, "AcDb3dSolid");
                 _object.Add(350, H());
+            }
+
+            return true;
+        }
+
+        /// <summary>Reads the SAB here and adds its SAT as the DXF carries it; false where it cannot be turned into SAT.</summary>
+        private bool AddSat(List<byte> text)
+        {
+            byte[] sab = DwgSat.Read(_data);
+            string sat = sab == null ? null : DwgSat.ToSat(sab);
+
+            if (sat == null)
+            {
+                return false;
+            }
+
+            foreach (char letter in sat)
+            {
+                text.Add(letter > ' ' ? (byte)(159 - letter) : (byte)letter);
             }
 
             return true;

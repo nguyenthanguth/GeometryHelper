@@ -1156,7 +1156,7 @@ namespace GeometryHelper.Dxf
         /// Fills the HATCH with a gradient, as AutoCAD's <c>SetGradient</c>: filled solid (70 of 1) with the pattern SOLID, its
         /// pattern's angle, scale and lines taken out, and its gradient data (450 of 1 on) of the name given; the angle, shift,
         /// tint and colours it has kept, or, where it had no gradient data, nought and AutoCAD's colours of a new gradient, blue
-        /// (0, 0, 255) to a pale yellow (255, 255, 153), as the variables GFCLR1 and GFCLR2 start.
+        /// (0, 0, 255), the index colour 5, to a pale yellow (255, 255, 153).
         /// </summary>
         /// <param name="gradientType">Where the gradient comes from: one of AutoCAD's nine, or one of another name.</param>
         /// <param name="gradientName">The name: LINEAR, CYLINDER, INVCYLINDER, SPHERICAL, INVSPHERICAL, HEMISPHERICAL,
@@ -2090,6 +2090,8 @@ namespace GeometryHelper.Dxf
                         G(462, "0"),
                         G(453, "2"),
                         G(463, "0"),
+                        // Its blue is the index's, 5, as AutoCAD 2021 writes a new gradient: its LIST and Properties say "blue".
+                        G(63, "5"),
                         G(421, "255"),
                         G(463, "1"),
                         G(421, "16777113"),

@@ -568,6 +568,19 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>The history a copy in no file of a 3DSOLID carries of its original, until it is added to a drawing; null for none.</summary>
+        internal DxfSolidHistory CopiedHistory
+        {
+            get => _extras?.CopiedHistory;
+            set
+            {
+                if (value != null || _extras != null)
+                {
+                    Extra().CopiedHistory = value;
+                }
+            }
+        }
+
         /// <summary>
         /// The contexts of the scales a copy in no file carries of its original, each the name of its entry and a copy of its
         /// record held in no file, in the order of the original's dictionary, until the copy is added to a drawing; null for an
@@ -807,6 +820,7 @@ namespace GeometryHelper.Dxf
             internal bool CarryingFollowers;
             internal DxfFileBlock OriginBlock;
             internal List<KeyValuePair<string, DxfItem>> CopiedContexts;
+            internal DxfSolidHistory CopiedHistory;
             internal DxfBlockReference.HeldEntry CopiedRepresentation;
             internal string KeptImageDef;
             internal bool? PlacedInSpace;

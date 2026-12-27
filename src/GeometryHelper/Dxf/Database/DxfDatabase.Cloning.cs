@@ -600,7 +600,7 @@ namespace GeometryHelper.Dxf
                 {
                     if (bulk)
                     {
-                        target.EndBulkPlace();
+                        target.StopBulkPlace();
                     }
                 }
                 finally

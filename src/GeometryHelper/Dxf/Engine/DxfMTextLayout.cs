@@ -446,7 +446,13 @@ namespace GeometryHelper.Dxf
 
             for (int p = width > 0.0 ? from + 1 : to + 1; p <= to; p++)
             {
-                if (p < to && !Breaks(letters[p - 1].Number, letters[p].Number))
+                if (
+                    p < to
+                    && (
+                        !Breaks(letters[p - 1].Number, letters[p].Number)
+                        || font is DxfTrueTypeFont && GoesWithRightToLeft(letters, from, p)
+                    )
+                )
                 {
                     continue;
                 }
@@ -606,6 +612,26 @@ namespace GeometryHelper.Dxf
             return (IsIdeographic(before) || IsIdeographic(after)) && !Closes(after) && !Opens(before);
         }
 
+        // Whether the letter at a place goes with the Hebrew or Arabic letter before the spaces before it: AutoCAD 2021 breaks a
+        // line at such spaces only before another letter of Hebrew or Arabic, so that three letters of Hebrew, " abc" after
+        // them, stand on one line of an MTEXT of any width, and "abc " before them on two.
+        private static bool GoesWithRightToLeft(List<DxfFonts.Letter> letters, int from, int at)
+        {
+            if (letters[at - 1].Number != ' ' || DxfTextLine.IsRightToLeft(letters[at].Number))
+            {
+                return false;
+            }
+
+            int k = at - 1;
+
+            while (k > from && letters[k].Number == ' ')
+            {
+                k--;
+            }
+
+            return DxfTextLine.IsRightToLeft(letters[k].Number);
+        }
+
         /// <summary>Whether a letter is one of Chinese, Japanese or Korean writing, broken before and after: of the CJK blocks, kana, Hangul and the full-width forms.</summary>
         private static bool IsIdeographic(int c) =>
             (c >= 0x2E80 && c <= 0x9FFF)
@@ -716,7 +742,11 @@ namespace GeometryHelper.Dxf
                     for (int j = start; j < k; j++)
                     {
                         int c = letters[j].Number;
-                        words.Append(c == 0xA0 ? " " : char.ConvertFromUtf32(c));
+                        words.Append(
+                            c == 0xA0 ? " "
+                            : c == DxfFonts.Diameter ? "%%c"
+                            : char.ConvertFromUtf32(c)
+                        );
                     }
                 }
 

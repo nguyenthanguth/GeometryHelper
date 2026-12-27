@@ -55,8 +55,9 @@ db.ModelSpace.AppendEntity(text);   // Position (94.667, 50, 0): the ink of "ABC
   right end) is turned over across the middle of its two points, so that its first point is the second mirrored and its second
   the first, and it needs no font: aligned on (20, 40) and (40, 48) across x = 40 it runs from (60, 40) to (40, 48), turned
   to 338.2 degrees; held by its right end at (30, 45) with its first point at (22, 45) it stands at (50, 45) held at (58, 45).
-  One held by its middle (72 of 4) turned across its upright keeps its second point mirrored and its first where the mirror
-  alone takes it ((26, 43.5) held at (30, 45) becomes (54, 43.5) held at (50, 45)), as AutoCAD 2021 leaves it. An annotative
+  One held by its middle (72 of 4) turned across its upright keeps its second point mirrored and its first where it stood
+  from the second ((26, 43.5) held at (30, 45) becomes (46, 43.5) held at (50, 45)), as AutoCAD 2021's MIRROR leaves it
+  with `MIRRTEXT` 0. An annotative
   text turns each of its contexts over so, each by the words at the height of its scale: "ABC" at 1:1 and 1:2 (3 and 6 high)
   across x = 40 stands at 52 and 44, their ink 8 and 16 wide. With no font to measure it a text still reads rightly where no
   width is needed: across its baseline, turned about the middle of its height; and across its upright where it is held by
@@ -115,6 +116,16 @@ measures it (check F2):
   unmeasured: a letter of a scaled entry, of a linked face whose line is higher than its em, a symbol as wide as the linked
   font's em, and Korean. So is a family whose list opens with a scaled entry (Ebrima, Segoe UI Light). Where there is no
   registry, outside Windows, no fonts are linked. An MTEXT takes no linked letter.
+- An MTEXT's `%%c` in a font with such a list and no U+2205 is AutoCAD's own sign, no letter of the font: of a regular face
+  inked from 10 to 80 at a height of 100 and moving the pen 90, so that "%%c" in Tahoma is 70 wide and "%%c%%c" 160; a bold
+  face's is 70.99 wide, an italic face's inked from 25.08 to 95.08. `\T` spreads it by its own width, the same beside every
+  font: `\T2;%%c` is 145.833 wide.
+- An end of a line of an MTEXT that is of Hebrew or Arabic letters in a TrueType font is taken by the pen, not by the ink of
+  the letter there, as AutoCAD 2021 measures it: two alefs of Arabic in Arial 100 high are 57.844 wide, though inked from
+  10.027 to 51.978, and "abc " followed by three letters of Hebrew is 469.1. Spaces after them, of their look, are counted:
+  three letters of Hebrew and a space are 248.909 wide. A wrapped line is not broken after them before Latin or a number, so
+  that three letters of Hebrew and " abc" stand on one line of an MTEXT of any width. A line with braces round its Hebrew and
+  no code in them, or with a right-to-left mark (U+200F), can be a few units off.
 
 ### Big fonts
 

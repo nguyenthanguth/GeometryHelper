@@ -138,7 +138,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnMTextKeepsTheFontsSlashedO()
+        public void AnMTextDrawsAutoCadsOwnDiameterSign()
         {
             In("Tahoma", db =>
             {
@@ -149,7 +149,8 @@ namespace GeometryHelper.UnitTest.Dxf
                     TextStyleName = "GH",
                 };
                 db.ModelSpace.AppendEntity(text);
-                Assert.Equal(8.0, text.ActualWidth, 9);
+                // Tahoma has no U+2205: AutoCAD 2021 draws a sign of its own, 70 wide at 100 (accoreconsole).
+                Assert.Equal(4.9, text.ActualWidth, 9);
             });
         }
     }

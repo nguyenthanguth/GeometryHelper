@@ -2666,7 +2666,7 @@ namespace GeometryHelper.Dxf
         private protected DxfTextStyleTableRecord TextStyleNamed(string name)
         {
             DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
-            return database != null && database.TextStyleTable.Has(name) ? database.TextStyleTable[name] : null;
+            return database?.TextStyleTable.Named(name) as DxfTextStyleTableRecord;
         }
 
         /// <summary>
@@ -2788,7 +2788,19 @@ namespace GeometryHelper.Dxf
             var made = (DxfEntity)copy.KeepWrapper(SameClass(copy) ?? Of(copy));
             made.Copied(this);
             CarryContextsTo(made);
+            CarryHistoryTo(made);
             return made;
+        }
+
+        // A copy of a 3DSOLID in no file carries the history of its original, to be written once it is added to a drawing:
+        // the original may be moved or erased by then.
+        private void CarryHistoryTo(DxfEntity copy)
+        {
+            if (Item.Type == "3DSOLID")
+            {
+                copy.Item.CopiedHistory = Item.CopiedHistory?.Copy()
+                    ?? Item.File.NamingDrawing?.HistoryOf(GetOwnGroups(0).FirstOrDefault(g => g.TypeCode == 350).Value);
+            }
         }
 
         /// <summary>

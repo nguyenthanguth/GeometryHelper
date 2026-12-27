@@ -571,7 +571,11 @@ namespace GeometryHelper.Dwg
                     GeoPoint3 world = DxfEntity.OcsToWorld(old, new GeoPoint3(points[i][0], points[i][1], elevation));
                     GeoPoint3 own = DxfEntity.WorldToOcs(turned, by.Point(world));
                     points[i] = new[] { own.X, own.Y };
-                    moved = i == 0 ? own.Z : moved;
+                    // A turn leaves some 1E-14 of an elevation that is none, which AutoCAD does not write.
+                    moved =
+                        i == 0 && Math.Abs(own.Z) > 1E-12 * (1.0 + world.DistanceTo(default(GeoPoint3)))
+                            ? own.Z
+                            : moved;
                 }
 
                 for (int i = 0; i < bulgeCount && by.Mirrors; i++)

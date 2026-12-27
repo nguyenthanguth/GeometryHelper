@@ -244,6 +244,29 @@ namespace GeometryHelper.Dxf
             new DxfDatabase(DxfFile.Open(bytes, length, stop), ofDwg: true, stop: stop);
 
         /// <summary>
+        /// Lets the entities appended to blocks added in code be put into the file's records together, for as long as the
+        /// returned scope lives: the pictures of 2 000 dimensions drawn anew, ten entities a block. The blocks added in code
+        /// share one list of records, so that each entity put in alone moves all that stand after its block; held, they go in
+        /// in one pass. What the drawing gives and saves is the same, byte for byte, and it may be read, saved and changed
+        /// inside the scope. A scope inside another does nothing.
+        /// </summary>
+        /// <returns>The scope; dispose it to end the holding.</returns>
+        internal IDisposable PlaceTogether() => new Placing(File.BeginBulkPlace() ? File : null);
+
+        private sealed class Placing : IDisposable
+        {
+            private DxfFile _file;
+
+            internal Placing(DxfFile file) => _file = file;
+
+            public void Dispose()
+            {
+                _file?.StopBulkPlace();
+                _file = null;
+            }
+        }
+
+        /// <summary>
         /// Opens a DXF file from its text, as <see cref="ToText"/> or <see cref="DxfWriter.ToString"/> gives it.
         /// </summary>
         /// <param name="text">The text of the file.</param>
@@ -493,7 +516,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// What the drawing holds and the bytes of <see cref="SaveState"/> do not, as it stands: what it keeps of its DWG
+        /// What the drawing holds and the bytes of <see cref="SaveState(Stream)"/> do not, as it stands: what it keeps of its DWG
         /// without reading it, and the RGB of <c>$CECOLOR</c>, of which a DXF holds the index alone. A step of an undo list
         /// holds it beside those bytes, and gives it back to the drawing read from them after <see cref="CarryUnread"/>, so
         /// that what an edit took is back with an undo. It is never changed in place.
@@ -723,7 +746,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives this drawing, read from a state <see cref="SaveState"/> wrote of <paramref name="from"/>, what that drawing holds
+        /// Gives this drawing, read from a state <see cref="SaveState(Stream)"/> wrote of <paramref name="from"/>, what that drawing holds
         /// and its DXF does not: the objects kept as the DWG it was opened from holds them and the handles of those not read,
         /// which no edit changes, so they are shared, not copied; and the RGB of <c>$CECOLOR</c>.
         /// </summary>

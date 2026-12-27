@@ -32,6 +32,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
         public bool Has(string key) => Find(key) != null;
 
+        // The record of a name, or null: what Has and the indexer together give, found once.
+        internal DxfSymbolTableRecord Named(string key) => Find(key);
+
         /// <summary>
         /// Gets the record of a name, as AutoCAD's indexer, letters of either case the same: the first of the table where two
         /// differ only in case.

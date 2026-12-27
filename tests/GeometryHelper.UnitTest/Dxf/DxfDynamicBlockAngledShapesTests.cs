@@ -115,7 +115,7 @@ namespace GeometryHelper.UnitTest.Dxf
             return reopened.BlockTable[insert.Name];
         }
 
-        private static DxfDatabase Fixture(string name)
+        internal static DxfDatabase Fixture(string name)
         {
             System.Reflection.Assembly assembly = typeof(DxfDynamicBlockAngledShapesTests).Assembly;
             string found = assembly
@@ -133,7 +133,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         // Lines ("L x y x y") and polylines ("P x y x y ..."), a line's ends the lower first, in order.
-        private static void Same(string expected, DxfBlockTableRecord block)
+        internal static void Same(string expected, DxfBlockTableRecord block)
         {
             List<double[]> wanted = Sorted(
                 expected

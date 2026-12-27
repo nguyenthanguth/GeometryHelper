@@ -1290,7 +1290,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The records of the histories of solids that hold a spline (a profile, a path or a section of a loft: group 92 or 93
-        /// of 36, the count of its bits and the bits) as the entity itself in the bits of its version, which R2013 wrote
+        /// of 36, the count of its bits and the bits; a guide or a path of a loft under 96 or 98) as the entity itself in the bits of its version, which R2013 wrote
         /// another way. AutoCAD 2021 reads one of R2018 in a drawing of R2007 or R2010 without end, or takes all the memory
         /// there is, and one of R2010 in a drawing of R2018 as a spline of no points, so such a history is left out there,
         /// whole, and the others stay. The other entities a history holds (a circle, an ellipse, a polyline, an arc, a helix)
@@ -1336,7 +1336,12 @@ namespace GeometryHelper.Dxf
                 Enumerable
                     .Range(0, Math.Max(0, record.Groups.Count - 2))
                     .Any(i =>
-                        (record.Groups[i].Code == 92 || record.Groups[i].Code == 93)
+                        (
+                            record.Groups[i].Code == 92
+                            || record.Groups[i].Code == 93
+                            || record.Groups[i].Code == 96
+                            || record.Groups[i].Code == 98
+                        )
                         && record.Groups[i].Value.Trim() == "36"
                         && record.Groups[i + 2].Code == 310
                     );

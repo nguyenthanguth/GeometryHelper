@@ -93,6 +93,15 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether the line's font is a TrueType font.</summary>
         internal bool IsTrueType => _font is DxfTrueTypeFont;
 
+        // Whether the first and the last letter that is no space or tab are of Hebrew or Arabic, whether any such letter has
+        // come; and, where the last is, the pen after it and after the spaces and tabs of its look that follow.
+        private bool _hasWord;
+        private bool _startsRightToLeft;
+        private bool _endsRightToLeft;
+        private bool _runOpen;
+        private double _runPen;
+        private double _letterPen;
+
         /// <summary>The pen's place along x after the last letter.</summary>
         internal double Advance { get; private set; }
 
@@ -149,7 +158,9 @@ namespace GeometryHelper.Dxf
         {
             // A TEXT's letter the font has not may be one of a font Windows links to it.
             DxfFont.Glyph glyph =
-                !strict && _font is DxfTrueTypeFont face ? face.TextGlyphOf(number) : _font.GlyphOf(number, _vertical);
+                number == DxfFonts.Diameter ? (_font as DxfTrueTypeFont)?.OwnDiameter()
+                : !strict && _font is DxfTrueTypeFont face ? face.TextGlyphOf(number)
+                : _font.GlyphOf(number, _vertical);
 
             if (glyph == null)
             {
@@ -226,9 +237,18 @@ namespace GeometryHelper.Dxf
 
             if (track != 1.0 && font is DxfTrueTypeFont tracked)
             {
-                double units = (track - 1.0) * tracked.AverageWidth;
+                // The diameter sign AutoCAD draws itself is spread by its own width, in units of its own.
+                double average = tracked.AverageWidth;
+                double unit = 1.0;
+
+                if (number == DxfFonts.Diameter)
+                {
+                    tracked.OwnDiameterSpread(out average, out unit);
+                }
+
+                double units = (track - 1.0) * average;
                 double whole = Math.Round(units);
-                spread = (Math.Abs(units - whole) < 1E-6 ? whole : Math.Truncate(units)) * across;
+                spread = (Math.Abs(units - whole) < 1E-6 ? whole : Math.Truncate(units)) * unit * across;
                 _tracked = true;
             }
 
@@ -295,7 +315,37 @@ namespace GeometryHelper.Dxf
             {
                 AdvanceY += track == 1.0 ? glyph.AdvanceY * scale : glyph.AdvanceY * scale * track;
             }
+
+            if (!EndsWithSpace && number != '\t')
+            {
+                _endsRightToLeft = _runOpen = IsRightToLeft(number);
+                _startsRightToLeft = _hasWord ? _startsRightToLeft : _endsRightToLeft;
+                _hasWord = true;
+                _letterPen = Advance;
+            }
+
+            _runPen = _runOpen ? Advance : _runPen;
         }
+
+        /// <summary>
+        /// Ends the run of the letters so far: a space of another look does not go with the Hebrew or Arabic letters before it,
+        /// and is not counted in the width of their line.
+        /// </summary>
+        internal void EndRun() => _runOpen = false;
+
+        /// <summary>
+        /// Whether a letter is one of Hebrew or Arabic, the digits and marks of their blocks and the Arabic presentation forms
+        /// B among them, or the right-to-left mark. Not the Hebrew presentation forms and the Arabic forms A, which AutoCAD 2021
+        /// measures by their ink: U+FB1D alone in Arial 100 high 13.302 wide, U+FDF2 103.479.
+        /// </summary>
+        internal static bool IsRightToLeft(int number) =>
+            (number >= 0x0590 && number <= 0x08FF) || number == 0x200F || (number >= 0xFE70 && number <= 0xFEFF);
+
+        // An end of a TrueType line that is of Hebrew or Arabic letters AutoCAD 2021 takes by the pen, not by the ink of the
+        // letter there: it measures their run as one.
+        private bool ByPenAtStart => _startsRightToLeft && !_stacked && _font is DxfTrueTypeFont;
+
+        private bool ByPenAtEnd => _endsRightToLeft && !_stacked && _font is DxfTrueTypeFont;
 
         /// <summary>How high the tallest stack of the line reaches above its baseline; nought where the line holds none.</summary>
         internal double StackReach { get; private set; }
@@ -518,7 +568,10 @@ namespace GeometryHelper.Dxf
         /// txt "   ABC" 22.667. Of a TrueType font, ink left of the start of the line is not counted (check F1a): Arial "A" 4
         /// high is 3.735 wide, from 0 to its ink's right; nor of a line drawn beside a big font (check F3): whgdtxt.shx's
         /// "한국어" 4 high 14.083 wide, though inked from -0.208. Of a TrueType font the ink is the first letter's on the left and
-        /// the last letter's on the right, as <see cref="Box"/> takes them: the letters between are not asked.
+        /// the last letter's on the right, as <see cref="Box"/> takes them: the letters between are not asked. An end of a
+        /// TrueType line that is of Hebrew or Arabic letters is taken by the pen instead: three letters of Hebrew in Arial 100
+        /// high are 210.095 wide, though inked from 7.162 to 205.116, "abc " before them makes 469.1, and a space after them,
+        /// of their look, is counted, 248.909; a mark inked past the pen there is counted to its ink.
         /// </summary>
         internal double ActualWidth
         {
@@ -534,8 +587,13 @@ namespace GeometryHelper.Dxf
                     return 0.0;
                 }
 
+                // A mark inked past the pen is counted to its ink where no space of its run follows it.
+                double right =
+                    !ByPenAtEnd ? _wordsRight
+                    : _runPen > _letterPen ? _runPen
+                    : Math.Max(_runPen, _wordsRight);
                 double left =
-                    StartsWithSpace ? 0.0
+                    StartsWithSpace || ByPenAtStart ? 0.0
                     : ((_font is DxfTrueTypeFont || !double.IsNaN(_firstLeft)) && !_stacked) || _besideBig
                         ? Math.Max(0.0, _wordsLeft)
                     : _wordsLeft;
@@ -543,9 +601,8 @@ namespace GeometryHelper.Dxf
                 // Letters tracked close together can put their right left of their left: AutoCAD 2021 takes the box of the two,
                 // Arial "\T0.75;I" 100 high 2.18 wide.
                 return _tracked && !double.IsNaN(_firstRight)
-                    ? Math.Max(_wordsRight, left)
-                        - Math.Min(StartsWithSpace ? _wordsRight : Math.Min(_wordsRight, _firstRight), left)
-                    : _wordsRight - left;
+                    ? Math.Max(right, left) - Math.Min(StartsWithSpace ? right : Math.Min(right, _firstRight), left)
+                    : right - left;
             }
         }
 
@@ -597,7 +654,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                if (AllSpaces || !_wordsInked || StartsWithSpace)
+                if (AllSpaces || !_wordsInked || StartsWithSpace || ByPenAtStart)
                 {
                     return 0.0;
                 }

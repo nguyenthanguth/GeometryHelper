@@ -152,8 +152,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(20.0, circle.Center.X, 9);
         }
 
-        [Fact]
-        public void AConstrainedBlockDrawnOff_IsRefused()
+        // A line W measures and a circle nothing holds, one INSERT set to 130 and the line or the circle moved in its
+        // anonymous block.
+        private static DxfBlockReference Constrained(Func<DxfBlockTableRecord, DxfEntity> moved)
         {
             var db = new DxfDatabase("AC1032");
             var block = new DxfBlockTableRecord { Name = "C" };
@@ -171,12 +172,28 @@ namespace GeometryHelper.UnitTest.Dxf
             db = DxfDatabase.Parse(db.ToText());
             db.ModelSpace.AppendEntity(new DxfBlockReference(At(0, 0), db.BlockTable["C"]));
             Set(Insert(db), 130.0);
-            Insert(db)
-                .BlockTableRecord.OfType<DxfCircle>()
-                .Single()
-                .TransformBy(GeoTransform3.Translation(new GeoVector3(1, 2, 0)));
+            moved(Insert(db).BlockTableRecord).TransformBy(GeoTransform3.Translation(new GeoVector3(1, 2, 0)));
 
-            Refused(Insert(DxfDatabase.Parse(db.ToText())), "has constraints");
+            return Insert(DxfDatabase.Parse(db.ToText()));
+        }
+
+        [Fact]
+        public void AConstrainedBlockDrawnOff_IsRefused() =>
+            Refused(Constrained(anonymous => anonymous.OfType<DxfLine>().Single()), "has constraints");
+
+        // AutoCAD 2021 left a circle no constraint holds where it was moved to as the width was set again.
+        [Fact]
+        public void WhatNoConstraintHoldsOfAConstrainedBlockDrawnOff_StaysAsDrawn()
+        {
+            DxfBlockReference insert = Constrained(anonymous => anonymous.OfType<DxfCircle>().Single());
+
+            Set(insert, 150.0);
+
+            DxfCircle circle = insert.BlockTableRecord.OfType<DxfCircle>().Single();
+            Assert.Equal(21.0, circle.Center.X, 9);
+            Assert.Equal(82.0, circle.Center.Y, 9);
+            DxfLine line = insert.BlockTableRecord.OfType<DxfLine>().Single();
+            Assert.Equal(150.0, line.EndPoint.X - line.StartPoint.X, 9);
         }
     }
 }
