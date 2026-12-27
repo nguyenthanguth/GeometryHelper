@@ -369,7 +369,7 @@ namespace GeometryHelper.Dwg
             _data.BitDouble(Radians(style.Double(50)));
             _data.RawChar(style.Int(71));
             _data.BitDouble(style.Double(42));
-            T(style.Text(3));
+            T(DxfReader.LineBreaks(style.Text(3)));
             T(style.Text(4));
             H(5, 0);
         }
@@ -379,7 +379,7 @@ namespace GeometryHelper.Dwg
             DwgGroups linetype = _record.Of("AcDbLinetypeTableRecord");
             int flags = linetype.Int(70);
             WriteRecordHead(linetype.Text(2), flags);
-            T(linetype.Text(3));
+            T(DxfReader.LineBreaks(linetype.Text(3)));
             _data.BitDouble(linetype.Double(40));
             _data.RawChar(linetype.Int(72, 65));
 

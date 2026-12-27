@@ -164,6 +164,7 @@ namespace GeometryHelper.Dxf
 
         private string _description = string.Empty;
         private double? _length;
+        private bool _scaledToFit;
         private List<Dash> _dashes = new List<Dash>();
         private List<DxfTextStyleTableRecord> _styles = new List<DxfTextStyleTableRecord>();
         private Dictionary<int, Dash.Values> _staged;
@@ -179,20 +180,15 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the description of the linetype (group 3), as AutoCAD's <c>AsciiDescription</c>: <c>__ __ __</c>; empty where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the description set is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the description set has a line break in it.</exception>
+        /// <value>Set, the description; a line break, which AutoCAD 2021 takes, is written <c>^J</c>.</value>
         public string AsciiDescription
         {
-            get => Item == null ? _description : Item.File.ValueOf(Item, 3) ?? string.Empty;
+            get => Item == null ? _description : DxfReader.LineBreaks(Item.File.ValueOf(Item, 3) ?? string.Empty);
             set
             {
                 if (value == null)
                 {
                     throw new ArgumentNullException(nameof(value));
-                }
-
-                if (value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0)
-                {
-                    throw new ArgumentException("A description is one line, with no line break in it.", nameof(value));
                 }
 
                 if (Item == null)
@@ -201,7 +197,12 @@ namespace GeometryHelper.Dxf
                 }
                 else if (!string.Equals(value, AsciiDescription, StringComparison.Ordinal))
                 {
-                    Item.File.SetValues(Item, new[] { new KeyValuePair<int, string>(3, value) }, Order, false);
+                    Item.File.SetValues(
+                        Item,
+                        new[] { new KeyValuePair<int, string>(3, DxfReader.WithLineBreaks(value)) },
+                        Order,
+                        false
+                    );
                 }
             }
         }
@@ -211,12 +212,45 @@ namespace GeometryHelper.Dxf
         /// as <see cref="AsciiDescription"/> (group 3): the one is the other.
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the description set is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the description set has a line break in it.</exception>
         public string Comments
         {
             get => AsciiDescription;
             set => AsciiDescription = value;
         }
+
+        /// <summary>
+        /// Gets or sets whether the pattern is scaled to fit its line (group 72, the alignment code: 83 for S, 65 for A), as
+        /// AutoCAD's <c>IsScaledToFit</c>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased.</exception>
+        public bool IsScaledToFit
+        {
+            get => Item == null ? _scaledToFit : Item.File.ValueOf(Item, 72)?.Trim() == ScaledToFit;
+            set
+            {
+                if (value == IsScaledToFit)
+                {
+                    return;
+                }
+
+                if (Item == null)
+                {
+                    _scaledToFit = value;
+                }
+                else
+                {
+                    Item.File.SetValues(
+                        Item,
+                        new[] { new KeyValuePair<int, string>(72, value ? ScaledToFit : "65") },
+                        Order,
+                        false
+                    );
+                }
+            }
+        }
+
+        // The alignment code S, as the file writes it.
+        private const string ScaledToFit = "83";
 
         /// <summary>
         /// Marks the linetype as one an external reference brings, as AutoCAD writes the linetypes of an external reference into
@@ -847,13 +881,25 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            DxfItem item = file.AddLinetype(Name, MadeDependence, _description, PatternLength, _dashes.Count, groups);
+            DxfItem item = file.AddLinetype(
+                Name,
+                MadeDependence,
+                DxfReader.WithLineBreaks(_description),
+                PatternLength,
+                _dashes.Count,
+                groups
+            );
 
             if (item == null)
             {
                 throw new InvalidOperationException(
                     "The file has no linetype table to add the linetype " + Name + " to."
                 );
+            }
+
+            if (_scaledToFit)
+            {
+                file.SetValues(item, new[] { new KeyValuePair<int, string>(72, ScaledToFit) }, Order, false);
             }
 
             if (!file.HasMarkers)

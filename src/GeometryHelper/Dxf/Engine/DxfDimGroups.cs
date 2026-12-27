@@ -19,17 +19,24 @@ namespace GeometryHelper.Dxf
     internal sealed class DxfDimGroups
     {
         private readonly DxfItem _item;
-        private readonly HashSet<int> _codes = new HashSet<int>();
-        private List<KeyValuePair<int, string>> _was = new List<KeyValuePair<int, string>>();
+        private readonly HashSet<int> _codes;
+        private List<KeyValuePair<int, string>> _was;
         private readonly bool _readOnly;
         private readonly Action<List<KeyValuePair<int, string>>> _splice;
 
         /// <summary>The own groups of a record of a file, or of an object made in code that holds its record in a file of its own.</summary>
-        internal DxfDimGroups(DxfItem item)
+        /// <remarks>
+        /// Read to be kept (<paramref name="kept"/>), the groups are not written back, and hold nothing of what a writing
+        /// compares them with: a drawing keeps one such list for each dimension it has read.
+        /// </remarks>
+        internal DxfDimGroups(DxfItem item, bool kept = false)
         {
             _item = item;
-            List = new List<KeyValuePair<int, string>>();
+            _readOnly = kept;
+            _codes = kept ? null : new HashSet<int>();
+            _was = kept ? null : new List<KeyValuePair<int, string>>();
             IReadOnlyList<DxfTypedValue> own = item.File.OwnGroupsOf(item, 0);
+            List = new List<KeyValuePair<int, string>>(own.Count);
             int first = own.Count > 0 && own[0].TypeCode == 100 ? 1 : 0;
             Marked = first == 1;
 
@@ -37,8 +44,8 @@ namespace GeometryHelper.Dxf
             {
                 var group = new KeyValuePair<int, string>(own[i].TypeCode, own[i].Value);
                 List.Add(group);
-                _was.Add(group);
-                _codes.Add(own[i].TypeCode);
+                _was?.Add(group);
+                _codes?.Add(own[i].TypeCode);
             }
 
             Split = Marked ? List.FindIndex(g => g.Key == 100) : -1;
@@ -60,6 +67,7 @@ namespace GeometryHelper.Dxf
         {
             _item = item;
             List = new List<KeyValuePair<int, string>>(like.List);
+            _codes = new HashSet<int>();
             _was = like.List;
             Marked = like.Marked;
             Split = like.Split;
@@ -81,6 +89,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfDimGroups(IEnumerable<KeyValuePair<int, string>> groups)
         {
+            _codes = new HashSet<int>();
+            _was = new List<KeyValuePair<int, string>>();
             List = new List<KeyValuePair<int, string>>(groups);
             _was.AddRange(List);
             Split = -1;
@@ -93,6 +103,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfDimGroups(List<KeyValuePair<int, string>> groups, int split)
         {
+            _codes = new HashSet<int>();
+            _was = new List<KeyValuePair<int, string>>();
             List = groups;
             _was.AddRange(groups);
             Marked = true;
@@ -122,6 +134,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfDimGroups(List<KeyValuePair<int, string>> groups, Action<List<KeyValuePair<int, string>>> splice)
         {
+            _codes = new HashSet<int>();
+            _was = new List<KeyValuePair<int, string>>();
             List = groups;
             _was.AddRange(groups);
             Split = -1;
@@ -256,6 +270,18 @@ namespace GeometryHelper.Dxf
                     Set(at, Numbers.Exact(values[i] + 0.0), Part(part), order);
                 }
             }
+        }
+
+        /// <summary>
+        /// Puts other groups in the place of every one, a record of another of the same kind, whose second subclass marker
+        /// stands as many groups in as this one's.
+        /// </summary>
+        internal void ReplaceAll(IReadOnlyList<KeyValuePair<int, string>> groups)
+        {
+            List.Clear();
+            List.AddRange(groups);
+            Split = Marked ? List.FindIndex(g => g.Key == 100) : -1;
+            Split = Marked && Split < 0 ? List.Count : Split;
         }
 
         /// <summary>Puts a group in at an index, the parts after it moved on.</summary>

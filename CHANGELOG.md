@@ -24,19 +24,67 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **FIXED.** A body whose SAT holds fewer records than its head counts (cut short, or with a record lost) is left out and
   named where it was converted: the DWG written with it was one AutoCAD 2021 did not open.
 
+- **NEW.** A table broken into pieces is one `DxfTable` with all its rows, as AutoCAD 2021 has it, and its breaks are read
+  and set as AutoCAD's Properties take them: `BreakEnabled`, `TableBreakHeight`, `GetBreakHeight`/`SetBreakHeight`,
+  `GetBreakOffset`/`SetBreakOffset`, `BreakSpacing`, `BreakFlowDirection` (`DxfTableBreakFlowDirection`), `RepeatTopLabels`,
+  `RepeatBottomLabels`, `AllowManualPositions` and `AllowManualHeights`. `RecomputeTableBlock` draws every piece, and
+  `HitTest`, `GetCellExtents` and `AttachmentPoint` find the cells of a later piece where the piece stands.
+- **CHANGED.** The later pieces of a broken table, `DxfTable`s of their own in a drawing opened before, are no longer
+  entities of model space: their rows are the first one's. A save writes them again, and a drawing nobody touched is written
+  byte for byte.
+- **FIXED.** A broken table moved, turned, mirrored or scaled takes its pieces with it: moved alone, the first piece left
+  the others where they stood.
+- **FIXED.** A DWG saved of a broken table, of any version from R2000, keeps every row in its TABLECONTENT: AutoCAD 2021
+  read the first piece's rows alone.
+- **FIXED.** A cell given another text style, or its overrides taken away, no longer leaves the style before named in the
+  table's TABLECONTENT, so that it can be purged.
+
 - **NEW.** The primitive a 3DSOLID still is, a box, wedge, cylinder, cone, sphere, torus or pyramid, is read from its history
   (`DxfUnknownEntity.GetSolidPrimitive`, a `DxfSolidPrimitive`: the sizes, `SolidPosition`, `ShowHistory`, `RecordHistory`)
   and set (`SetSolidPrimitive`): the body is made again on the same base, as AutoCAD 2021's Properties make it, in DXF and
-  DWG. 51 primitives of AutoCAD's made again by the library have its MASSPROP and AUDIT 0.
+  DWG from R2007, its faces, edges and vertices numbered as AutoCAD numbers them, so that AutoCAD goes on filleting it. Of
+  13 447 sizes set on 204 primitives the library takes and refuses what AutoCAD's `setpropertyvalue` does (a size above
+  0.000001, a pyramid of 3 to 64 sides, a wedge of a negative length or width, a torus of a radius below nought by less
+  than its tube), but a cylinder 0.000001 high and the top radius of a pointed pyramid set to 0 again.
 
 - **FIXED.** An attribute of several lines of a nested INSERT exploded mirrored is turned over about the point its words are
-  held by, not about the start of its baseline, which stood it two heights off; its first point is worked out again with
-  its words' width; one scaled unevenly besides is written upside down, as AutoCAD 2021 writes it. An annotative
-  attribute exploded keeps its elevation in its second point, and an INSERT of an annotative block that cannot hold the
-  placing is left out. Of 150 nests compared with AutoCAD's EXPLODE, 41 differed and none does.
+  held by, not about the start of its baseline, which stood it two heights off; its first point is mirrored with the words
+  and moved on by the box of their ink, as AutoCAD 2021 places it; one scaled unevenly besides is written upside down. An
+  annotative attribute exploded keeps its elevation in its second point. Every one of 302 attributes of nests made to try each justification and turn is
+  AutoCAD's EXPLODE's; of 274 of random nests three deep 35 still differ: words of a font that is not found, TrueType
+  widths 1 % off, some attributes of one line (as before), and four of a sheared INSERT, which AutoCAD keeps in a block of its
+  own and the library explodes one level more.
 
 - **FIXED.** `Recover` leaves out a draw order table (SORTENTSTABLE) and the objects of dynamic blocks whose owner is lost
-  and that nothing lists, as it left out XRECORDs and dictionaries.
+  and that nothing lists, as it left out XRECORDs and dictionaries; a node of a dynamic block that its evaluation graph
+  holds is the graph's again.
+
+- **CHANGED.** A move in a draw order (`MoveAbove`, `MoveBelow`, `MoveToTop`, `MoveToBottom`) and the reading of the order
+  after it cost what they move: one entity put over another among 100 000 takes 1.5 ms where it took 120 ms (220 ms on .NET
+  Framework). The order is kept from the first time the table is read or moved, so that a drawing opened and read to be drawn
+  pays no more for its first move (under 10 ms); a move in a drawing whose order was not read yet reads the record once, 90
+  to 280 ms. The record is made when next read or saved, byte for byte as before. Several threads may read the order of a
+  drawing at once while it is not being changed.
+
+- **CHANGED.** A dimension's record is parsed once until it is written anew, not at every property read.
+
+- **NEW.** `DxfDBText.SetPlacement` gives a text its normal, turn, lean, flags and both points at once, measured once: 400
+  justified attributes take 3 ms where setting them one by one takes 10.
+
+- **FIXED.** The alternate measurement of a dimension takes `DIMDSEP` only where `DIMLUNIT` is 2, the tolerances and limits
+  of the alternate units 7 and 8 are architectural ones, and under `DIMFRAC` 2 the fractions of the alternate units 4 and 5
+  are stacked across the line, as AutoCAD 2021 writes them: `7.0438E+01 [1789.125]`.
+
+- **NEW.** Setters for `DxfTable.FlowDirection`, `DxfTextStyleTableRecord.IsShapeFile` and
+  `DxfLinetypeTableRecord.IsScaledToFit`; `DxfMLeader.MText` keeps its words' flow direction; a layer's `LineWeight` takes
+  `ByLayer` and `ByBlock`; a text style's `FileName`, a linetype's `Comments`, `DIMPOST` and `DIMAPOST` take a line break.
+  A style made one of shapes is written without its name, as AutoCAD 2021 writes it (AutoCAD cannot open a DXF with a style
+  of shapes under a name), and has its name again when it is made one of letters.
+
+- **FIXED.** A state written with a token stops while the drawing's tables are still being made whole.
+
+- **CHANGED.** A state for an undo list keeps no list of its own for an entity of one record when it joins the records
+  written since the file was read into long runs: the first state of 300 000 lines made in code holds 25 MB less.
 
 - **NEW.** A HELIX is read, of DXF and of DWG, as `DxfHelix`, a `DxfCurve`: its base point, start point, axis, radii, turns,
   turn height, handedness and constraint, set as AutoCAD 2021's Properties set them, its spline made again; moved, turned,

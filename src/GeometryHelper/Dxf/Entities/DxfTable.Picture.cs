@@ -341,6 +341,7 @@ namespace GeometryHelper.Dxf
 
             if (!madeInCode)
             {
+                BreakAsCopied();
                 return;
             }
 
@@ -521,10 +522,14 @@ namespace GeometryHelper.Dxf
             GeoPoint3 tip = WorldToOcs(normal, origin.Add(along));
             double turn = Math.Atan2(tip.Y - seenOrigin.Y, tip.X - seenOrigin.X);
 
+            // Where the rows being drawn stand: nought, but for the later pieces of a broken table.
+            double shiftX = 0.0;
+            double shiftY = 0.0;
+
             // A point of the table, so far along its rows and so far down them, in the block's system.
             GeoPoint3 At(double x, double y)
             {
-                GeoPoint3 p = WorldToOcs(normal, origin.Add(along.Multiply(x)).Add(down.Multiply(y)));
+                GeoPoint3 p = WorldToOcs(normal, origin.Add(along.Multiply(x + shiftX)).Add(down.Multiply(y + shiftY)));
                 return new GeoPoint3(p.X - seenOrigin.X, p.Y - seenOrigin.Y, 0.0);
             }
 
@@ -626,14 +631,19 @@ namespace GeometryHelper.Dxf
             var fills = new List<DxfEntity>();
             var laying = new Dictionary<string, (DxfFont Font, DxfFonts.Big Big)>(StringComparer.Ordinal);
             var texts = new List<DxfEntity>();
+            List<PictureWindow> windows = PictureWindows(along, down, ys, out List<GeoVector3> pieces);
 
-            for (int k = 0; k < count; k++)
+            foreach (
+                (PictureWindow window, int k) in windows.SelectMany(w => Enumerable.Range(0, count).Select(k => (w, k)))
+            )
             {
-                if (owner[k] != k)
+                if (owner[k] != k || k / columns < window.First || k / columns > window.Last)
                 {
                     continue;
                 }
 
+                shiftX = window.X;
+                shiftY = window.Y;
                 int r0 = k / columns;
                 int c0 = k % columns;
                 int r1 = r0,
@@ -926,25 +936,28 @@ namespace GeometryHelper.Dxf
             var parts = new List<DxfEntity>(fills.Count + texts.Count + rows + columns + 3);
             parts.AddRange(fills);
 
-            foreach (
-                DxfLine line in GridLines(
-                    layout,
-                    rows,
-                    columns,
-                    xs,
-                    ys,
-                    owner,
-                    kinds,
-                    formatKinds,
-                    lines,
-                    ends,
-                    formats,
-                    At,
-                    colours
-                )
-            )
+            foreach (PictureWindow window in windows)
             {
-                parts.Add(line);
+                shiftX = window.X;
+                shiftY = window.Y;
+                parts.AddRange(
+                    GridLines(
+                        layout,
+                        window.First,
+                        window.Last + 1,
+                        columns,
+                        xs,
+                        ys,
+                        owner,
+                        kinds,
+                        formatKinds,
+                        lines,
+                        ends,
+                        formats,
+                        At,
+                        colours
+                    )
+                );
             }
 
             parts.AddRange(texts);
@@ -955,15 +968,21 @@ namespace GeometryHelper.Dxf
                 part.Layer = part is DxfLine && part.Layer == Defpoints ? Defpoints : layer;
             }
 
-            parts.Add(
-                new DxfLine(At(0.0, 0.0), At(0.0, 0.0))
-                {
-                    Color = DxfColor.OfIndex(8),
-                    LineWeight = DxfLineWeight.LineWeight000,
-                    Layer = Defpoints,
-                    Visible = false,
-                }
-            );
+            // Each piece of a broken table ends with one of its own.
+            foreach (GeoVector3 piece in pieces)
+            {
+                shiftX = piece.X;
+                shiftY = piece.Y;
+                parts.Add(
+                    new DxfLine(At(0.0, 0.0), At(0.0, 0.0))
+                    {
+                        Color = DxfColor.OfIndex(8),
+                        LineWeight = DxfLineWeight.LineWeight000,
+                        Layer = Defpoints,
+                        Visible = false,
+                    }
+                );
+            }
 
             // Transparency came with R2004.
             if (Item.File.Supports(1018))
@@ -975,6 +994,59 @@ namespace GeometryHelper.Dxf
             }
 
             return parts;
+        }
+
+        // A run of rows drawn together: the labels of a piece, or its rows; and how far from their place in the whole table.
+        private struct PictureWindow
+        {
+            internal int First;
+            internal int Last;
+            internal double X;
+            internal double Y;
+        }
+
+        // The runs of rows the table is drawn by, all of them as they stand where it is not broken, and where each piece
+        // stands, along the rows and down them.
+        private List<PictureWindow> PictureWindows(
+            GeoVector3 along,
+            GeoVector3 down,
+            double[] ys,
+            out List<GeoVector3> pieces
+        )
+        {
+            var windows = new List<PictureWindow>();
+            pieces = new List<GeoVector3>();
+            List<BreakPiece> broken = BreakPieces();
+            GeoVector3 x = DxfOcsTransform.Normalized(along);
+            GeoVector3 y = DxfOcsTransform.Normalized(down);
+
+            foreach (BreakPiece piece in broken)
+            {
+                double dx = piece.Offset.DotProduct(x);
+                double dy = piece.Offset.DotProduct(y);
+                pieces.Add(new GeoVector3(dx, dy, 0.0));
+                double high = 0.0;
+
+                // Every piece repeats the rows before the first one's: the labels.
+                foreach ((int first, int last) in new[] { (0, broken[0].First - 1), (piece.First, piece.Last) })
+                {
+                    if (last >= first)
+                    {
+                        windows.Add(
+                            new PictureWindow
+                            {
+                                First = first,
+                                Last = last,
+                                X = dx,
+                                Y = dy + high - ys[first],
+                            }
+                        );
+                        high += ys[last + 1] - ys[first];
+                    }
+                }
+            }
+
+            return windows;
         }
 
         /// <summary>
@@ -1461,6 +1533,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private IEnumerable<DxfEntity> GridLines(
             Layout layout,
+            int first,
             int rows,
             int columns,
             double[] xs,
@@ -1719,11 +1792,11 @@ namespace GeometryHelper.Dxf
             var across = new Edge?[rows + 1, columns];
             var down = new Edge?[columns + 1, rows];
 
-            for (int r = 0; r <= rows; r++)
+            for (int r = first; r <= rows; r++)
             {
                 for (int c = 0; c < columns; c++)
                 {
-                    if (!(r > 0 && r < rows && owner[(r - 1) * columns + c] == owner[r * columns + c]))
+                    if (!(r > first && r < rows && owner[(r - 1) * columns + c] == owner[r * columns + c]))
                     {
                         across[r, c] = r < rows ? Of(r, c, 0) : Of(r - 1, c, 2);
                     }
@@ -1732,7 +1805,7 @@ namespace GeometryHelper.Dxf
 
             for (int c = 0; c <= columns; c++)
             {
-                for (int r = 0; r < rows; r++)
+                for (int r = first; r < rows; r++)
                 {
                     if (!(c > 0 && c < columns && owner[r * columns + c - 1] == owner[r * columns + c]))
                     {
@@ -1745,14 +1818,14 @@ namespace GeometryHelper.Dxf
             // drawn by no line; none past the grid.
             var inside = new Edge(false, 8, 0, "ByBlock", 0.0, 0.0);
             Edge? Level(int r, int c) => c >= 0 && c < columns ? across[r, c] ?? inside : (Edge?)null;
-            Edge? Upright(int c, int r) => r >= 0 && r < rows ? down[c, r] ?? inside : (Edge?)null;
+            Edge? Upright(int c, int r) => r >= first && r < rows ? down[c, r] ?? inside : (Edge?)null;
             var runs = new List<Run>();
 
             // The last piece of the line on each side of the grid line, its place among the runs; -1 where there is none.
             int[] last = { -1, -1 };
 
             // Across: along each line between rows, column by column, the lines on its upper side (-1) and lower (1) apart.
-            for (int r = 0; r <= rows; r++)
+            for (int r = first; r <= rows; r++)
             {
                 last[0] = last[1] = -1;
 
@@ -1808,7 +1881,7 @@ namespace GeometryHelper.Dxf
             {
                 last[0] = last[1] = -1;
 
-                for (int r = 0; r < rows; r++)
+                for (int r = first; r < rows; r++)
                 {
                     if (down[c, r] is Edge here)
                     {

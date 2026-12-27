@@ -718,17 +718,7 @@ namespace GeometryHelper.Dxf
             get => TextNormal();
             set
             {
-                double length = value.Length;
-
-                if (!value.IsValid || !(length > 0.0) || double.IsInfinity(length))
-                {
-                    throw new ArgumentException(
-                        "A normal has to be a direction of finite numbers and some length: " + value + " is not.",
-                        nameof(value)
-                    );
-                }
-
-                GeoVector3 unit = Math.Abs(length - 1.0) <= 1E-12 ? value : value.Divide(length);
+                GeoVector3 unit = UnitNormal(value, nameof(value));
                 GeoVector3 now = Normal;
 
                 if (Same(unit.X, now.X) && Same(unit.Y, now.Y) && Same(unit.Z, now.Z))
@@ -739,6 +729,140 @@ namespace GeometryHelper.Dxf
                 SetText(TextNormalGroups(unit));
             }
         }
+
+        // A normal given, made of unit length.
+        private static GeoVector3 UnitNormal(GeoVector3 value, string parameter)
+        {
+            double length = value.Length;
+
+            if (!value.IsValid || !(length > 0.0) || double.IsInfinity(length))
+            {
+                throw new ArgumentException(
+                    "A normal has to be a direction of finite numbers and some length: " + value + " is not.",
+                    parameter
+                );
+            }
+
+            return Math.Abs(length - 1.0) <= 1E-12 ? value : value.Divide(length);
+        }
+
+        /// <summary>
+        /// Gives the text its normal, turn, lean, writing flags and both points at once, its words measured once: the values
+        /// it has after setting <see cref="Normal"/>, <see cref="Oblique"/>, <see cref="IsMirroredInX"/>,
+        /// <see cref="IsMirroredInY"/>, <see cref="Rotation"/>, <see cref="Position"/> and <see cref="AlignmentPoint"/> one by
+        /// one in that order, to the bit, each of which measures the words again where the text is held by a second point.
+        /// </summary>
+        /// <param name="normal">The normal of the text's plane, as <see cref="Normal"/> takes it.</param>
+        /// <param name="rotation">How far the text is turned, in radians, as <see cref="Rotation"/> takes it.</param>
+        /// <param name="oblique">How far its letters lean, in radians, as <see cref="Oblique"/> takes it.</param>
+        /// <param name="mirroredInX">Whether the text is written backwards.</param>
+        /// <param name="mirroredInY">Whether the text is written upside down.</param>
+        /// <param name="position">Where the text stands, as <see cref="Position"/> takes it; one held by a second point that
+        /// moves stands where its words measured from that point say.</param>
+        /// <param name="alignmentPoint">The second point, as <see cref="AlignmentPoint"/> takes it; null leaves it as it is.</param>
+        /// <exception cref="ArgumentException">Thrown when the normal has no length, or a coordinate is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when an angle is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        public void SetPlacement(
+            GeoVector3 normal,
+            double rotation,
+            double oblique,
+            bool mirroredInX,
+            bool mirroredInY,
+            GeoPoint3 position,
+            GeoPoint3? alignmentPoint
+        )
+        {
+            GeoVector3 unit = UnitNormal(normal, nameof(normal));
+            Guard.Finite(rotation, nameof(rotation), "An angle has to be a finite number.");
+            Guard.Finite(oblique, nameof(oblique), "An angle has to be a finite number.");
+            CheckPoint(position);
+
+            if (alignmentPoint is GeoPoint3 given)
+            {
+                CheckPoint(given);
+            }
+
+            int horizontal = TextInt(72, 0);
+            bool held = horizontal != 0 || TextInt(VerticalCode, 0) != 0;
+
+            // Written one by one: an annotative text's contexts, the lines of an MTEXT of its own, a height or width factor
+            // fitted between the two points, a tilted plane, whose coordinates do not come back to the bit, and a held text
+            // whose second point stays, which is measured once at most.
+            if (
+                TextContexts() != null
+                || (IsAttribute && Embedded)
+                || horizontal == 3
+                || horizontal == 5
+                || unit.X != 0.0
+                || unit.Y != 0.0
+                || (held && !Moves(unit, alignmentPoint))
+            )
+            {
+                Normal = unit;
+                Oblique = oblique;
+                IsMirroredInX = mirroredInX;
+                IsMirroredInY = mirroredInY;
+                Rotation = rotation;
+                Position = position;
+
+                if (alignmentPoint is GeoPoint3 aligned)
+                {
+                    AlignmentPoint = aligned;
+                }
+
+                return;
+            }
+
+            // In one writing of the record, each group as the property writes it, then the words measured once.
+            var groups = new List<KeyValuePair<int, string>>();
+            GeoVector3 now = Normal;
+
+            if (!Same(unit.X, now.X) || !Same(unit.Y, now.Y) || !Same(unit.Z, now.Z))
+            {
+                groups.AddRange(TextNormalGroups(unit));
+            }
+
+            if (!Same(oblique, Oblique))
+            {
+                groups.AddRange(Pair(51, Numbers.Exact(DxfOcsTransform.Degrees(oblique))));
+            }
+
+            int flags = TextInt(71, 0);
+            int written = (flags & ~6) | (mirroredInX ? 2 : 0) | (mirroredInY ? 4 : 0);
+            groups.AddRange(WholeGroup(71, written, flags));
+
+            if (!Same(rotation, Rotation))
+            {
+                groups.AddRange(Pair(50, Numbers.Exact(DxfOcsTransform.Degrees(rotation))));
+            }
+
+            if (!SamePoint(position, OcsToWorld(unit, TextPoint(10) ?? Origin)))
+            {
+                groups.AddRange(TextPointGroups(10, WorldToOcs(unit, position)));
+            }
+
+            if (Moves(unit, alignmentPoint))
+            {
+                groups.AddRange(AlignmentGroups(WorldToOcs(unit, alignmentPoint.Value)));
+            }
+            else if (alignmentPoint is GeoPoint3 kept && !IsDefaultAlignment && TextPoint(11) == null)
+            {
+                groups.AddRange(AlignmentGroups(WorldToOcs(unit, kept)));
+            }
+
+            SetText(groups.ToArray());
+
+            // A text aligned left on its baseline stands where it is told: there is nothing to measure it for.
+            if (held)
+            {
+                Realign();
+            }
+        }
+
+        // Whether a second point given is another than the one the text has, in the plane of a normal.
+        private bool Moves(GeoVector3 unit, GeoPoint3? alignmentPoint) =>
+            alignmentPoint is GeoPoint3 value && !SamePoint(value, OcsToWorld(unit, TextPoint(11) ?? Origin));
 
         /// <summary>
         /// Gets or sets how far the text stands up along its <see cref="Normal"/> (group 39), as AutoCAD's <c>Thickness</c>;
@@ -909,17 +1033,14 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            // Held anew by another point of its words, the attribute of several lines has its first point where the baseline
-            // of its first line starts from that: AutoCAD 2021 writes it a third of the height above the point for one held
-            // at its bottom, a height below for one held at its top.
+            if (upsideDown || upright.HasValue)
+            {
+                TurnFirstPoint(upright);
+            }
+
             if (upsideDown)
             {
                 IsMirroredInY = !IsMirroredInY;
-            }
-
-            if (upsideDown || upright.HasValue)
-            {
-                Realign(true, true);
             }
 
             if (_exploding && turned != null && !several && TextContexts() == null)
@@ -1822,6 +1943,61 @@ namespace GeometryHelper.Dxf
             List<DxfTypedValue> own = new List<DxfTypedValue>(GetOwnGroups(0));
             int at = own.FindIndex(g => g.TypeCode == 101);
             return at < 0 ? null : own.GetRange(at + 1, own.Count - at - 1);
+        }
+
+        // The first point (10) of an attribute of several lines turned over. AutoCAD 2021's EXPLODE mirrors it with the words:
+        // the record has been turned and moved, so the image is its offset from the second point (11) with the turned axis
+        // taken back. Words turned readable then cover the place of the image: they start back by the box of their ink where
+        // left is turned for right (however they are held, the centre too), and down by it where top is turned for bottom,
+        // their height where no font measures them; written upside down (upright null) they stay on the image.
+        private void TurnFirstPoint(bool? upright)
+        {
+            GeoPoint3 first = TextPoint(10) ?? Origin;
+            GeoPoint3 second = TextPoint(11) ?? Origin;
+            double turn = TextDouble(50, 0.0) * Math.PI / 180.0;
+            double cos = Math.Cos(turn);
+            double sin = Math.Sin(turn);
+            double along = (first.X - second.X) * cos + (first.Y - second.Y) * sin;
+            double up = (first.Y - second.Y) * cos - (first.X - second.X) * sin;
+            DxfTextLine words = Words(
+                Height,
+                WidthFactor,
+                out _,
+                out _,
+                out bool vertical,
+                FittedWords,
+                turned: true,
+                ofSeveral: true
+            );
+            double left = 0.0;
+            double right = 0.0;
+            double bottom = 0.0;
+            double top = TextDouble(40, 2.5);
+
+            if (
+                words != null
+                && !vertical
+                && words.AlignmentBox(out double l, out double r, out double d, out double t)
+            )
+            {
+                (left, right, bottom, top) = (l, r, d, t);
+            }
+
+            if (upright == true)
+            {
+                along = -along - (left + right) * (IsMirroredInX ? -1.0 : 1.0);
+            }
+            else
+            {
+                up = -up - (upright == false ? (bottom + top) * (IsMirroredInY ? -1.0 : 1.0) : 0.0);
+            }
+
+            SetText(
+                TextPointGroups(
+                    10,
+                    new GeoPoint3(second.X + along * cos - up * sin, second.Y + along * sin + up * cos, first.Z)
+                )
+            );
         }
 
         // The point the MTEXT of an attribute of several lines is held by (10 of the embedded object), in world coordinates.

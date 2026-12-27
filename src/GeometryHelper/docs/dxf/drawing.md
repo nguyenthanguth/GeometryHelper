@@ -105,7 +105,8 @@ It is empty for a drawing read whole.
 An XRECORD or a dictionary whose owner is in no record belongs to the dictionary that still lists it, and where nothing lists it `Recover` leaves it out with what it owns, as AutoCAD drops it (`Audit` reports it and leaves it).
 
 So is a draw order table (SORTENTSTABLE) and an object of a dynamic block (its evaluation graph, parameters, actions and
-grips) of a lost owner that nothing lists.
+grips) of a lost owner that nothing lists. A parameter, action or grip that its evaluation graph still holds is made the
+graph's again.
 
 An INSERT of a block not defined, a type unknown, any other orphan object with no known owner, and a missing TABLES, BLOCKS or OBJECTS section are reported and left. `Audit(fix)` checks an open drawing the same way and, with `true`, fixes handles, owners, `$HANDSEED`, entity numbers/counts, missing table names, non-finite entities (erased and counted in `DxfRepairReport.ErasedCount`), broken or dangling dictionary entries and handles of extended data that name nothing in place (a record given a new handle is found by it afterwards, by `GetObject`, on the drawing audited), exposing each finding's `DxfRepairAction`, `IsFixable`, `ObjectType`, `EntryName` and `TargetHandle`. In the presenter, RECOVER and AUDIT are commands, and a file that cannot be read as it is opens as `<name> (recovered)`, unsaved.
 
@@ -291,7 +292,12 @@ A block's draw order is its [`DxfDrawOrderTable`](xref:GeometryHelper.Dxf.DxfDra
 (null where the block has none) or made by `CreateDrawOrderTable()` under ACAD_SORTENTS in the block's extension dictionary,
 as AutoCAD's `DrawOrderTable` is: `GetFullDrawOrder()` gives the entities back to front, and `MoveToTop`, `MoveToBottom`,
 `MoveAbove` and `MoveBelow` reorder them, giving the sort handles out again in the new order and writing only the entries
-that differ from an entity's own handle.
+that differ from an entity's own handle. From the first time a table is read or moved the drawing keeps its order, so that a
+move among 100 000 entities takes about 2 ms (120 to 220 ms read and written whole), and the record is made when it is next
+read or saved. A style made one of shapes (`IsShapeFile`) is written without its name, as AutoCAD writes it, and has it
+again when it is made one of letters. A table's `FlowDirection`, a text style's `IsShapeFile`, a linetype's `IsScaledToFit` and a multileader's flow
+direction are set as AutoCAD sets them, a layer's `LineWeight` takes `ByLayer` and `ByBlock`, and a style's `FileName`, a
+linetype's `Comments` and `Dimpost` take a line break, written `^J`.
 
 ### Layers
 

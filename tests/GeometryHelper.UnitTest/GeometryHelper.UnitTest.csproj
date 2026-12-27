@@ -61,6 +61,12 @@
         <EmbeddedResource Include="Dxf\Data\Solids\*.gz" />
     </ItemGroup>
 
+    <!-- Broken tables as AutoCAD 2021 saves them: 8 rows broken at 30 into three pieces, and the same repeating its title
+       and header into six; beside each a table of 8 rows never broken. -->
+    <ItemGroup>
+        <EmbeddedResource Include="Dxf\Data\Tables\*.gz" />
+    </ItemGroup>
+
     <!-- The check that a type has one summary reads the documentation file beside the assembly. -->
     <ItemGroup>
         <Compile Include="..\Shared\TypeSummaries.cs" Link="Shared\TypeSummaries.cs" />

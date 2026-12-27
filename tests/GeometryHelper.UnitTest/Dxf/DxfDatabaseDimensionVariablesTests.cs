@@ -430,7 +430,6 @@ namespace GeometryHelper.UnitTest.Dxf
             }
 
             Assert.Throws<ArgumentNullException>(() => db.Dimpost = null);
-            Assert.Throws<ArgumentException>(() => db.Dimapost = "two\nlines");
             Assert.Throws<ArgumentNullException>(() => db.Dimclrd = null);
             Assert.Throws<ArgumentException>(() => db.Dimclrt = DxfColor.FromRgb(1, 2, 3));
             Assert.Throws<ArgumentNullException>(() => db.Dimtxsty = null);

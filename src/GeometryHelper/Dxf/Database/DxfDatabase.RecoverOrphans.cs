@@ -8,7 +8,8 @@ using System.Text;
 namespace GeometryHelper.Dxf
 {
     // What a recovery does with a record of data, a dictionary, a draw order table or an object of a dynamic block whose
-    // owner is in no record of the drawing: one that a dictionary or an extension dictionary still lists belongs to its lister, and one that nothing lists is left out with
+    // owner is in no record of the drawing: one that a dictionary, an extension dictionary or an evaluation graph still lists
+    // belongs to its lister, and one that nothing lists is left out with
     // what it owns, as AutoCAD 2021 leaves out an object whose owner is not in the file. Kept, each is an error Audit counts.
     public sealed partial class DxfDatabase
     {
@@ -164,7 +165,8 @@ namespace GeometryHelper.Dxf
         }
 
         // The owner of every record with a handle (its first group 330 outside braces), and the records that list each
-        // handle: a dictionary by its entries (350, 360), any record by its extension dictionary.
+        // handle: a dictionary by its entries (350, 360), any record by its extension dictionary, the evaluation graph of a
+        // dynamic block its nodes (360).
         private void ReadOwnersAndListers(Dictionary<string, string> owners, Dictionary<string, List<string>> listers)
         {
             string[] lines;
@@ -235,7 +237,8 @@ namespace GeometryHelper.Dxf
                 }
                 else if (
                     (code == 350 || code == 360)
-                    && (type == "DICTIONARY" || type == "ACDBDICTIONARYWDFLT" || braces == "{ACAD_XDICTIONARY")
+                        && (type == "DICTIONARY" || type == "ACDBDICTIONARYWDFLT" || braces == "{ACAD_XDICTIONARY")
+                    || code == 360 && type == "ACAD_EVAL_GRAPH"
                 )
                 {
                     listed.Add(value);

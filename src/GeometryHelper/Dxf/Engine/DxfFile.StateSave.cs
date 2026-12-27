@@ -166,6 +166,22 @@ namespace GeometryHelper.Dxf
                 piece.Joined = null;
             }
 
+            if (piece.OneJoined != null && records.Count == 1)
+            {
+                Rec one = records[0];
+
+                if (one.Bytes == piece.OneOf && one.Start == piece.OneStart && one.End == piece.OneEnd)
+                {
+                    bytes = piece.OneJoined;
+                    start = piece.OneAt;
+                    end = piece.OneAt + (one.End - one.Start);
+                    return;
+                }
+
+                piece.OneJoined = null;
+                piece.OneOf = null;
+            }
+
             bytes = null;
             start = 0;
             end = 0;
@@ -273,7 +289,24 @@ namespace GeometryHelper.Dxf
                         at += record.End - record.Start;
                     }
 
-                    piece.Joined = new JoinedImage(bytes, from, at - from, piece.Records.ToArray());
+                    List<Rec> records = piece.Records;
+
+                    if (records.Count == 1)
+                    {
+                        Rec one = records[0];
+                        piece.Joined = null;
+                        piece.OneJoined = bytes;
+                        piece.OneAt = from;
+                        piece.OneOf = one.Bytes;
+                        piece.OneStart = one.Start;
+                        piece.OneEnd = one.End;
+                    }
+                    else
+                    {
+                        piece.OneJoined = null;
+                        piece.OneOf = null;
+                        piece.Joined = new JoinedImage(bytes, from, at - from, records.ToArray());
+                    }
                 }
 
                 take(bytes, 0, length);

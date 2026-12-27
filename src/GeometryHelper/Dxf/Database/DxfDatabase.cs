@@ -67,6 +67,7 @@ namespace GeometryHelper.Dxf
                 ReassembleMTextAttributes();
                 TakeTrueNames();
                 Recompose(ofDwg, stop);
+                JoinBrokenTables();
             }
         }
 
@@ -320,6 +321,7 @@ namespace GeometryHelper.Dxf
             int version = DxfVersions.Number(File.Version);
             file = WithRoundTripData(file, version, false) ?? file;
             file = WithTableLines(file) ?? file;
+            file = WithTableBreaks(file) ?? file;
             return WithAnonymousNames(file, version) ?? file;
         }
 
@@ -741,8 +743,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(stream));
             }
 
-            DxfFile file = Completed(0, true) ?? File;
-            file.SaveState(stream, File.SkippedNotKept);
+            SaveStateUnless(stream, default);
         }
 
         /// <summary>
@@ -762,6 +763,7 @@ namespace GeometryHelper.Dxf
             File.FromDwg = from.File.FromDwg;
             File.RawObjects = from.File.RawObjects;
             File.MTextSizes = from.File.MTextSizes;
+            File.JoinedTables = from.File.JoinedTables;
             File.BrokenObjects = from.File.BrokenObjects;
             File.ReadLosses = from.File.ReadLosses;
             File.SetSkippedHandles(from.File.SkippedHandles);
@@ -984,6 +986,7 @@ namespace GeometryHelper.Dxf
                 same = asSaved ? WithRoundTripData(same ?? File, target, false) ?? same : same;
                 DxfFile lined = same ?? File;
                 same = (asSaved ? WithTableLines(lined) : null) ?? same;
+                same = (asSaved ? WithTableBreaks(same ?? File) : null) ?? same;
                 return (asSaved ? WithAnonymousNames(same ?? File, target) : null) ?? same;
             }
 
@@ -991,6 +994,7 @@ namespace GeometryHelper.Dxf
             DxfFile input = completed ?? File;
             input = (asSaved ? WithRoundTripData(input, target, false) : null) ?? input;
             input = (asSaved ? WithTableLines(input) : null) ?? input;
+            input = (asSaved ? WithTableBreaks(input) : null) ?? input;
             input = (asSaved && target < 1021 ? input.Database?.WithShownWeights(input) : null) ?? input;
             input = (asSaved ? WithAnonymousNames(input, target) : null) ?? input;
             string inputText =
