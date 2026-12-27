@@ -64,11 +64,12 @@ namespace GeometryHelper.Dxf
         /// <param name="path">The path of the file.</param>
         /// <param name="progress">
         /// Told how far the recovery has got, a share from 0 to 1 in thousandths, never going back, and 1 once the drawing is
-        /// recovered; on the thread of the call; null tells no one.
+        /// recovered; on the thread of the call; null tells no one. What it throws comes out of the call, which then gives no
+        /// drawing.
         /// </param>
         /// <param name="stop">
         /// What stops the recovery. It is looked at as the file is read, repaired, opened and audited, so that a file of
-        /// 1 000 000 entities is given up within 0.4 s; a stopped recovery gives no drawing.
+        /// 1 000 000 entities is given up within 0.25 s; a stopped recovery gives no drawing.
         /// </param>
         /// <param name="report">What was found wrong and what was done, in the order it was found.</param>
         /// <returns>The drawing; never null.</returns>
@@ -193,18 +194,20 @@ namespace GeometryHelper.Dxf
         /// <param name="fix">Whether to fix what can be fixed in the drawing as it stands, as AUDIT's answer Yes.</param>
         /// <param name="progress">
         /// Told how far the audit has got, a share from 0 to 1 in thousandths, never going back, and 1 once it has ended; on
-        /// the thread of the call; null tells no one.
+        /// the thread of the call; null tells no one. It may read the drawing but must not change it. What it throws comes out
+        /// of the call: before the first change the audit gives up and the drawing is as it was, after it the audit ends first,
+        /// so that the drawing is never half fixed; either way the callback is not called again.
         /// </param>
         /// <param name="stop">
         /// What stops the audit. It is looked at while the drawing is read and searched, so that a drawing of 1 000 000
-        /// entities is given up within 0.2 s; not once the drawing is being changed, which is then done to the end.
+        /// entities is given up within 0.25 s; not once the drawing is being changed, which is then done to the end.
         /// </param>
         /// <returns>What was found, each fixed or not, as <see cref="Audit(bool)"/> gives it.</returns>
         /// <remarks>
         /// <para>
         /// A stopped audit leaves the drawing as it was: it saves byte for byte as before the call, fixing or not. An audit
-        /// that fixes looks at the token a last time before its first change, after which it cannot be stopped; what is left
-        /// then grows with what is wrong, and with the named objects where something is.
+        /// that fixes looks at the token a last time before its first change, after which it cannot be stopped and goes on
+        /// telling how far it is; what is left then grows with what is wrong, and with the named objects where something is.
         /// </para>
         /// </remarks>
         /// <exception cref="OperationCanceledException">Thrown when the token is stopped before anything was changed.</exception>
@@ -212,6 +215,22 @@ namespace GeometryHelper.Dxf
         {
             stop.ThrowIfCancellationRequested();
             ProgressSteps steps = ProgressSteps.Of(progress, stop);
+
+            try
+            {
+                DxfRepairReport report = AuditStepped(fix, steps, stop);
+                steps?.Rethrow();
+                return report;
+            }
+            catch (OperationCanceledException)
+            {
+                steps?.Rethrow();
+                throw;
+            }
+        }
+
+        private DxfRepairReport AuditStepped(bool fix, ProgressSteps steps, CancellationToken stop)
+        {
             var repairs = new List<DxfRepair>();
             DxfRecovery recovery;
 
@@ -323,7 +342,26 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            return RecoverText(bytes, length, source, new List<DxfRepair>(), false, null, out report, steps);
+            try
+            {
+                DxfDatabase database = RecoverText(
+                    bytes,
+                    length,
+                    source,
+                    new List<DxfRepair>(),
+                    false,
+                    null,
+                    out report,
+                    steps
+                );
+                steps?.Rethrow();
+                return database;
+            }
+            catch (OperationCanceledException)
+            {
+                steps?.Rethrow();
+                throw;
+            }
         }
 
         /// <summary>
@@ -358,7 +396,7 @@ namespace GeometryHelper.Dxf
             {
                 database.AuditObjects(true, repairs, steps);
                 steps?.Check();
-                database.MendOrphans(repairs);
+                database.MendOrphans(repairs, steps);
             }
             catch (Exception e) when (!(e is OutOfMemoryException) && !(e is OperationCanceledException))
             {
@@ -781,6 +819,12 @@ namespace GeometryHelper.Dxf
             {
                 later[i]();
                 steps?.Report(i + 1, later.Count);
+
+                // A recovery is given up anywhere; an open drawing's repairs are not.
+                if (!whole && (i & 1023) == 0)
+                {
+                    steps?.Check();
+                }
             }
 
             foreach (Tuple<DxfItem, int, int, string, string> entry in File.BrokenEntries(steps))
@@ -790,7 +834,9 @@ namespace GeometryHelper.Dxf
                     steps?.Commit();
                 }
 
-                bool ring = entry.Item5 != null && SameHandle(entry.Item5, NamedObjectsDictionary.Handle);
+                // A damaged drawing may have no named object dictionary to be found, and its entries are still said.
+                DxfDBDictionary named = NamedObjectsDictionary;
+                bool ring = entry.Item5 != null && named != null && SameHandle(entry.Item5, named.Handle);
                 bool missingTarget =
                     !ring && entry.Item5 != null && DxfRecovery.TryHex(entry.Item5, out ulong pointed) && pointed != 0;
                 string said =
@@ -821,6 +867,12 @@ namespace GeometryHelper.Dxf
                         entry.Item5
                     )
                 );
+
+                // 150 000 entries of one dictionary take some 13 s to take out.
+                if (!whole)
+                {
+                    steps?.Check();
+                }
 
                 for (int i = entry.Item3 - 1; i >= 0 && fix; i--)
                 {

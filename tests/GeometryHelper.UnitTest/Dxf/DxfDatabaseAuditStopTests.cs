@@ -285,5 +285,202 @@ namespace GeometryHelper.UnitTest.Dxf
                 File.Delete(path);
             }
         }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        [InlineData(true, true)]
+        public void ACallbackThatThrowsAtAnyShareLeavesTheDrawingAsItWasOrWhollyAudited(bool faulty, bool fix)
+        {
+            byte[] file = Drawing(faulty);
+            var whole = new Told();
+            DxfDatabase ended = Open(file);
+            ended.Audit(fix, whole, CancellationToken.None);
+            byte[] before = Saved(Open(file));
+            byte[] after = Saved(ended);
+
+            for (int share = 1; share <= whole.Shares.Count; share++)
+            {
+                DxfDatabase database = Open(file);
+                var thrown = new InvalidDataException("the callback");
+                int at = share;
+                var told = new Told(n =>
+                {
+                    if (n == at)
+                    {
+                        throw thrown;
+                    }
+                });
+
+                Exception caught = Record.Exception(() => database.Audit(fix, told, CancellationToken.None));
+
+                Assert.Same(thrown, caught);
+                Assert.Equal(at, told.Shares.Count);
+                byte[] now = Saved(database);
+                Assert.True(now.SequenceEqual(before) || now.SequenceEqual(after), $"half fixed at share {at}");
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ACallbackThatThrowsGivesNoRecoveredDrawingButItsOwnException(bool faulty)
+        {
+            byte[] file = Drawing(faulty);
+            var whole = new Told();
+            DxfDatabase.Recover(new MemoryStream(file, false), whole, CancellationToken.None, out _);
+
+            for (int share = 1; share <= whole.Shares.Count; share++)
+            {
+                var thrown = new InvalidDataException("the callback");
+                int at = share;
+                var told = new Told(n =>
+                {
+                    if (n == at)
+                    {
+                        throw thrown;
+                    }
+                });
+
+                Exception caught = Record.Exception(() =>
+                    DxfDatabase.Recover(new MemoryStream(file, false), told, CancellationToken.None, out _)
+                );
+
+                Assert.Same(thrown, caught);
+                Assert.Equal(at, told.Shares.Count);
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void NothingIsToldOnceACallbackHasAskedForAStopThatIsHeard(bool recovery)
+        {
+            byte[] file = Drawing(true);
+            var whole = new Told();
+
+            if (recovery)
+            {
+                DxfDatabase.Recover(new MemoryStream(file, false), whole, CancellationToken.None, out _);
+            }
+            else
+            {
+                Open(file).Audit(false, whole, CancellationToken.None);
+            }
+
+            for (int share = 1; share < whole.Shares.Count; share++)
+            {
+                var source = new CancellationTokenSource();
+                int at = share;
+                var told = new Told(n =>
+                {
+                    if (n == at)
+                    {
+                        source.Cancel();
+                    }
+                });
+
+                Exception caught = Record.Exception(() =>
+                {
+                    if (recovery)
+                    {
+                        DxfDatabase.Recover(new MemoryStream(file, false), told, source.Token, out _);
+                    }
+                    else
+                    {
+                        Open(file).Audit(false, told, source.Token);
+                    }
+                });
+
+                Assert.True(caught == null || caught is OperationCanceledException);
+                Assert.True(told.Shares.Count == at || (caught == null && told.Shares.Last() == 1.0), $"share {at}");
+            }
+        }
+
+        // The named object dictionary with no handle is not found by one, and its dangling entry must still be said.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AnAuditOfADrawingWhoseNamedDictionaryHasNoHandleSaysItsBrokenEntries(bool fix)
+        {
+            var text = Encoding.UTF8.GetString(Drawing(true)).Replace("\r\n", "\n").Split('\n').ToList();
+            int root = text.IndexOf("DICTIONARY", text.IndexOf("OBJECTS"));
+
+            while (text[root + 1].Trim() != "5")
+            {
+                root += 2;
+            }
+
+            text.RemoveRange(root + 1, 2);
+
+            // A dangling entry in the dictionary after it, which has a handle.
+            int next = text.IndexOf("DICTIONARY", root + 1);
+
+            while (text[next + 1].Trim() != "0")
+            {
+                next += 2;
+            }
+
+            text.InsertRange(next + 1, new[] { "  3", "BROKEN", "350", "FFFFFF" });
+            DxfDatabase database = Open(Encoding.UTF8.GetBytes(string.Join("\r\n", text)));
+
+            DxfRepairReport report = database.Audit(fix);
+
+            Assert.Contains(report.Repairs, r => r.Kind == DxfRepairKind.BrokenDictionaryEntry);
+        }
+
+        // 100 000 blocks take 1 s to read and to list: the token is looked at as they are, counted here, not timed.
+        [Fact]
+        public void TheBlocksOfADrawingBeingOpenedAreReadLookingAtTheToken()
+        {
+            var made = new DxfDatabase("AC1027");
+
+            for (int i = 0; i < 3000; i++)
+            {
+                made.BlockTable.Add(new DxfBlockTableRecord { Name = "B" + i });
+            }
+
+            byte[] file = Saved(made);
+            var source = new CancellationTokenSource();
+
+            DxfDatabase database = DxfDatabase.Open(file, file.Length, source.Token);
+
+            Assert.True(database.File.BlockLooks >= 3, $"{database.File.BlockLooks} looks");
+        }
+
+        // Taking 150 000 entries out of one dictionary takes 13 s: a recovery looks at the token at each, counted here.
+        [Fact]
+        public void ARecoveryLooksAtTheTokenAtEveryBrokenEntryItTakesOut()
+        {
+            var text = Encoding
+                .UTF8.GetString(Saved(new DxfDatabase("AC1027")))
+                .Replace("\r\n", "\n")
+                .Split('\n')
+                .ToList();
+            int root = text.IndexOf("DICTIONARY", text.IndexOf("OBJECTS"));
+
+            while (text[root + 1].Trim() != "0")
+            {
+                root += 2;
+            }
+
+            var broken = new List<string>();
+
+            for (int i = 0; i < 5000; i++)
+            {
+                broken.AddRange(new[] { "  3", "BROKEN" + i, "350", "FFFFFF" });
+            }
+
+            text.InsertRange(root + 1, broken);
+            DxfDatabase database = Open(Encoding.UTF8.GetBytes(string.Join("\r\n", text)));
+            var steps = ProgressSteps.Of(null, new CancellationTokenSource().Token);
+            var repairs = new List<DxfRepair>();
+
+            database.AuditObjects(true, repairs, steps);
+
+            Assert.Equal(5000, repairs.Count);
+            Assert.True(steps.Looks >= 5000, $"{steps.Looks} looks");
+        }
     }
 }

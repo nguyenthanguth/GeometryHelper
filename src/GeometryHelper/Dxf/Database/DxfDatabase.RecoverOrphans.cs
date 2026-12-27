@@ -22,7 +22,7 @@ namespace GeometryHelper.Dxf
             || type.StartsWith("ACDB_BLOCK", StringComparison.Ordinal)
             || type.StartsWith("ACDB_DYNAMICBLOCK", StringComparison.Ordinal);
 
-        private void MendOrphans(List<DxfRepair> repairs)
+        private void MendOrphans(List<DxfRepair> repairs, ProgressSteps steps)
         {
             List<DxfRepair> orphans = repairs
                 .Where(r =>
@@ -61,6 +61,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (KeyValuePair<string, string> record in owners)
                 {
+                    steps?.Check();
                     bool follows =
                         !gone.Contains(record.Key)
                         && (gone.Contains(record.Value) || orphans.Any(o => Same(o.Handle, record.Key)))
@@ -73,6 +74,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfRepair orphan in orphans)
             {
+                steps?.Check();
                 DxfItem item = File.ObjectItem(orphan.Handle);
 
                 if (item == null)

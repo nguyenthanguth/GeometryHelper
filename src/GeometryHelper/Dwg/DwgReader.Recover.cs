@@ -46,7 +46,9 @@ namespace GeometryHelper.Dwg
         /// <param name="path">The path of the file.</param>
         /// <param name="progress">
         /// Told how far the recovery has got, a share from 0 to 1 in thousandths, never going back, and 1 once the drawing is
-        /// recovered; on the thread of the call; null tells no one.
+        /// recovered; null tells no one. It is told one call at a time, not always on the thread of the call: the objects of
+        /// a large file are read on several threads, each of which tells. What it throws comes out of the call, which then
+        /// gives no drawing.
         /// </param>
         /// <param name="stop">
         /// What stops the recovery. It is looked at as the file is unpacked, read, repaired and audited; a stopped recovery
@@ -143,6 +145,28 @@ namespace GeometryHelper.Dwg
             stop.ThrowIfCancellationRequested();
             ProgressSteps steps = ProgressSteps.Of(progress, stop);
 
+            try
+            {
+                DxfDatabase database = RecoverStepped(file, source, options, steps, stop, out report);
+                steps?.Rethrow();
+                return database;
+            }
+            catch (OperationCanceledException)
+            {
+                steps?.Rethrow();
+                throw;
+            }
+        }
+
+        private static DxfDatabase RecoverStepped(
+            byte[] file,
+            string source,
+            DxfReadOptions options,
+            ProgressSteps steps,
+            CancellationToken stop,
+            out DxfRepairReport report
+        )
+        {
             try
             {
                 DxfDatabase sound = Sound(file, options, steps, stop, out report);

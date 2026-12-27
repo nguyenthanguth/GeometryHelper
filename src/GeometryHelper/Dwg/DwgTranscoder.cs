@@ -156,12 +156,22 @@ namespace GeometryHelper.Dwg
             int broken = ReadObjects(progress, out string firstFault);
 
             Broken = broken;
-            mend?.Invoke(this);
-            NumberPaperSpaces();
-            NumberViewports();
-            FillLeaderBoxes();
-            AddCellStyleMaps();
-            LeaveOutIncompleteGraphs();
+            // Each goes over every object: some 0.8 s together for 1 000 000, so the token is looked at between them.
+            foreach (
+                Action pass in new Action[]
+                {
+                    () => mend?.Invoke(this),
+                    NumberPaperSpaces,
+                    NumberViewports,
+                    FillLeaderBoxes,
+                    AddCellStyleMaps,
+                    LeaveOutIncompleteGraphs,
+                }
+            )
+            {
+                stop.ThrowIfCancellationRequested();
+                pass();
+            }
 
             if (broken > 0)
             {
@@ -401,8 +411,16 @@ namespace GeometryHelper.Dwg
                 ExceptionDispatchInfo.Capture(failure).Throw();
             }
 
+            // Putting 1 000 000 decoded objects in their places takes some 0.8 s.
+            int put = 0;
+
             foreach (DwgObject one in decoded)
             {
+                if ((put++ & 0xFFF) == 0)
+                {
+                    _stop.ThrowIfCancellationRequested();
+                }
+
                 if (one != null)
                 {
                     _objects.Add(one);

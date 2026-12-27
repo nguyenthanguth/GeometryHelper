@@ -500,7 +500,10 @@ namespace GeometryHelper.Dwg
             {
                 if ((looked++ & 0xFFF) == 0)
                 {
-                    log.Stop.ThrowIfCancellationRequested();
+                    log.LookInMap();
+
+                    // The check sums of 1 000 000 objects take some 1 s: the first half of the stage, the walk the second.
+                    log.Steps?.Report(0.5 * looked / map.Count);
                 }
 
                 if (places.ContainsKey(one.Key))
@@ -557,7 +560,7 @@ namespace GeometryHelper.Dwg
             {
                 if ((ObjectMap.Count & 0xFFF) == 0)
                 {
-                    log.Stop.ThrowIfCancellationRequested();
+                    log.LookInMap();
                 }
 
                 ObjectMap.Add(new KeyValuePair<ulong, long>(one.Key, one.Value));
@@ -611,8 +614,8 @@ namespace GeometryHelper.Dwg
                 if (at >= look)
                 {
                     look = at + 0x1000;
-                    log.Stop.ThrowIfCancellationRequested();
-                    log.Steps?.Report(at, Objects.LongLength);
+                    log.LookInWalk();
+                    log.Steps?.Report(0.5 + (0.5 * at / Objects.LongLength));
                 }
 
                 if (taken.TryGetValue(at, out long known))

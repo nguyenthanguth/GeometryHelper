@@ -8,10 +8,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 - **NEW.** `DxfDatabase.Audit`, `DxfDatabase.Recover` and `DwgReader.Recover` say how far they are and can be stopped:
   each takes an `IProgress<double>` (a share from 0 to 1) and a `CancellationToken` besides. A stopped audit leaves the
-  drawing as it was, byte for byte, also one that fixes: the drawing is searched first, stoppably, and then repaired in one
-  step that is not stopped (0.08 to 0.23 s with 1 001 and 5 159 faults in 1 000 000 entities). A stopped recovery gives no
-  drawing. On 1 000 000 entities an audit answered a stop within 0.2 s and a recovery within 0.4 s. Without a progress and a token the reports and drawings
-  are as before.
+  drawing as it was, byte for byte, also one that fixes: the drawing is searched first, stoppably, and then repaired in
+  one step that is not stopped (0.08 to 0.23 s with 1 001 and 5 159 faults in 1 000 000 entities; many thousands of
+  broken entries in one dictionary take seconds). A stopped recovery gives no drawing. What a callback throws comes out
+  of the call. In stops asked at moments spread over a run, an audit and a recovery of 1 000 000 entities answered
+  within 0.25 s, most of them within 0.02 s. Without a progress and a token the reports and drawings are as before.
+
+- **FIXED.** `DxfDatabase.Audit(false)` of a damaged drawing whose named object dictionary has no handle threw a
+  `NullReferenceException` where another dictionary had a broken entry; it reports the entry.
 
 - **NEW.** A table broken into pieces is one `DxfTable` with all its rows, as AutoCAD 2021 has it, and its breaks are read
   and set as AutoCAD's Properties take them: `BreakEnabled`, `TableBreakHeight`, `GetBreakHeight`/`SetBreakHeight`,

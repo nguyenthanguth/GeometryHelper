@@ -128,5 +128,64 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Throws<OperationCanceledException>(() =>
                 DwgReader.Recover("no such file.dwg", null, new CancellationToken(true), out _)
             );
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ACallbackThatThrowsGivesNoDrawingButItsOwnException(bool damaged)
+        {
+            byte[] file = Drawing(damaged);
+            var whole = new Told();
+            DwgReader.Recover(new MemoryStream(file, false), whole, CancellationToken.None, out _);
+
+            // Twelve shares from the first to the last.
+            for (int k = 0; k < 12; k++)
+            {
+                var thrown = new InvalidDataException("the callback");
+                int at = 1 + k * (whole.Shares.Count - 1) / 11;
+                var told = new Told(n =>
+                {
+                    if (n == at)
+                    {
+                        throw thrown;
+                    }
+                });
+
+                Exception caught = Record.Exception(() =>
+                    DwgReader.Recover(new MemoryStream(file, false), told, CancellationToken.None, out _)
+                );
+
+                Assert.Same(thrown, caught);
+                Assert.Equal(at, told.Shares.Count);
+            }
+        }
+
+        // A sound file has nothing to walk for: what is told of it here is of the objects its map names.
+        [Fact]
+        public void TheSalvageTellsHowFarItIsAsItTakesTheObjectsOfTheMap()
+        {
+            var told = new Told();
+            var log = new DwgSalvage(CancellationToken.None) { Steps = ProgressSteps.Of(told, CancellationToken.None) };
+
+            DwgContainer.Salvage(Drawing(false), log);
+
+            Assert.True(log.Steps.Told > 0.2, $"told to {log.Steps.Told}");
+            Assert.True(told.Shares.Count > 1);
+        }
+
+        // The walk over the objects looks at the token every 4 096 bytes it has passed, the two loops over the map every
+        // 4 096 entries: counted, not timed.
+        [Fact]
+        public void TheSalvageOfADamagedFileLooksAtTheTokenAsItGoes()
+        {
+            var log = new DwgSalvage(CancellationToken.None);
+
+            DwgContainer container = DwgContainer.Salvage(Drawing(true), log);
+
+            Assert.True(container.ObjectMap.Count > 4096);
+            Assert.True(container.Objects.Length > 100_000);
+            Assert.True(log.WalkLooks >= container.Objects.Length / 8192, $"{log.WalkLooks} looks in the walk");
+            Assert.True(log.MapLooks >= 4, $"{log.MapLooks} looks over the map");
+        }
     }
 }

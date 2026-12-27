@@ -238,7 +238,11 @@ namespace GeometryHelper.Dxf
             name != null && name.Length == 2 && name[0] == '*' && "UuDdTt".IndexOf(name[1]) >= 0;
 
         /// <summary>Reads the table as the drawing is opened, so that model space and paper space stand for their records from the first.</summary>
-        internal void Load() => Read();
+        internal void Load(CancellationToken stop = default)
+        {
+            _database.File.ReadBlocksAhead(stop);
+            Read(stop);
+        }
 
         /// <summary>A block the file added itself, as one copied with an entity of another drawing, of the table from then on.</summary>
         internal void Adopted(DxfFileBlock block, DxfItem record)
@@ -384,7 +388,7 @@ namespace GeometryHelper.Dxf
         /// The blocks, read once: the BLOCK_RECORDs in their order, each with its block of the BLOCKS section, then the blocks
         /// no BLOCK_RECORD names; model space and paper space first where neither names them.
         /// </summary>
-        private List<DxfBlockTableRecord> Read()
+        private List<DxfBlockTableRecord> Read(CancellationToken stop = default)
         {
             if (_records != null)
             {
@@ -410,6 +414,11 @@ namespace GeometryHelper.Dxf
                 }
 
                 records.Add(Record(item, block, name, ref model, ref paper));
+
+                if ((records.Count & 1023) == 0)
+                {
+                    stop.ThrowIfCancellationRequested();
+                }
             }
 
             foreach (DxfFileBlock block in blocks)
