@@ -387,6 +387,11 @@ an INSERT reading its block's, a multileader style its group 296, and gives `Not
 a text style or a dimension style annotative by that data alone, and a multileader style by 1 in its group 296 with no
 extended data, as AutoCAD 2021 writes the style it makes annotative; a block annotative by that data too (set false is
 refused, the INSERTs of it keeping contexts of its scales); an INSERT is annotative as its block is, and is refused.
+A LEADER set true is made annotative as AutoCAD 2021's `setpropertyvalue` makes it: a context holding its vertices, and
+the sizes on the sheet in its overrides, DIMSCALE nought and DIMASZ and DIMTXT what they were times DIMSCALE over the
+scale (0.03 and 0.015 at 1:50 for 0.5 and 0.25 at a DIMSCALE of 3); `AddContext` gives another scale the same points,
+`TransformBy` carries every context, and a vertex changed is changed in the default one. Its annotation stays as it is.
+Set false, it takes the DIMSCALE of its default scale and keeps its sizes.
 A TEXT, an MTEXT, an attribute definition, a hatch or a multileader set true is made annotative as AutoCAD 2021 makes it
 (each record checked on a drawing AutoCAD wrote, the library's drawings audited by it with no error and read back to the same
 scales): its extended data (a multileader its group 293 instead), an extension dictionary with AcDbContextDataManager and
@@ -398,7 +403,7 @@ record is kept, which holds the size at the default's scale, so that a text made
 hatch has the lines of its pattern multiplied by 1 over the scale, as AutoCAD 2021 does when it makes one annotative at 1:50
 (the offset 0.0884 of a line becomes 4.42), and its context holds them with 40 of 50, the direction of the pattern (10, 20, 30
 the cosine and sine of its angle) and its loops (90 of their number, then each loop's type and a 290 of 1). A dimension, a
-leader, a tolerance and an attribute of an INSERT are refused by `Annotative = True`, since AutoCAD lays out a picture of a
+tolerance and an attribute of an INSERT are refused by `Annotative = True`, since AutoCAD lays out a picture of a
 dimension at each scale and the library draws none; the presenter lays it out with its own builders (see "Annotative objects" in
 the presenter guide).
 `AddContext(scale)` shows the object at another scale, as AutoCAD's `ObjectContexts.AddContext` (OBJECTSCALE, Add): a context

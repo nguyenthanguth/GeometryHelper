@@ -490,7 +490,11 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     lists actions, the grips of parameters it does not carry, and a parameter an array follows (check dyn2); a move carrying the base point parameter and all
     else the block holds, which moves the INSERT by the change and leaves the block as it was (a Base Point move of -3
     on an INSERT at (30, 40) puts it at (27, 40)); a linear parameter measured from its middle, a Size of 20 set to 30
-    moving each end by 5, whose grips the library does not move; a move carrying the scale or rotate of an independent
+    moving each end by 5, whose grips the library does not move (its moves, stretches, arrays and scales are set: an array
+    of a distance of 100 set to 140 starts 20 further back, and a scale whose base point is not independent scales what is
+    drawn about where the base point goes, so a line at (50, 28) at 140 set to 60 stands at (32.857, 12), as AutoCAD 2021
+    drew it); a polar parameter measured from its middle, set as one measured from its start, whose grips the library does not move
+    either; a move carrying the scale or rotate of an independent
     base point, the point going with it (check df4b); attribute definitions not locked in their block, which a move, a scale and a rotate leave where they
     are and a stretch moves without their ATTRIBs, as AutoCAD 2021 did (check D30); a polar stretch naming an entity to
     turn only in its selection too, or its parameter's grip; constraint parameters, by

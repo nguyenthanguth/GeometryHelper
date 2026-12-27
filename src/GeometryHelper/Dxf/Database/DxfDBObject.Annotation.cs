@@ -72,14 +72,18 @@ namespace GeometryHelper.Dxf
         /// multileader set true is made annotative as AutoCAD 2021 makes it: its extended data (a multileader its 293 of 1), an
         /// extension dictionary with AcDbContextDataManager and ACDB_ANNOTATIONSCALES and in it the default context, <c>*A1</c>,
         /// of the scale CANNOSCALE names (1:1 in paper space), its record kept except for a hatch's pattern lines, which are
-        /// multiplied by 1 over the scale; <see cref="AddContext"/> shows it at others.
+        /// multiplied by 1 over the scale; <see cref="AddContext"/> shows it at others. A LEADER is made so as well, its context
+        /// its vertices, and its sizes are brought to those on the sheet: DIMSCALE nought, DIMASZ and DIMTXT what they were
+        /// times DIMSCALE over the scale's drawing units to a paper unit, so that at 1:50 a leader of DIMSCALE 3, DIMASZ 0.5
+        /// and DIMTXT 0.25 reads 0, 0.03 and 0.015; its annotation stays as it is. Set false, such a LEADER of DIMSCALE nought
+        /// takes the DIMSCALE of its default scale, 50 for 1:50, and keeps its sizes.
         /// </para>
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the value set is <see cref="DxfAnnotativeStates.NotApplicable"/>, or not one of the enumeration.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set on an object that is never annotative, as AutoCAD answers
         /// eNotApplicable; on an object in no file or erased; true on a style or an entity in a file older than R2007 (AC1021); or
         /// true on an entity when the drawing's list has no scale named as CANNOSCALE says.</exception>
-        /// <exception cref="NotSupportedException">Thrown when set true on a dimension, a leader, a tolerance or an attribute,
+        /// <exception cref="NotSupportedException">Thrown when set true on a dimension, a tolerance or an attribute,
         /// which AutoCAD lays out again at each scale (the presenter makes a dimension annotative by laying its picture out
         /// itself); set on an INSERT (annotative as its block is); or set false on a
         /// block.</exception>
@@ -193,6 +197,12 @@ namespace GeometryHelper.Dxf
                 if (this is DxfDimension)
                 {
                     ErasePictures(false);
+                }
+
+                // AutoCAD 2021 gives a LEADER taken out of annotation the DIMSCALE of its default context, its sizes kept.
+                if (this is DxfLeader sized && sized.Dimscale == 0.0 && DefaultScaleRatio(file) is double ratio)
+                {
+                    sized.Dimscale = 1.0 / ratio;
                 }
 
                 DxfDBDictionary extension = ExtensionDictionary;

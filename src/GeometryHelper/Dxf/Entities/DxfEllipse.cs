@@ -499,22 +499,28 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the curve at a distance from the ellipse, as AutoCAD's <c>GetOffsetCurves</c>: not an ellipse, so a
-        /// <see cref="DxfSpline"/>, as AutoCAD gives one, of the ellipse's look in no file: its <see cref="DxfCurve.Spline"/> offset as
+        /// Gets the curves at a distance from the ellipse, as AutoCAD's <c>GetOffsetCurves</c>: not ellipses, so
+        /// <see cref="DxfSpline"/>s, as AutoCAD gives them, of the ellipse's look in no file: its <see cref="DxfCurve.Spline"/> offset as
         /// <see cref="DxfSpline.GetOffsetCurvesGivenPlaneNormal"/> offsets one about the ellipse's normal, outwards where the distance
         /// is above nought, as a circle's radius grows. The curve 1 out from the ellipse of radii 10 and 5 keeps 1 from it within
-        /// the 1E-3 the spline is fitted to.
+        /// the 1E-3 the spline is fitted to. It is trimmed as a spline's is: the ellipse of radii 20 and 5 offset inwards by 3,
+        /// more than the radius of 1.25 at its ends, gives two splines 31.37 long, and by 6 none.
         /// </summary>
         /// <param name="offsetDist">The distance: outwards above nought, inwards below.</param>
-        /// <returns>The one spline.</returns>
+        /// <returns>The splines: one, or two or none where it is trimmed.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurves(double offsetDist)
         {
             DxfSpline spline = Spline;
-            var offset = (DxfSpline)spline.GetOffsetCurvesGivenPlaneNormal(GetNormal(), offsetDist)[0];
-            offset.SetPropertiesFrom(this);
-            offset.WriteXData(XData, false);
-            return new DxfCurve[] { offset };
+            IReadOnlyList<DxfCurve> offsets = spline.GetOffsetCurvesGivenPlaneNormal(GetNormal(), offsetDist);
+
+            foreach (DxfSpline offset in offsets)
+            {
+                offset.SetPropertiesFrom(this);
+                offset.WriteXData(XData, false);
+            }
+
+            return offsets;
         }
 
         /// <summary>
@@ -524,7 +530,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="planeNormal">The normal of the plane, along the ellipse's <see cref="Normal"/> either way.</param>
         /// <param name="offsetDist">The distance: outwards above nought, inwards below.</param>
-        /// <returns>The one spline.</returns>
+        /// <returns>The splines, as <see cref="GetOffsetCurves(double)"/> gives them.</returns>
         /// <exception cref="ArgumentException">Thrown when the normal is not along the ellipse's within the vector tolerance.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(

@@ -204,7 +204,22 @@ namespace GeometryHelper.Dxf
             }
 
             AddPoint(groups, 11, Rec(211, 1.0), Rec(221, 0.0), Rec(231, 0.0));
-            groups.Add(Pair(290, (int)Rec(74, 1.0)));
+            // The way the hook runs (74), which AutoCAD 2021 leaves out of a DXF for a leader of straight segments: its
+            // contexts hold 1 for a leader with no annotation and for one whose last segment runs against its direction, else 0.
+            int hook = 1;
+
+            if (_item.File.ValueOf(_item, 340) != null && vertices.Count >= 2)
+            {
+                double[] last = vertices[vertices.Count - 1];
+                double[] before = vertices[vertices.Count - 2];
+                double along =
+                    (last[0] - before[0]) * Rec(211, 1.0)
+                    + (last[1] - before[1]) * Rec(221, 0.0)
+                    + (last[2] - before[2]) * Rec(231, 0.0);
+                hook = along < 0.0 ? 1 : 0;
+            }
+
+            groups.Add(Pair(290, (int)Rec(74, hook)));
             AddPoint(groups, 12, Rec(212, 0.0), Rec(222, 0.0), Rec(232, 0.0));
             AddPoint(groups, 13, Rec(213, 0.0), Rec(223, 0.0), Rec(233, 0.0));
         }

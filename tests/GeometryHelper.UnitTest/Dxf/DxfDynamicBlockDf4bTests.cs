@@ -991,7 +991,7 @@ namespace GeometryHelper.UnitTest.Dxf
         /// value: AutoCAD 2021 left a circle at (30, -11.67) with Size 20 again after 30, where the block has it at (30, -10).
         /// </summary>
         [Fact]
-        public void AScaleAboutTheBasePointOfALinearMeasuredFromItsMiddle_IsRefused()
+        public void AScaleAboutTheBasePointOfALinearMeasuredFromItsMiddle_ScalesAboutWhereThePointGoes()
         {
             DxfBlockTableRecord block = Block(out DxfDatabase db, "MIDSCALE");
             DxfCircle dot = Add(block, new DxfCircle(P(30, -10), GeoVector3.ZAxis, 1));
@@ -1002,9 +1002,12 @@ namespace GeometryHelper.UnitTest.Dxf
             FromTheMiddle(block);
             DxfBlockReference insert = Placed(db, "MIDSCALE");
 
-            var refused = Assert.Throws<NotSupportedException>(() => SetValue(insert, "Size", 30.0));
+            SetValue(insert, "Size", 30.0);
+            SetValue(insert, "Size", 20.0);
 
-            Assert.Contains("scale", refused.Message);
+            GeoPoint3 center = insert.AnonymousBlockTableRecord.OfType<DxfCircle>().Single().Center;
+            Assert.Equal(30.0, center.X, 3);
+            Assert.Equal(-11.667, center.Y, 3);
         }
 
         /// <summary>

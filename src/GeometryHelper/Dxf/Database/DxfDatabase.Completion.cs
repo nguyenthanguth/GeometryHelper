@@ -9,6 +9,17 @@ namespace GeometryHelper.Dxf
 {
     public sealed partial class DxfDatabase
     {
+        private static bool LacksSheetViewport(DxfLayout layout)
+        {
+            if (layout.ModelType || layout.BlockTableRecord == null)
+            {
+                return false;
+            }
+
+            IReadOnlyList<DxfViewport> viewports = layout.GetViewports();
+            return viewports.Count > 0 && viewports.All(v => v.Id != 1);
+        }
+
         /// <summary>
         /// The drawing's file as it is saved when it holds tables or table styles written in this session that AutoCAD 2021 would
         /// have to build the round trip of when it reads the file, or embedded multiline attributes downgraded for pre-R2018
@@ -60,6 +71,20 @@ namespace GeometryHelper.Dxf
 
                 GeometryHelperLog.Warn(ModelersSaid(empty));
                 return without.Completed(target, false, written) ?? without.File;
+            }
+
+            // A layout with viewports and none of its sheet, which only code makes, AutoCAD 2021 audits an error in: it is
+            // given its viewport 1 in a copy, as Initialize gives it, so that the caller's drawing is not changed.
+            if (!forState && _newDrawing && Layouts.Any(LacksSheetViewport))
+            {
+                DxfDatabase sheeted = CopyToWrite();
+
+                foreach (DxfLayout layout in sheeted.Layouts.Where(LacksSheetViewport))
+                {
+                    layout.Initialize();
+                }
+
+                return sheeted.Completed(target, false, written) ?? sheeted.File;
             }
 
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);

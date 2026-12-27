@@ -1410,7 +1410,7 @@ namespace GeometryHelper.Dxf
         private protected override void Copied(DxfEntity original)
         {
             var source = (DxfTable)original;
-            _copiedBreaks = source.ReadBreaks()?.OfCopy();
+            _copiedBreaks = source.IsResident && !source.MayBeBroken() ? null : source.ReadBreaks()?.OfCopy();
             _copiedFrom = source.IsResident ? source : source._copiedFrom;
         }
 
