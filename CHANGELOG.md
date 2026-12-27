@@ -6,6 +6,20 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** The area of a REGION loop or a HATCH loop far from (0, 0) is the area it has at the origin, where its
+  curves end a little apart: a box with a half circle, 772, with ends 0.0009 apart at (10 000 000, 7 000 000) gave 2 482,
+  and it gives 772.29 as at the origin; with ends exact it was 0.0025 off. Such curves at a height (z = 5 000, ends
+  0.000001 apart) were refused as not lying in one plane, and make a region. So does a sliver of 0.1 square units,
+  tilted, 10 000 out, with ends 0.0000000008 apart, as a boolean cuts one. AutoCAD 2021 gives the same areas at the
+  origin and at 1e7.
+- **FIXED.** Regions with splines, arcs or ellipses more than about 10 000 across are made and combined as fast as the
+  same ones 40 across: chords are cut within the tolerance only where edges come near one another. Splines a kilometre
+  across took 13 s to make and combine, and take 0.2 s. Splines that run along one another over long stretches are still
+  cut fine there, as before: seconds at a kilometre, and minutes ten kilometres across.
+- **FIXED.** `Audit` and `Recover` take many broken entries out of a dictionary, set many numbers of one record and leave
+  out many ownerless records each in one pass: 20 000 broken entries took 29 s, 20 000 bad numbers of one polyline 22 s
+  and 48 000 records of no owner 15 s, and each takes under a second. The reports and files are as before, byte for byte.
+
 - **NEW.** Regions edged by splines: `DxfRegionShape.Create` takes `DxfSpline`s, `GetRegionShape` reads the spline edges of a
   REGION, `CreateRegion` writes them for every version from R2000, in DXF and DWG, `Unite`, `Subtract` and `Intersect` cut
   the splines where they meet and keep the pieces as splines, and `Explode` gives them back. AutoCAD 2021 opens what is

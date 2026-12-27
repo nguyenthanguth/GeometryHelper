@@ -666,6 +666,19 @@ namespace GeometryHelper.Dxf
                 DxfFile.Audited audited = reread && flawed.Audited.Wrong.Count > 0 ? File.Audit(item) : flawed.Audited;
                 string name = "The " + Named(entity, flawed.In);
 
+                // The values to be set in the record, together: one by one each would write it anew.
+                var values = new List<KeyValuePair<int, string>>();
+
+                void SetThem()
+                {
+                    if (values.Count > 0)
+                    {
+                        KeyValuePair<int, string>[] set = values.ToArray();
+                        later.Add(() => File.SetValuesAtPlaces(item, set));
+                        values.Clear();
+                    }
+                }
+
                 foreach (Tuple<int, int, int, string, DxfRepairKind, string> wrong in audited.Wrong)
                 {
                     string where =
@@ -694,6 +707,7 @@ namespace GeometryHelper.Dxf
                         );
                         if (fix)
                         {
+                            SetThem();
                             later.Add(entity.Erase);
                         }
                         break;
@@ -724,11 +738,11 @@ namespace GeometryHelper.Dxf
 
                     if (own)
                     {
-                        int index = wrong.Item2;
-                        string value = wrong.Item6;
-                        later.Add(() => File.SetValueAt(item, index, value));
+                        values.Add(new KeyValuePair<int, string>(wrong.Item2, wrong.Item6));
                     }
                 }
+
+                SetThem();
 
                 if (flawed.NoBlock)
                 {
@@ -827,6 +841,20 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // The entries of a dictionary come from its last back, and their groups are taken out together: one by one each
+            // would write the record anew.
+            DxfItem from = null;
+            var groups = new List<int>();
+
+            void TakeOut()
+            {
+                if (groups.Count > 0)
+                {
+                    File.RemoveGroupsAt(from, groups);
+                    groups.Clear();
+                }
+            }
+
             foreach (Tuple<DxfItem, int, int, string, string> entry in File.BrokenEntries(steps))
             {
                 if (fix && whole)
@@ -868,18 +896,31 @@ namespace GeometryHelper.Dxf
                     )
                 );
 
-                // 150 000 entries of one dictionary take some 13 s to take out.
                 if (!whole)
                 {
                     steps?.Check();
                 }
 
-                for (int i = entry.Item3 - 1; i >= 0 && fix; i--)
+                if (fix)
                 {
-                    File.RemoveGroupAt(entry.Item1, entry.Item2 + i);
+                    // Places counted before any of them is taken out hold only for entries further back than the last.
+                    if (
+                        entry.Item1 != from
+                        || (groups.Count > 0 && entry.Item2 + entry.Item3 > groups[groups.Count - 1])
+                    )
+                    {
+                        TakeOut();
+                        from = entry.Item1;
+                    }
+
+                    for (int i = entry.Item3 - 1; i >= 0; i--)
+                    {
+                        groups.Add(entry.Item2 + i);
+                    }
                 }
             }
 
+            TakeOut();
             steps?.Check();
             AuditBlockLoops(found.Holders, found.Inserts, fix, repairs, whole ? steps : null);
         }

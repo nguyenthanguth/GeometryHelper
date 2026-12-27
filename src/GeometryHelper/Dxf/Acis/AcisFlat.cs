@@ -8,21 +8,34 @@ namespace GeometryHelper.Dxf
     /// its parameter, the power chosen by how the curve bends there, so that two splines that are pieces of one curve are cut
     /// at the same points where both run, but by their ends.
     /// </summary>
-    internal static class AcisFlat
+    internal static partial class AcisFlat
     {
         private const int Deepest = 40;
 
         /// <summary>The parameters a spline is cut at, both its ends among them, the chords straying from it by <paramref name="sagitta"/> at most.</summary>
         internal static List<double> Parameters(AcisSpline spline, double sagitta)
         {
-            var cut = new List<double> { spline.Start };
+            var cells = new List<double> { spline.Start };
             double size = Math.Pow(2.0, Math.Ceiling(Math.Log(spline.End - spline.Start, 2.0)));
-            AcisVec last = spline.At(spline.Start);
-            AcisVec end = spline.At(spline.End);
 
             for (double m = Math.Floor(spline.Start / size); m * size < spline.End; m++)
             {
-                Split(spline, m * size, size, sagitta, 0, t => Add(t));
+                Split(spline, m * size, size, sagitta, 0, cells.Add);
+            }
+
+            return Finished(spline, cells, sagitta);
+        }
+
+        // The ends of the cells as the chords' ends: points all but on one another and straight runs left out.
+        private static List<double> Finished(AcisSpline spline, List<double> cells, double sagitta)
+        {
+            var cut = new List<double> { spline.Start };
+            AcisVec last = spline.At(spline.Start);
+            AcisVec end = spline.At(spline.End);
+
+            for (int i = 1; i < cells.Count; i++)
+            {
+                Add(cells[i]);
             }
 
             // A point all but on the one before it, a knot beside a power of two, is left out; the last end is not.
@@ -156,25 +169,41 @@ namespace GeometryHelper.Dxf
                 return points;
             }
 
-            int steps = 1;
-
             if (curve.IsConic)
             {
-                double radius = curve.Major.Length * Math.Max(1.0, curve.Ratio);
-                double half = Math.Acos(1.0 - Math.Min(1.0, Math.Max(1E-9, sagitta / Math.Max(radius, 1E-12))));
-                double needed = (curve.T1 - curve.T0) / (2.0 * Math.Max(half, 1E-6));
-                steps = (int)Math.Max(4.0, Math.Min(1 << 16, Math.Ceiling(needed)));
+                List<double> at = Grid(curve, sagitta);
+                points.Add(curve.Start);
+
+                for (int i = 1; i + 1 < at.Count; i++)
+                {
+                    points.Add(curve.At(at[i]));
+                }
             }
-
-            points.Add(curve.Start);
-
-            for (int i = 1; i < steps; i++)
+            else
             {
-                points.Add(curve.At(curve.T0 + (curve.T1 - curve.T0) * i / steps));
+                points.Add(curve.Start);
             }
 
             points.Add(curve.End);
             return points;
+        }
+
+        /// <summary>The parameters <see cref="Points"/> cuts an arc or an ellipse at, its two ends among them.</summary>
+        internal static List<double> Grid(AcisCurve curve, double sagitta)
+        {
+            double radius = curve.Major.Length * Math.Max(1.0, curve.Ratio);
+            double half = Math.Acos(1.0 - Math.Min(1.0, Math.Max(1E-9, sagitta / Math.Max(radius, 1E-12))));
+            double needed = (curve.T1 - curve.T0) / (2.0 * Math.Max(half, 1E-6));
+            int steps = (int)Math.Max(4.0, Math.Min(1 << 16, Math.Ceiling(needed)));
+            var at = new List<double>(steps + 1) { curve.T0 };
+
+            for (int i = 1; i < steps; i++)
+            {
+                at.Add(curve.T0 + (curve.T1 - curve.T0) * i / steps);
+            }
+
+            at.Add(curve.T1);
+            return at;
         }
 
         private static double Stray(AcisVec point, AcisVec from, AcisVec to)

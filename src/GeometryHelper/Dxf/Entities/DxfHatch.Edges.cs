@@ -179,14 +179,16 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            /// <summary>Half the integral of x dy - y dx along the edge, as it runs: what it adds to the area of its loop.</summary>
+            /// <summary>Half the integral of x dy - y dx, x and y taken from <paramref name="about"/>, along the edge, as it runs: what it adds to the area of its loop; and where it starts and ends as it runs.</summary>
             /// <exception cref="ArgumentException">Thrown when the edge is no shape.</exception>
-            internal double Green()
+            internal double Green(GeoPoint2 about, out GeoPoint2 start, out GeoPoint2 end)
             {
                 switch (Type)
                 {
                     case 1:
-                        return 0.5 * (this[10] * this[21] - this[11] * this[20]);
+                        start = new GeoPoint2(this[10], this[20]);
+                        end = new GeoPoint2(this[11], this[21]);
+                        return 0.5 * LoopData.Cross(about, start.X, start.Y, end.X, end.Y);
 
                     case 2:
                     {
@@ -198,24 +200,26 @@ namespace GeometryHelper.Dxf
                         double ys = cy + r * Math.Sin(from);
                         double xe = cx + r * Math.Cos(from + sweep);
                         double ye = cy + r * Math.Sin(from + sweep);
-                        return 0.5 * (cx * (ye - ys) - cy * (xe - xs) + r * r * sweep);
+                        start = new GeoPoint2(xs, ys);
+                        end = new GeoPoint2(xe, ye);
+                        return 0.5 * ((cx - about.X) * (ye - ys) - (cy - about.Y) * (xe - xs) + r * r * sweep);
                     }
 
                     case 3:
                     {
                         Ellipse(out double cx, out double cy, out double mx, out double my, out double ratio);
-                        Angles(out double start, out double end);
+                        Angles(out double first, out double last);
                         double from;
                         double to;
 
-                        if (WholeTurn(Span(start, end)))
+                        if (WholeTurn(Span(first, last)))
                         {
                             from = 0.0;
                             to = 2.0 * Math.PI;
                         }
                         else
                         {
-                            Parameters(start, end, ratio, out from, out to);
+                            Parameters(first, last, ratio, out from, out to);
                         }
 
                         if (!Ccw)
@@ -229,7 +233,12 @@ namespace GeometryHelper.Dxf
                         double ky = ratio * mx;
                         double dx = (Math.Cos(to) - Math.Cos(from)) * mx + (Math.Sin(to) - Math.Sin(from)) * kx;
                         double dy = (Math.Cos(to) - Math.Cos(from)) * my + (Math.Sin(to) - Math.Sin(from)) * ky;
-                        return 0.5 * (cx * dy - cy * dx + (mx * ky - my * kx) * (to - from));
+                        start = new GeoPoint2(
+                            cx + Math.Cos(from) * mx + Math.Sin(from) * kx,
+                            cy + Math.Cos(from) * my + Math.Sin(from) * ky
+                        );
+                        end = new GeoPoint2(start.X + dx, start.Y + dy);
+                        return 0.5 * ((cx - about.X) * dy - (cy - about.Y) * dx + (mx * ky - my * kx) * (to - from));
                     }
 
                     case 4:
@@ -237,6 +246,8 @@ namespace GeometryHelper.Dxf
                         GeoSpline2 spline = Spline2();
                         IReadOnlyList<double> knots = spline.Knots;
                         double area = 0.0;
+                        start = spline.GetPointAtKnot(spline.DomainStart);
+                        end = spline.GetPointAtKnot(spline.DomainEnd);
 
                         for (int i = 0; i + 1 < knots.Count; i++)
                         {
@@ -253,7 +264,8 @@ namespace GeometryHelper.Dxf
                                 double u = 0.5 * (a + b) + 0.5 * (b - a) * Gauss[0][k];
                                 GeoPoint2 p = spline.GetPointAtKnot(u);
                                 GeoVector2 d = spline.GetDerivativeAtKnot(u, 1);
-                                area += 0.5 * (b - a) * Gauss[1][k] * 0.5 * (p.X * d.Y - p.Y * d.X);
+                                area +=
+                                    0.5 * (b - a) * Gauss[1][k] * 0.5 * ((p.X - about.X) * d.Y - (p.Y - about.Y) * d.X);
                             }
                         }
 
@@ -261,6 +273,7 @@ namespace GeometryHelper.Dxf
                     }
 
                     default:
+                        start = end = new GeoPoint2(0.0, 0.0);
                         return 0.0;
                 }
             }

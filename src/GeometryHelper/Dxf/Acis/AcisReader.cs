@@ -927,14 +927,7 @@ namespace GeometryHelper.Dxf
                     return null;
                 }
 
-                AcisVec turn = default(AcisVec);
-
-                foreach (AcisCurve curve in curves)
-                {
-                    turn += curve.AreaVector();
-                }
-
-                loops.Add(new AcisLoop(curves, turn.Dot(normal) < 0.0));
+                loops.Add(new AcisLoop(curves, AcisLoop.AreaVector(curves).Dot(normal) < 0.0));
             }
 
             return loops.Count == 0 ? null : new AcisFace(origin, normal, loops);

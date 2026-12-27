@@ -408,6 +408,10 @@ region count were compared with AutoCAD 2021's `BooleanOperation` for the union 
 from it, inside it and with two, the difference with a notch, a hole and two holes, the intersection of two circles, of a box
 and an ellipse and of three shapes, a frame with an island, and agree to the sixth place.
 
+The curves of a loop may end apart within the point tolerance: the area of a loop, of a region or of a HATCH, is that
+of the curves with the straight piece from each end to the next start, wherever the drawing lies, at (10 000 000, 7 000 000)
+as at (0, 0). AutoCAD 2021 makes a region of ends 0.000001 apart and of none 0.00001 apart or more.
+
 A spline bounds a region as the spline it is, never as chords. The closed spline AutoCAD fits through (0, 0), (20, 5),
 (25, 20), (10, 30) and (-5, 15) is a region of area 741.6562 (AutoCAD 2021) and perimeter 97.4076; `Area` and `Perimeter`
 are integrals along the curve (741.6566, AutoCAD's own figures being within 2E-5 of them). `Create` takes any `DxfSpline`,
