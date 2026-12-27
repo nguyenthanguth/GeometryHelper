@@ -14,8 +14,9 @@ namespace GeometryHelper.Dxf
     /// more where they lie more than half the distance apart, and the middle of each stretch that folds back (where
     /// the bend is tighter than the distance); where one point keeps the distance and the next does not, the cut is found by
     /// halving. Two points trimmed may have a part between them that keeps the distance, as the 0.28 AutoCAD leaves between two
-    /// crossings: the distance to the spline changes no faster than the point moves, so the stretch is halved wherever it is
-    /// longer than the two depths together.
+    /// crossings, and two that keep it a part between them that does not: the distance to the spline changes no faster than the
+    /// point moves, so the stretch is halved wherever it is longer than the two depths, or the two clearances, together. The
+    /// clearance of a point is what the rest of the spline, past the arc it stands on, has to spare.
     /// <para>
     /// Most of the spline is not tried at all: an arc that nowhere bends tighter than the distance toward the offset, its
     /// direction turning less than a right angle from the point's own, comes no nearer the point than the distance.
@@ -29,6 +30,9 @@ namespace GeometryHelper.Dxf
 
         // The shortest stretch between two trimmed points still looked into.
         private const double Narrowest = 0.01;
+
+        // How often a stretch between two points that keep the distance is halved in the search for a part that does not.
+        private const int Halvings = 6;
 
         private readonly DxfNurbs _nurbs;
         private readonly GeoVector3 _normal;
@@ -183,47 +187,58 @@ namespace GeometryHelper.Dxf
             DxfNurbs nurbs,
             List<double> spans,
             GeoVector3 normal,
-            double distance
+            double distance,
+            bool round
         )
         {
-            var trim = new DxfSplineTrim(nurbs, spans, normal, distance);
-            List<double> tried = trim.Parameters(spans);
-            var deep = new double[tried.Count];
-            bool all = true;
-
-            for (int i = 0; i < tried.Count; i++)
-            {
-                deep[i] = trim.Depth(tried[i]);
-                all &= deep[i] == 0.0;
-            }
-
-            if (all)
+            // Most splines offset keep the distance everywhere, which their control points show at a small part of the cost.
+            if (DxfSplineClear.KeepsAll(nurbs, spans, normal, distance, round))
             {
                 return null;
             }
 
-            var found = new List<double>();
+            var trim = new DxfSplineTrim(nurbs, spans, normal, distance);
+            List<double> tried = trim.Parameters(spans);
+            var spare = new double[tried.Count];
+            bool all = true;
+
+            for (int i = 0; i < tried.Count; i++)
+            {
+                spare[i] = trim.Spare(tried[i]);
+                all &= spare[i] >= 0.0;
+            }
+
+            var found = new List<(double T, bool Keeps)>();
 
             for (int i = 0; i + 1 < tried.Count; i++)
             {
-                trim.Between(tried[i], deep[i], tried[i + 1], deep[i + 1], found);
+                trim.Between(tried[i], spare[i], tried[i + 1], spare[i + 1], Halvings, found);
+            }
+
+            if (all && found.Count == 0)
+            {
+                // Offset by its radius, a circle's spline keeps the distance at its centre alone: no curve.
+                GeoPoint3 start = trim.Moved(tried[0], 1);
+                return tried.TrueForAll(t => trim.Moved(t, 0).DistanceTo(start) <= Tolerance.Default.EqualPoint)
+                    ? new List<(double, double)>()
+                    : null;
             }
 
             var keeps = new List<bool>(tried.Count + found.Count);
 
-            foreach (double depth in deep)
+            foreach (double value in spare)
             {
-                keeps.Add(depth == 0.0);
+                keeps.Add(value >= 0.0);
             }
 
-            foreach (double t in found)
+            foreach ((double t, bool keeping) in found)
             {
                 int at = ~tried.BinarySearch(t);
 
                 if (at >= 0)
                 {
                     tried.Insert(at, t);
-                    keeps.Insert(at, true);
+                    keeps.Insert(at, keeping);
                 }
             }
 
@@ -273,10 +288,19 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        // The parameters that keep the distance between two that do not, where there can be any.
-        private void Between(double a, double deepA, double b, double deepB, List<double> found)
+        // The parameters between two tried that are not as they are: keeping the distance between two that do not, or not
+        // keeping it between two that do, where there can be any.
+        private void Between(double a, double spareA, double b, double spareB, int left, List<(double, bool)> found)
         {
-            if (deepA == 0.0 || deepB == 0.0)
+            bool keeping = spareA >= 0.0;
+
+            // One of each: the cut between them is found. Two that keep it with next to nothing to spare touch the rest.
+            // A stretch kept is halved some times only: where the offset runs along another part with next to nothing to spare,
+            // halving down to 0.01 took 4 s for a spline 10 000 across.
+            if (
+                keeping != spareB >= 0.0
+                || (keeping && (left == 0 || Math.Max(spareA, spareB) <= Tolerance.Default.EqualPoint))
+            )
             {
                 return;
             }
@@ -285,21 +309,23 @@ namespace GeometryHelper.Dxf
             GeoPoint3 q = Moved(middle, 0);
             double length = Moved(a, 0).DistanceTo(q) + q.DistanceTo(Moved(b, 0));
 
-            if (length <= Math.Max(Narrowest, deepA + deepB) || middle == a || middle == b)
+            if (length <= Math.Max(Narrowest, Math.Abs(spareA + spareB)) || middle == a || middle == b)
             {
                 return;
             }
 
-            double deep = Depth(middle);
+            double spare = Spare(middle);
 
-            if (deep == 0.0)
+            if (spare >= 0.0 != keeping)
             {
-                found.Add(middle);
+                found.Add((middle, !keeping));
+
+                // Of a part trimmed one point is enough to cut it out; of a part kept too.
                 return;
             }
 
-            Between(a, deepA, middle, deep, found);
-            Between(middle, deep, b, deepB, found);
+            Between(a, spareA, middle, spare, left - 1, found);
+            Between(middle, spare, b, spareB, left - 1, found);
         }
 
         // The parameter where the offset stops keeping the distance, between one that keeps it and one that does not.
@@ -314,7 +340,7 @@ namespace GeometryHelper.Dxf
                     break;
                 }
 
-                if (Depth(middle) == 0.0)
+                if (Spare(middle) >= 0.0)
                 {
                     keeping = middle;
                 }
@@ -413,13 +439,15 @@ namespace GeometryHelper.Dxf
 
         private double Turn(double t) => Bend(t, out _, out _);
 
-        // How much nearer than the distance the spline comes to the offset's point at a parameter; nought where it keeps it.
-        private double Depth(double t)
+        // Below nought how much nearer than the distance the spline comes to the offset's point at a parameter; else what the
+        // spline past the point's own arc has to spare, as far as half the distance: the points tried lie no further apart.
+        private double Spare(double t)
         {
-            double best = _nearer;
+            double most = _nearer + 0.5 * Math.Abs(_distance);
+            double best = most;
             Own(t);
             Near(Moved(t, 0), 1, 0, _stray.Length, ref best);
-            return _nearer - best;
+            return best - _nearer;
         }
 
         // The square of a point's distance from the box of a node.

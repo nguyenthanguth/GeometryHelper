@@ -81,7 +81,7 @@ namespace GeometryHelper.Dxf
             GeoVector3 endWay = Direction(nurbs, nurbs.End, -1).Normalize();
             bool seam = closed && !startWay.IsEqualTo(endWay, Tolerance.Default);
             List<(double From, double To)> kept =
-                corners.Count == 2 ? DxfSplineTrim.Kept(nurbs, spans, normal, distance) : null;
+                corners.Count == 2 ? DxfSplineTrim.Kept(nurbs, spans, normal, distance, closed && !seam) : null;
 
             if (kept != null)
             {
@@ -354,13 +354,24 @@ namespace GeometryHelper.Dxf
             }
 
             double step = Math.Max((nurbs.End - nurbs.Start) * 1E-9, Math.Abs(t) * 1E-12);
-            double near =
-                side < 0 && t - step >= nurbs.Start ? t - step
-                : t + step <= nurbs.End ? t + step
-                : t - step;
-            nurbs.Evaluate(near, out GeoPoint3 a, out _, out _);
             nurbs.Evaluate(t, out GeoPoint3 b, out _, out _);
-            return near > t ? b.GetVectorTo(a) : a.GetVectorTo(b);
+
+            // Where the spline turns back on itself the point a small step on is the same to the last digit: a longer one.
+            while (true)
+            {
+                double near =
+                    side < 0 && t - step >= nurbs.Start ? t - step
+                    : t + step <= nurbs.End ? t + step
+                    : t - step;
+                nurbs.Evaluate(near, out GeoPoint3 a, out _, out _);
+                d = near > t ? b.GetVectorTo(a) : a.GetVectorTo(b);
+                step *= 1000.0;
+
+                if (d.Length > 0.0 || step > (nurbs.End - nurbs.Start) * 1E-2)
+                {
+                    return d;
+                }
+            }
         }
 
         /// <summary>The point of a spline at a parameter moved a distance to the right of its direction there seen from the tip of a normal.</summary>

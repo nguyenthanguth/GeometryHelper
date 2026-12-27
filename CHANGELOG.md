@@ -11,6 +11,21 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   name, which AutoCAD 2021 refused (ErrorStatus 434). A version no DWG is written of (R12 to R14) is refused with the DWG
   writer's message, and no file is touched. Any other path, and `Save(stream)` and `Save(stream, version)`, are given a DXF.
 
+- **CHANGED.** `DxfDatabase.Save` to a path writes the file beside the one there and puts it in its place when it is whole,
+  so that a disk that fills up half way leaves the old file: it was emptied first. A file another program holds open without
+  sharing its deletion is refused (`IOException`) where it was written over before.
+
+- **FIXED.** A DXF saved of a drawing made in code whose layout has viewports and no viewport 1 is given the viewport of
+  the sheet, as `DxfLayout.Initialize` gives it, in the file alone: AutoCAD 2021 audited an error in it.
+
+- **FIXED.** A drawing made in code takes a multileader: at its first it is given the multileader style Standard, where the
+  drawing had no style and refused it.
+
+- **FIXED.** `DetachXref` thaws the reference's layers in the viewports that froze them: their handles were left, at which
+  AutoCAD 2021 audited "Frozen Layer Id Not Valid".
+
+- **CHANGED.** `DxfDatabase.Open` of a DWG says that it is one and to read it with `DwgReader.Open`.
+
 - **FIXED.** A record is one of an external reference by its flag 16, not by a `|` in its name: `IsDependent` of a layer,
   linetype, text style or dimension style `x|z` of the drawing's own is false, and `DetachXref` and `BindXref` leave it,
   as AutoCAD 2021 does. Detaching `x` took the layer `x|z` and left its lines on a layer
@@ -24,8 +39,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   as AutoCAD 2021 trims it, and gives the parts left as splines of their own, in AutoCAD's order: one, several or none,
   where it gave one spline that folded back on itself. Of 1 200 offsets of 200 random splines 1 168 are AutoCAD's in count,
   order, length and ends; of 13 others AutoCAD adds an arc at a corner, which the library runs on as a polyline's. A spline
-  with a corner inside its domain is offset as before. Looking for what to trim takes time where nothing is trimmed: some
-  0.02 s more for a spline of 300 spans. Code that took the first curve alone now misses the others.
+  with a corner inside its domain is offset as before and may cross itself, where AutoCAD trims it. Code that took the first curve alone now misses
+  the others.
 
 - **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
   moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or

@@ -97,6 +97,12 @@ namespace GeometryHelper.Dxf
                 throw Binary();
             }
 
+            // A DWG starts with its version, AC1015 and so on, which no DXF does.
+            if (StartsWith(bytes, 0, length, "AC10"))
+            {
+                throw new FormatException("This is a DWG, not a DXF: read it with DwgReader.Open.");
+            }
+
             var warnings = new List<string>();
             _bytes = bytes;
             _length = length;

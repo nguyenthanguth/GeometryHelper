@@ -119,7 +119,7 @@ The offset of a spline with no corner inside its domain, and of an ellipse, is t
 nearer the spline than the distance goes, and each part left is a spline of its own, in AutoCAD's order, so that
 `GetOffsetCurves` gives one, several or none. The parabola of degree 2 on (0, 0), (10, 20), (20, 0) offset by 7 gives two
 splines 6.87 long that meet at (10, 2.6), and by 20 none; of a closed spline only the parts that run round in a ring are
-given. A spline with a corner inside its domain is trimmed at its corners alone.
+given. A spline with a corner inside its domain is trimmed at its corners alone, and its offset may cross itself elsewhere, where AutoCAD trims it.
 A spline is run on past an end as AutoCAD 2021 extends it: every old control point is kept (a curved quadratic is raised to cubic first), the seam knot's multiplicity is lowered to the degree p, a cubic transition span with E''(t) = A(1 - t/|A|) runs over [0, |A|], and beyond |A| (or from the end when A = 0) a straight tangent span follows; for example, the CV cubic (0, 0), (5, 10), (15, 10), (20, 0) on [0, 1] run on to x = 22 has 7 control points, end knot 1.158406063268 and end (22, -5.504363796068). Every curve gives the `Spline` that is exactly it (a circle of
 radius 10 is the rational quadratic of 9 control points), but for a polyline of the plane fitted with a spline, which gives
 the B-spline it is fitted with, on its frame, as AutoCAD 2021's `Polyline2d.Spline` does: the frame (0, 0), (10, 10),

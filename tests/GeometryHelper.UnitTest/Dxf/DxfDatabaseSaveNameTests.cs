@@ -93,6 +93,131 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.StartsWith("  0\n", Start(other, 4), StringComparison.Ordinal);
         }
 
+        [Theory]
+        [InlineData("plan.dwg.")]
+        [InlineData("plan.dwg ")]
+        public void ANameWindowsTakesForADwg_IsGivenADwg(string name)
+        {
+            OneLine("AC1032").Save(Path.Combine(_folder, name));
+
+            Assert.Equal("AC1032", Start(Path.Combine(_folder, "plan.dwg")));
+        }
+
+        [Theory]
+        [InlineData("plan.dwg.dxf")]
+        [InlineData("plan")]
+        public void ADwgInTheMiddleOfANameOrNoneAtAll_IsADxf(string name)
+        {
+            OneLine("AC1032").Save(Path.Combine(_folder, name));
+
+            Assert.StartsWith("  0\n", Start(Path.Combine(_folder, name), 4), StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("plan.dwg")]
+        [InlineData("plan.dxf")]
+        public void AWriteThatFailsHalfWay_LeavesTheFileThereAsItWas(string name)
+        {
+            string path = Path.Combine(_folder, name);
+            File.WriteAllText(path, "as it was");
+
+            Assert.Throws<IOException>(() => DxfDatabase.WriteWhole(path, stream =>
+                {
+                    stream.Write(new byte[100000], 0, 100000);
+                    throw new IOException("The disk is full.");
+                }));
+
+            Assert.Equal("as it was", File.ReadAllText(path));
+            Assert.Single(Directory.GetFiles(_folder));
+        }
+
+        [Theory]
+        [InlineData("plan.dwg")]
+        [InlineData("plan.dxf")]
+        public void AFileThatCannotBeWritten_StaysAsItWas_AndNothingIsLeftBesideIt(string name)
+        {
+            string path = Path.Combine(_folder, name);
+            File.WriteAllText(path, "as it was");
+
+            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                Assert.ThrowsAny<IOException>(() => OneLine("AC1032").Save(path));
+                Assert.ThrowsAny<IOException>(() => OneLine("AC1032").Save(path, "AC1024"));
+            }
+
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+
+            try
+            {
+                Assert.Throws<UnauthorizedAccessException>(() => OneLine("AC1032").Save(path));
+            }
+            finally
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+            }
+
+            Assert.Equal("as it was", File.ReadAllText(path));
+            Assert.Single(Directory.GetFiles(_folder));
+            Assert.Throws<DirectoryNotFoundException>(() =>
+                OneLine("AC1032").Save(Path.Combine(_folder, "none", name))
+            );
+        }
+
+        [Fact]
+        public void ADwgOpenedAsADxf_SaysWhichReaderToUse()
+        {
+            string path = Path.Combine(_folder, "plan.dwg");
+            OneLine("AC1032").Save(path);
+
+            var refused = Assert.Throws<FormatException>(() => DxfDatabase.Open(path));
+
+            Assert.Contains("DwgReader", refused.Message, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1024")]
+        public void APaperViewportOfADrawingMadeInCode_IsSavedWithTheViewportOfItsSheetAhead(string version)
+        {
+            // AutoCAD 2021 audits one error in a layout of a DXF that has viewports and no viewport 1.
+            DxfDatabase db = OneLine("AC1032");
+            var viewport = new DxfViewport
+            {
+                CenterPoint = new GeoPoint3(100, 100, 0),
+                Width = 150,
+                Height = 100,
+            };
+            db.PaperSpace.AppendEntity(viewport);
+            viewport.On = true;
+            string path = Path.Combine(_folder, "plan.dxf");
+
+            db.Save(path, version);
+
+            Assert.Single(db.PaperSpace);
+            DxfViewport[] saved = DxfDatabase.Open(path).PaperSpace.OfType<DxfViewport>().ToArray();
+            Assert.Equal(new[] { 1, 2 }, saved.Select(v => v.Number));
+            Assert.Equal(150, saved[1].Width);
+        }
+
+        [Theory]
+        [InlineData("plan.dxf")]
+        [InlineData("plan.dwg")]
+        public void ADrawingMadeInCode_TakesAMultileader_AndIsGivenTheStyleStandard(string name)
+        {
+            DxfDatabase db = OneLine("AC1032");
+            var leader = new DxfMLeader();
+            db.ModelSpace.AppendEntity(leader);
+            string path = Path.Combine(_folder, name);
+
+            db.Save(path);
+
+            Assert.Equal("Standard", leader.MLeaderStyle);
+            DxfDatabase again = name.EndsWith(".dwg", StringComparison.Ordinal)
+                ? DwgReader.Open(path)
+                : DxfDatabase.Open(path);
+            Assert.Equal("Standard", Assert.Single(again.ModelSpace.OfType<DxfMLeader>()).MLeaderStyle);
+        }
+
         private static DxfDatabase OneLine(string version)
         {
             var db = new DxfDatabase(version);

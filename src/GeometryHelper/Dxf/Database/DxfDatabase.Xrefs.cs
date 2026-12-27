@@ -113,6 +113,20 @@ namespace GeometryHelper.Dxf
                 insert.Erase();
             }
 
+            // A viewport that froze a layer of the reference freezes it no longer: AutoCAD 2021 audits an error at its handle left.
+            List<DxfLayerTableRecord> brought = LayerTable.Where(l => IsBroughtBy(l.Item, prefix)).ToList();
+
+            foreach (DxfBlockTableRecord block in BlockTable)
+            {
+                if (block.IsLayout && brought.Count > 0)
+                {
+                    foreach (DxfViewport viewport in block.OfType<DxfViewport>().ToList())
+                    {
+                        viewport.ThawLayersInViewport(brought);
+                    }
+                }
+            }
+
             int dependents = 0;
 
             foreach (string table in DependentTables)

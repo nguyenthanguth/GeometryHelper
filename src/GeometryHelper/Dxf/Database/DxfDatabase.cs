@@ -110,8 +110,12 @@ namespace GeometryHelper.Dxf
         public DxfDatabase(string version)
             : this(DxfFile.Parse(Empty(version)))
         {
+            _newDrawing = true;
             SayNewDrawing();
         }
+
+        // Whether the drawing was made new in code, not read: its saves are given what only code leaves out.
+        private readonly bool _newDrawing;
 
         // What the writer's drawing does not say and a drawing of AutoCAD's acadiso.dwt has: written, so that the drawing saved
         // and read again is the one made. AutoCAD 2021 opens a file that gives none of them as one of inches. Before R2004
@@ -303,6 +307,10 @@ namespace GeometryHelper.Dxf
         /// <see cref="Dwg.DwgWriter.Write(DxfDatabase, string, string)"/> writes it, of the drawing's own version: AutoCAD 2021
         /// refuses a DXF of such a name (ErrorStatus 434). Every other path is given a DXF.
         /// </para>
+        /// <para>
+        /// The file is written beside the one at the path and put in its place when it is whole, so that a write that fails
+        /// half way leaves the file that was there; one another program holds open without sharing its deletion is refused.
+        /// </para>
         /// </summary>
         /// <param name="path">The path of the file.</param>
         /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
@@ -322,14 +330,16 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            SaveFile(Written(), path, File.HasSkippedHandles);
+            DxfFile written = Written();
+            WriteWhole(path, stream => SaveFile(written, stream, File.HasSkippedHandles));
             _filename = Path.GetFullPath(path);
             WarnOfUnreadEntities();
         }
 
+        // Windows takes the dots and spaces off the end of a name: "plan.dwg " is plan.dwg.
         private static bool IsDwgName(string path)
         {
-            string extension = Path.GetExtension(path);
+            string extension = Path.GetExtension(path.TrimEnd(' ', '.'));
             return string.Equals(extension, ".dwg", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(extension, ".dwt", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(extension, ".dws", StringComparison.OrdinalIgnoreCase);
@@ -339,12 +349,12 @@ namespace GeometryHelper.Dxf
         private IReadOnlyList<string> SaveDwg(string path, string version)
         {
             byte[] bytes = Dwg.DwgWriter.ToDwg(this, version, out IDictionary<string, int> left);
-            System.IO.File.WriteAllBytes(path, bytes);
+            WriteWhole(path, stream => stream.Write(bytes, 0, bytes.Length));
             _filename = Path.GetFullPath(path);
 
             if (left.Count == 0)
             {
-                return Array.Empty<string>();
+                return WithUnreadEntities(Array.Empty<string>());
             }
 
             string said =
@@ -352,7 +362,36 @@ namespace GeometryHelper.Dxf
                 + Counted(new SortedDictionary<string, int>(left, StringComparer.Ordinal))
                 + ".";
             GeometryHelperLog.Warn("DxfDatabase: " + said);
-            return new[] { said };
+            return WithUnreadEntities(new[] { said });
+        }
+
+        // Writes a file beside the one at the path and puts it in its place once it is whole: a disk that fills up half way
+        // leaves the file that was there.
+        internal static void WriteWhole(string path, Action<Stream> write)
+        {
+            string whole = Path.GetFullPath(path);
+            string beside = Path.Combine(Path.GetDirectoryName(whole), Path.GetRandomFileName());
+
+            try
+            {
+                using (var file = new FileStream(beside, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    write(file);
+                }
+
+                if (System.IO.File.Exists(whole))
+                {
+                    System.IO.File.Replace(beside, whole, null);
+                }
+                else
+                {
+                    System.IO.File.Move(beside, whole);
+                }
+            }
+            finally
+            {
+                System.IO.File.Delete(beside);
+            }
         }
 
         // The file a save in the drawing's own version writes.
@@ -891,18 +930,14 @@ namespace GeometryHelper.Dxf
 
             if (raw != null)
             {
-                using (var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    file.Write(raw, 0, length);
-                }
-
-                _filename = Path.GetFullPath(path);
+                WriteWhole(path, stream => stream.Write(raw, 0, length));
             }
             else
             {
-                SaveFile(converted ?? File, path, filterSkipped);
-                _filename = Path.GetFullPath(path);
+                WriteWhole(path, stream => SaveFile(converted ?? File, stream, filterSkipped));
             }
+
+            _filename = Path.GetFullPath(path);
 
             return WithUnreadEntities(said);
         }
@@ -942,18 +977,6 @@ namespace GeometryHelper.Dxf
             }
 
             return WithUnreadEntities(said);
-        }
-
-        private void SaveFile(DxfFile file, string path, bool filterSkipped)
-        {
-            if (filterSkipped)
-            {
-                file.SaveWithoutSkipped(path, File.SkippedHandles);
-            }
-            else
-            {
-                file.Save(path);
-            }
         }
 
         private void SaveFile(DxfFile file, Stream stream, bool filterSkipped)

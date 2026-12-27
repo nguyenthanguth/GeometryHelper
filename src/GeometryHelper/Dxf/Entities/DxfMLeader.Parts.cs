@@ -83,7 +83,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gives a MULTILEADER made in code the handles of the drawing it is added to: its multileader style (340), the drawing's
-        /// CMLEADERSTYLE or Standard, and the text style (343) of that style's words, else Standard, where it names none of the
+        /// CMLEADERSTYLE or Standard (a drawing with no style at all, one made in code, is given Standard), and the text style (343) of that style's words, else Standard, where it names none of the
         /// drawing's; its words (340 of the context's MTEXT) are given the same text style, as AutoCAD 2021 writes them, or the
         /// text style they named when given, where the drawing has it (with bit 11 where it is not the style's), moved then to
         /// where the style's font would meet them where the drawing's fonts measure both (check D38). In a drawing of R2013 or
@@ -108,6 +108,23 @@ namespace GeometryHelper.Dxf
                 string wanted = database.MLeaderstyle;
                 string handle = null;
                 string fallback = null;
+
+                // A drawing made in code has no style at all: it is given Standard at its first multileader, as AutoCAD's new
+                // drawings have it.
+                if (
+                    !database.IsR12
+                    && database.NamedObjectsDictionary != null
+                    && (database.MLeaderStyleDictionary?.Count ?? 0) == 0
+                    && string.Equals(wanted, "Standard", StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    if (database.MLeaderStyleDictionary == null)
+                    {
+                        database.NamedObjectsDictionary.SetAt("ACAD_MLEADERSTYLE", new DxfDBDictionary());
+                    }
+
+                    database.MLeaderStyleDictionary.SetAt("Standard", new DxfMLeaderStyle());
+                }
 
                 foreach (DxfDBDictionaryEntry entry in Styles(database))
                 {

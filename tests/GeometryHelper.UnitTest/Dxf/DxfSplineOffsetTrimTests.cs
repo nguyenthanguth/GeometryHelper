@@ -150,6 +150,88 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        [Fact]
+        public void APartNearerBetweenTwoPointsThatKeepTheDistance_IsTrimmedToo()
+        {
+            // Degree 4: between two points tried, 1.5 apart and both keeping 3, a stretch 1.48 long came 0.17 nearer and was
+            // given as part of one curve 48.08 long, where AutoCAD gives two of 34.68 and 11.92.
+            var spline = new DxfSpline(
+                4,
+                false,
+                false,
+                false,
+                new[]
+                {
+                    new GeoPoint3(25.41, 15.79, 0),
+                    new GeoPoint3(15.13, 16.6, 0),
+                    new GeoPoint3(15.14, 39.59, 0),
+                    new GeoPoint3(23.58, 39.29, 0),
+                    new GeoPoint3(30.31, 5.46, 0),
+                    new GeoPoint3(26.9, 39.92, 0),
+                    new GeoPoint3(38.02, 36.38, 0),
+                    new GeoPoint3(19.47, 32.21, 0),
+                },
+                new[] { 0.0, 0, 0, 0, 0, 1, 2, 3, 4, 4, 4, 4, 4 },
+                null,
+                0,
+                0
+            );
+
+            Same(
+                spline.GetOffsetCurves(3.0),
+                (13.7378, 25.6457, 18.7807, 19.3476, 29.2125),
+                (34.6814, 27.2667, 18.1464, 23.6368, 36.3096),
+                (11.9164, 20.9240, 29.4641, 25.9277, 18.7450)
+            );
+        }
+
+        [Fact]
+        public void ARationalSplineWithSuchAPart_GivesTheThreeCurvesAutoCadGives()
+        {
+            var spline = new DxfSpline(
+                4,
+                true,
+                false,
+                false,
+                new[]
+                {
+                    new GeoPoint3(37.89, 24.16, 0),
+                    new GeoPoint3(34.55, 37.13, 0),
+                    new GeoPoint3(11.4, 36.48, 0),
+                    new GeoPoint3(34.61, 3.43, 0),
+                    new GeoPoint3(5.33, 20.35, 0),
+                    new GeoPoint3(27.38, 32.26, 0),
+                },
+                new[] { 0.0, 0, 0, 0, 0, 1, 2, 2, 2, 2, 2 },
+                new[] { 1, 0.5, 1, 1, 0.5, 1 },
+                0,
+                0
+            );
+
+            Same(
+                spline.GetOffsetCurves(3.0),
+                (17.1100, 40.7952, 24.9081, 28.1396, 35.1623),
+                (4.4507, 24.7992, 25.9938, 27.9423, 29.1040),
+                (12.8067, 27.1779, 35.2532, 18.7887, 27.5939)
+            );
+        }
+
+        [Fact]
+        public void ACircleAsASpline_OffsetByItsRadius_GivesNoCurve()
+        {
+            // It threw "stands still": every point of the offset is the centre. AutoCAD 2021 throws eInvalidOffset.
+            var circle = new DxfEllipse(
+                new GeoPoint3(0, 0, 0),
+                new GeoVector3(0, 0, 1),
+                new GeoVector3(10, 0, 0),
+                1.0,
+                0.0,
+                2.0 * System.Math.PI
+            );
+
+            Assert.Empty(circle.GetOffsetCurves(-10.0));
+        }
+
         private static DxfSpline Cubic(params GeoPoint3[] points)
         {
             var knots = new double[points.Length + 4];

@@ -988,7 +988,7 @@ namespace GeometryHelper.Dxf
         /// its top, offset by 7 gives two splines 6.87 long that meet at (10, 2.6), and by 20 none. Of a closed spline the
         /// parts that run round in a ring are given, and no part left open; a smooth one is cut at its seam too, and one with a
         /// corner there runs on round it, outside the corner, as past any corner. The offset of a spline with a corner inside
-        /// its domain is not trimmed, but at its corners.
+        /// its domain is trimmed at its corners alone, and may cross itself elsewhere, where AutoCAD trims it too.
         /// </para>
         /// </summary>
         /// <param name="planeNormal">The normal of the plane, square to the spline.</param>

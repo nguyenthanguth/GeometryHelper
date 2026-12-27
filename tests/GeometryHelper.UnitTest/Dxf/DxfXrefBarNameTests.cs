@@ -87,6 +87,30 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("x_z", text.ModelSpace.Single().Layer);
         }
 
+        [Fact]
+        public void DetachingTheReference_ThawsItsLayersInTheViewportsThatFrozeThem()
+        {
+            // The viewport kept the handle of x|W, at which AutoCAD 2021 audited "Frozen Layer Id Not Valid".
+            DxfDatabase db = WithOwnBars(out DxfBlockTableRecord x);
+            var viewport = new DxfViewport
+            {
+                CenterPoint = new GeoPoint3(100, 100, 0),
+                Width = 150,
+                Height = 100,
+            };
+            db.PaperSpace.AppendEntity(viewport);
+            viewport.FreezeLayersInViewport(new[] { db.LayerTable["x|z"], db.LayerTable["x|W"] });
+            string brought = db.LayerTable["x|W"].Handle;
+
+            db.DetachXref(x);
+
+            Assert.Equal("x|z", Assert.Single(viewport.GetFrozenLayers()).Name);
+            var dxf = new System.IO.MemoryStream();
+            db.Save(dxf);
+            string text = System.Text.Encoding.ASCII.GetString(dxf.ToArray()).Replace("\r", "");
+            Assert.DoesNotContain("331\n" + brought + "\n", text, StringComparison.Ordinal);
+        }
+
         // A drawing with the reference x and the layer x|W it brought, and its own x|z, x|dash, x|sty and x|dim.
         private static DxfDatabase WithOwnBars(out DxfBlockTableRecord x)
         {

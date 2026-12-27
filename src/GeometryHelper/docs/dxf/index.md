@@ -58,7 +58,7 @@ R12 (AC1009), R2000 (AC1015), R2004 (AC1018), R2007 (AC1021), R2010 (AC1024), R2
 writes one; the drawing in the memory stays of its own version, and its `Filename` is the path. A drawing saved in its own
 version is the bytes `Save(path)` writes. A path ending in `.dwg`, `.dwt` or `.dws` is given a DWG instead, as
 [`DwgWriter`](dwg.md#writing-dwg-files) writes it, of the version asked for or the drawing's own, and a version no DWG is written of (R12 to R14)
-is refused and no file touched; a stream has no name, and `Save(stream)` and `Save(stream, version)` give it a DXF. A drawing of R12 to R14 is saved as it is only (R12 is also written of a drawing of R2000 or later), and a version that is
+is refused and no file touched. The file is written beside the old one and takes its place when it is whole, so that a full disk leaves the old one. A stream has no name, and `Save(stream)` and `Save(stream, version)` give it a DXF. A drawing of R12 to R14 is saved as it is only (R12 is also written of a drawing of R2000 or later), and a version that is
 none of the seven is refused. Every kind of entity and object stays, as AutoCAD keeps them: a drawing of 1 300 lines, 130 hatches, 2 tables
 and 15 multileaders saved as R2000 has them all, with the header variables, the groups of each record and the counts of the
 classes (which AutoCAD opens no drawing of R2004 or later without) of that version; a header variable the version has no
