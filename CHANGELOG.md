@@ -6,6 +6,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **NEW.** `DxfDatabase.Audit`, `DxfDatabase.Recover` and `DwgReader.Recover` say how far they are and can be stopped:
+  each takes an `IProgress<double>` (a share from 0 to 1) and a `CancellationToken` besides. A stopped audit leaves the
+  drawing as it was, byte for byte, also one that fixes: the drawing is searched first, stoppably, and then repaired in one
+  step that is not stopped (0.08 to 0.23 s with 1 001 and 5 159 faults in 1 000 000 entities). A stopped recovery gives no
+  drawing. On 1 000 000 entities an audit answered a stop within 0.2 s and a recovery within 0.4 s. Without a progress and a token the reports and drawings
+  are as before.
+
 - **NEW.** The primitive a 3DSOLID still is, a box, wedge, cylinder, cone, sphere, torus or pyramid, is read from its history
   (`DxfUnknownEntity.GetSolidPrimitive`, a `DxfSolidPrimitive`: the sizes, `SolidPosition`, `ShowHistory`, `RecordHistory`)
   and set (`SetSolidPrimitive`): the body is made again on the same base, as AutoCAD 2021's Properties make it, in DXF and

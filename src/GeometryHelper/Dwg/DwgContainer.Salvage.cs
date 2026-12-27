@@ -494,9 +494,15 @@ namespace GeometryHelper.Dwg
             var places = new SortedDictionary<ulong, long>();
             var lacking = new SortedDictionary<ulong, long>();
             var taken = new SortedDictionary<long, long>();
+            int looked = 0;
 
             foreach (KeyValuePair<ulong, long> one in map ?? new List<KeyValuePair<ulong, long>>())
             {
+                if ((looked++ & 0xFFF) == 0)
+                {
+                    log.Stop.ThrowIfCancellationRequested();
+                }
+
                 if (places.ContainsKey(one.Key))
                 {
                     continue;
@@ -549,6 +555,11 @@ namespace GeometryHelper.Dwg
 
             foreach (KeyValuePair<ulong, long> one in places)
             {
+                if ((ObjectMap.Count & 0xFFF) == 0)
+                {
+                    log.Stop.ThrowIfCancellationRequested();
+                }
+
                 ObjectMap.Add(new KeyValuePair<ulong, long>(one.Key, one.Value));
             }
 
@@ -592,12 +603,16 @@ namespace GeometryHelper.Dwg
             long budget = (Objects.LongLength * 64) + Allowance;
             int added = 0;
             long at = 0;
+            long look = 0;
 
             while (at < Objects.LongLength)
             {
-                if ((at & 0xFFF) == 0)
+                // Every 4 096 bytes, counted from the last look: an object stepped over whole passes over any fixed mark.
+                if (at >= look)
                 {
+                    look = at + 0x1000;
                     log.Stop.ThrowIfCancellationRequested();
+                    log.Steps?.Report(at, Objects.LongLength);
                 }
 
                 if (taken.TryGetValue(at, out long known))

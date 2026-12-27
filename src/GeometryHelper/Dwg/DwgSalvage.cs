@@ -15,6 +15,9 @@ namespace GeometryHelper.Dwg
 
         public CancellationToken Stop { get; }
 
+        /// <summary>Where the walk over the objects tells how far it is; null for no one.</summary>
+        public ProgressSteps Steps { get; set; }
+
         public List<DxfRepair> Repairs { get; } = new List<DxfRepair>();
 
         /// <summary>A part whose check sum is wrong, read past it.</summary>

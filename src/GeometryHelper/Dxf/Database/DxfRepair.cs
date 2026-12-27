@@ -4,7 +4,7 @@ namespace GeometryHelper.Dxf
 {
     /// <summary>
     /// One thing found wrong with a drawing by <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/> or
-    /// <see cref="DxfDatabase.Audit"/>: its kind, a sentence saying what and where, the line of the file or the handle of the
+    /// <see cref="DxfDatabase.Audit(bool)"/>: its kind, a sentence saying what and where, the line of the file or the handle of the
     /// record, and whether it was fixed. "Line 7 is not a group code ('1O') and was left out." is a repair of the kind
     /// <see cref="DxfRepairKind.BadGroupCode"/> on line 7, fixed.
     /// </summary>
@@ -54,13 +54,13 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets the handle of the record it was found in; null where it is said by line or the record has none.</summary>
         public string Handle { get; }
 
-        /// <summary>Gets whether it was fixed: false for what is only reported, as an INSERT of a block the drawing does not define, and for everything <see cref="DxfDatabase.Audit"/> finds without fixing.</summary>
+        /// <summary>Gets whether it was fixed: false for what is only reported, as an INSERT of a block the drawing does not define, and for everything <see cref="DxfDatabase.Audit(bool)"/> finds without fixing.</summary>
         public bool IsFixed { get; }
 
         /// <summary>Gets what was done about the finding: reported only, fixed in place, entity erased, or dictionary entry removed.</summary>
         public DxfRepairAction Action { get; }
 
-        /// <summary>Gets whether the finding can be fixed by <see cref="DxfDatabase.Audit"/> with <c>fix: true</c> (or was fixed by <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/>); false for findings that are only reported, such as an INSERT of an undefined block or an orphan object with no known owner.</summary>
+        /// <summary>Gets whether the finding can be fixed by <see cref="DxfDatabase.Audit(bool)"/> with <c>fix: true</c> (or was fixed by <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/>); false for findings that are only reported, such as an INSERT of an undefined block or an orphan object with no known owner.</summary>
         public bool IsFixable { get; }
 
         /// <summary>Gets the DXF type name of the record it was found in (such as <c>DICTIONARY</c>, <c>ACDBDICTIONARYWDFLT</c>, <c>LINE</c> or <c>POLYLINE</c>); null for whole-file, header or missing-table findings.</summary>

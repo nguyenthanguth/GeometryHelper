@@ -36,14 +36,45 @@ namespace GeometryHelper.Dwg
         /// the report.
         /// </para>
         /// </remarks>
-        public static DxfDatabase Recover(string path, out DxfRepairReport report)
+        public static DxfDatabase Recover(string path, out DxfRepairReport report) =>
+            Recover(path, null, CancellationToken.None, out report);
+
+        /// <summary>
+        /// Opens a damaged DWG file from a path as <see cref="Recover(string, out DxfRepairReport)"/> does, telling how far it
+        /// has got and giving it up when a token says so.
+        /// </summary>
+        /// <param name="path">The path of the file.</param>
+        /// <param name="progress">
+        /// Told how far the recovery has got, a share from 0 to 1 in thousandths, never going back, and 1 once the drawing is
+        /// recovered; on the thread of the call; null tells no one.
+        /// </param>
+        /// <param name="stop">
+        /// What stops the recovery. It is looked at as the file is unpacked, read, repaired and audited; a stopped recovery
+        /// gives no drawing.
+        /// </param>
+        /// <param name="report">What was found wrong and what was done, in the order it was found.</param>
+        /// <returns>The drawing; never null. It has no file name of its own, and saving it writes a DXF.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
+        /// <exception cref="IOException">Thrown when the file cannot be read.</exception>
+        /// <exception cref="FormatException">Thrown when the data is not a DWG, or not one object of the drawing can be read.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the DWG is of a version that is not read, or is protected by a password.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is stopped before the drawing is recovered.</exception>
+        public static DxfDatabase Recover(
+            string path,
+            IProgress<double> progress,
+            CancellationToken stop,
+            out DxfRepairReport report
+        )
         {
             if (path == null)
             {
                 throw new ArgumentNullException(nameof(path));
             }
 
-            return Recover(File.ReadAllBytes(path), "'" + Path.GetFileName(path) + "'", null, default, out report);
+            stop.ThrowIfCancellationRequested();
+            byte[] file = File.ReadAllBytes(path);
+            string source = "'" + Path.GetFileName(path) + "'";
+            return Recover(file, source, null, progress, stop, out report);
         }
 
         /// <summary>
@@ -60,6 +91,31 @@ namespace GeometryHelper.Dwg
             Recover(BytesOf(stream), "a stream", null, default, out report);
 
         /// <summary>
+        /// Opens a damaged DWG file from a stream as <see cref="Recover(Stream, out DxfRepairReport)"/> does, telling how far
+        /// it has got and giving it up when a token says so, as
+        /// <see cref="Recover(string, IProgress{double}, CancellationToken, out DxfRepairReport)"/> does.
+        /// </summary>
+        /// <param name="stream">The stream; it is read to its end and left open.</param>
+        /// <param name="progress">Told how far the recovery has got, a share from 0 to 1; null tells no one.</param>
+        /// <param name="stop">What stops the recovery; a stopped one gives no drawing.</param>
+        /// <param name="report">What was found wrong and what was done, in the order it was found.</param>
+        /// <returns>The drawing; never null. It has no file name of its own, and saving it writes a DXF.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the stream is null.</exception>
+        /// <exception cref="FormatException">Thrown when the data is not a DWG, or not one object of the drawing can be read.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the DWG is of a version that is not read, or is protected by a password.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is stopped before the drawing is recovered.</exception>
+        public static DxfDatabase Recover(
+            Stream stream,
+            IProgress<double> progress,
+            CancellationToken stop,
+            out DxfRepairReport report
+        )
+        {
+            stop.ThrowIfCancellationRequested();
+            return Recover(BytesOf(stream), "a stream", null, progress, stop, out report);
+        }
+
+        /// <summary>
         /// Recovers a DWG as <see cref="Recover(string, out DxfRepairReport)"/> does, reading it with
         /// <paramref name="options"/> and giving it up with an <see cref="OperationCanceledException"/> when the token says so.
         /// </summary>
@@ -69,13 +125,27 @@ namespace GeometryHelper.Dwg
             DxfReadOptions options,
             CancellationToken stop,
             out DxfRepairReport report
+        ) => Recover(file, source, options, null, stop, out report);
+
+        /// <summary>
+        /// As <see cref="Recover(byte[], string, DxfReadOptions, CancellationToken, out DxfRepairReport)"/>, telling how far
+        /// it has got.
+        /// </summary>
+        internal static DxfDatabase Recover(
+            byte[] file,
+            string source,
+            DxfReadOptions options,
+            IProgress<double> progress,
+            CancellationToken stop,
+            out DxfRepairReport report
         )
         {
             stop.ThrowIfCancellationRequested();
+            ProgressSteps steps = ProgressSteps.Of(progress, stop);
 
             try
             {
-                DxfDatabase sound = Sound(file, options, stop, out report);
+                DxfDatabase sound = Sound(file, options, steps, stop, out report);
 
                 if (sound != null)
                 {
@@ -93,9 +163,14 @@ namespace GeometryHelper.Dwg
 
             try
             {
-                var log = new DwgSalvage(stop);
+                // What the strict reading told stays told: the salvage goes on from there.
+                steps?.Rest();
+                steps?.Stage(0.0, 0.1);
+                var log = new DwgSalvage(stop) { Steps = steps };
                 DwgContainer container = DwgContainer.Salvage(file, log);
                 container.TakeHeader(log);
+                double from = steps?.Told ?? 0.0;
+                steps?.Within(from, from + (1.0 - from) * 0.4);
                 byte[] dxf = DwgTranscoder.Recovered(
                     container,
                     log,
@@ -108,7 +183,8 @@ namespace GeometryHelper.Dwg
                     out IReadOnlyList<Dxf.DxfUnread> unread,
                     out int isolines,
                     out Dictionary<ulong, DwgMTextSize> textSizes,
-                    options?.SupportFolders
+                    options?.SupportFolders,
+                    steps
                 );
                 stop.ThrowIfCancellationRequested();
                 DxfDatabase database = DxfDatabase.RecoverText(
@@ -133,7 +209,8 @@ namespace GeometryHelper.Dwg
                         KeepTheStandardRecords(recovered, log);
                         ForgetTheLines(log);
                     },
-                    out report
+                    out report,
+                    steps
                 );
                 stop.ThrowIfCancellationRequested();
 
@@ -158,11 +235,14 @@ namespace GeometryHelper.Dwg
         private static DxfDatabase Sound(
             byte[] file,
             DxfReadOptions options,
+            ProgressSteps steps,
             CancellationToken stop,
             out DxfRepairReport report
         )
         {
             report = null;
+            steps?.Within(0.0, 0.5);
+            steps?.Stage(0.0, 0.05);
             DwgContainer container = DwgContainer.Read(file, stop);
             byte[] dxf = DwgTranscoder.Recovered(
                 container,
@@ -176,7 +256,8 @@ namespace GeometryHelper.Dwg
                 out IReadOnlyList<Dxf.DxfUnread> unread,
                 out int isolines,
                 out Dictionary<ulong, DwgMTextSize> textSizes,
-                options?.SupportFolders
+                options?.SupportFolders,
+                steps
             );
 
             if (brokenObjects.Count > 0)
@@ -184,6 +265,8 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
+            steps?.Within(0.5, 0.65);
+            steps?.Stage(0.0, 1.0);
             DxfDatabase database = DxfDatabase.OpenDwg(dxf, length, stop);
             Carry(database, currentColor, skippedHandles, rawObjects, brokenObjects, unread, isolines, textSizes);
             var log = new DwgSalvage(stop);
@@ -198,9 +281,12 @@ namespace GeometryHelper.Dwg
                 log.Lost("The section " + name + " is broken and was passed over.");
             }
 
-            database.AuditObjects(true, log.Repairs);
+            steps?.Within(0.65, 1.0);
+            database.AuditObjects(true, log.Repairs, steps);
             report = new DxfRepairReport(log.Repairs);
             database.TakeUnread(report);
+            steps?.Check();
+            steps?.Done();
             return database;
         }
 

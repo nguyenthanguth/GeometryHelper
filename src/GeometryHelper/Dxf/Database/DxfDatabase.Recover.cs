@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -30,10 +31,10 @@ namespace GeometryHelper.Dxf
         /// entity with a number that is not finite left out; the counts of a LWPOLYLINE and a HATCH set to their parts; a handle
         /// two records have, or one missing, given a new one; an owner that names nothing pointed at the block, table or
         /// polyline the record stands in; an ENDBLK, a SEQEND and <c>$HANDSEED</c> written where missing. The file so written
-        /// is then opened, and audited as <see cref="Audit"/> audits it, fixing: layers, linetypes, text styles and dimension
+        /// is then opened, and audited as <see cref="Audit(bool)"/> audits it, fixing: layers, linetypes, text styles and dimension
         /// styles the entities name and the tables lack are added; a broken or dangling entry of a dictionary (including a
         /// pointer to a handle no live record holds) is taken out; the INSERT that closes a loop of blocks that insert themselves
-        /// is replaced by a text, as <see cref="Audit"/> does. An XRECORD or a dictionary whose owner no record has is given to
+        /// is replaced by a text, as <see cref="Audit(bool)"/> does. An XRECORD or a dictionary whose owner no record has is given to
         /// the dictionary that lists it, or, where nothing does, left out with what it owns. An INSERT of a block not defined, an entity of a type
         /// unknown, a missing TABLES, BLOCKS or OBJECTS section are reported and left as they are.
         /// </para>
@@ -53,15 +54,49 @@ namespace GeometryHelper.Dxf
         /// the report (<see cref="DxfRepairKind.Unreadable"/>).
         /// </para>
         /// </remarks>
-        public static DxfDatabase Recover(string path, out DxfRepairReport report)
+        public static DxfDatabase Recover(string path, out DxfRepairReport report) =>
+            Recover(path, null, CancellationToken.None, out report);
+
+        /// <summary>
+        /// Opens a damaged DXF file from a path as <see cref="Recover(string, out DxfRepairReport)"/> does, telling how far it
+        /// has got and giving it up when a token says so.
+        /// </summary>
+        /// <param name="path">The path of the file.</param>
+        /// <param name="progress">
+        /// Told how far the recovery has got, a share from 0 to 1 in thousandths, never going back, and 1 once the drawing is
+        /// recovered; on the thread of the call; null tells no one.
+        /// </param>
+        /// <param name="stop">
+        /// What stops the recovery. It is looked at as the file is read, repaired, opened and audited, so that a file of
+        /// 1 000 000 entities is given up within 0.4 s; a stopped recovery gives no drawing.
+        /// </param>
+        /// <param name="report">What was found wrong and what was done, in the order it was found.</param>
+        /// <returns>The drawing; never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
+        /// <exception cref="IOException">Thrown when the file cannot be read.</exception>
+        /// <exception cref="FormatException">Thrown for a binary DXF.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is stopped before the drawing is recovered.</exception>
+        public static DxfDatabase Recover(
+            string path,
+            IProgress<double> progress,
+            CancellationToken stop,
+            out DxfRepairReport report
+        )
         {
             if (path == null)
             {
                 throw new ArgumentNullException(nameof(path));
             }
 
+            stop.ThrowIfCancellationRequested();
             byte[] bytes = System.IO.File.ReadAllBytes(path);
-            DxfDatabase database = Recover(bytes, bytes.Length, "'" + Path.GetFileName(path) + "'", out report);
+            DxfDatabase database = Recover(
+                bytes,
+                bytes.Length,
+                "'" + Path.GetFileName(path) + "'",
+                ProgressSteps.Of(progress, stop),
+                out report
+            );
             database._filename = database._originalFileName = Path.GetFullPath(path);
             return database;
         }
@@ -75,16 +110,39 @@ namespace GeometryHelper.Dxf
         /// <returns>The drawing; never null.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the stream is null.</exception>
         /// <exception cref="FormatException">Thrown for a binary DXF.</exception>
-        public static DxfDatabase Recover(Stream stream, out DxfRepairReport report)
+        public static DxfDatabase Recover(Stream stream, out DxfRepairReport report) =>
+            Recover(stream, null, CancellationToken.None, out report);
+
+        /// <summary>
+        /// Opens a damaged DXF file from a stream as <see cref="Recover(Stream, out DxfRepairReport)"/> does, telling how far
+        /// it has got and giving it up when a token says so, as
+        /// <see cref="Recover(string, IProgress{double}, CancellationToken, out DxfRepairReport)"/> does.
+        /// </summary>
+        /// <param name="stream">The stream; it is read to its end and left open.</param>
+        /// <param name="progress">Told how far the recovery has got, a share from 0 to 1; null tells no one.</param>
+        /// <param name="stop">What stops the recovery; a stopped one gives no drawing.</param>
+        /// <param name="report">What was found wrong and what was done, in the order it was found.</param>
+        /// <returns>The drawing; never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the stream is null.</exception>
+        /// <exception cref="FormatException">Thrown for a binary DXF.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is stopped before the drawing is recovered.</exception>
+        public static DxfDatabase Recover(
+            Stream stream,
+            IProgress<double> progress,
+            CancellationToken stop,
+            out DxfRepairReport report
+        )
         {
             if (stream == null)
             {
                 throw new ArgumentNullException(nameof(stream));
             }
 
+            stop.ThrowIfCancellationRequested();
             var copy = new MemoryStream();
             stream.CopyTo(copy);
-            return Recover(copy.GetBuffer(), (int)copy.Length, "a stream", out report);
+            ProgressSteps steps = ProgressSteps.Of(progress, stop);
+            return Recover(copy.GetBuffer(), (int)copy.Length, "a stream", steps, out report);
         }
 
         /// <summary>
@@ -126,25 +184,58 @@ namespace GeometryHelper.Dxf
         /// <see cref="TryGetObject"/>, in the drawing the audit was run on.
         /// </para>
         /// </remarks>
-        public DxfRepairReport Audit(bool fix)
+        public DxfRepairReport Audit(bool fix) => Audit(fix, null, CancellationToken.None);
+
+        /// <summary>
+        /// Checks the drawing as <see cref="Audit(bool)"/> does, telling how far it has got and giving it up when a token says
+        /// so.
+        /// </summary>
+        /// <param name="fix">Whether to fix what can be fixed in the drawing as it stands, as AUDIT's answer Yes.</param>
+        /// <param name="progress">
+        /// Told how far the audit has got, a share from 0 to 1 in thousandths, never going back, and 1 once it has ended; on
+        /// the thread of the call; null tells no one.
+        /// </param>
+        /// <param name="stop">
+        /// What stops the audit. It is looked at while the drawing is read and searched, so that a drawing of 1 000 000
+        /// entities is given up within 0.2 s; not once the drawing is being changed, which is then done to the end.
+        /// </param>
+        /// <returns>What was found, each fixed or not, as <see cref="Audit(bool)"/> gives it.</returns>
+        /// <remarks>
+        /// <para>
+        /// A stopped audit leaves the drawing as it was: it saves byte for byte as before the call, fixing or not. An audit
+        /// that fixes looks at the token a last time before its first change, after which it cannot be stopped; what is left
+        /// then grows with what is wrong, and with the named objects where something is.
+        /// </para>
+        /// </remarks>
+        /// <exception cref="OperationCanceledException">Thrown when the token is stopped before anything was changed.</exception>
+        public DxfRepairReport Audit(bool fix, IProgress<double> progress, CancellationToken stop)
         {
+            stop.ThrowIfCancellationRequested();
+            ProgressSteps steps = ProgressSteps.Of(progress, stop);
             var repairs = new List<DxfRepair>();
             DxfRecovery recovery;
 
             using (var saved = new MemoryStream())
             {
-                File.Save(saved);
+                File.Save(stop.CanBeCanceled ? new Stopping(saved, stop) : (Stream)saved);
+                steps?.Within(0.05, 0.5);
                 recovery = DxfRecovery.RunAudit(
                     saved.GetBuffer(),
                     (int)saved.Length,
                     fix,
                     repairs,
-                    File.SkippedHandles
+                    File.SkippedHandles,
+                    steps
                 );
             }
 
-            if (fix && (recovery.RecordEdits.Count > 0 || recovery.NewHandseed != 0))
+            steps?.Within(0.5, 0.95);
+            AuditFound found = FindInEntities(steps);
+            bool edited = fix && (recovery.RecordEdits.Count > 0 || recovery.NewHandseed != 0);
+
+            if (edited)
             {
+                steps?.Commit();
                 recovery.NotFixed(
                     File.ApplyAuditRepairs(recovery.RecordEdits, recovery.NewHandseed, recovery.MaxHandle)
                 );
@@ -152,7 +243,9 @@ namespace GeometryHelper.Dxf
                 ForgetHandles();
             }
 
-            AuditObjects(fix, repairs);
+            steps?.Within(0.95, 1.0);
+            ReportObjects(found, edited, fix, repairs, steps, true);
+            steps?.Done();
             var report = new DxfRepairReport(repairs);
             Said("audited" + (fix ? " and fixed" : string.Empty), report);
             return report;
@@ -213,7 +306,13 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private static DxfDatabase Recover(byte[] bytes, int length, string source, out DxfRepairReport report)
+        private static DxfDatabase Recover(
+            byte[] bytes,
+            int length,
+            string source,
+            ProgressSteps steps,
+            out DxfRepairReport report
+        )
         {
             const string Binary = "AutoCAD Binary DXF";
 
@@ -224,7 +323,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            return RecoverText(bytes, length, source, new List<DxfRepair>(), false, null, out report);
+            return RecoverText(bytes, length, source, new List<DxfRepair>(), false, null, out report, steps);
         }
 
         /// <summary>
@@ -238,19 +337,30 @@ namespace GeometryHelper.Dxf
             List<DxfRepair> repairs,
             bool ofDwg,
             Action<DxfDatabase> prepare,
-            out DxfRepairReport report
+            out DxfRepairReport report,
+            ProgressSteps steps = null
         )
         {
-            DxfRecovery recovery = DxfRecovery.Run(bytes, length, true, true, repairs);
-            DxfDatabase database = Repaired(recovery, source, ofDwg, repairs);
+            // A DWG's recovery has told part of the whole already.
+            steps?.Rest();
+            double from = steps?.Told ?? 0.0;
+            double Share(double of) => from + (1.0 - from) * of;
+
+            steps?.Within(from, Share(0.45));
+            DxfRecovery recovery = DxfRecovery.Run(bytes, length, true, true, repairs, steps);
+            steps?.Within(Share(0.45), Share(0.55));
+            steps?.Stage(0.0, 1.0);
+            DxfDatabase database = Repaired(recovery, source, ofDwg, repairs, steps?.Stop ?? default);
             prepare?.Invoke(database);
+            steps?.Within(Share(0.55), 1.0);
 
             try
             {
-                database.AuditObjects(true, repairs);
+                database.AuditObjects(true, repairs, steps);
+                steps?.Check();
                 database.MendOrphans(repairs);
             }
-            catch (Exception e) when (!(e is OutOfMemoryException))
+            catch (Exception e) when (!(e is OutOfMemoryException) && !(e is OperationCanceledException))
             {
                 GeometryHelperLog.Warn("DxfDatabase: the audit of " + source + " stopped.", e);
                 repairs.Add(
@@ -268,6 +378,8 @@ namespace GeometryHelper.Dxf
 
             report = new DxfRepairReport(repairs);
             database.TakeUnread(report);
+            steps?.Check();
+            steps?.Done();
             Said("recovered " + source, report);
             return database;
         }
@@ -276,15 +388,25 @@ namespace GeometryHelper.Dxf
         /// The drawing of the repaired bytes; where they still cannot be read, the code page of the header set to ANSI_1252,
         /// then the entities alone, then an empty drawing, each said in the report.
         /// </summary>
-        private static DxfDatabase Repaired(DxfRecovery recovery, string source, bool ofDwg, List<DxfRepair> repairs)
+        private static DxfDatabase Repaired(
+            DxfRecovery recovery,
+            string source,
+            bool ofDwg,
+            List<DxfRepair> repairs,
+            CancellationToken stop
+        )
         {
             Exception first;
 
             try
             {
-                return new DxfDatabase(DxfFile.Recovered(recovery.Bytes, recovery.Length, source), ofDwg: ofDwg);
+                return new DxfDatabase(
+                    DxfFile.Recovered(recovery.Bytes, recovery.Length, source, stop),
+                    ofDwg: ofDwg,
+                    stop: stop
+                );
             }
-            catch (Exception e) when (!(e is OutOfMemoryException))
+            catch (Exception e) when (!(e is OutOfMemoryException) && !(e is OperationCanceledException))
             {
                 first = e;
             }
@@ -294,8 +416,9 @@ namespace GeometryHelper.Dxf
                 try
                 {
                     var database = new DxfDatabase(
-                        DxfFile.Recovered(recovery.Bytes, recovery.Length, source),
-                        ofDwg: ofDwg
+                        DxfFile.Recovered(recovery.Bytes, recovery.Length, source, stop),
+                        ofDwg: ofDwg,
+                        stop: stop
                     );
                     repairs.Add(
                         new DxfRepair(
@@ -312,13 +435,17 @@ namespace GeometryHelper.Dxf
                     );
                     return database;
                 }
-                catch (Exception e) when (!(e is OutOfMemoryException)) { }
+                catch (Exception e) when (!(e is OutOfMemoryException) && !(e is OperationCanceledException)) { }
             }
 
             try
             {
                 byte[] entities = recovery.EntitiesOnly(out int length);
-                var database = new DxfDatabase(DxfFile.Recovered(entities, length, source), ofDwg: ofDwg);
+                var database = new DxfDatabase(
+                    DxfFile.Recovered(entities, length, source, stop),
+                    ofDwg: ofDwg,
+                    stop: stop
+                );
                 repairs.Add(
                     new DxfRepair(
                         DxfRepairKind.Unreadable,
@@ -334,7 +461,7 @@ namespace GeometryHelper.Dxf
                 );
                 return database;
             }
-            catch (Exception e) when (!(e is OutOfMemoryException))
+            catch (Exception e) when (!(e is OutOfMemoryException) && !(e is OperationCanceledException))
             {
                 repairs.Add(
                     new DxfRepair(
@@ -356,8 +483,39 @@ namespace GeometryHelper.Dxf
         /// INSERT and the type; then the entries of the dictionaries, against the handles of the file. What is fixed is fixed
         /// after every entity was read.
         /// </summary>
-        internal void AuditObjects(bool fix, List<DxfRepair> repairs)
+        internal void AuditObjects(bool fix, List<DxfRepair> repairs, ProgressSteps steps = null) =>
+            ReportObjects(FindInEntities(steps), false, fix, repairs, steps, false);
+
+        // What is wrong with the entities, read and not yet said: the drawing is as it was.
+        private sealed class AuditFound
         {
+            internal List<Flawed> Entities { get; } = new List<Flawed>();
+
+            internal List<MissingName> Missing { get; } = new List<MissingName>();
+
+            internal List<DxfBlockTableRecord> Holders { get; } = new List<DxfBlockTableRecord>();
+
+            internal List<Tuple<int, DxfBlockReference, string>> Inserts { get; } =
+                new List<Tuple<int, DxfBlockReference, string>>();
+        }
+
+        // An entity with something to be said of it, but the names it lacks, which are said once for each name.
+        private sealed class Flawed
+        {
+            internal DxfEntity Entity { get; set; }
+
+            internal DxfBlockTableRecord In { get; set; }
+
+            internal DxfFile.Audited Audited { get; set; }
+
+            internal bool NoBlock { get; set; }
+
+            internal bool Unknown { get; set; }
+        }
+
+        private AuditFound FindInEntities(ProgressSteps steps)
+        {
+            var found = new AuditFound();
             HashSet<string> classes = File.ClassNames();
             var tables = new Dictionary<DxfRepairKind, HashSet<string>>
             {
@@ -367,10 +525,24 @@ namespace GeometryHelper.Dxf
                 [DxfRepairKind.MissingDimStyle] = Names(DimStyleTable),
             };
             HashSet<string> blocks = Names(BlockTable);
-            var missing = new List<MissingName>();
-            var later = new List<Action>();
-            var holders = new List<DxfBlockTableRecord>();
-            var inserts = new List<Tuple<int, DxfBlockReference, string>>();
+            int total = 0;
+            int walked = 0;
+
+            if (steps != null)
+            {
+                // The entities of the spaces, where not made yet, are made here, where the token is looked at as they are.
+                steps.Stage(0.0, 0.25);
+                File.ReadDrawingAhead(steps.Stop);
+                total = File.ModelSpace.Count + File.PaperSpace.Count;
+
+                foreach (DxfFileBlock block in File.Blocks.Values)
+                {
+                    total += block.Items.Count;
+                }
+
+                steps.Check();
+                steps.Stage(0.25, 1.0);
+            }
 
             foreach (DxfBlockTableRecord block in BlockTable)
             {
@@ -378,139 +550,192 @@ namespace GeometryHelper.Dxf
 
                 if (!block.IsLayout)
                 {
-                    holder = holders.Count;
-                    holders.Add(block);
+                    holder = found.Holders.Count;
+                    found.Holders.Add(block);
                 }
 
                 foreach (DxfEntity entity in block)
                 {
+                    steps?.At(walked++, total);
                     DxfItem item = entity.Item;
-                    string named =
-                        item.Type
-                        + (item.Handle != null ? " " + item.Handle : string.Empty)
-                        + (block.IsLayout ? string.Empty : " in the block " + block.Name);
-                    string name = "The " + named;
                     DxfFile.Audited audited = File.Audit(item);
 
                     if (holder >= 0 && audited.Block != null && entity is DxfBlockReference reference)
                     {
-                        inserts.Add(Tuple.Create(holder, reference, audited.Block));
+                        found.Inserts.Add(Tuple.Create(holder, reference, audited.Block));
                     }
 
-                    foreach (Tuple<int, int, int, string, DxfRepairKind, string> wrong in audited.Wrong)
-                    {
-                        string where =
-                            (wrong.Item1 > 0 ? " has in its " + Ordinal(wrong.Item1) + " vertex or attribute" : " has")
-                            + " in its group "
-                            + wrong.Item3.ToString(CultureInfo.InvariantCulture);
-
-                        if (wrong.Item5 == DxfRepairKind.NonFiniteNumber)
-                        {
-                            repairs.Add(
-                                new DxfRepair(
-                                    wrong.Item5,
-                                    name
-                                        + where
-                                        + " a number that is not finite, '"
-                                        + wrong.Item4.Trim()
-                                        + "'"
-                                        + (fix ? "; it was erased." : "."),
-                                    0,
-                                    item.Handle,
-                                    fix,
-                                    fix ? DxfRepairAction.Erased : DxfRepairAction.Reported,
-                                    true,
-                                    item.Type
-                                )
-                            );
-                            if (fix)
-                            {
-                                later.Add(entity.Erase);
-                            }
-                            break;
-                        }
-
-                        bool fixable = wrong.Item1 == 0;
-                        bool own = fixable && fix;
-                        string said =
-                            wrong.Item5 == DxfRepairKind.BadNumber
-                                ? " no number, '" + wrong.Item4.Trim() + "'"
-                                : " the count "
-                                    + wrong.Item4.Trim()
-                                    + " of "
-                                    + wrong.Item6
-                                    + (wrong.Item5 == DxfRepairKind.WrongLoopCount ? " boundary paths" : " vertices");
-                        repairs.Add(
-                            new DxfRepair(
-                                wrong.Item5,
-                                name + where + said + (own ? "; it was set to " + wrong.Item6 + "." : "."),
-                                0,
-                                item.Handle,
-                                own,
-                                own ? DxfRepairAction.Fixed : DxfRepairAction.Reported,
-                                fixable,
-                                item.Type
-                            )
-                        );
-
-                        if (own)
-                        {
-                            int index = wrong.Item2;
-                            string value = wrong.Item6;
-                            later.Add(() => File.SetValueAt(item, index, value));
-                        }
-                    }
-
-                    Need(missing, tables, DxfRepairKind.MissingLayer, audited.Layer, named);
-                    Need(missing, tables, DxfRepairKind.MissingLinetype, audited.Linetype, named);
-                    Need(missing, tables, DxfRepairKind.MissingTextStyle, audited.TextStyle, named);
-                    Need(missing, tables, DxfRepairKind.MissingDimStyle, audited.DimStyle, named);
+                    Need(found.Missing, tables, DxfRepairKind.MissingLayer, audited.Layer, entity, block);
+                    Need(found.Missing, tables, DxfRepairKind.MissingLinetype, audited.Linetype, entity, block);
+                    Need(found.Missing, tables, DxfRepairKind.MissingTextStyle, audited.TextStyle, entity, block);
+                    Need(found.Missing, tables, DxfRepairKind.MissingDimStyle, audited.DimStyle, entity, block);
 
                     foreach (KeyValuePair<DxfRepairKind, string> of in audited.OfParts)
                     {
-                        Need(missing, tables, of.Key, of.Value, named);
+                        Need(found.Missing, tables, of.Key, of.Value, entity, block);
                     }
 
-                    if (audited.Block != null && !blocks.Contains(audited.Block) && !BlockTable.Has(audited.Block))
-                    {
-                        repairs.Add(
-                            new DxfRepair(
-                                DxfRepairKind.MissingBlock,
-                                name
-                                    + " places the block "
-                                    + audited.Block
-                                    + ", which the drawing does not define; it was kept, drawing nothing.",
-                                0,
-                                item.Handle,
-                                false,
-                                DxfRepairAction.Reported,
-                                false,
-                                item.Type
-                            )
-                        );
-                    }
+                    bool noBlock =
+                        audited.Block != null && !blocks.Contains(audited.Block) && !BlockTable.Has(audited.Block);
+                    bool unknown = !DxfRecovery.IsEntity(item.Type) && !classes.Contains(item.Type);
 
-                    if (!DxfRecovery.IsEntity(item.Type) && !classes.Contains(item.Type))
+                    if (audited.Wrong.Count > 0 || noBlock || unknown)
                     {
-                        repairs.Add(
-                            new DxfRepair(
-                                DxfRepairKind.UnknownEntity,
-                                name
-                                    + " is of a type neither AutoCAD's own nor named in the CLASSES section; it was kept as it is.",
-                                0,
-                                item.Handle,
-                                false,
-                                DxfRepairAction.Reported,
-                                false,
-                                item.Type
-                            )
+                        found.Entities.Add(
+                            new Flawed
+                            {
+                                Entity = entity,
+                                In = block,
+                                Audited = audited,
+                                NoBlock = noBlock,
+                                Unknown = unknown,
+                            }
                         );
                     }
                 }
             }
 
-            foreach (MissingName need in missing)
+            steps?.Check();
+            return found;
+        }
+
+        // "LINE 2F in the block Door": an entity as a finding names it, by the handle it has when it is said.
+        private static string Named(DxfEntity entity, DxfBlockTableRecord block)
+        {
+            DxfItem item = entity.Item;
+            return item.Type
+                + (item.Handle != null ? " " + item.Handle : string.Empty)
+                + (block.IsLayout ? string.Empty : " in the block " + block.Name);
+        }
+
+        // Says what was found and, where asked, fixes it. reread: the records have been rewritten since they were searched.
+        // whole: the audit of an open drawing, which a stop leaves as it was, so that no stop is heard after the first change.
+        private void ReportObjects(
+            AuditFound found,
+            bool reread,
+            bool fix,
+            List<DxfRepair> repairs,
+            ProgressSteps steps,
+            bool whole
+        )
+        {
+            var later = new List<Action>();
+
+            foreach (Flawed flawed in found.Entities)
             {
+                DxfEntity entity = flawed.Entity;
+                DxfItem item = entity.Item;
+                DxfFile.Audited audited = reread && flawed.Audited.Wrong.Count > 0 ? File.Audit(item) : flawed.Audited;
+                string name = "The " + Named(entity, flawed.In);
+
+                foreach (Tuple<int, int, int, string, DxfRepairKind, string> wrong in audited.Wrong)
+                {
+                    string where =
+                        (wrong.Item1 > 0 ? " has in its " + Ordinal(wrong.Item1) + " vertex or attribute" : " has")
+                        + " in its group "
+                        + wrong.Item3.ToString(CultureInfo.InvariantCulture);
+
+                    if (wrong.Item5 == DxfRepairKind.NonFiniteNumber)
+                    {
+                        repairs.Add(
+                            new DxfRepair(
+                                wrong.Item5,
+                                name
+                                    + where
+                                    + " a number that is not finite, '"
+                                    + wrong.Item4.Trim()
+                                    + "'"
+                                    + (fix ? "; it was erased." : "."),
+                                0,
+                                item.Handle,
+                                fix,
+                                fix ? DxfRepairAction.Erased : DxfRepairAction.Reported,
+                                true,
+                                item.Type
+                            )
+                        );
+                        if (fix)
+                        {
+                            later.Add(entity.Erase);
+                        }
+                        break;
+                    }
+
+                    bool fixable = wrong.Item1 == 0;
+                    bool own = fixable && fix;
+                    string said =
+                        wrong.Item5 == DxfRepairKind.BadNumber
+                            ? " no number, '" + wrong.Item4.Trim() + "'"
+                            : " the count "
+                                + wrong.Item4.Trim()
+                                + " of "
+                                + wrong.Item6
+                                + (wrong.Item5 == DxfRepairKind.WrongLoopCount ? " boundary paths" : " vertices");
+                    repairs.Add(
+                        new DxfRepair(
+                            wrong.Item5,
+                            name + where + said + (own ? "; it was set to " + wrong.Item6 + "." : "."),
+                            0,
+                            item.Handle,
+                            own,
+                            own ? DxfRepairAction.Fixed : DxfRepairAction.Reported,
+                            fixable,
+                            item.Type
+                        )
+                    );
+
+                    if (own)
+                    {
+                        int index = wrong.Item2;
+                        string value = wrong.Item6;
+                        later.Add(() => File.SetValueAt(item, index, value));
+                    }
+                }
+
+                if (flawed.NoBlock)
+                {
+                    repairs.Add(
+                        new DxfRepair(
+                            DxfRepairKind.MissingBlock,
+                            name
+                                + " places the block "
+                                + audited.Block
+                                + ", which the drawing does not define; it was kept, drawing nothing.",
+                            0,
+                            item.Handle,
+                            false,
+                            DxfRepairAction.Reported,
+                            false,
+                            item.Type
+                        )
+                    );
+                }
+
+                if (flawed.Unknown)
+                {
+                    repairs.Add(
+                        new DxfRepair(
+                            DxfRepairKind.UnknownEntity,
+                            name
+                                + " is of a type neither AutoCAD's own nor named in the CLASSES section; it was kept as it is.",
+                            0,
+                            item.Handle,
+                            false,
+                            DxfRepairAction.Reported,
+                            false,
+                            item.Type
+                        )
+                    );
+                }
+            }
+
+            foreach (MissingName need in found.Missing)
+            {
+                if (fix && whole)
+                {
+                    steps?.Commit();
+                }
+
                 string fixedBy = fix ? Add(need) : null;
                 bool added = fixedBy == string.Empty;
                 bool fixable = fix ? added : CanAdd(need);
@@ -525,7 +750,7 @@ namespace GeometryHelper.Dxf
                             + need.Count.ToString(CultureInfo.InvariantCulture)
                             + (need.Count == 1 ? " entity" : " entities")
                             + " (the first: the "
-                            + need.First
+                            + Named(need.First, need.In)
                             + "), is not in its table"
                             + (
                                 added ? "; it was added."
@@ -541,10 +766,30 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            later.ForEach(a => a());
-
-            foreach (Tuple<DxfItem, int, int, string, string> entry in File.BrokenEntries())
+            if (later.Count > 0 && whole)
             {
+                steps?.Commit();
+            }
+
+            // An audit of an open drawing tells how far its repairs are, which are not stopped.
+            if (whole)
+            {
+                steps?.Stage(0.0, 0.9);
+            }
+
+            for (int i = 0; i < later.Count; i++)
+            {
+                later[i]();
+                steps?.Report(i + 1, later.Count);
+            }
+
+            foreach (Tuple<DxfItem, int, int, string, string> entry in File.BrokenEntries(steps))
+            {
+                if (fix && whole)
+                {
+                    steps?.Commit();
+                }
+
                 bool ring = entry.Item5 != null && SameHandle(entry.Item5, NamedObjectsDictionary.Handle);
                 bool missingTarget =
                     !ring && entry.Item5 != null && DxfRecovery.TryHex(entry.Item5, out ulong pointed) && pointed != 0;
@@ -583,7 +828,8 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            AuditBlockLoops(holders, inserts, fix, repairs);
+            steps?.Check();
+            AuditBlockLoops(found.Holders, found.Inserts, fix, repairs, whole ? steps : null);
         }
 
         /// <summary>
@@ -596,7 +842,8 @@ namespace GeometryHelper.Dxf
             List<DxfBlockTableRecord> blocks,
             List<Tuple<int, DxfBlockReference, string>> inserts,
             bool fix,
-            List<DxfRepair> repairs
+            List<DxfRepair> repairs,
+            ProgressSteps steps
         )
         {
             var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -625,6 +872,11 @@ namespace GeometryHelper.Dxf
             }
 
             List<DxfBlockLoops.Loop> loops = DxfBlockLoops.Find(edges, fix);
+
+            if (fix && loops.Count > 0)
+            {
+                steps?.Commit();
+            }
 
             foreach (DxfBlockLoops.Loop loop in loops)
             {
@@ -697,7 +949,9 @@ namespace GeometryHelper.Dxf
 
             internal int Count { get; set; }
 
-            internal string First { get; set; }
+            internal DxfEntity First { get; set; }
+
+            internal DxfBlockTableRecord In { get; set; }
         }
 
         private static HashSet<string> Names(DxfSymbolTable table)
@@ -717,7 +971,8 @@ namespace GeometryHelper.Dxf
             Dictionary<DxfRepairKind, HashSet<string>> tables,
             DxfRepairKind kind,
             string name,
-            string entity
+            DxfEntity entity,
+            DxfBlockTableRecord block
         )
         {
             if (
@@ -748,6 +1003,7 @@ namespace GeometryHelper.Dxf
                         Name = name,
                         Count = 1,
                         First = entity,
+                        In = block,
                     }
                 );
             }
