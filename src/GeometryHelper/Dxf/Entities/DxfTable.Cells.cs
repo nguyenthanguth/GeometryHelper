@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
@@ -2022,14 +2023,26 @@ namespace GeometryHelper.Dxf
         public void SetTextStyle(int row, int col, DxfTextStyleTableRecord style)
         {
             string name = TextStyleOf(style, nameof(style));
+            string before = null;
             SetOverride(
                 row,
                 col,
                 7,
                 name,
-                now => now != null && string.Equals(DxfReader.NameOf(now), name, StringComparison.OrdinalIgnoreCase),
+                now =>
+                {
+                    before = now;
+                    return now != null
+                        && string.Equals(DxfReader.NameOf(now), name, StringComparison.OrdinalIgnoreCase);
+                },
                 null
             );
+
+            // Only a cell that had a style of its own can have one left named.
+            if (before != null && !string.Equals(DxfReader.NameOf(before), name, StringComparison.OrdinalIgnoreCase))
+            {
+                SyncContentTextStyles(new DxfCellRange(row, col, row, col), name);
+            }
         }
 
         /// <summary>
@@ -2578,6 +2591,7 @@ namespace GeometryHelper.Dxf
             MergeAsLoaded();
             Layout layout = Read();
             CellView cell = layout.CellOf(row, column);
+            bool styled = cell.Override(7, 0x10) != null;
             bool turned = IsTurned(cell);
             bool typed =
                 cell.Whole(171, 1) == (int)DxfTableCellType.BlockCell && ((cell.Flags ?? 0) & DataTypeFlag) != 0;
@@ -2648,6 +2662,11 @@ namespace GeometryHelper.Dxf
                 alone.Groups.List,
                 false
             );
+
+            if (styled)
+            {
+                SyncContentTextStyles(new DxfCellRange(row, column, row, column), null);
+            }
         }
 
         /// <summary>
@@ -2734,6 +2753,11 @@ namespace GeometryHelper.Dxf
 
             Layout layout = ReadToWrite();
             DxfDimGroups g = layout.Groups;
+            bool styled =
+                options != 1
+                && Enumerable
+                    .Range(0, layout.CellStart.Count)
+                    .Any(k => layout.CellAt(k / layout.Columns, k % layout.Columns).Override(7, 0x10) != null);
 
             // Of 1, the table's own looks of each row's kind, read before they go, which a cell ResetValue emptied while the
             // drawing is open holds as the table's (D33b c18).
@@ -2925,6 +2949,11 @@ namespace GeometryHelper.Dxf
             {
                 CheckEditable();
                 g.Write(Order);
+
+                if (styled)
+                {
+                    SyncContentTextStyles(new DxfCellRange(0, 0, NumRows - 1, NumColumns - 1), null);
+                }
             }
         }
 

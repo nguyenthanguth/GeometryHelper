@@ -1308,6 +1308,7 @@ namespace GeometryHelper.Dxf
             }
 
             g.Write(Order);
+            TransformBreaks(linear, scale);
             DxfBlockTableRecord block = IsResident ? BlockTableRecord : null;
 
             if (block == null)
@@ -1382,6 +1383,7 @@ namespace GeometryHelper.Dxf
         private protected override void Copied(DxfEntity original)
         {
             var source = (DxfTable)original;
+            _copiedBreaks = source.ReadBreaks()?.OfCopy();
             _copiedFrom = source.IsResident ? source : source._copiedFrom;
         }
 

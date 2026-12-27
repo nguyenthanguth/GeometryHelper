@@ -729,3 +729,23 @@ groups are in no reference.
 
 - [Hatches, leaders and dimensions](annotation.md).
 - [Editing rules and what the model does not do](rules.md).
+
+## A table broken into pieces
+
+AutoCAD can break a long table into pieces side by side or one under another. It is one table here too, with all its rows:
+
+```csharp
+table.BreakEnabled = true;
+table.TableBreakHeight = 40;                                  // rows into a piece while their heights add to 40 or less
+table.BreakFlowDirection = DxfTableBreakFlowDirection.Right;  // or Down, Left
+table.BreakSpacing = 24.75;                                   // the gap between pieces
+table.RepeatTopLabels = true;                                 // the title and header above every piece
+table.RecomputeTableBlock();                                  // draws every piece
+```
+
+A file holds a broken table as several ACAD_TABLEs, the first with the rows of the first piece. They are joined as the
+drawing is opened and split as it is saved, so that a move, a copy, an erase or a row put in concerns the whole table.
+`GetBreakOffset` and `SetBreakOffset` read and set where a piece stands from the table's point; `AllowManualHeights` with
+`SetBreakHeight` gives a piece a height of its own. A drawing before R2007 (AC1021) cannot be given breaks. A table of
+AutoCAD's Standard style has no footer rows, so `RepeatBottomLabels` is kept for AutoCAD and repeats nothing here.
+
