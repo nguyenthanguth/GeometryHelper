@@ -1128,7 +1128,8 @@ namespace GeometryHelper.Dxf
                 if (code == 10 || code == 11 || code == 12 || code == 13 || code == 210)
                 {
                     double x = Number(own[i].Value, 0.0);
-                    double y = i + 1 < own.Count && own[i + 1].TypeCode == code + 10 ? Number(own[i + 1].Value, 0.0) : 0.0;
+                    double y =
+                        i + 1 < own.Count && own[i + 1].TypeCode == code + 10 ? Number(own[i + 1].Value, 0.0) : 0.0;
                     double z =
                         i + 2 < own.Count && own[i + 2].TypeCode == code + 20 ? Number(own[i + 2].Value, 0.0) : 0.0;
                     normal |= code == 210;

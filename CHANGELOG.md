@@ -8,7 +8,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 - **FIXED.** A body whose records name the wrong records while their count holds (two swapped, a pointer at another kind,
   past the end, at itself or at another of its kind) is left out of a DWG and named, whether its data are converted or go
-  in as they are. Of 300 bodies damaged so AutoCAD 2021 did not open 140 of the DWGs written before.
+  in as they are, as the SAT of R2000 does in a DWG of R2000; so is such a SAT that has lost its last records. AutoCAD
+  2021 does not open a DWG with most of these, or opens it without the body.
 
 - **FIXED.** Bodies of a drawing lowered to an older version and saved again as R2018 by AutoCAD 2021 are no longer left
   out when lowered once more: a curve carried on past its ends, a surface turned about an axis with no spline of its own,

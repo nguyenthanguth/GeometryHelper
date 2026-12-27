@@ -107,7 +107,12 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>Reads the SAT of a body into its head and records; null where it holds a record, a subtype or a value the grammars do not place.</summary>
-        private static SatBody ParseSat(IReadOnlyList<string> lines, int sabVersion = 0, bool cut = false)
+        private static SatBody ParseSat(
+            IReadOnlyList<string> lines,
+            int sabVersion = 0,
+            bool cut = false,
+            bool asked = false
+        )
         {
             var text = new StringBuilder();
 
@@ -208,8 +213,12 @@ namespace GeometryHelper.Dwg
 
             if (
                 count == 0
-                || (count < records && read.Records.Exists(r => r.Exists(t => t.Kind == 'r' && t.Whole >= count)))
-                || (read.Version == Acis4Version && !Finish(read, cut))
+                || (
+                    !asked
+                    && count < records
+                    && read.Records.Exists(r => r.Exists(t => t.Kind == 'r' && t.Whole >= count))
+                )
+                || (read.Version == Acis4Version && !Finish(read, cut, asked))
                 // A body to be written again has to name what it should; one only read for its faces is taken as it is.
                 || (!cut && !Sound(read.Records))
             )

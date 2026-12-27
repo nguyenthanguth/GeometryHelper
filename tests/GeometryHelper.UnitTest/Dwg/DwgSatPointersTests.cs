@@ -132,6 +132,20 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.False(Written(head, records));
         }
 
+        // The coedge an edge names says it has no partner while the other coedge of the edge still names it: AutoCAD 2021
+        // does not open the DWG.
+        [Fact]
+        public void APartnerThatNamesNoneInReturn_IsRefused()
+        {
+            (List<string> head, List<string> records) = Body("acis_AC1024");
+            // The pointers of an edge: its attribute, its pattern, two vertices, its coedge and its curve.
+            int coedge = Pointers(records[Find(records, "edge")])[4];
+            Assert.True(Pointers(records[coedge])[4] >= 0);
+            records[coedge] = Aimed(records[coedge], 4, -1);
+
+            Assert.False(Written(head, records));
+        }
+
         // AutoCAD 2021 opens a body whose vertex names another record as its edge, with the same volume: it is not refused.
         [Fact]
         public void AVertexThatNamesAnotherEdge_IsStillWritten()
@@ -146,6 +160,89 @@ namespace GeometryHelper.UnitTest.Dwg
             );
 
             Assert.True(Written(head, records));
+        }
+
+        // A shell may hold its faces in a subshell. AutoCAD 2021 keeps such a body through its own save, a box 30 by 20 by
+        // 10 of volume 6 000 here, so its loops are not left unreached: it is written.
+        [Theory]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void ASabWhoseFacesHangFromASubshell_IsInTheDwg(string version)
+        {
+            var written = new MemoryStream();
+
+            DwgWriter.Write(Key("subshell_AC1032"), written, version);
+
+            written.Position = 0;
+            Assert.Single(DwgReader.Open(written).ModelSpace, e => e.DxfName == "3DSOLID");
+        }
+
+        // A DWG of R2000 keeps the SAT text of a drawing of R2000 as it is, so the body is asked there too: the surface of its
+        // first face aimed at the body leaves that body (the REGION) out. AutoCAD 2021 does not open the
+        // DWG that holds it.
+        [Fact]
+        public void ASatOfR2000WithAPointerAstray_IsLeftOutOfTheDwg()
+        {
+            string text = Key("solids_AC1015").ToText().Replace("\r", string.Empty);
+            int Solids(DxfDatabase database)
+            {
+                var written = new MemoryStream();
+                DwgWriter.Write(database, written, "AC1015");
+                written.Position = 0;
+                return DwgReader.Open(written).ModelSpace.Count(e => e.DxfName == "3DSOLID" || e.DxfName == "REGION");
+            }
+
+            // A character but a space stands in DXF as 159 less it, and the caret that gives as a caret and a space.
+            string Turned(string line) => string.Concat(line.Select(c => c > 32 && c < 127 ? (char)(159 - c) : c));
+
+            var lines = text.Split('\n').ToList();
+            int at = Enumerable
+                .Range(0, lines.Count - 1)
+                .First(i =>
+                    lines[i].Trim() == "1" && Turned(lines[i + 1]).StartsWith("face ", StringComparison.Ordinal)
+                );
+            string face = Turned(lines[at + 1].Replace("^ ", "^"));
+            Match surface = Regex.Matches(face, @"\$-?\d+").Cast<Match>().Last();
+            face = face.Substring(0, surface.Index) + "$0" + face.Substring(surface.Index + surface.Length);
+            lines[at + 1] = Turned(face).Replace("^", "^ ");
+            int sound = Solids(DxfDatabase.Parse(text));
+
+            Assert.True(sound > 1);
+            Assert.Equal(sound - 1, Solids(DxfDatabase.Parse(string.Join("\n", lines))));
+        }
+
+        // So is one that has lost its last records, whose pointers then run past the end: AutoCAD 2021 does not open that
+        // DWG either.
+        [Fact]
+        public void ASatOfR2000CutShort_IsLeftOutOfTheDwg()
+        {
+            string text = Key("solids_AC1015").ToText().Replace("\r", string.Empty);
+            int Bodies(DxfDatabase database)
+            {
+                var written = new MemoryStream();
+                DwgWriter.Write(database, written, "AC1015");
+                written.Position = 0;
+                return DwgReader.Open(written).ModelSpace.Count(e => e.DxfName == "3DSOLID" || e.DxfName == "REGION");
+            }
+
+            var lines = text.Split('\n').ToList();
+            int first = lines.FindIndex(l => l == "AcDbModelerGeometry");
+            // The groups 1 of its SAT stand one after another; the first code past them ends the text.
+            int end = Enumerable
+                .Range(first + 1, lines.Count - first - 2)
+                .First(i => i % 2 == 0 && lines[i].Trim() == "1");
+
+            while (lines[end].Trim() == "1" || lines[end].Trim() == "3")
+            {
+                end += 2;
+            }
+
+            int sound = Bodies(DxfDatabase.Parse(text));
+            // The last four lines of the first body's SAT, each a code and its value.
+            lines.RemoveRange(end - 8, 8);
+
+            Assert.True(sound > 1);
+            Assert.Equal(sound - 1, Bodies(DxfDatabase.Parse(string.Join("\n", lines))));
         }
 
         // The SAB a drawing of R2013 and later holds goes into a DWG as it is, so it is asked there too: a pointer past the

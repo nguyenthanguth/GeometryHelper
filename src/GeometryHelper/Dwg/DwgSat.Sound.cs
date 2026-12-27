@@ -6,8 +6,7 @@ namespace GeometryHelper.Dwg
     /// <content>
     /// Whether the pointers of a body's records name what they should. A record count that holds says nothing of that: with
     /// two records swapped, or a pointer to a record of another kind, past the end or to another of its kind, AutoCAD 2021
-    /// does not open the DWG the body is written to, or opens it without the body (of 300 drawings with a body damaged so,
-    /// it did not open 140 of the DWGs written without this check).
+    /// does not open the DWG the body is written to, or opens it without the body.
     /// </content>
     internal static partial class DwgSat
     {
@@ -68,8 +67,21 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// Whether the SAT of ACIS 4.00 in <paramref name="lines"/>, which a file of R2000 keeps as it is, names what it
+        /// should (<see cref="Sound(List{List{Token}})"/>); true where it cannot be read as records.
+        /// </summary>
+        internal static bool Sound(IReadOnlyList<string> lines)
+        {
+            // Read as one only cut for its faces is: an edge whose parameters are not worked out does not end the reading.
+            // A body cut short is read too, to be refused for the pointers that run past its last record.
+            SatBody sat = ParseSat(lines, cut: true, asked: true);
+            return sat == null || Sound(sat.Records);
+        }
+
+        /// <summary>
         /// Whether the records of a body name one another as a body's records do: every pointer within them and of the kind it
-        /// asks; every lump, shell, face, loop and coedge of a loop reached once, from the body down, each naming the one it is
+        /// asks; every lump, shell, face, loop and coedge of a loop reached once, from the body down (the loops of a face a
+        /// subshell holds from the face itself), each naming the one it is
         /// reached from; a loop's coedges a ring through the vertices of their edges; an edge's coedge one of that edge, its partners
         /// of the same edge and leading round to it;
         /// and every attribute that names an owner reached from that record. Records with no body among them are asked only that
@@ -194,17 +206,21 @@ namespace GeometryHelper.Dwg
 
                             reached[face] = true;
 
-                            for (int loop = at[face][3]; loop >= 0; loop = at[loop][2])
+                            if (!Loops(kinds, at, reversed, face, reached))
                             {
-                                if (reached[loop] || at[loop][4] != face || !Ring(kinds, at, reversed, loop, reached))
-                                {
-                                    return false;
-                                }
-
-                                reached[loop] = true;
+                                return false;
                             }
                         }
                     }
+                }
+            }
+
+            // A face a subshell holds is on no shell's chain: its loops are walked from the face itself.
+            for (int i = 0; subshells && i < count; i++)
+            {
+                if (kinds[i] == "face" && !reached[i] && !Loops(kinds, at, reversed, i, reached))
+                {
+                    return false;
                 }
             }
 
@@ -243,9 +259,11 @@ namespace GeometryHelper.Dwg
 
                         break;
                     case "coedge":
-                        // A partner is a coedge of the same edge.
+                        // A partner is a coedge of the same edge, and names a partner too: AutoCAD 2021 does not open a body
+                        // where the coedge an edge names says it has none while the other still names it.
                         if (
-                            (kinds[at[i][6]] == "loop" && !reached[i]) || (at[i][4] >= 0 && at[at[i][4]][5] != at[i][5])
+                            (kinds[at[i][6]] == "loop" && !reached[i])
+                            || (at[i][4] >= 0 && (at[at[i][4]][5] != at[i][5] || at[at[i][4]][4] < 0))
                         )
                         {
                             return false;
@@ -256,6 +274,22 @@ namespace GeometryHelper.Dwg
             }
 
             return Owned(kinds, at);
+        }
+
+        /// <summary>Whether each loop of a face is met once, names that face and goes round (<see cref="Ring"/>).</summary>
+        private static bool Loops(string[] kinds, int[][] at, bool[] reversed, int face, bool[] reached)
+        {
+            for (int loop = at[face][3]; loop >= 0; loop = at[loop][2])
+            {
+                if (reached[loop] || at[loop][4] != face || !Ring(kinds, at, reversed, loop, reached))
+                {
+                    return false;
+                }
+
+                reached[loop] = true;
+            }
+
+            return true;
         }
 
         /// <summary>

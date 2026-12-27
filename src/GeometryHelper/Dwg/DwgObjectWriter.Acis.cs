@@ -25,7 +25,8 @@ namespace GeometryHelper.Dwg
         {
             if (!R2004Plus)
             {
-                return SatTextOf(record) != null;
+                // The text goes in as it is, so it is asked here as the SAB of a later version is below.
+                return SatTextOf(record) != null && IsSoundText(record);
             }
 
             if (_acis == null)
@@ -49,6 +50,17 @@ namespace GeometryHelper.Dwg
                         ? Guid.TryParse(record.Of("AcDbModelerGeometry").Text(2).Trim(), out Guid _)
                         : sab.Length > 19 && BitConverter.ToInt32(sab, 15) == SabVersion
                 ) && (_drawing.CheckedBodies.Contains(record.Handle) || IsSound(record.Handle, sab));
+        }
+
+        private bool IsSoundText(DwgRecord record)
+        {
+            if (!_sound.TryGetValue(record.Handle, out bool sound))
+            {
+                List<string> lines = DwgDrawing.SatLines(record, "AcDbModelerGeometry", out _, out _, out _);
+                _sound[record.Handle] = sound = DwgSat.Sound(lines);
+            }
+
+            return sound;
         }
 
         private bool IsSound(ulong handle, byte[] sab)
