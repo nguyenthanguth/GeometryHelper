@@ -103,6 +103,34 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.InRange(half.Area, 181.44, 181.47);
         }
 
+        // A sliver of 0.1 square units, tilted, 9 000 out, where the sum is still taken about (0, 0): ends 0.0000000008 apart
+        // tipped its normal by 0.00006, and it was refused as not lying in one plane. A boolean cuts such slivers out.
+        [Fact]
+        public void ASliverTiltedNineThousandOut_WithEndsAHairApart_MakesARegion()
+        {
+            double height = 0.05;
+            double radius = (1.5 * 1.5 + height * height) / (2.0 * height);
+            double from = Math.Atan2(radius - height, 1.5);
+            var curves = new DxfCurve[]
+            {
+                new DxfArc(new GeoPoint3(0.0, height - radius, 0.0), radius, from, Math.PI - from),
+                new DxfLine(new GeoPoint3(-1.5, 0.0, 0.0), new GeoPoint3(1.5, 8E-10, 0.0)),
+            };
+            var tilt = GeoTransform3.RotationAxis(new GeoVector3(1.0, 1.0, 0.0), 0.7);
+            var away = GeoTransform3.Translation(new GeoVector3(9000.0, -6300.0, 2000.0));
+
+            foreach (DxfCurve curve in curves)
+            {
+                curve.TransformBy(tilt);
+                curve.TransformBy(away);
+            }
+
+            DxfRegionShape sliver = DxfRegionShape.Create(curves, null, Tolerance);
+
+            // Two thirds of the chord times the height, and a fifth of a thousandth for the bow of the arc.
+            Assert.InRange(sliver.Area, 0.10001, 0.10003);
+        }
+
         // AutoCAD 2021 gives the HATCH of these edges 772.296927 at the origin and at 1e7 alike.
         [Theory]
         [InlineData(0.0, 1E-6)]

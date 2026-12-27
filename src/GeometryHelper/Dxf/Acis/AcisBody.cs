@@ -53,7 +53,9 @@ namespace GeometryHelper.Dxf
 
                 AcisVec gap = next - curves[i].End;
 
-                if (gap.Dot(gap) > 1E-18)
+                // Every gap, of rounding too: about (0, 0) one of 0.000000000001 at 10 000 tips the normal of a sliver of
+                // 0.0001 square units past what its arcs may lie off the plane. Ends that meet exactly add nothing.
+                if (gap.Dot(gap) > 0.0)
                 {
                     sum += (curves[i].End - from).Cross(next - from) * 0.5;
                 }
