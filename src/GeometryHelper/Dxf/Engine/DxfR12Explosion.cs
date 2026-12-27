@@ -54,6 +54,7 @@ namespace GeometryHelper.Dxf
             "DWFUNDERLAY",
             "DGNUNDERLAY",
             "OLE2FRAME",
+            "HELIX",
         };
 
         /// <summary>What an entity was broken into: where its pieces are, and what kind of block they go to.</summary>

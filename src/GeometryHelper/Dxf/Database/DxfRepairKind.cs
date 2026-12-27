@@ -2,7 +2,7 @@ namespace GeometryHelper.Dxf
 {
     /// <summary>
     /// What was wrong with a drawing, as <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/> and
-    /// <see cref="DxfDatabase.Audit"/> name it in a <see cref="DxfRepair"/>, in the order a file is read: first the bytes and
+    /// <see cref="DxfDatabase.Audit(bool)"/> name it in a <see cref="DxfRepair"/>, in the order a file is read: first the bytes and
     /// lines, then the sections, the records, the handles and the tables.
     /// </summary>
     public enum DxfRepairKind

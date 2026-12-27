@@ -22,6 +22,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **FIXED.** A normal a hair off the Z axis, such as (0, 0, 0.9999999999999998), is the axis: `ToGeoEllipse2` and the other
   conversions of the plane, and `PlanAs2D`, refused an ellipse AutoCAD 2021 writes so on the floor.
 
+- **NEW.** Regions edged by splines: `DxfRegionShape.Create` takes `DxfSpline`s, `GetRegionShape` reads the spline edges of a
+  REGION, `CreateRegion` writes them for every version from R2000, in DXF and DWG, `Unite`, `Subtract` and `Intersect` cut
+  the splines where they meet and keep the pieces as splines, and `Explode` gives them back. AutoCAD 2021 opens what is
+  written with `AUDIT` finding nothing and `MASSPROP` as for its own. A boolean whose answer cannot be traced back to
+  the splines throws rather than give a wrong shape.
+- **CHANGED.** `DxfEntity.Transparency` of an entity with no group 440 is answered from what the look was read with, the
+  record not read again: a drawing that asks it of 300 000 lines takes a fraction of the time it took.
+
 - **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
   moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
   refused. So it does where that point is taken of the side across the distance and a hung line goes on from the corner the
@@ -39,6 +47,17 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 - **FIXED.** A body whose SAT holds fewer records than its head counts (cut short, or with a record lost) is left out and
   named where it was converted: the DWG written with it was one AutoCAD 2021 did not open.
+
+- **NEW.** `DxfDatabase.Audit`, `DxfDatabase.Recover` and `DwgReader.Recover` say how far they are and can be stopped:
+  each takes an `IProgress<double>` (a share from 0 to 1) and a `CancellationToken` besides. A stopped audit leaves the
+  drawing as it was, byte for byte, also one that fixes: the drawing is searched first, stoppably, and then repaired in
+  one step that is not stopped (0.08 to 0.23 s with 1 001 and 5 159 faults in 1 000 000 entities; many thousands of
+  broken entries in one dictionary take seconds). A stopped recovery gives no drawing. What a callback throws comes out
+  of the call. In stops asked at moments spread over a run, an audit and a recovery of 1 000 000 entities answered
+  within 0.25 s, most of them within 0.02 s. Without a progress and a token the reports and drawings are as before.
+
+- **FIXED.** `DxfDatabase.Audit(false)` of a damaged drawing whose named object dictionary has no handle threw a
+  `NullReferenceException` where another dictionary had a broken entry; it reports the entry.
 
 - **NEW.** A table broken into pieces is one `DxfTable` with all its rows, as AutoCAD 2021 has it, and its breaks are read
   and set as AutoCAD's Properties take them: `BreakEnabled`, `TableBreakHeight`, `GetBreakHeight`/`SetBreakHeight`,
@@ -108,6 +127,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   as its STRETCH does, drawn inside blocks, exploded from an unevenly scaled INSERT as AutoCAD explodes it, and written to DXF
   and DWG (AUDIT 0; one with no data is left out of a DWG; R12 has none). Before, a DWG left a HELIX out and a DXF kept it
   unread. **BREAKING:** a `DxfUnknownEntity` named HELIX is a `DxfHelix` now.
+- **NEW.** A `DxfHelix` is cut and turned round, and stays a helix, as AutoCAD 2021's BREAK, TRIM and REVERSE leave it:
+  `GetSplitCurves` gives pieces of the same turn height, each based where its axis is at the height it starts at (30 to 10,
+  40 high, cut in the middle: two of 1.5 turns, the second based at (0, 0, 20)), and `ReverseCurve` one based at the old top
+  along the axis turned over. `Explode` gives its spline, a SPLINE joins it (`JoinEntity`), and `Area` is that of a flat
+  one's spline (4084.07 for 30 to 10 in 3 turns; AutoCAD, measuring its own spline, says 4080.55).
+- **CHANGED.** A helix takes what AutoCAD 2021 takes of one: `Turns`, `Height` and `TurnHeight` of nought (no turns: no
+  shape, the end at the start, written and read as AutoCAD writes it), and a `Height` below nought, which turns the axis over. `AxisVector`, set or
+  given to the constructor, is made of unit length, and set it puts the start into the plane of the base.
 
 - **CHANGED.** The triangles of a cylinder or a cone keep its straight sides in long triangles. A cylinder of radius 5
   sliced aslant gave 5 084 triangles at AutoCAD's chord of FACETRES 2 (AutoCAD writes 392), and gives 302; one with a boss

@@ -199,6 +199,28 @@ lies within 5E-6 of the radius of the true helix where the two radii are equal; 
 30 from radii 30 to 10 in 3 turns (AutoCAD's own 2.5E-2) and 2.4E-3 of 1000 from 1000 to 10 in an eighth of a turn. R12 has
 no helix: saved so it is left out and said, as AutoCAD leaves it out.
 
+A helix stays a helix when it is cut or turned round, as AutoCAD 2021's BREAK, TRIM and REVERSE leave it.
+`GetSplitCurves` gives pieces of the same turn height, handedness and `Constrain`, each based where the axis is at the
+height the piece starts at: radii 30 to 10, 40 high in 3 turns, cut in the middle, are two helixes of 1.5 turns, the
+second based at (0, 0, 20). Their splines, joined again, run along the helix they were cut from. `ReverseCurve` bases it at
+the old top of the axis, turns the axis over and swaps the radii: here from (0, 0, 40) along (0, 0, -1), radius 10 to 30.
+`Explode` gives the spline, one SPLINE. `Area` is nought for a helix that rises, and for a flat one what its spline closes
+with the chord: 4084.07 for radii 30 to 10 in 3 turns, where AutoCAD, measuring its own spline, says 4080.55.
+`DxfSpline.JoinEntity` takes a helix; a helix takes nothing itself, and `GetOffsetCurves` refuses one.
+
+`Turns`, `Height` and `TurnHeight` take nought where AutoCAD's Properties do, and a `Height` below nought turns the axis
+over: -5 is 5 high along (0, 0, -1). An `AxisVector` set is made of unit length and puts the start into the plane of the
+base: (2, 2, 2) on a helix from (30, 0, 0) starts it at (20, -10, -10). A new helix has turns above nought; set to nought
+afterwards it keeps its data and has no shape: `EndPoint` is its `StartPoint`, as in AutoCAD, `GetGeometry` is empty,
+`Area` nought, and the walking members, `Explode` and `GetSplitCurves` throw `InvalidOperationException`. Better leave none
+in a drawing: a DWG with one opens in AutoCAD 2021, but AutoCAD cannot open the DWG it saves of it (ErrorStatus 53). Both
+radii nought, an axis of no length and a height for a flat helix whose turn height stays are refused with
+`ArgumentException`.
+
+A file AutoCAD wrote after its own `AxisVector` was set holds a spline that is not the one of the helix's data. The
+library draws, moves and explodes that spline as it is held (AutoCAD makes it anew from the data at MOVE, ROTATE, MIRROR
+and SCALE), while a setting, `ReverseCurve` and `GetSplitCurves` here make it anew from the data.
+
 ```csharp
 var helix = new DxfHelix(new GeoPoint3(0, 0, 0), new GeoPoint3(30, 0, 0), new GeoVector3(0, 0, 1), 10, 3, 40.0 / 3);
 database.ModelSpace.AppendEntity(helix);
@@ -327,7 +349,7 @@ each with a handle of its own.
 ### Regions
 
 A REGION is flat ACIS data, and the library writes and reads it for the faces AutoCAD's REGION command makes: loops of lines,
-arcs, circles, ellipses and polylines with bulges, an outer loop and its holes.
+arcs, circles, ellipses, splines and polylines with bulges, an outer loop and its holes.
 [`DxfRegionShape.Create(outer, holes, tolerance)`](xref:GeometryHelper.Dxf.DxfRegionShape) takes the curves of each loop in any
 order and any way round, joins them end to end within the point tolerance, runs the outer loop counter-clockwise about the
 normal of its plane (+Z for a loop lying on the XY plane, which it turns over if it was drawn clockwise) and each hole
@@ -348,8 +370,8 @@ it: the regions of AutoCAD 2021's own DXF of R2000 to R2018 read to AutoCAD's ar
 (its R2000 data cuts an arc out of the ellipse of its whole turn by the two vertices of the edge, which the reader follows)
 and those it moved, turned or mirrored (AutoCAD keeps a `transform` record beside the geometry, which the reader applies: the
 notch of a box 40 by 30 moved by (100, 50) has its arc about (140, 65), mirrored across x = 50 its normal (0, 0, 1) and
-its loop run back). It is null for a region whose body is not flat faces of lines and arcs of ellipses (a spline
-edge, a face on a cone). `Explode()` gives a region's curves as AutoCAD's does: a box with a hole a circle and four lines,
+its loop run back). It is null for a region whose body is not flat faces of lines, arcs of ellipses and splines (a face
+on a cone, say). `Explode()` gives a region's curves as AutoCAD's does: a box with a hole a circle and four lines,
 the hole first, a stadium two lines and two arcs, a whole ellipse an ellipse whose major axis runs from its centre away from
 where the loop starts, and the parameter from -pi to pi, an arc counter-clockwise about the face's normal whichever way its
 loop runs (the notch a circle cuts in a box is one arc from its far end to its near one), a line in the direction of its edge,
@@ -380,6 +402,25 @@ other and opened by AutoCAD 2021 in all six versions); the answer is null where 
 region count were compared with AutoCAD 2021's `BooleanOperation` for the union of a box with a circle on its edge, far away
 from it, inside it and with two, the difference with a notch, a hole and two holes, the intersection of two circles, of a box
 and an ellipse and of three shapes, a frame with an island, and agree to the sixth place.
+
+A spline bounds a region as the spline it is, never as chords. The closed spline AutoCAD fits through (0, 0), (20, 5),
+(25, 20), (10, 30) and (-5, 15) is a region of area 741.6562 (AutoCAD 2021) and perimeter 97.4076; `Area` and `Perimeter`
+are integrals along the curve (741.6566, AutoCAD's own figures being within 2E-5 of them). `Create` takes any `DxfSpline`,
+open or closed, fit or control points, rational or periodic, and refuses as AutoCAD's REGION does one that crosses itself
+or touches itself; one with a cusp is refused too, where AutoCAD approximates it with a spline of 129 control points. The booleans
+cut a spline at the points where it meets the other curves and keep the pieces as splines over the knots between, so that
+the union of that closed spline and a circle of radius 8 about (25, 20) is an arc and two splines, the closed one left in
+two at its seam, as AutoCAD leaves it. Two regions that share part of a spline are united along it, the first one's piece
+kept to its end. `Explode` gives a spline edge as a `DxfSpline` in the direction of its edge (flags 11 for a periodic one
+taken whole, 8 for a piece). Of 100 random shapes (splines of degree 1 to 5, rational ones among them, alone, with lines,
+and united, subtracted and intersected) AutoCAD 2021's area is within 1.6E-5, its perimeter within 1.3E-7 and its centroid
+within 0.002 of the integral along the library's curves. The pieces of a second region that a subtraction or an
+intersection keeps can come out of AutoCAD's `Explode` the other way round than the library's. A spline of degree one is
+straight between its knots and is combined as the lines it is. An intersection thinner than the point tolerance is nothing,
+where AutoCAD can keep a sliver of it. Where the answer cannot be traced back to the splines, its area then not that of the
+chords it was found with, the boolean throws an `ArgumentException` rather than give a wrong shape: 3 of 524 random pairs
+and triples did, two of them a spline 30 000 across and its copy turned by 0.000005 rad, one a shrunk copy touching from
+inside.
 
 A drawing saved in another version (`DxfDatabase.Save(path, version)`) has the data of each region written for the
 version: a region of SAT text goes to the data store at R2013 and back, R2013 to R2018 and the texts of R2000, R2004, R2007

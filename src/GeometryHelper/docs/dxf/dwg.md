@@ -577,6 +577,9 @@ and 8 MB more, a page to at most 1 MB; AutoCAD's drawings take 5 times their siz
 [`DxfRepairReport`](xref:GeometryHelper.Dxf.DxfRepairReport) of what was found and done. A file `Open` reads whole is
 opened as `Open` opens it and audited, and its report is empty.
 
+Both take an `IProgress<double>` and a `CancellationToken` besides, as `DxfDatabase.Recover` does
+([Damaged files](drawing.md#damaged-files)): a stopped recovery gives no drawing.
+
 | What is damaged | What `Recover` does | Kind of the finding |
 |---|---|---|
 | a check sum | reported and read past; a data page of AutoCAD 2007 with a few wrong bytes is mended by its own parity | `WrongCheckSum` |

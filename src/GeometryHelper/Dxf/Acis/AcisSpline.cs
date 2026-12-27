@@ -39,6 +39,110 @@ namespace GeometryHelper.Dxf
             return new AcisVec(p.X, p.Y, p.Z);
         }
 
+        internal AcisVec VelocityAt(double t)
+        {
+            _curve.Evaluate(Math.Max(Start, Math.Min(End, t)), out _, out GeoVector3 first, out _);
+            return new AcisVec(first.X, first.Y, first.Z);
+        }
+
+        /// <summary>The length of the spline.</summary>
+        internal double Length => _curve.Length;
+
+        /// <summary>
+        /// Half the integral of the position crossed with its step along the spline, as <see cref="AcisCurve.AreaVector"/> gives
+        /// it: span by span, by Gauss-Legendre of eight points, which is exact to a degree of eight, a rational span halved until
+        /// the halves agree with the whole.
+        /// </summary>
+        internal AcisVec AreaVector()
+        {
+            AcisVec origin = At(Start);
+            AcisVec sum = default(AcisVec);
+
+            // What two halves may differ from their whole by: a share of the square of the spline's size, and of what the
+            // round-off of coordinates far from (0, 0) leaves. Not a share of a piece's own integral, which is all noise where
+            // the piece lies at the start.
+            double size = 0.0;
+
+            foreach (GeoPoint3 point in Points)
+            {
+                size = Math.Max(size, new AcisVec(point.X, point.Y, point.Z).DistanceTo(origin));
+            }
+
+            double tiny = size * (1E-13 * size + 1E-15 * origin.Length);
+
+            for (int k = Degree; k < Points.Count; k++)
+            {
+                double a = Knots[k];
+                double b = Knots[k + 1];
+
+                if (b > a)
+                {
+                    sum += Swept(a, b, origin, Sweep(a, b, origin), tiny, 0);
+                }
+            }
+
+            return (sum + origin.Cross(At(End) - origin)) * 0.5;
+        }
+
+        // The integral of (p - origin) x dp over a piece of a span, halved where the halves do not agree with the whole.
+        private AcisVec Swept(double a, double b, AcisVec origin, AcisVec whole, double tiny, int depth)
+        {
+            if (Weights == null && Degree <= 8)
+            {
+                return whole;
+            }
+
+            double middle = 0.5 * (a + b);
+            AcisVec left = Sweep(a, middle, origin);
+            AcisVec right = Sweep(middle, b, origin);
+            AcisVec both = left + right;
+
+            // Negated, so that data of no number stops at once too.
+            return depth >= 20 || !((both - whole).Length > tiny)
+                ? both
+                : Swept(a, middle, origin, left, tiny, depth + 1) + Swept(middle, b, origin, right, tiny, depth + 1);
+        }
+
+        private AcisVec Sweep(double a, double b, AcisVec origin)
+        {
+            double half = 0.5 * (b - a);
+            double middle = 0.5 * (a + b);
+            AcisVec sum = default(AcisVec);
+
+            for (int i = 0; i < SweepNodes.Length; i++)
+            {
+                _curve.Evaluate(middle + half * SweepNodes[i], out GeoPoint3 p, out GeoVector3 d, out _);
+                AcisVec at = new AcisVec(p.X, p.Y, p.Z) - origin;
+                sum += at.Cross(new AcisVec(d.X, d.Y, d.Z)) * (SweepWeights[i] * half);
+            }
+
+            return sum;
+        }
+
+        private static readonly double[] SweepNodes =
+        {
+            -0.9602898564975363,
+            -0.7966664774136267,
+            -0.5255324099163290,
+            -0.1834346424956498,
+            0.1834346424956498,
+            0.5255324099163290,
+            0.7966664774136267,
+            0.9602898564975363,
+        };
+
+        private static readonly double[] SweepWeights =
+        {
+            0.1012285362903763,
+            0.2223810344533745,
+            0.3137066458778873,
+            0.3626837833783620,
+            0.3626837833783620,
+            0.3137066458778873,
+            0.2223810344533745,
+            0.1012285362903763,
+        };
+
         /// <summary>The parameter of the point of the spline nearest a point.</summary>
         internal double ParameterOf(AcisVec point) => _curve.Closest(new GeoPoint3(point.X, point.Y, point.Z), out _);
 

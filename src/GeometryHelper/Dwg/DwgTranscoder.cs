@@ -156,12 +156,22 @@ namespace GeometryHelper.Dwg
             int broken = ReadObjects(progress, out string firstFault);
 
             Broken = broken;
-            mend?.Invoke(this);
-            NumberPaperSpaces();
-            NumberViewports();
-            FillLeaderBoxes();
-            AddCellStyleMaps();
-            LeaveOutIncompleteGraphs();
+            // Each goes over every object: some 0.8 s together for 1 000 000, so the token is looked at between them.
+            foreach (
+                Action pass in new Action[]
+                {
+                    () => mend?.Invoke(this),
+                    NumberPaperSpaces,
+                    NumberViewports,
+                    FillLeaderBoxes,
+                    AddCellStyleMaps,
+                    LeaveOutIncompleteGraphs,
+                }
+            )
+            {
+                stop.ThrowIfCancellationRequested();
+                pass();
+            }
 
             if (broken > 0)
             {
@@ -401,8 +411,16 @@ namespace GeometryHelper.Dwg
                 ExceptionDispatchInfo.Capture(failure).Throw();
             }
 
+            // Putting 1 000 000 decoded objects in their places takes some 0.8 s.
+            int put = 0;
+
             foreach (DwgObject one in decoded)
             {
+                if ((put++ & 0xFFF) == 0)
+                {
+                    _stop.ThrowIfCancellationRequested();
+                }
+
                 if (one != null)
                 {
                     _objects.Add(one);
@@ -527,7 +545,7 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/> as <see cref="ToDxfBuffer(byte[], out int, IList{string}, ProgressSteps, CancellationToken)"/>
         /// makes it, also returning the true-colour <c>CECOLOR</c> and the handles of objects the file held whose types are not
-        /// decoded yet so that <see cref="Dxf.DxfDatabase.Audit"/> treats dictionary pointers to them as live; those of them a
+        /// decoded yet so that <see cref="Dxf.DxfDatabase.Audit(bool)"/> treats dictionary pointers to them as live; those of them a
         /// DWG saved of the drawing writes again are given in <paramref name="rawObjects"/>, null for none.
         /// </summary>
         internal static byte[] ToDxfBuffer(
@@ -644,6 +662,9 @@ namespace GeometryHelper.Dwg
             transcoder._dxf.Write(0, "EOF");
             transcoder.CountUnplaced();
             transcoder.LogSummary();
+
+            // What is gathered of the objects after they are written takes some 0.2 s for 1 000 000 of them.
+            stop.ThrowIfCancellationRequested();
             skippedHandles = transcoder.SkippedHandles();
             rawObjects = transcoder.RawObjects();
             brokenObjects = transcoder._brokenTypes;
@@ -651,6 +672,7 @@ namespace GeometryHelper.Dwg
             progress?.Report(1.0);
             currentColor = transcoder.CurrentTrueColor();
             isolines = transcoder._header.Int("ISOLINES");
+            stop.ThrowIfCancellationRequested();
             textSizes = transcoder.TextSizes();
             salvaged?.Take(transcoder);
             return transcoder._dxf;
