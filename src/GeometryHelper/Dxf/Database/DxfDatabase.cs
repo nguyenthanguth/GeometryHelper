@@ -59,7 +59,7 @@ namespace GeometryHelper.Dxf
             _model = new DxfBlockTableRecord(file, DxfSpaceKind.Model);
             _paper = new DxfBlockTableRecord(file, DxfSpaceKind.Paper);
             _blockTable = new DxfBlockTable(this, file.TableItem("BLOCK_RECORD"));
-            _blockTable.Load();
+            _blockTable.Load(stop);
 
             if (!asWritten)
             {

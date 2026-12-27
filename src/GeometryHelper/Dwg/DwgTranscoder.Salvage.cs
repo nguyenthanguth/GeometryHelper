@@ -61,12 +61,13 @@ namespace GeometryHelper.Dwg
             out IReadOnlyList<Dxf.DxfUnread> unread,
             out int isolines,
             out Dictionary<ulong, DwgMTextSize> textSizes,
-            IList<string> supportFolders
+            IList<string> supportFolders,
+            ProgressSteps progress = null
         ) =>
             Transcode(
                     container,
                     supportFolders,
-                    null,
+                    progress,
                     stop,
                     out currentColor,
                     out skippedHandles,

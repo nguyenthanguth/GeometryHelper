@@ -50,12 +50,13 @@ namespace GeometryHelper.Dxf
         private Extras _extras;
 
         // How many records the entity is made of, and in the bits above them whether it was removed, is hidden, is in paper
-        // space and is known to have no width: four flags in the four bytes of the count, which took the object from 104 bytes
-        // to 96, a million of them in a drawing of 1 000 000 entities. A flag is changed by a compare and swap, so that two
+        // space, is known to have no width and holds a transparency: five flags in the four bytes of the count, which took the
+        // object from 104 bytes to 96, a million of them in a drawing of 1 000 000 entities. A flag is changed by a compare and swap, so that two
         // threads changing two of them, which were three bytes of their own, lose neither.
         private int _countAndFlags;
 
-        private const int CountMask = 0x0FFFFFFF;
+        private const int CountMask = 0x07FFFFFF;
+        private const int TransparencyFlag = 0x08000000;
         private const int PaperFlag = 0x10000000;
         private const int RemovedFlag = 0x20000000;
         private const int HiddenFlag = 0x40000000;
@@ -743,9 +744,17 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private DxfFile.Look ReadLook(bool display = false)
         {
-            DxfFile.Look look = _file.LookOf(this, out string handle, out bool hidden, display, out bool noWidth);
+            DxfFile.Look look = _file.LookOf(
+                this,
+                out string handle,
+                out bool hidden,
+                display,
+                out bool noWidth,
+                out bool transparent
+            );
             _handle = handle;
             SetFlag(HiddenFlag, hidden);
+            SetFlag(TransparencyFlag, transparent);
 
             if (noWidth)
             {
@@ -792,6 +801,29 @@ namespace GeometryHelper.Dxf
                 }
 
                 return Has(HiddenFlag);
+            }
+        }
+
+        /// <summary>
+        /// Whether the record may hold a transparency, a group 440 in the part all entities have: where it says no,
+        /// <see cref="DxfEntity.Transparency"/> is ByLayer with nothing read, which a drawing asks of every entity it draws.
+        /// Found with the look, as <see cref="IsHidden"/> is; a record that follows an entity keeps none and says yes.
+        /// </summary>
+        internal bool MayHoldTransparency
+        {
+            get
+            {
+                if (Parent != null)
+                {
+                    return true;
+                }
+
+                if (Volatile.Read(ref _look) == null)
+                {
+                    ReadLook();
+                }
+
+                return Has(TransparencyFlag);
             }
         }
 

@@ -86,24 +86,42 @@ namespace GeometryHelper.Dxf
             string date = null
         )
         {
-            List<AcisRecord> records = body.Records(format);
+            // The data of a spline is a text between braces, which the binary form and each version lay out their own way: it is
+            // written as the text of R2010 and turned into the one asked for, as a body of AutoCAD's is turned.
+            bool splines = body.Faces.Any(f => f.Loops.Any(l => l.Curves.Any(c => c.IsSpline)));
+            AcisFormat written = splines ? AcisFormat.For("AC1024") : format;
+            List<AcisRecord> records = body.Records(written);
 
             if (format.Binary)
             {
+                string dated = date ?? CDate(DateTime.Now);
                 groups.Add(new DxfTypedValue(290, "1"));
                 groups.Add(new DxfTypedValue(2, Guid.NewGuid().ToString("B")));
-                return AcisWriter.Sab(records, format, date ?? CDate(DateTime.Now));
+                return splines
+                    ? DwgSat.ToSab(AcisWriter.Sat(records, written), format, dated) ?? throw Unwritable()
+                    : AcisWriter.Sab(records, format, dated);
             }
 
             groups.Add(new DxfTypedValue(70, "1"));
+            IEnumerable<string> lines = AcisWriter.Sat(records, written);
 
-            foreach (KeyValuePair<int, string> line in SatGroups(AcisWriter.Sat(records, format)))
+            if (splines)
+            {
+                string turned = DwgSat.ToSat((IReadOnlyList<string>)lines, format) ?? throw Unwritable();
+                string[] split = turned.Split('\n');
+                lines = split.Take(split.Length - 1);
+            }
+
+            foreach (KeyValuePair<int, string> line in SatGroups(lines))
             {
                 groups.Add(new DxfTypedValue(line.Key, line.Value));
             }
 
             return null;
         }
+
+        private static NotSupportedException Unwritable() =>
+            new NotSupportedException("The ACIS data of the region's splines could not be written.");
 
         /// <summary>
         /// The lines of a SAT of the groups 1 and 3 from <paramref name="at"/> on, deciphered, <paramref name="at"/> left
@@ -154,7 +172,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the shape of a REGION: its loops and its area and perimeter, read from the ACIS data it holds, the SAT text of its
         /// groups or the SAB of the data store of its file (the section ACDSDATA); null for an entity of another type, for a REGION
-        /// whose data is not there or not readable, and for one whose body is not flat faces of lines and arcs of ellipses.
+        /// whose data is not there or not readable, and for one whose body is not flat faces of lines, arcs of ellipses and splines.
         /// </summary>
         /// <returns>The shape, or null.</returns>
         /// <remarks>

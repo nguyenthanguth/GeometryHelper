@@ -15,6 +15,29 @@ namespace GeometryHelper.Dwg
 
         public CancellationToken Stop { get; }
 
+        /// <summary>How often the walk over the objects has looked at the token.</summary>
+        public int WalkLooks { get; private set; }
+
+        /// <summary>How often the loops over the map of the objects have looked at the token.</summary>
+        public int MapLooks { get; private set; }
+
+        /// <summary>A look at the token from the walk over the objects.</summary>
+        public void LookInWalk()
+        {
+            WalkLooks++;
+            Stop.ThrowIfCancellationRequested();
+        }
+
+        /// <summary>A look at the token from a loop over the map of the objects.</summary>
+        public void LookInMap()
+        {
+            MapLooks++;
+            Stop.ThrowIfCancellationRequested();
+        }
+
+        /// <summary>Where the walk over the objects tells how far it is; null for no one.</summary>
+        public ProgressSteps Steps { get; set; }
+
         public List<DxfRepair> Repairs { get; } = new List<DxfRepair>();
 
         /// <summary>A part whose check sum is wrong, read past it.</summary>

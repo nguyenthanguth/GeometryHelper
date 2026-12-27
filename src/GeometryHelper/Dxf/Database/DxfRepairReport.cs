@@ -5,7 +5,7 @@ using System.Globalization;
 namespace GeometryHelper.Dxf
 {
     /// <summary>
-    /// What <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/> or <see cref="DxfDatabase.Audit"/> found wrong with a
+    /// What <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/> or <see cref="DxfDatabase.Audit(bool)"/> found wrong with a
     /// drawing, in the order it was found: each a <see cref="DxfRepair"/>, with how many there are and how many were fixed. A
     /// sound file gives an empty report.
     /// </summary>
