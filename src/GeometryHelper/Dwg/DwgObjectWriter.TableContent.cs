@@ -1042,6 +1042,7 @@ namespace GeometryHelper.Dwg
             if (table != null)
             {
                 DwgRecord own = _record;
+                table = WithPieces(table, _drawing.Find(own.Owner));
                 _record = table;
                 var groups = new Cursor(table.Of("AcDbTable"));
                 groups.Int(280);
@@ -1055,7 +1056,10 @@ namespace GeometryHelper.Dwg
                 parsed != null
                 && (
                     content == null
-                    || (!_drawing.IsChanged(table) && Shows(parsed, content, RowStylesOf(content.TableStyle)))
+                    || (
+                        !_drawing.IsChanged(_drawing.Find(table.Handle))
+                        && Shows(parsed, content, RowStylesOf(content.TableStyle))
+                    )
                 )
             )
             {
@@ -1087,6 +1091,91 @@ namespace GeometryHelper.Dwg
             }
 
             WriteTableContent(content);
+        }
+
+        /// <summary>
+        /// The record of a broken table with the rows of its pieces put after its own, the labels a piece repeats left out:
+        /// the content of a broken table holds every row, where its record holds those of the first piece alone. The record
+        /// itself where the XRECORD of breaks names no piece.
+        /// </summary>
+        private DwgRecord WithPieces(DwgRecord table, DwgRecord breaks)
+        {
+            List<KeyValuePair<int, string>> run = breaks?.Body;
+            int spacing = run?.FindIndex(g => g.Key == 40) ?? -1;
+
+            if (spacing < 0 || !run.Exists(g => g.Key == 102 && g.Value.Trim() == "ACAD_ROUNDTRIP_2008_TABLE_ENTITY"))
+            {
+                return table;
+            }
+
+            int labels = DwgRecord.Int(run[spacing + 1].Value);
+            var body = new List<KeyValuePair<int, string>>(table.Body);
+            int rows = 0;
+
+            foreach (KeyValuePair<int, string> named in run.FindAll(g => g.Key == 330))
+            {
+                DwgRecord piece = _drawing.Find(DwgRecord.Hex(named.Value));
+
+                if (piece == null || piece.Type != "ACAD_TABLE")
+                {
+                    continue;
+                }
+
+                List<int> heights = Places(piece.Body, 141);
+                List<int> cells = Places(piece.Body, 171);
+                int columns = Places(piece.Body, 142).Count;
+
+                if (columns == 0 || labels >= heights.Count || cells.Count != heights.Count * columns)
+                {
+                    continue;
+                }
+
+                // Where the cells end, in the groups of R2004 and before as in those of R2007, which alone have CELL_VALUEs.
+                int end = DxfTable.EndOfCells(piece.Body, cells[cells.Count - 1]);
+                List<int> mine = Places(body, 141);
+                List<int> own = Places(body, 171);
+                int last = DxfTable.EndOfCells(body, own[own.Count - 1]);
+                body.InsertRange(last, piece.Body.GetRange(cells[labels * columns], end - cells[labels * columns]));
+                body.InsertRange(
+                    mine[mine.Count - 1] + 1,
+                    heights.GetRange(labels, heights.Count - labels).ConvertAll(at => piece.Body[at])
+                );
+                rows += heights.Count - labels;
+            }
+
+            if (rows == 0)
+            {
+                return table;
+            }
+
+            int count = body.FindIndex(g => g.Key == 91);
+            body[count] = new KeyValuePair<int, string>(
+                91,
+                (DwgRecord.Int(body[count].Value) + rows).ToString(CultureInfo.InvariantCulture)
+            );
+            return new DwgRecord
+            {
+                Type = table.Type,
+                Body = body,
+                Handle = table.Handle,
+                Owner = table.Owner,
+                XDictionary = table.XDictionary,
+            };
+
+            List<int> Places(List<KeyValuePair<int, string>> groups, int code)
+            {
+                var found = new List<int>();
+
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    if (groups[i].Key == code)
+                    {
+                        found.Add(i);
+                    }
+                }
+
+                return found;
+            }
         }
 
         /// <summary>

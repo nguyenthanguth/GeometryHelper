@@ -272,6 +272,18 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// Puts other groups in the place of every one, a record of another of the same kind, whose second subclass marker
+        /// stands as many groups in as this one's.
+        /// </summary>
+        internal void ReplaceAll(IReadOnlyList<KeyValuePair<int, string>> groups)
+        {
+            List.Clear();
+            List.AddRange(groups);
+            Split = Marked ? List.FindIndex(g => g.Key == 100) : -1;
+            Split = Marked && Split < 0 ? List.Count : Split;
+        }
+
         /// <summary>Puts a group in at an index, the parts after it moved on.</summary>
         internal void Insert(int index, KeyValuePair<int, string> group)
         {

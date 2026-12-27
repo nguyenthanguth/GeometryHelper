@@ -3765,6 +3765,22 @@ namespace GeometryHelper.Dxf
             }
 
             (copy as DxfMText)?.Unlink();
+
+            // The attributes of an annotative block's INSERT, moved out of the one exploded.
+            if (
+                copy is DxfBlockReference insert
+                && entity is DxfBlockReference source
+                // Most INSERTs have none, and their blocks are not asked.
+                && insert.AttributeCollection.Count > 0
+                && source.TryBlockToExplode(source.Item.File)?.Annotative == DxfAnnotativeStates.True
+            )
+            {
+                foreach (DxfAttributeReference attribute in insert.AttributeCollection)
+                {
+                    attribute.HoldElevation();
+                }
+            }
+
             return copy;
         }
 

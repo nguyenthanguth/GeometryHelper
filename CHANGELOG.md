@@ -6,6 +6,59 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
+  moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
+  refused. So it does where that point is taken of the side across the distance and a hung line goes on from the corner the
+  same way, with a Fix or a second distance too, where the library moved the other with nothing said. Of 450 small blocks
+  390 values are now set as AutoCAD sets them (324 before) and none otherwise (7 before), of 200 more 154 and one (118 and
+  26), and 9 385 measured cases show none worse.
+
+- **FIXED.** Solids and surfaces that were left out of a drawing saved to an older version are written: those with tolerant
+  edges from R2007 to R2004 and R2000, a loft closed on itself, an extrusion with a taper (a sweep along a law), and
+  surfaces of an R2018 DWG with tolerant coedges, to R2010 and below. Of 46 solids of one drawing saved by AutoCAD 2021 as
+  R2007 to R2018 every older version takes all, AUDIT 0, the volumes within 5E-5 of AutoCAD's own save.
+
+- **FIXED.** A DWG of R2010 or later written from a drawing of R2007 with a tolerant vertex where no tolerant edge ends is
+  one AutoCAD 2021 opens: of R2010 it did not (modeling error 75007).
+
+- **FIXED.** A body whose SAT holds fewer records than its head counts (cut short, or with a record lost) is left out and
+  named where it was converted: the DWG written with it was one AutoCAD 2021 did not open.
+
+- **NEW.** A table broken into pieces is one `DxfTable` with all its rows, as AutoCAD 2021 has it, and its breaks are read
+  and set as AutoCAD's Properties take them: `BreakEnabled`, `TableBreakHeight`, `GetBreakHeight`/`SetBreakHeight`,
+  `GetBreakOffset`/`SetBreakOffset`, `BreakSpacing`, `BreakFlowDirection` (`DxfTableBreakFlowDirection`), `RepeatTopLabels`,
+  `RepeatBottomLabels`, `AllowManualPositions` and `AllowManualHeights`. `RecomputeTableBlock` draws every piece, and
+  `HitTest`, `GetCellExtents` and `AttachmentPoint` find the cells of a later piece where the piece stands.
+- **CHANGED.** The later pieces of a broken table, `DxfTable`s of their own in a drawing opened before, are no longer
+  entities of model space: their rows are the first one's. A save writes them again, and a drawing nobody touched is written
+  byte for byte.
+- **FIXED.** A broken table moved, turned, mirrored or scaled takes its pieces with it: moved alone, the first piece left
+  the others where they stood.
+- **FIXED.** A DWG saved of a broken table, of any version from R2000, keeps every row in its TABLECONTENT: AutoCAD 2021
+  read the first piece's rows alone.
+- **FIXED.** A cell given another text style, or its overrides taken away, no longer leaves the style before named in the
+  table's TABLECONTENT, so that it can be purged.
+
+- **NEW.** The primitive a 3DSOLID still is, a box, wedge, cylinder, cone, sphere, torus or pyramid, is read from its history
+  (`DxfUnknownEntity.GetSolidPrimitive`, a `DxfSolidPrimitive`: the sizes, `SolidPosition`, `ShowHistory`, `RecordHistory`)
+  and set (`SetSolidPrimitive`): the body is made again on the same base, as AutoCAD 2021's Properties make it, in DXF and
+  DWG from R2007, its faces, edges and vertices numbered as AutoCAD numbers them, so that AutoCAD goes on filleting it. Of
+  13 447 sizes set on 204 primitives the library takes and refuses what AutoCAD's `setpropertyvalue` does (a size above
+  0.000001, a pyramid of 3 to 64 sides, a wedge of a negative length or width, a torus of a radius below nought by less
+  than its tube), but a cylinder 0.000001 high and the top radius of a pointed pyramid set to 0 again.
+
+- **FIXED.** An attribute of several lines of a nested INSERT exploded mirrored is turned over about the point its words are
+  held by, not about the start of its baseline, which stood it two heights off; its first point is mirrored with the words
+  and moved on by the box of their ink, as AutoCAD 2021 places it; one scaled unevenly besides is written upside down. An
+  annotative attribute exploded keeps its elevation in its second point. Every one of 302 attributes of nests made to try each justification and turn is
+  AutoCAD's EXPLODE's; of 274 of random nests three deep 35 still differ: words of a font that is not found, TrueType
+  widths 1 % off, some attributes of one line (as before), and four of a sheared INSERT, which AutoCAD keeps in a block of its
+  own and the library explodes one level more.
+
+- **FIXED.** `Recover` leaves out a draw order table (SORTENTSTABLE) and the objects of dynamic blocks whose owner is lost
+  and that nothing lists, as it left out XRECORDs and dictionaries; a node of a dynamic block that its evaluation graph
+  holds is the graph's again.
+
 - **CHANGED.** A move in a draw order (`MoveAbove`, `MoveBelow`, `MoveToTop`, `MoveToBottom`) and the reading of the order
   after it cost what they move: one entity put over another among 100 000 takes 1.5 ms where it took 120 ms (220 ms on .NET
   Framework). The order is kept from the first time the table is read or moved, so that a drawing opened and read to be drawn
