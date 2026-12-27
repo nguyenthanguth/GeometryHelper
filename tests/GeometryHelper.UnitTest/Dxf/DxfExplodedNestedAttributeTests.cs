@@ -126,10 +126,141 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        // AutoCAD 2021 keeps one, annotative or not, in an anonymous block of its own; the library explodes it one level
+        // more, so that its picture stays.
         [Fact]
-        public void AnAnnotativeInsertThatCannotHoldThePlacing_IsLeftOut()
+        public void AnAnnotativeInsertThatCannotHoldThePlacing_IsExplodedOneLevelMore()
         {
-            Assert.Empty(Exploded(true, new GeoVector3(-1, -0.5, 2), Math.PI / 2, new GeoVector3(-2, 2, 2), 4.4955));
+            IReadOnlyList<DxfEntity> pieces = Exploded(
+                true,
+                new GeoVector3(-1, -0.5, 2),
+                Math.PI / 2,
+                new GeoVector3(-2, 2, 2),
+                4.4955
+            );
+
+            Assert.Single(pieces.OfType<DxfLine>());
+            Assert.Single(pieces.OfType<DxfAttributeDefinition>());
+        }
+
+        // The first point (10) of an attribute of several lines, from its second (11), along its words and up from them in
+        // heights: a multiline attribute of a block inserted in another, which is exploded with the given factors. The
+        // attribute's first point starts on its second or a given number of heights above it.
+        private static (double Along, double Up) FirstPoint(
+            GeoVector3 factors,
+            DxfTextHorizontalMode across,
+            DxfTextVerticalMode up,
+            double starts,
+            string fonts = null,
+            string words = "Value 12"
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+
+            if (fonts != null)
+            {
+                db.FontSearchPath = fonts;
+                db.TextStyleTable["Standard"].FileName = "arial.ttf";
+            }
+
+            var what = new DxfBlockTableRecord { Name = "A" };
+            db.BlockTable.Add(what);
+            var definition = new DxfAttributeDefinition
+            {
+                Tag = "T",
+                TextString = words,
+                Height = 2,
+                Position = new GeoPoint3(1, 2, 0),
+                HorizontalMode = across,
+                VerticalMode = up,
+                AlignmentPoint = new GeoPoint3(1, 2, 0),
+            };
+            what.AppendEntity(definition);
+            definition.IsMTextAttributeDefinition = true;
+            var outer = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(outer);
+            var held = new DxfBlockReference(new GeoPoint3(10, 20, 0), what);
+            outer.AppendEntity(held);
+            var attribute = new DxfAttributeReference();
+            attribute.SetAttributeFromBlock(definition, held.BlockTransform);
+            held.AttributeCollection.AppendAttribute(attribute);
+            attribute.Position = new GeoPoint3(attribute.AlignmentPoint.X, attribute.AlignmentPoint.Y + starts * 2, 0);
+            var top = new DxfBlockReference(new GeoPoint3(0, 0, 0), outer);
+            db.ModelSpace.AppendEntity(top);
+            top.ScaleFactors = factors;
+
+            DxfAttributeReference made = Attribute(top.Explode());
+            GeoPoint3 first = DxfEntity.WorldToOcs(made.Normal, made.Position);
+            GeoPoint3 second = DxfEntity.WorldToOcs(made.Normal, made.AlignmentPoint);
+            double x = first.X - second.X;
+            double y = first.Y - second.Y;
+            double cos = Math.Cos(made.Rotation);
+            double sin = Math.Sin(made.Rotation);
+            return ((x * cos + y * sin) / made.Height, (y * cos - x * sin) / made.Height);
+        }
+
+        // AutoCAD 2021 mirrors the first point with the words and, turning them readable, moves it on: by a height where they
+        // are turned over top for bottom, not at all where they are written upside down (scaled unevenly besides).
+        [Theory]
+        [InlineData(1, -1, DxfTextVerticalMode.TextTop, -1.0, 0.0)]
+        [InlineData(1, -1, DxfTextVerticalMode.TextBottom, 1.0 / 3.0, -4.0 / 3.0)]
+        [InlineData(1, -1, DxfTextVerticalMode.TextVerticalMid, -0.5, -0.5)]
+        [InlineData(-2, 1, DxfTextVerticalMode.TextTop, -1.0, 1.0)]
+        [InlineData(-2, 1, DxfTextVerticalMode.TextBottom, 1.0 / 3.0, -1.0 / 3.0)]
+        [InlineData(1, -2, DxfTextVerticalMode.TextVerticalMid, -0.5, 0.5)]
+        public void TurnedOverAttributesOfSeveralLines_HaveAutoCadsFirstPoint(
+            double x,
+            double y,
+            DxfTextVerticalMode up,
+            double starts,
+            double expected
+        )
+        {
+            foreach (var across in new[] { DxfTextHorizontalMode.TextLeft, DxfTextHorizontalMode.TextRight })
+            {
+                (double along, double above) = FirstPoint(new GeoVector3(x, y, 1), across, up, starts);
+                Assert.Equal(0.0, along, 6);
+                Assert.Equal(expected, above, 6);
+            }
+        }
+
+        // Turned over left for right, the first point is a whole width of the words back, however they are held.
+        [Fact]
+        public void AnAttributeTurnedLeftForRight_StartsAWidthBackHoweverItIsHeld()
+        {
+            string fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            List<double> along = new[]
+            {
+                DxfTextHorizontalMode.TextLeft,
+                DxfTextHorizontalMode.TextCenter,
+                DxfTextHorizontalMode.TextRight,
+            }
+                .Select(h => FirstPoint(new GeoVector3(-1, 1, 1), h, DxfTextVerticalMode.TextTop, -1.0, fonts).Along)
+                .ToList();
+
+            Assert.True(along[0] < -3.0, along[0].ToString());
+            Assert.Equal(along[0], along[1], 6);
+            Assert.Equal(along[0], along[2], 6);
+        }
+
+        // The words are moved on by the box of their ink: letters hanging below the baseline take the first point up by
+        // their depth, where capitals leave it on the image.
+        [Fact]
+        public void TurnedTopForBottom_TheFirstPointMovesByTheBoxOfTheWords()
+        {
+            string fonts = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            double Above(string words) =>
+                FirstPoint(
+                    new GeoVector3(1, -1, 1),
+                    DxfTextHorizontalMode.TextLeft,
+                    DxfTextVerticalMode.TextTop,
+                    -1.0,
+                    fonts,
+                    words
+                ).Up;
+
+            Assert.Equal(0.0, Above("HILT"), 1);
+            Assert.InRange(Above("gjpq"), 0.15, 0.6);
         }
     }
 }

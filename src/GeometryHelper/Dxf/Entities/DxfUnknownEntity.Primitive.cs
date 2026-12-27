@@ -95,10 +95,12 @@ namespace GeometryHelper.Dxf
                 matrix[3] = at.X + matrix[2] * half;
                 matrix[7] = at.Y + matrix[6] * half;
                 matrix[11] = at.Z + matrix[10] * half;
-                WriteSolidBody(primitive, matrix);
+                WriteSolidBody(primitive, matrix, Step(history));
             }
 
             WritePrimitive(history, primitive, same ? null : matrix);
+            // The solid is turned over now: given again, the primitive does not turn it back.
+            primitive.Flip = false;
         }
 
         // The history of a 3DSOLID where it is one step, a primitive.
@@ -273,8 +275,17 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The number of the step in the history (92 of its node), which the body's faces, edges and vertices name.
+        private static int Step(DxfSolidHistory history)
+        {
+            List<KeyValuePair<int, string>> groups = history.Records[2].Groups;
+            int node = groups.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbShHistoryNode");
+            int at = node < 0 ? -1 : groups.FindIndex(node, g => g.Key == 92);
+            return at >= 0 && int.TryParse(groups[at].Value.Trim(), out int step) ? step : 1;
+        }
+
         // The body made about the origin, then moved to where the history's matrix puts it, as the data of the drawing's version.
-        private void WriteSolidBody(DxfSolidPrimitive primitive, double[] matrix)
+        private void WriteSolidBody(DxfSolidPrimitive primitive, double[] matrix, int step)
         {
             AcisFormat format = FormatToWrite();
             List<AcisRecord> records;
@@ -284,34 +295,39 @@ namespace GeometryHelper.Dxf
                 case DxfSolidType.Box:
                 case DxfSolidType.Wedge:
                     records = AcisSolids.Box(
-                        primitive.A,
-                        primitive.B,
+                        Math.Abs(primitive.A),
+                        Math.Abs(primitive.B),
                         primitive.C,
                         primitive.SolidType == DxfSolidType.Wedge,
-                        format
+                        primitive.SolidType == DxfSolidType.Wedge && primitive.A < 0.0 != primitive.B < 0.0,
+                        format,
+                        step
                     );
                     break;
                 case DxfSolidType.Cylinder:
                 case DxfSolidType.Cone:
-                    records = AcisSolids.Cone(primitive.B, primitive.C, primitive.D, primitive.A, format);
+                    records = AcisSolids.Cone(primitive.B, primitive.C, primitive.D, primitive.A, format, step);
                     break;
                 case DxfSolidType.Sphere:
-                    records = AcisSolids.Sphere(primitive.A, format);
+                    records = AcisSolids.Sphere(primitive.A, format, step);
                     break;
                 case DxfSolidType.Torus:
-                    records = AcisSolids.Torus(primitive.A, primitive.B, format);
+                    records = AcisSolids.Torus(primitive.A, primitive.B, format, step);
                     break;
                 default:
-                    records = AcisSolids.Pyramid(primitive.Sides, primitive.B, primitive.C, primitive.A, format);
+                    records = AcisSolids.Pyramid(primitive.Sides, primitive.B, primitive.C, primitive.A, format, step);
                     break;
             }
 
+            // A wedge of a length or a width below nought is the one above nought mirrored; the history keeps its matrix.
+            double x = primitive.SolidType == DxfSolidType.Wedge && primitive.A < 0.0 ? -1.0 : 1.0;
+            double y = primitive.SolidType == DxfSolidType.Wedge && primitive.B < 0.0 ? -1.0 : 1.0;
             var transform = new GeoTransform3(
                 new double[,]
                 {
-                    { matrix[0], matrix[1], matrix[2], matrix[3] },
-                    { matrix[4], matrix[5], matrix[6], matrix[7] },
-                    { matrix[8], matrix[9], matrix[10], matrix[11] },
+                    { x * matrix[0], y * matrix[1], matrix[2], matrix[3] },
+                    { x * matrix[4], y * matrix[5], matrix[6], matrix[7] },
+                    { x * matrix[8], y * matrix[9], matrix[10], matrix[11] },
                     { 0.0, 0.0, 0.0, 1.0 },
                 }
             );

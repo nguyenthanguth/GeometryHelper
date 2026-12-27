@@ -480,11 +480,14 @@ box.Height = 40;                                     // below nought turns it ov
 solid.SetSolidPrimitive(box);
 ```
 
-A size the kind has not reads as `double.NaN`. `BaseRadius` and `TopRadius` of a pyramid are those of the circle inside
+A size the kind has not reads as `double.NaN`, and so do `Radius` of a cone and of an elliptical cylinder and the two
+radii of an elliptical cone (`BaseRadius` set makes its base a circle). `BaseRadius` and `TopRadius` of a pyramid are those of the circle inside
 its base and top, and its corners stay on their circle when `Sides` changes: 4 sides of base radius 10 set to 6 have
-12.247. What AutoCAD refuses is refused: a size of nought or below (but a height, and the top radius of a cone), fewer than
-3 sides, and a pyramid cut short made pointed. A torus whose tube is thicker than its radius is pointed where it crosses
-itself. A union, a fillet or a move off the axes by an uneven scale leaves no primitive.
+12.247. What AutoCAD refuses is refused: a size of 0.000001 or less, fewer than 3 or more than 64 sides, and a pyramid
+cut short made pointed. A height below nought turns the solid over; a wedge's length or width below nought mirrors it, and
+a torus radius below nought, by less than the tube radius, makes a lemon. A torus whose tube is thicker than its radius is
+pointed where it crosses itself. A union, a fillet or a move off the axes by an uneven scale leaves no primitive, and a
+drawing before R2007 holds no history.
 
 ### Surfaces
 
