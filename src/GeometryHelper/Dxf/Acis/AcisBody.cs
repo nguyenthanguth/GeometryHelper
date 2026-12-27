@@ -25,26 +25,41 @@ namespace GeometryHelper.Dxf
         internal double Perimeter => Curves.Sum(c => c.Length);
 
         /// <summary>The area the loop encloses, positive, found along <paramref name="normal"/>.</summary>
-        internal double Area(AcisVec normal)
+        internal double Area(AcisVec normal) => Math.Abs(AreaVector(Curves).Dot(normal));
+
+        /// <summary>
+        /// How far from (0, 0, 0) a loop has to start to be measured from its start: nearer, it is measured from (0, 0, 0),
+        /// whose products keep their digits there.
+        /// </summary>
+        internal const double FarFromOrigin = 1E4;
+
+        /// <summary>
+        /// The area vector of the edges of a loop, counter-clockwise positive along the direction it points: what each sweeps,
+        /// with the chord from where it ends to where the next starts, where they do not meet. The ends of the curves a region
+        /// is made of are within the tolerance only, and a sum left open there is wrong by the gap times the distance from the
+        /// point it is taken about: 1 710 for a gap of 0.0009 at 1e7.
+        /// </summary>
+        internal static AcisVec AreaVector(IReadOnlyList<AcisCurve> curves)
         {
+            AcisVec start = curves[0].Start;
+            bool far = Math.Max(Math.Abs(start.X), Math.Max(Math.Abs(start.Y), Math.Abs(start.Z))) > FarFromOrigin;
+            AcisVec from = far ? start : default(AcisVec);
             AcisVec sum = default(AcisVec);
-            bool splines = Curves.Any(c => c.IsSpline);
 
-            for (int i = 0; i < Curves.Count; i++)
+            for (int i = 0; i < curves.Count; i++)
             {
-                sum += Curves[i].AreaVector();
+                sum += curves[i].AreaVector(from);
+                AcisVec next = curves[(i + 1) % curves.Count].Start;
 
-                // The chord from where a curve ends to where the next starts, where they do not meet: the ends a boolean
-                // finds are within the tolerance only, and a gap of 0.001 at 1500 from (0, 0) is an area of 1.
-                AcisVec next = Curves[(i + 1) % Curves.Count].Start;
+                AcisVec gap = next - curves[i].End;
 
-                if (splines && Curves[i].End.DistanceTo(next) > 1E-9)
+                if (gap.Dot(gap) > 1E-18)
                 {
-                    sum += Curves[i].End.Cross(next) * 0.5;
+                    sum += (curves[i].End - from).Cross(next - from) * 0.5;
                 }
             }
 
-            return Math.Abs(sum.Dot(normal));
+            return sum;
         }
     }
 
@@ -172,7 +187,7 @@ namespace GeometryHelper.Dxf
             // its ends.
             List<AcisCurve> outerChain =
                 !checkSimple && Follow(outer, tolerance) ? outer.ToList() : Chain(outer, tolerance, "The outer loop");
-            AcisVec turn = Turn(outerChain);
+            AcisVec turn = AcisLoop.AreaVector(outerChain);
 
             if (turn.Length < tolerance * tolerance)
             {
@@ -209,7 +224,7 @@ namespace GeometryHelper.Dxf
                 string name = "Hole " + (i + 1).ToString(CultureInfo.InvariantCulture);
                 List<AcisCurve> chain =
                     !checkSimple && Follow(holes[i], tolerance) ? holes[i].ToList() : Chain(holes[i], tolerance, name);
-                AcisVec holeTurn = Turn(chain);
+                AcisVec holeTurn = AcisLoop.AreaVector(chain);
 
                 if (holeTurn.Length < tolerance * tolerance)
                 {
@@ -691,14 +706,31 @@ namespace GeometryHelper.Dxf
             double slack = Math.Max(1E-12, Math.Min(tolerance, minLength * 0.25));
             var points = new List<GeoPoint2>();
 
-            foreach (AcisCurve curve in chain)
+            GeoPoint2 To2(AcisVec p)
             {
-                List<AcisVec> cut = AcisFlat.Points(curve, 0.5 * slack);
+                AcisVec d = p - origin;
+                return new GeoPoint2(d.Dot(xAxis), d.Dot(yAxis));
+            }
+
+            // Very large curves are cut fine only where they come near one another.
+            List<double>[] coarse = AcisFlat.Adaptive(
+                chain,
+                c => AcisFlat.Grid(chain[c], 0.5 * slack),
+                To2,
+                0.5 * slack
+            );
+
+            for (int k = 0; k < chain.Count; k++)
+            {
+                AcisCurve curve = chain[k];
+                List<AcisVec> cut =
+                    coarse == null || curve.IsLine
+                        ? AcisFlat.Points(curve, 0.5 * slack)
+                        : coarse[k].ConvertAll(curve.PointAt);
 
                 for (int i = 0; i + 1 < cut.Count; i++)
                 {
-                    AcisVec d = cut[i] - origin;
-                    var at = new GeoPoint2(d.Dot(xAxis), d.Dot(yAxis));
+                    GeoPoint2 at = To2(cut[i]);
 
                     // A chord far shorter than the tolerance, at two knots close by, says nothing of the shape.
                     if (i == 0 || points.Count == 0 || points[points.Count - 1].DistanceTo(at) > 0.1 * slack)
@@ -809,19 +841,6 @@ namespace GeometryHelper.Dxf
             {
                 throw new ArgumentException("The loops do not lie in one plane.");
             }
-        }
-
-        /// <summary>The area vector of a closed loop, counter-clockwise positive along the direction it points.</summary>
-        private static AcisVec Turn(IEnumerable<AcisCurve> chain)
-        {
-            AcisVec sum = default(AcisVec);
-
-            foreach (AcisCurve curve in chain)
-            {
-                sum += curve.AreaVector();
-            }
-
-            return sum;
         }
 
         /// <summary>

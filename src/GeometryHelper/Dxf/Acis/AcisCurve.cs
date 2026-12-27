@@ -304,27 +304,27 @@ namespace GeometryHelper.Dxf
         };
 
         /// <summary>
-        /// Half the integral of the position crossed with its step along the edge: summed over a closed loop, the area it
+        /// Half the integral of the position, taken from <paramref name="from"/>, crossed with its step along the edge: summed over a closed loop, the area it
         /// encloses as a vector along the loop's normal, counter-clockwise positive. A line is half of start x end; an ellipse
         /// has it in closed form, <c>(c x (a (cos t1 - cos t0) + b (sin t1 - sin t0)) + (a x b)(t1 - t0)) / 2</c> with a and b
         /// its axes.
         /// </summary>
-        internal AcisVec AreaVector()
+        internal AcisVec AreaVector(AcisVec from)
         {
             if (IsSpline)
             {
-                return Spline.AreaVector();
+                return Spline.AreaVector(from);
             }
 
             if (IsLine)
             {
-                return Start.Cross(End) * 0.5;
+                return (Start - from).Cross(End - from) * 0.5;
             }
 
             AcisVec a = Major;
             AcisVec b = Minor;
             AcisVec around = a * (Math.Cos(T1) - Math.Cos(T0)) + b * (Math.Sin(T1) - Math.Sin(T0));
-            return (Center.Cross(around) + a.Cross(b) * (T1 - T0)) * 0.5;
+            return ((Center - from).Cross(around) + a.Cross(b) * (T1 - T0)) * 0.5;
         }
     }
 }

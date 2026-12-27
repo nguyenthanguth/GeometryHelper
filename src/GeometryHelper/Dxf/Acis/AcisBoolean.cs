@@ -62,8 +62,9 @@ namespace GeometryHelper.Dxf
         /// <summary>A straight piece of an input curve: the two points and the curve it lies on.</summary>
         private readonly struct Chord
         {
-            internal Chord(GeoPoint2 a, GeoPoint2 b, int curve, double from = 0.0, double to = 0.0)
+            internal Chord(GeoPoint2 a, GeoPoint2 b, int curve, double from = 0.0, double to = 0.0, double stray = 0.0)
             {
+                Stray = stray;
                 A = a;
                 B = b;
                 Curve = curve;
@@ -81,6 +82,9 @@ namespace GeometryHelper.Dxf
             internal double From { get; }
 
             internal double To { get; }
+
+            /// <summary>How far the curve strays from a coarse chord; nought for a fine one.</summary>
+            internal double Stray { get; }
         }
 
         /// <summary>Everything the pieces of the answer are traced back to: the input curves, their chords and an index over the chords.</summary>
@@ -104,6 +108,9 @@ namespace GeometryHelper.Dxf
             }
 
             internal readonly List<AcisCurve> Curves = new List<AcisCurve>();
+
+            /// <summary>The parameters of the curves of regions too large to be cut fine everywhere, in the order they are flattened; null for the rest.</summary>
+            internal List<double>[] Cuts;
 
             /// <summary>The first chord of each spline and the one after its last, by the number of its curve.</summary>
             internal readonly Dictionary<int, KeyValuePair<int, int>> SplineChords =
@@ -318,6 +325,7 @@ namespace GeometryHelper.Dxf
             }
 
             var sources = new Sources();
+            sources.Cuts = Cuts(bodies.Concat(tools), frame, point);
             var operands = bodies.Select(b => Faces(b, frame, sources, point)).ToList();
             var toolFaces = tools.Select(b => Faces(b, frame, sources, point)).ToList();
             sources.Index(point);
@@ -463,9 +471,11 @@ namespace GeometryHelper.Dxf
                 sources.Ends.Add(curve.End);
                 List<GeoPoint2> cut;
 
+                List<double> coarse = sources.Cuts?[id];
+
                 if (curve.IsSpline)
                 {
-                    List<double> at = AcisFlat.Parameters(curve.Spline, tolerance * ChordShare);
+                    List<double> at = coarse ?? AcisFlat.Parameters(curve.Spline, tolerance * ChordShare);
                     cut = at.ConvertAll(t => frame.To2(curve.Spline.At(t)));
                     sources.SplineChords[id] = new KeyValuePair<int, int>(
                         sources.Chords.Count,
@@ -474,16 +484,21 @@ namespace GeometryHelper.Dxf
 
                     for (int i = 0; i + 1 < cut.Count; i++)
                     {
-                        sources.Chords.Add(new Chord(cut[i], cut[i + 1], id, at[i], at[i + 1]));
+                        double stray = coarse == null ? 0.0 : Strayed(curve, at[i], at[i + 1], tolerance);
+                        sources.Chords.Add(new Chord(cut[i], cut[i + 1], id, at[i], at[i + 1], stray));
                     }
                 }
                 else
                 {
-                    cut = Cut(curve, frame, tolerance * ChordShare);
+                    bool some = coarse != null && curve.IsConic;
+                    cut = some
+                        ? coarse.ConvertAll(t => frame.To2(curve.At(t)))
+                        : Cut(curve, frame, tolerance * ChordShare);
 
                     for (int i = 0; i + 1 < cut.Count; i++)
                     {
-                        sources.Chords.Add(new Chord(cut[i], cut[i + 1], id));
+                        double stray = some ? Strayed(curve, coarse[i], coarse[i + 1], tolerance) : 0.0;
+                        sources.Chords.Add(new Chord(cut[i], cut[i + 1], id, stray: stray));
                     }
                 }
 
@@ -491,6 +506,29 @@ namespace GeometryHelper.Dxf
             }
 
             return new GeoPolygon2(points);
+        }
+
+        // The cuts of the curves of all the bodies, in the order Flatten takes them; null where they are to be cut fine.
+        private static List<double>[] Cuts(IEnumerable<AcisBody> bodies, Frame frame, double tolerance)
+        {
+            List<AcisCurve> curves = bodies
+                .SelectMany(b => b.Faces)
+                .SelectMany(f => f.Loops)
+                .SelectMany(l => l.Curves)
+                .ToList();
+            return AcisFlat.Adaptive(
+                curves,
+                c => CutAt(curves[c], frame, tolerance * ChordShare),
+                frame.To2,
+                tolerance * ChordShare
+            );
+        }
+
+        // The stray of a chord, where it is coarser than the chords near another curve are.
+        private static double Strayed(AcisCurve curve, double from, double to, double tolerance)
+        {
+            double stray = AcisFlat.StrayBetween(curve, from, to);
+            return stray > tolerance * ChordShare ? stray : 0.0;
         }
 
         /// <summary>
@@ -503,6 +541,24 @@ namespace GeometryHelper.Dxf
             var cut = new List<GeoPoint2> { frame.To2(curve.Start) };
 
             if (!curve.IsLine)
+            {
+                List<double> at = CutAt(curve, frame, sagitta);
+
+                for (int i = 1; i + 1 < at.Count; i++)
+                {
+                    cut.Add(frame.To2(curve.At(at[i])));
+                }
+            }
+
+            cut.Add(frame.To2(curve.End));
+            return cut;
+        }
+
+        // The parameters an arc or an ellipse is cut at, its two ends among them.
+        private static List<double> CutAt(AcisCurve curve, Frame frame, double sagitta)
+        {
+            var cut = new List<double> { curve.T0 };
+
             {
                 bool circle = Math.Abs(curve.Ratio - 1.0) < 1E-12;
                 double radius = curve.Major.Length * Math.Max(1.0, curve.Ratio);
@@ -543,14 +599,10 @@ namespace GeometryHelper.Dxf
                 }
 
                 inside.Sort();
-
-                foreach (double t in inside)
-                {
-                    cut.Add(frame.To2(curve.At(t)));
-                }
+                cut.AddRange(inside);
             }
 
-            cut.Add(frame.To2(curve.End));
+            cut.Add(curve.T1);
             return cut;
         }
 
@@ -610,7 +662,7 @@ namespace GeometryHelper.Dxf
                 AcisBody one =
                     sources.SplineChords.Count == 0
                         ? AcisBody.Create(outer, ordered, tolerance.EqualPoint, checkSimple: false)
-                        : Followed(face, outer, ordered, tolerance.EqualPoint);
+                        : Followed(face, outer, ordered, sources, tolerance.EqualPoint);
                 built.Add(new KeyValuePair<GeoPoint2, AcisFace>(Corner(face.Boundary.Vertices), one.Faces[0]));
             }
 
@@ -632,6 +684,7 @@ namespace GeometryHelper.Dxf
             GeoFace2 chords,
             IReadOnlyList<AcisCurve> outer,
             IReadOnlyList<IReadOnlyList<AcisCurve>> holes,
+            Sources sources,
             double tolerance
         )
         {
@@ -649,12 +702,38 @@ namespace GeometryHelper.Dxf
 
             double off = Math.Abs(one.Faces[0].Area - chords.Area);
 
-            if (!(off <= 2.0 * tolerance * chords.Length + 1E-9 * chords.Area))
+            double coarse = sources.Cuts == null ? 0.0 : Coarseness(chords, sources, tolerance);
+
+            if (!(off <= 2.0 * tolerance * chords.Length + 1E-9 * chords.Area + coarse))
             {
                 throw new ArgumentException(Refused);
             }
 
             return one;
+        }
+
+        // The area between the sides of an answer on coarse chords and their curves, at most.
+        private static double Coarseness(GeoFace2 face, Sources sources, double tolerance)
+        {
+            double area = 0.0;
+
+            foreach (GeoPolygon2 loop in new[] { face.Boundary }.Concat(face.Holes))
+            {
+                IReadOnlyList<GeoPoint2> at = loop.Vertices;
+
+                for (int i = 0; i < at.Count; i++)
+                {
+                    GeoPoint2 next = at[(i + 1) % at.Count];
+                    int chord = sources.Find(at[i], next, tolerance, out _);
+
+                    if (chord >= 0)
+                    {
+                        area += sources.Chords[chord].Stray * at[i].DistanceTo(next);
+                    }
+                }
+            }
+
+            return area;
         }
 
         /// <summary>The lower left corner of the box of a loop.</summary>
@@ -902,15 +981,29 @@ namespace GeometryHelper.Dxf
                         b = a + (a > b ? 1.0 : -1.0);
                     }
 
-                    for (int c = chords.Key; c < chords.Value; c++)
+                    // The first of the spline's chords, which stand in the order of their parameters, that reaches the middle.
+                    int low = chords.Key;
+                    int high = chords.Value;
+
+                    while (low < high)
                     {
-                        if (middle >= sources.Chords[c].From && middle <= sources.Chords[c].To)
+                        int c = (low + high) / 2;
+
+                        if (sources.Chords[c].To < middle)
                         {
-                            pieces[i].Curve = before.Curve;
-                            pieces[i].Chord = c;
-                            pieces[i].Forward = b >= a;
-                            break;
+                            low = c + 1;
                         }
+                        else
+                        {
+                            high = c;
+                        }
+                    }
+
+                    if (low < chords.Value && middle >= sources.Chords[low].From && middle <= sources.Chords[low].To)
+                    {
+                        pieces[i].Curve = before.Curve;
+                        pieces[i].Chord = low;
+                        pieces[i].Forward = b >= a;
                     }
                 }
             }

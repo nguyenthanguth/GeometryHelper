@@ -53,7 +53,7 @@ namespace GeometryHelper.Dxf
         /// it: span by span, by Gauss-Legendre of eight points, which is exact to a degree of eight, a rational span halved until
         /// the halves agree with the whole.
         /// </summary>
-        internal AcisVec AreaVector()
+        internal AcisVec AreaVector(AcisVec from = default(AcisVec))
         {
             AcisVec origin = At(Start);
             AcisVec sum = default(AcisVec);
@@ -81,7 +81,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            return (sum + origin.Cross(At(End) - origin)) * 0.5;
+            return (sum + (origin - from).Cross(At(End) - origin)) * 0.5;
         }
 
         // The integral of (p - origin) x dp over a piece of a span, halved where the halves do not agree with the whole.
