@@ -130,6 +130,88 @@ namespace GeometryHelper.UnitTest.Dxf
             SameHeader(DwgReader.Open(stream), Set.Select(s => s.Name));
         }
 
+        private static double Said(DxfDatabase db, string name) => Number(db.GetHeader(name)[0]);
+
+        // A drawing of R2000 gone up through the DWG writer still has ACAD_2007HEADERVARS_RT: saved down once more, its
+        // records are of the header's values, not those it was opened with.
+        [Fact]
+        public void SavedDownAgain_ARecordOfTheRoundTripLeftInTheDrawing_TakesTheNewValue()
+        {
+            var up = new MemoryStream();
+            DwgWriter.Write(Read(Saved(Drawing(), "AC1015")), up, "AC1032");
+            up.Position = 0;
+            DxfDatabase db = DwgReader.Open(up);
+            db.SetHeader("$DIMFXL", new DxfTypedValue(40, "3.0"));
+            db.SetHeader("$DIMFXLON", new DxfTypedValue(70, "0"));
+
+            DxfDatabase again = Read(Saved(Read(Saved(db, "AC1015")), "AC1032"));
+
+            Assert.Equal(3.0, Said(again, "$DIMFXL"));
+            Assert.True(again.GetHeader("$DIMFXLON") == null || Said(again, "$DIMFXLON") == 0.0);
+        }
+
+        // R2000 reads 0 and 1 where a drawing says nothing, R2004 on 1 and 2: AutoCAD 2021 writes what it read.
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void SavedDownAndUp_HiddenTextsStayOff(string version)
+        {
+            var db = new DxfDatabase("AC1032");
+            db.SetHeader("$HIDETEXT", new DxfTypedValue(280, "0"));
+
+            DxfDatabase again = Read(Saved(Read(Saved(db, version)), "AC1032"));
+
+            Assert.Equal(0, again.HideText);
+            Assert.Equal(2, again.DimAssoc);
+        }
+
+        [Fact]
+        public void SavedUp_ADrawingOfR2000ThatSaysNothing_ReadsAsItDid()
+        {
+            // A drawing of R2000 with no DICTIONARYVAR of either, as AutoCAD 2021 writes one whose texts are not hidden.
+            string text = new DxfDatabase("AC1015").ToText().Replace("\r\n", "\n");
+            DxfDatabase old = Read(
+                System.Text.RegularExpressions.Regex.Replace(text, "  3\n(HIDETEXT|DIMASSOC)\n350\n[0-9A-F]+\n", "")
+            );
+
+            DxfDatabase up = Read(Saved(old, "AC1032"));
+
+            Assert.Equal((0, 1), (old.HideText, old.DimAssoc));
+            Assert.Equal((0, 1), (up.HideText, up.DimAssoc));
+        }
+
+        // AutoCAD 2021 reads none of the DICTIONARYVARs of a drawing of R2018, whose header says nothing of these: it saves
+        // them as R2000 with what it did read.
+        [Fact]
+        public void SavedDown_ARecordTheHeaderHasPassed_IsNotWhatTheEarlierVersionReads()
+        {
+            var db = new DxfDatabase("AC1032");
+            string text = db.ToText().Replace("\r\n", "\n");
+
+            foreach (string name in new[] { "$PSOLWIDTH", "$HIDETEXT", "$DIMASSOC" })
+            {
+                int at = text.IndexOf("\n  9\n" + name + "\n", System.StringComparison.Ordinal);
+                int end = text.IndexOf("\n  9\n", at + 1, System.StringComparison.Ordinal);
+                text = text.Remove(at, end - at);
+            }
+
+            DxfDatabase passed = Read(text);
+            passed.SetVariable("PSOLWIDTH", "3.000000");
+            passed.SetVariable("HIDETEXT", "0");
+            passed.SetVariable("HALOGAP", "9");
+
+            foreach (string version in new[] { "AC1015", "AC1018" })
+            {
+                DxfDatabase down = Read(Saved(passed, version));
+
+                Assert.Equal(0.25, down.PsolWidth);
+                Assert.Equal(1, down.HideText);
+                Assert.Equal(2, down.DimAssoc);
+            }
+
+            Assert.Equal(0, Read(Saved(passed, "AC1015")).Variable("HALOGAP") == null ? 0 : 9);
+        }
+
         [Fact]
         public void SavedDown_AVariableAsItIsReadWithoutARecord_GetsNone()
         {

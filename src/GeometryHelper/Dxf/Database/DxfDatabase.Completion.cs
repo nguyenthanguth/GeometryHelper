@@ -103,7 +103,8 @@ namespace GeometryHelper.Dxf
             {
                 DxfFile source = made ?? File;
                 HashSet<ulong> left = forState ? File.SkippedNotKept : File.SkippedHandles;
-                string text = left != null && left.Count > 0 ? source.ToTextWithoutSkipped(left) : source.ToText();
+                string text =
+                    left != null && left.Count > 0 ? source.ToTextWithoutSkipped(left, !forState) : source.ToText();
                 byte[] converted = DxfVersionConverter.ConvertToBytes(
                     text,
                     effectiveTarget,

@@ -52,7 +52,7 @@ namespace GeometryHelper.Dxf
 
             if (absent != null)
             {
-                EachSliceWithoutSkipped(0, skipped, absent, stream.Write);
+                EachSliceWithoutSkipped(0, skipped, absent, stream.Write, false);
             }
             else if (_slots == null)
             {

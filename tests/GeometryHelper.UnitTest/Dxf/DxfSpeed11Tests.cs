@@ -25,44 +25,46 @@ namespace GeometryHelper.UnitTest.Dxf
 
         // C2: the R2000 lines of rounds 0 and 1 of AC1032 and AC1024 changed: a long text in R2000 is now written as AutoCAD's table, not as its block.
         // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000 and when adding a DxfTableStyle began listing TABLESTYLE in CLASSES.
+        // G26: a drawing saying nothing of hidden texts and associative dimensions, saved across R2004, now says what was
+        // read of them (1 and 2 from R2004 on, 0 and 1 before), as AutoCAD 2021 writes it: the pins of those saves moved.
         private static readonly string[] CellEditsLines =
         {
             "AC1032 round 0 native 8FB7F5ACF136D46523EAB2C6",
             "AC1032 round 0 R2013 2481045C626B7822BCEBC779",
-            "AC1032 round 0 R2000 9E6FDEB06D1987CAFC04D7E9",
+            "AC1032 round 0 R2000 7CEBA9CED45B0213141E9AAD",
             "AC1032 round 1 native A9411B47CD6C152228EC7C56",
             "AC1032 round 1 R2013 3FED5CA2F8AA470C963901F8",
-            "AC1032 round 1 R2000 CD90F066AD8C4952401723CF",
+            "AC1032 round 1 R2000 7F2D174CA770F0790AEA1C20",
             "AC1032 round 2 native 27D7EC653E58540379D675A0",
             "AC1032 round 2 R2013 7D7DFBFFC2F79A893FB2A33D",
-            "AC1032 round 2 R2000 3D79362D60423F427D6173FF",
+            "AC1032 round 2 R2000 683661C324BCF26440BBF6BF",
             "AC1015 round 0 native B52F242BF63B4644D8CEB55D",
-            "AC1015 round 0 R2013 A06AF867AE3935B6060ABC3D",
+            "AC1015 round 0 R2013 EB9959D78425A1F211B12A76",
             "AC1015 round 0 R2000 B52F242BF63B4644D8CEB55D",
             "AC1015 round 1 native EAC28C54F8EB8F37039D72E9",
-            "AC1015 round 1 R2013 A00F641DA696F62FD42AEAC6",
+            "AC1015 round 1 R2013 EA57F3D9768A26BD646BFAA6",
             "AC1015 round 1 R2000 EAC28C54F8EB8F37039D72E9",
             "AC1015 round 2 native E15D6230D53A50DCBACAB790",
-            "AC1015 round 2 R2013 0CFC39A802DCB48E70A6104E",
+            "AC1015 round 2 R2013 33ACB3998C58179D11572CA5",
             "AC1015 round 2 R2000 E15D6230D53A50DCBACAB790",
             "AC1018 round 0 native F504D4C5ED6B9B5F39DE69C2",
             "AC1018 round 0 R2013 08D3AD18BBE6D0F21C57E481",
-            "AC1018 round 0 R2000 B52F242BF63B4644D8CEB55D",
+            "AC1018 round 0 R2000 982753631FD1A55BD0C3343C",
             "AC1018 round 1 native 6254486B15607992CCD477C6",
             "AC1018 round 1 R2013 A6FC1F748EB7D0AB9E7EDB11",
-            "AC1018 round 1 R2000 EAC28C54F8EB8F37039D72E9",
+            "AC1018 round 1 R2000 D72BD6128B82A193DB4F3D18",
             "AC1018 round 2 native 9B9707572A7CDC9491E72F4E",
             "AC1018 round 2 R2013 16D121EBF019853B63FE149E",
-            "AC1018 round 2 R2000 E15D6230D53A50DCBACAB790",
+            "AC1018 round 2 R2000 6DD37830E2AE172E84D5F4FD",
             "AC1024 round 0 native 37D5D0CBD86C31C433A59AC8",
             "AC1024 round 0 R2013 2481045C626B7822BCEBC779",
-            "AC1024 round 0 R2000 9E6FDEB06D1987CAFC04D7E9",
+            "AC1024 round 0 R2000 7CEBA9CED45B0213141E9AAD",
             "AC1024 round 1 native A3C0C4CDB440AF6701024ABB",
             "AC1024 round 1 R2013 3FED5CA2F8AA470C963901F8",
-            "AC1024 round 1 R2000 CD90F066AD8C4952401723CF",
+            "AC1024 round 1 R2000 7F2D174CA770F0790AEA1C20",
             "AC1024 round 2 native 564EA55DB0DA3FAF6A4C18D2",
             "AC1024 round 2 R2013 7D7DFBFFC2F79A893FB2A33D",
-            "AC1024 round 2 R2000 3D79362D60423F427D6173FF",
+            "AC1024 round 2 R2000 683661C324BCF26440BBF6BF",
         };
 
         private static readonly string[] CellEditsAfterReadingLines =

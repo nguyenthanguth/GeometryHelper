@@ -639,7 +639,6 @@ namespace GeometryHelper.UnitTest.Dxf
         // Surfaces of splines whose parameters do not lay them flat: refused, rather than handed out as triangles off them.
         [Theory]
         [InlineData("turned_AC1032", "15E")]
-        [InlineData("surfkinds_none_AC1032", "15C")]
         public void ASurfaceNotLaidFlatIsRefusedRatherThanMeshedOffItself(string key, string handle)
         {
             DxfUnknownEntity surface = DxfDatabase
@@ -648,6 +647,20 @@ namespace GeometryHelper.UnitTest.Dxf
                 .Single(e => e.Handle == handle);
 
             Assert.Throws<NotSupportedException>(() => surface.GetTriangles(0.01, Tolerance.Default));
+        }
+
+        // AutoCAD 2021's AREA of this surface of a closed spline bounded by its seam is 2146.377; it was refused before.
+        [Fact]
+        public void AClosedSplineSurfaceBoundedByItsSeam_HasAutoCadsArea()
+        {
+            DxfUnknownEntity surface = DxfDatabase
+                .Open(new MemoryStream(DwgAnswerKey.Key("surfkinds_none_AC1032")))
+                .ModelSpace.OfType<DxfUnknownEntity>()
+                .Single(e => e.Handle == "15C");
+
+            Measure(surface.GetTriangles(0.002, Tolerance.Default), out double area, out _);
+
+            Assert.InRange(area, 2146.377 * 0.998, 2146.377 * 1.002);
         }
 
         private static DxfUnknownEntity Wireframe(string file, string handle)

@@ -494,16 +494,25 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.NotEmpty(surface.GetWireframe(0, Tolerance.Default).Isolines);
         }
 
+        // AutoCAD 2000 wrote no approximation of the surface; the curve and the line it is swept along give it. AutoCAD 2021
+        // draws the same 12 isolines and AREA says 1866.31341.
         [Fact]
-        public void A_surface_AutoCAD_2000_saved_without_its_spline_is_told_and_keeps_its_edges()
+        public void A_surface_AutoCAD_2000_saved_without_its_spline_is_swept_again()
         {
-            DxfWireframe wires = Named(Open("s_00.dxf"), "s", "extsurf").GetWireframe(8, Tolerance.Default);
+            DxfUnknownEntity surface = Named(Open("s_00.dxf"), "s", "extsurf");
 
-            KeyValuePair<string, int> skipped = Assert.Single(wires.Skipped);
-            Assert.Equal("spline-surface", skipped.Key);
-            Assert.Equal(1, skipped.Value);
+            DxfWireframe wires = surface.GetWireframe(8, Tolerance.Default);
+
+            Assert.Empty(wires.Skipped);
+            var wrong = new List<string>();
+            Match("extsurf", Expected("s").Single(s => s.Name == "extsurf").Isolines, wires.Isolines, wrong);
+            Assert.Empty(wrong);
             Assert.Equal(4, wires.Edges.Count);
-            Assert.Empty(wires.Isolines);
+
+            double area = surface
+                .GetTriangles(0.002, Tolerance.Default)
+                .Sum(t => t.A.GetVectorTo(t.B).CrossProduct(t.A.GetVectorTo(t.C)).Length / 2.0);
+            Assert.InRange(area, 1866.31341 * 0.998, 1866.31341 * 1.002);
         }
 
         [Fact]

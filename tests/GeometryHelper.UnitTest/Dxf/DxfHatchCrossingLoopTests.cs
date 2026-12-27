@@ -38,6 +38,20 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(15000.0, Filled(hatch), 6);
         }
 
+        // A diamond over the top side of a rectangle, running through it at its own left and right corners, so that no side
+        // crosses another between its ends: AutoCAD fills 7 500 square units, the diamond's lower half left open.
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(1E-4)]
+        public void ALoopThatRunsThroughAnotherAtACorner_IsFilledByTheEvenOddRule(double off)
+        {
+            var hatch = new DxfHatch();
+            Loop(hatch, (175, 50), (200, 100 + off), (175, 150), (150, 100 + off));
+            Loop(hatch, (50, 50), (200, 50), (200, 100), (50, 100));
+
+            Assert.Equal(7500.0, Filled(hatch), 1);
+        }
+
         // Lines up the drawing 10 apart, a rectangle 300 by 120, loose lines across it and two loose circles of radius 50
         // resting on the line x = 180, one of them where the rectangle's bottom is: AutoCAD draws that line whole.
         [Fact]

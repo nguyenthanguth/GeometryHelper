@@ -104,7 +104,10 @@ namespace GeometryHelper.Dxf
         /// Going to a version that has no place in the header for a variable the drawing gives, keeps it where AutoCAD 2021 does:
         /// in a DICTIONARYVAR, or, for the dimension variables, materials and visual styles R2007 brought, in an XRECORD of
         /// <c>ACAD_2007HEADERVARS_RT</c>. A DICTIONARYVAR the drawing holds for it already takes the header's value. The variable
-        /// AutoCAD writes no record for, where it has the value read without one, gets none.
+        /// AutoCAD writes no record for, where it has the value read without one, gets none. A variable the header does not
+        /// give is read as AutoCAD 2021 reads it there, whatever a record of the drawing says: the record is taken away, but
+        /// hidden texts and associative dimensions, which the earlier version reads otherwise, are written as the later one
+        /// reads them (1 and 2).
         /// </summary>
         private void KeepVariablesGoingDown(Section header)
         {
@@ -131,22 +134,55 @@ namespace GeometryHelper.Dxf
 
                 Record said = header.Records.Find(r => r.Groups[0].Value == "$" + variable.Name && r.Groups.Count > 1);
 
-                if (said == null)
-                {
-                    continue;
-                }
-
-                string value = said.Groups[1].Value.Trim();
+                string value = said?.Groups[1].Value.Trim() ?? Unsaid(header, variable.Name, "1", "2");
 
                 if (variable.XrecordCode == 0)
                 {
-                    KeepInDictionaryVariable(root, variable, value);
+                    if (value != null)
+                    {
+                        KeepInDictionaryVariable(root, variable, value);
+                    }
+                    else
+                    {
+                        DropEntry(EntryOf(root, VariableDictionaryName), variable.Entry);
+                    }
                 }
                 else if (_target < 1021)
                 {
-                    KeepInRoundTrip(root, variable, value);
+                    // A record left of an earlier way down (a DWG written in a later version keeps them) is not the header's.
+                    DropEntry(EntryOf(root, RoundTripVariables), variable.Entry);
+
+                    if (value != null)
+                    {
+                        KeepInRoundTrip(root, variable, value);
+                    }
                 }
             }
+        }
+
+        // What a version reads for hidden texts and associative dimensions where the drawing says nothing of them, which is
+        // not the same before R2004 and from it on; null for the other variables, and for DIMASSOC where DIMASO says it.
+        private static string Unsaid(Section header, string name, string hideText, string dimAssoc) =>
+            name == "HIDETEXT" ? hideText
+            : name == "DIMASSOC" && !header.Records.Exists(r => r.Groups[0].Value == "$DIMASO") ? dimAssoc
+            : null;
+
+        /// <summary>Takes the object a dictionary holds under a name, and its entry, out of the drawing.</summary>
+        private void DropEntry(Record dictionary, string name)
+        {
+            int entry = dictionary == null ? -1 : FindDictionaryEntry(dictionary.Groups, name, true);
+
+            if (entry < 0)
+            {
+                return;
+            }
+
+            if (ObjectsByHandle().TryGetValue(dictionary.Groups[entry + 1].Value.Trim(), out Record record))
+            {
+                record.Dropped = true;
+            }
+
+            dictionary.Groups.RemoveRange(entry, 2);
         }
 
         private void KeepInDictionaryVariable(Record root, KeptVariable variable, string value)
@@ -233,22 +269,19 @@ namespace GeometryHelper.Dxf
             }
 
             Record variables = EntryOf(root, RoundTripVariables) ?? AddDictionary(root, RoundTripVariables);
-
-            if (EntryOf(variables, variable.Entry) == null)
-            {
-                AddObject(
-                    variables,
-                    variable.Entry,
-                    "XRECORD",
-                    new[] { new Group(100, "AcDbXrecord"), Whole(280, 1), data }
-                );
-            }
+            AddObject(
+                variables,
+                variable.Entry,
+                "XRECORD",
+                new[] { new Group(100, "AcDbXrecord"), Whole(280, 1), data }
+            );
         }
 
         /// <summary>
         /// Going to a version that has a place in the header for a variable the drawing keeps elsewhere, gives the header the
         /// value of its DICTIONARYVAR or XRECORD; the dictionary <c>ACAD_2007HEADERVARS_RT</c> is taken away from R2007 on, as
-        /// AutoCAD does, the DICTIONARYVARs stay.
+        /// AutoCAD does, the DICTIONARYVARs stay. A drawing from before R2004 that says nothing of hidden texts or of
+        /// associative dimensions gets what was read of it (0 and 1), which a later version does not read by itself.
         /// </summary>
         private void BringVariablesBack(Section header)
         {
@@ -289,6 +322,8 @@ namespace GeometryHelper.Dxf
                     value = FromRoundTrip(variable, record);
                 }
 
+                value = value ?? Unsaid(header, variable.Name, "0", "1");
+
                 if (value == null || header.Records.Exists(r => r.Groups[0].Value == "$" + variable.Name))
                 {
                     continue;
@@ -311,13 +346,7 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                roundTrip.Dropped = true;
-                int entry = FindDictionaryEntry(root.Groups, RoundTripVariables, true);
-
-                if (entry >= 0)
-                {
-                    root.Groups.RemoveRange(entry, 2);
-                }
+                DropEntry(root, RoundTripVariables);
             }
         }
 

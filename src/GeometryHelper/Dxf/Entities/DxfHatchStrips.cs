@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using GeometryHelper.Geometry;
+using GeometryHelper.Internal.Planar;
 
 namespace GeometryHelper.Dxf
 {
@@ -260,54 +262,255 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The heights at which a side of one loop runs through a side of another, or of its own: each passes from one side of the
-        /// other to the other side by more than the tolerance, so loops that only touch give none. Sorted along the x they begin
-        /// at, so that a hatch of thousands of chords is not tried pair by pair.
+        /// other to the other side by more than the tolerance, so loops that only touch give none. A loop may also run through
+        /// another at a corner of either, a diamond over the top of a rectangle through two of its own corners: of the loops that
+        /// meet so, one with a stretch inside the other and a stretch outside gives the height of such a corner. Sorted along the
+        /// axis the sides reach least far along, so that a hatch of thousands of chords is not tried pair by pair.
         /// </summary>
         internal static List<double> CrossingHeights(IReadOnlyList<IReadOnlyList<GeoPoint2>> loops, double eps)
         {
-            var sides = new List<(GeoPoint2 A, GeoPoint2 B, double Left, double Right)>();
+            var sides = new List<(GeoPoint2 A, GeoPoint2 B, int Loop)>();
 
-            foreach (IReadOnlyList<GeoPoint2> loop in loops)
+            for (int l = 0; l < loops.Count; l++)
             {
+                IReadOnlyList<GeoPoint2> loop = loops[l];
+
                 for (int i = 0; i < loop.Count; i++)
                 {
-                    GeoPoint2 a = loop[i];
-                    GeoPoint2 b = loop[(i + 1) % loop.Count];
-                    sides.Add((a, b, Math.Min(a.X, b.X), Math.Max(a.X, b.X)));
+                    sides.Add((loop[i], loop[(i + 1) % loop.Count], l));
                 }
             }
 
+            var heights = new List<double>();
+
+            if (sides.Count == 0)
+            {
+                return heights;
+            }
+
+            // How much of the drawing's width and height the sides cover together: the fewer pairs lie along the smaller.
+            double wide = sides.Sum(e => Math.Abs(e.B.X - e.A.X));
+            double high = sides.Sum(e => Math.Abs(e.B.Y - e.A.Y));
+            wide /= Math.Max(sides.Max(e => e.A.X) - sides.Min(e => e.A.X), eps);
+            high /= Math.Max(sides.Max(e => e.A.Y) - sides.Min(e => e.A.Y), eps);
+            bool alongX = wide <= high;
+            var low = new double[sides.Count];
+            var top = new double[sides.Count];
             var order = new int[sides.Count];
 
             for (int i = 0; i < order.Length; i++)
             {
+                (GeoPoint2 a, GeoPoint2 b, int _) = sides[i];
+                double from = alongX ? a.X : a.Y;
+                double to = alongX ? b.X : b.Y;
+                low[i] = Math.Min(from, to);
+                top[i] = Math.Max(from, to);
                 order[i] = i;
             }
 
             Array.Sort(order, (p, q) =>
             {
-                int c = sides[p].Left.CompareTo(sides[q].Left);
+                int c = low[p].CompareTo(low[q]);
                 return c != 0 ? c : p.CompareTo(q);
             });
-            var heights = new List<double>();
+
+            // The pairs of loops with a corner of one on a side of the other, and the height of the first such corner.
+            var met = new SortedDictionary<(int, int), double>();
 
             for (int i = 0; i < order.Length; i++)
             {
-                (GeoPoint2 a, GeoPoint2 b, double _, double right) = sides[order[i]];
+                (GeoPoint2 a, GeoPoint2 b, int first) = sides[order[i]];
+                double right = top[order[i]];
 
-                for (int j = i + 1; j < order.Length && sides[order[j]].Left < right - eps; j++)
+                for (int j = i + 1; j < order.Length && low[order[j]] <= right + eps; j++)
                 {
-                    (GeoPoint2 c, GeoPoint2 d, double _, double _) = sides[order[j]];
+                    (GeoPoint2 c, GeoPoint2 d, int second) = sides[order[j]];
 
                     if (Apart(a, b, c, d, eps) && Apart(c, d, a, b, eps))
                     {
                         double share = Away(c, d, a) / (Away(c, d, a) - Away(c, d, b));
                         heights.Add(a.Y + (b.Y - a.Y) * share);
                     }
+                    else if (first != second)
+                    {
+                        (int, int) pair = first < second ? (first, second) : (second, first);
+
+                        if (!met.ContainsKey(pair))
+                        {
+                            // Each side's first end is asked alone: its second is the first of the side after it.
+                            if (On(c, d, a, eps))
+                            {
+                                met.Add(pair, a.Y);
+                            }
+                            else if (On(a, b, c, eps))
+                            {
+                                met.Add(pair, c.Y);
+                            }
+                        }
+                    }
+                }
+            }
+
+            var banded = new Banded[loops.Count];
+            Banded Of(int l) => banded[l] ?? (banded[l] = new Banded(loops[l], eps));
+
+            foreach (KeyValuePair<(int, int), double> one in met)
+            {
+                (int p, int q) = one.Key;
+
+                // Loops that overlap in part each have a stretch inside the other and one outside: the one of fewer corners is
+                // asked, a hole of three sides and not the outline of thousands it touches.
+                if (loops[p].Count > loops[q].Count)
+                {
+                    (p, q) = (q, p);
+                }
+
+                if (heights.Count == 0 && RunsThrough(loops[p], Of(q), eps))
+                {
+                    heights.Add(one.Value);
                 }
             }
 
             return heights;
+        }
+
+        // The sides of a loop by the bands of height they reach into, so that what lies at one height is asked of those
+        // near it: thousands of islands may touch an outline of thousands of chords.
+        private sealed class Banded
+        {
+            private readonly double _low;
+            private readonly double _size;
+            private readonly List<int>[] _bands;
+
+            internal Banded(IReadOnlyList<GeoPoint2> loop, double eps)
+            {
+                Loop = loop;
+                _low = loop.Min(p => p.Y) - eps;
+                int count = Math.Max(1, (int)Math.Sqrt(loop.Count));
+                _size = Math.Max((loop.Max(p => p.Y) + eps - _low) / count, eps);
+                _bands = new List<int>[count];
+
+                for (int i = 0; i < loop.Count; i++)
+                {
+                    double a = loop[i].Y;
+                    double b = loop[(i + 1) % loop.Count].Y;
+
+                    for (int k = Band(Math.Min(a, b) - eps); k <= Band(Math.Max(a, b) + eps); k++)
+                    {
+                        (_bands[k] ?? (_bands[k] = new List<int>())).Add(i);
+                    }
+                }
+            }
+
+            internal IReadOnlyList<GeoPoint2> Loop { get; }
+
+            internal int Band(double y) => (int)Math.Max(0.0, Math.Min(_bands.Length - 1, (y - _low) / _size));
+
+            /// <summary>The sides, by the index of their first corner, that reach into a band.</summary>
+            internal List<int> In(int band) => _bands[band];
+        }
+
+        // Whether a loop, cut at the corners of another that lie on it, has a stretch inside the other and a stretch outside.
+        private static bool RunsThrough(IReadOnlyList<GeoPoint2> loop, Banded other, double eps)
+        {
+            bool inside = false;
+            bool outside = false;
+            var cuts = new List<double>();
+            IReadOnlyList<GeoPoint2> corners = other.Loop;
+
+            for (int i = 0; i < loop.Count; i++)
+            {
+                GeoPoint2 a = loop[i];
+                GeoPoint2 b = loop[(i + 1) % loop.Count];
+                double x = b.X - a.X;
+                double y = b.Y - a.Y;
+                double squared = x * x + y * y;
+
+                if (squared <= eps * eps)
+                {
+                    continue;
+                }
+
+                cuts.Clear();
+                cuts.Add(0.0);
+                cuts.Add(1.0);
+                int last = other.Band(Math.Max(a.Y, b.Y) + eps);
+
+                // A corner is the first of one side, which lies in its band; one in two bands cuts the side twice at one share.
+                for (int band = other.Band(Math.Min(a.Y, b.Y) - eps); band <= last; band++)
+                {
+                    foreach (int e in other.In(band) ?? new List<int>())
+                    {
+                        GeoPoint2 p = corners[e];
+
+                        if (On(a, b, p, eps))
+                        {
+                            cuts.Add(Math.Max(0.0, Math.Min(1.0, ((p.X - a.X) * x + (p.Y - a.Y) * y) / squared)));
+                        }
+                    }
+                }
+
+                cuts.Sort();
+
+                for (int k = 1; k < cuts.Count; k++)
+                {
+                    double share = (cuts[k - 1] + cuts[k]) / 2.0;
+
+                    if ((cuts[k] - cuts[k - 1]) * (cuts[k] - cuts[k - 1]) * squared <= 4.0 * eps * eps)
+                    {
+                        continue;
+                    }
+
+                    var middle = new GeoPoint2(a.X + x * share, a.Y + y * share);
+                    bool odd = false;
+                    bool along = false;
+
+                    foreach (int e in other.In(other.Band(middle.Y)) ?? new List<int>())
+                    {
+                        GeoPoint2 c = corners[e];
+                        GeoPoint2 d = corners[(e + 1) % corners.Count];
+
+                        if (On(c, d, middle, eps))
+                        {
+                            along = true;
+                            break;
+                        }
+
+                        odd ^=
+                            (c.Y > middle.Y) != (d.Y > middle.Y)
+                            && middle.X < c.X + (d.X - c.X) * (middle.Y - c.Y) / (d.Y - c.Y);
+                    }
+
+                    if (!along)
+                    {
+                        inside |= odd;
+                        outside |= !odd;
+
+                        if (inside && outside)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // Whether a point lies within the tolerance of a side.
+        private static bool On(GeoPoint2 a, GeoPoint2 b, GeoPoint2 p, double eps)
+        {
+            if (
+                p.X < Math.Min(a.X, b.X) - eps
+                || p.X > Math.Max(a.X, b.X) + eps
+                || p.Y < Math.Min(a.Y, b.Y) - eps
+                || p.Y > Math.Max(a.Y, b.Y) + eps
+            )
+            {
+                return false;
+            }
+
+            return SegmentIndex.DistanceToSegment(p, a, b) <= eps;
         }
 
         // The signed distance of a point from the line of a side; nought for a side of no length.

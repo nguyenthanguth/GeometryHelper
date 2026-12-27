@@ -105,11 +105,13 @@ namespace GeometryHelper.UnitTest.Dwg
         // The files written in a version other than the source's keep "Extend leaders to text" of the multileader style
         // Standard, which they lost: AutoCAD 2021 reads 298 of 1 from each of them, from its own SAVEAS and from the source,
         // and read 0 from the files of the old hashes.
+        // The AC1015 files keep the header variables R2000 has no place for as DICTIONARYVARs (G26): AutoCAD 2021 reads
+        // HIDETEXT, DIMASSOC, PSOLWIDTH and the others of the new file as of the source, and its AUDIT finds nothing.
         [Theory]
         [InlineData("curves_AC1032", "AC1032", "262FB27A22B7F8C92A771CC14A148EF37A1BA1D9D1D6372FA95EFC284A1B3BD8")]
         [InlineData("curves_AC1032", "AC1024", "30D542C064ADE8FB3FEE0F1498CC28C05852576A1F3DF3EA04D2C43B945BE377")]
         [InlineData("curves_AC1032", "AC1018", "049CD05508C82795C660AAE82290C92EA349E1DB28248202482689F3EE6C087F")]
-        [InlineData("curves_AC1032", "AC1015", "73BD1DFB3F3EE8FC125155F76D250EDAF71ABF73C011289BE06B0D38F639D56A")]
+        [InlineData("curves_AC1032", "AC1015", "646D822FB6CF3684301EF4055EA91662D02CC0654DE3F459F8C28D01189913D8")]
         [InlineData("blocks_AC1024", "AC1032", "5C5BDF46AF97A540B455F0F9F6E5C712AC8A351169212D82C492549D327120EB")]
         [InlineData("blocks_AC1024", "AC1024", "E49AFF18436C0D98F50D66A31A7B0D665129C115FC97B21A313F690E163628E4")]
         [InlineData("acis_AC1018", "AC1032", "FFA8AB230429CA70DA4C96842A188FC8AFD70D1D74515B0299D0E1661F382B0C")]
@@ -131,7 +133,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("AC1032", "24880CC10830EDE1C6056272D15031D1F3EE153852C0D1CC01FA26719FC6DB6F")]
         [InlineData("AC1024", "6A478A0BA76FB54E077E2DE96F6FAC18B39401D29673AF3BB6CF9C58EE8A1222")]
         [InlineData("AC1018", "584E99317DAAAFF1DF04FD2A4B0D31AE9541C5280D02DAEF6D8666BB7E369CC3")]
-        [InlineData("AC1015", "B83DF4BFE710DAED393A9D158221B5A7295F39867EFB0DBE1F3CB5D6B513281E")]
+        [InlineData("AC1015", "FDD1ECC1464F01700A0927D34E83DEA142B119E436D59277D67620D7E9BC6862")]
         public void EditedCurvesGoldenSha256_MatchesIdentically(string targetVersion, string expectedSha256)
         {
             DxfDatabase database = EditedCurves();
