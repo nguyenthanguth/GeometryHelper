@@ -241,10 +241,37 @@ namespace GeometryHelper.Dxf
         /// <c>FlowDirection</c>: <see cref="DxfFlowDirection.TopToBottom"/> or <see cref="DxfFlowDirection.BottomToTop"/>; where
         /// the table gives none of its own, its table style's, and down where it has no style.
         /// </summary>
-        public DxfFlowDirection FlowDirection =>
-            TableWhole(70, ReadStyleFlags()?.Up == true ? 1 : 0) == 1
-                ? DxfFlowDirection.BottomToTop
-                : DxfFlowDirection.TopToBottom;
+        /// <value>Set, the table's own, or none of its own where that is its style's, as AutoCAD 2021 leaves one mirrored
+        /// twice. The block the table is drawn with stays as it is until <see cref="RecomputeTableBlock"/>.</value>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the direction set is not top to bottom or bottom to top.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
+        public DxfFlowDirection FlowDirection
+        {
+            get =>
+                TableWhole(70, ReadStyleFlags()?.Up == true ? 1 : 0) == 1
+                    ? DxfFlowDirection.BottomToTop
+                    : DxfFlowDirection.TopToBottom;
+            set
+            {
+                if (value != DxfFlowDirection.TopToBottom && value != DxfFlowDirection.BottomToTop)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        value,
+                        "A table runs from the top to the bottom or from the bottom to the top."
+                    );
+                }
+
+                if (value == FlowDirection)
+                {
+                    return;
+                }
+
+                DxfDimGroups g = Own();
+                FlipFlow(g);
+                g.Write(Order);
+            }
+        }
 
         /// <summary>
         /// Gets the margin left and right of a cell's content (its own 40), as AutoCAD's <c>HorizontalCellMargin</c>; where the

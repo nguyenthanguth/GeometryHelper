@@ -24,7 +24,7 @@ namespace GeometryHelper.Dxf
     /// <see cref="DxfBlockTableRecord.CreateDrawOrderTable"/> makes one where it has none.
     /// </para>
     /// </remarks>
-    public sealed class DxfDrawOrderTable : DxfDBObject
+    public sealed partial class DxfDrawOrderTable : DxfDBObject
     {
         /// <summary>The name of the table in the extension dictionary of its block, as AutoCAD names it.</summary>
         internal const string Key = "ACAD_SORTENTS";
@@ -57,6 +57,11 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table has no block.</exception>
         public IReadOnlyList<DxfEntity> GetFullDrawOrder()
         {
+            if (ListedAsKept() is IReadOnlyList<DxfEntity> listed)
+            {
+                return listed;
+            }
+
             List<DxfEntity> entities = Entities(out ulong[] keys);
             var places = new int[entities.Count];
 
@@ -201,6 +206,12 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile file = InFile("be reordered");
+
+            if ((Kept() ?? Read()) is DxfFile.SortentsOrder kept && Move(file, kept, entities, target, over))
+            {
+                return;
+            }
+
             IReadOnlyList<DxfEntity> order = GetFullDrawOrder();
             List<DxfEntity> unordered = Entities(out ulong[] keys);
             var moving = new HashSet<DxfItem>();
@@ -216,10 +227,7 @@ namespace GeometryHelper.Dxf
                     || !mine.Contains(entity.Item)
                 )
                 {
-                    throw new ArgumentException(
-                        "An entity to reorder is null or not of the block " + (_block.Name ?? string.Empty) + ".",
-                        nameof(entities)
-                    );
+                    throw NotOfTheBlock();
                 }
 
                 moving.Add(entity.Item);
@@ -236,12 +244,7 @@ namespace GeometryHelper.Dxf
                 )
             )
             {
-                throw new ArgumentException(
-                    "The entity to reorder against is not of the block "
-                        + (_block.Name ?? string.Empty)
-                        + ", or is among those moved.",
-                    nameof(target)
-                );
+                throw NotAgainst();
             }
 
             if (moving.Count == 0)

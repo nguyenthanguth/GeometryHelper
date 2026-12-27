@@ -383,7 +383,7 @@ namespace GeometryHelper.Dxf
 
                     foreach (string folder in _folders)
                     {
-                        foreach (string path in FilesOf(folder))
+                        foreach (string path in Listing(folder))
                         {
                             if (!IsTrueType(path))
                             {
@@ -426,8 +426,14 @@ namespace GeometryHelper.Dxf
             string file = Path.GetFileName(fileName.Trim());
 
             return machine.Length == 0
-                || File.Exists(Path.Combine(machine, file))
-                || File.Exists(Path.Combine(user, "Microsoft", "Windows", "Fonts", file));
+                || Has(machine, Path.Combine(machine, file))
+                || (
+                    user.Length > 0
+                    && Has(
+                        Path.Combine(user, "Microsoft", "Windows", "Fonts"),
+                        Path.Combine(user, "Microsoft", "Windows", "Fonts", file)
+                    )
+                );
         }
 
         /// <summary>Whether no folder has the file a style names: not whether the file is read, and not for a style that names none.</summary>
@@ -533,6 +539,19 @@ namespace GeometryHelper.Dxf
             return font;
         }
 
+        private static readonly Func<string, IEnumerable<string>> Folder = FilesOf;
+
+        /// <summary>
+        /// What lists a folder's files, the full path of each: replaced by the tests of a program that draws with the library,
+        /// which hide some of them so as to see the drawing as a machine without them shows it.
+        /// </summary>
+        internal static Func<string, IEnumerable<string>> Listing = Folder;
+
+        // Whether a folder holds a file: it is there, and, where the listing is replaced, listed.
+        private static bool Has(string folder, string path) =>
+            File.Exists(path)
+            && (ReferenceEquals(Listing, Folder) || Listing(folder).Contains(path, StringComparer.OrdinalIgnoreCase));
+
         /// <summary>The files of a folder, by name; none where it cannot be listed.</summary>
         private static IEnumerable<string> FilesOf(string folder)
         {
@@ -592,7 +611,7 @@ namespace GeometryHelper.Dxf
                 {
                     string path = Path.GetFullPath(Path.Combine(folder, file));
 
-                    if (File.Exists(path))
+                    if (Has(folder, path))
                     {
                         return path;
                     }

@@ -1899,7 +1899,7 @@ namespace GeometryHelper.Dxf
                 block = DimBlock;
             }
 
-            DxfDimGroups g = Own();
+            DxfDimGroups g = Edit();
 
             foreach (KeyValuePair<int, bool> point in OcsPoints(g))
             {
@@ -2427,8 +2427,53 @@ namespace GeometryHelper.Dxf
         /// <summary>The flags of group 70 of AcDbDimension: the kind in its four low bits, 32, 64 and 128.</summary>
         private protected int Kind => Own().Whole(70, Own().Base, 0);
 
-        /// <summary>The own groups of the record, read anew.</summary>
-        private protected DxfDimGroups Own() => new DxfDimGroups(Item);
+        /// <summary>
+        /// The own groups of the record, to be read: parsed once and kept while the record stands, since a dimension's every
+        /// property reads them (a ROTATE of 2 000 dimensions parsed their records for 0.35 s of its 0.9 s). Every change of a
+        /// record writes it anew, into bytes of its own, so that the bytes and the place in them tell. Not to be changed:
+        /// <see cref="Edit"/> gives a list that is.
+        /// </summary>
+        private protected DxfDimGroups Own()
+        {
+            DxfItem item = Item;
+            DxfFile.Rec record = item.File.RecordAt(item, 0);
+            KeptGroups kept = _kept;
+
+            if (kept == null || !kept.Stands(item, record))
+            {
+                _kept = kept = new KeptGroups(item, record);
+            }
+
+            return kept.Groups;
+        }
+
+        /// <summary>The own groups of the record, read anew, to be changed and written back.</summary>
+        private protected DxfDimGroups Edit() => new DxfDimGroups(Item);
+
+        private KeptGroups _kept;
+
+        // The groups read of one record, and which record that was.
+        private sealed class KeptGroups
+        {
+            private readonly DxfItem _item;
+            private readonly byte[] _bytes;
+            private readonly int _start;
+            private readonly int _end;
+
+            internal KeptGroups(DxfItem item, DxfFile.Rec record)
+            {
+                _item = item;
+                _bytes = record.Bytes;
+                _start = record.Start;
+                _end = record.End;
+                Groups = new DxfDimGroups(item, true);
+            }
+
+            internal DxfDimGroups Groups { get; }
+
+            internal bool Stands(DxfItem item, DxfFile.Rec record) =>
+                item == _item && record.Bytes == _bytes && record.Start == _start && record.End == _end;
+        }
 
         /// <summary>Changes the own groups and writes them in one writing, where they differ.</summary>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
@@ -2441,7 +2486,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            DxfDimGroups g = Own();
+            DxfDimGroups g = Edit();
             change(g);
             g.Write(BaseOrder);
         }

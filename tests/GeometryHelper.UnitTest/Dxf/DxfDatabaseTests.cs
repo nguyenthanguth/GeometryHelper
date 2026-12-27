@@ -289,7 +289,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<InvalidOperationException>(() => db.LayerTable["0"].Name = "iron");
             Assert.Throws<ArgumentException>(() => steel.LinetypeName = "NOPE");
             Assert.Throws<ArgumentOutOfRangeException>(() => steel.ColorIndex = 256);
-            Assert.Throws<ArgumentOutOfRangeException>(() => steel.LineWeight = DxfLineWeight.ByLayer);
+            Assert.Throws<ArgumentOutOfRangeException>(() => steel.LineWeight = (DxfLineWeight)(-4));
             Assert.Throws<InvalidOperationException>(() =>
                 DxfDatabase.Parse(DxfFileEzdxfDrawings.R12).LayerTable["steel"].LineWeight = DxfLineWeight.LineWeight050
             );
