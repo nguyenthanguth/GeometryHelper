@@ -255,6 +255,16 @@ namespace GeometryHelper.Dxf
             IndexHandle(_byHandle, _handlesTwice, adopted);
         }
 
+        /// <summary>The records read again from the file, once records have been taken out of it behind the table.</summary>
+        internal void Reread()
+        {
+            _records = null;
+            _named = null;
+            _byHandle = null;
+            _anonymousFrom = null;
+            Read();
+        }
+
         /// <summary>The blocks by handle forgotten, to be made again when next looked up, once an audit has given records other handles.</summary>
         internal void HandlesChanged() => _byHandle = null;
 

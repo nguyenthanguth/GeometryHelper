@@ -52,6 +52,7 @@ namespace GeometryHelper.Dwg
             ["body"] = "*",
             ["lump"] = "*",
             ["shell"] = "*",
+            ["wire"] = "* o(out,in)",
             ["loop"] = "*",
             ["vertex"] = "*",
             ["point"] = "*",

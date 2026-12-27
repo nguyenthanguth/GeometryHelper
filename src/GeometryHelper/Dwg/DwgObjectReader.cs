@@ -451,7 +451,8 @@ namespace GeometryHelper.Dwg
             {
                 _object.Decoded = ReadBody(type);
             }
-            catch (FormatException) when (associative && keepable)
+            catch (FormatException)
+                when ((associative || _object.Name.StartsWith("ACSH_", StringComparison.Ordinal)) && keepable)
             {
                 // A layout not met: the object is kept as the file holds it, as one of a class not read.
                 _object.Decoded = false;
@@ -460,10 +461,13 @@ namespace GeometryHelper.Dwg
             // Data kept in the data store are not in the object, so such an object is left out; those of an entity are the
             // SAB of its record there, which the transcoder gives it. A network or an action that is read is kept so too:
             // where it names an object of a class not read, such as the action body of a surface, the DXF leaves it out and
-            // a DWG of the same layout holds it again. So is a graph, which a solid's history owns and no DXF of the read says.
+            // a DWG of the same layout holds it again. So is a graph, which a solid's history owns and no DXF of the read says,
+            // and so are the records of a history, which go with it.
             bool graph = _object.Name == "ACAD_EVALUATION_GRAPH";
 
-            if ((!_object.Decoded || associative || graph) && keepable && (_object.IsEntity || !inDataStore))
+            bool history = _object.Name.StartsWith("ACSH_", StringComparison.Ordinal);
+
+            if ((!_object.Decoded || associative || graph || history) && keepable && (_object.IsEntity || !inDataStore))
             {
                 long first = offset * 8;
                 // One whose handles cannot be read again is damaged: it is only named where the drawing is saved.
@@ -1348,6 +1352,54 @@ namespace GeometryHelper.Dwg
                     return true;
                 case "ACAD_EVALUATION_GRAPH":
                     ReadEvaluationGraph();
+                    return true;
+                case "ACSH_HISTORY_CLASS":
+                    ReadShHistory();
+                    return true;
+                case "ACSH_BOX_CLASS":
+                    ReadShLengths("AcDbShBox", 3);
+                    return true;
+                case "ACSH_WEDGE_CLASS":
+                    ReadShLengths("AcDbShWedge", 3);
+                    return true;
+                case "ACSH_CYLINDER_CLASS":
+                    ReadShLengths("AcDbShCylinder", 4);
+                    return true;
+                case "ACSH_CONE_CLASS":
+                    ReadShCone();
+                    return true;
+                case "ACSH_SPHERE_CLASS":
+                    ReadShLengths("AcDbShSphere", 1);
+                    return true;
+                case "ACSH_TORUS_CLASS":
+                    ReadShLengths("AcDbShTorus", 2);
+                    return true;
+                case "ACSH_PYRAMID_CLASS":
+                    ReadShPyramid();
+                    return true;
+                case "ACSH_BOOLEAN_CLASS":
+                    ReadShBoolean();
+                    return true;
+                case "ACSH_FILLET_CLASS":
+                    ReadShFillet();
+                    return true;
+                case "ACSH_CHAMFER_CLASS":
+                    ReadShChamfer();
+                    return true;
+                case "ACSH_EXTRUSION_CLASS":
+                    ReadShExtrusion();
+                    return true;
+                case "ACSH_REVOLVE_CLASS":
+                    ReadShRevolve();
+                    return true;
+                case "ACSH_SWEEP_CLASS":
+                    ReadShSweep();
+                    return true;
+                case "ACSH_LOFT_CLASS":
+                    ReadShLoft();
+                    return true;
+                case "ACSH_BREP_CLASS":
+                    ReadShBrep();
                     return true;
                 case "BLOCKGRIPLOCATIONCOMPONENT":
                     ReadBlockGripLocationComponent();

@@ -25,6 +25,42 @@ DWG of R2013 and later.
 - **CHANGED.** The blue of a new gradient (`SetGradient`) is the index colour 5, as AutoCAD 2021 writes it (63 beside 421):
   its colour reads by the index.
 
+- **NEW.** The history of a solid is read out of a DWG (R2007 to R2018) into the groups of its DXF, all fourteen classes and
+  the BREP node, and written into a DWG from a DWG or a DXF, where a DWG written from a DXF held none.
+
+- **NEW.** A copy of a 3DSOLID (`Clone`, `WblockCloneObjects`, `Insert`, `Explode` of a block) has a history of its own,
+  as AutoCAD 2021's has. A move, turn, mirror or uniform scale moves the history as AutoCAD moves it, the curves and bodies
+  of extrusions, sweeps, revolutions, lofts and BREP nodes too, where a moved solid lost its history.
+
+- **FIXED.** The isolines (`GetWireframe`) of a sphere with a box added at its corner: a whole meridian or parallel was
+  left out where one side of it was an edge of the face. An isoline that runs along an edge is drawn too, as AutoCAD 2021
+  draws it: 10 isolines at ISOLINES 4 for a sphere of radius 8 with a box of 20 on its corner, where 6 came out.
+
+- **FIXED.** A loft whose guides or path are splines is told by them when a drawing goes across R2013, and its history is
+  left out rather than written as AutoCAD cannot read it.
+
+- **FIXED.** `DwgReader.Recover` and `DxfDatabase.Recover` leave out, and name, the XRECORDs and dictionaries whose owner a
+  damaged file has lost and no dictionary lists, with what they own, as AutoCAD 2021 drops them: kept, `Audit` counted each
+  as an owner that names nothing. One that a dictionary still lists is its lister's again.
+
+**FIXED.** Where a dynamic block's only distance, nothing fixed, between two points level or one above the other, takes first the point of a hung line at a corner, the right or upper of the two, the set moves that point with its line and keeps the other, as AutoCAD 2021 does: of a box 40 by 80 whose right side is measured from the corner a line hangs at, set to 104, the top goes up, where the library moved the bottom down or refused the value.
+
+**FIXED.** An attribute of several lines of an INSERT exploded out of a mirrored one is turned over about its point, across its upright or its baseline, its MTEXT's attachment with it, so that it reads, as AutoCAD 2021's EXPLODE keeps it: it came out mirrored. A transform that also mirrors through the plane of the words is not covered.
+
+**FIXED.** A dynamic block of constraints with a level, upright or point to line distance whose first point moves, its second held by a Fix of a line, carries the points of lines hung on the sides that move, as AutoCAD 2021 does: of a box 100 by 60 with its right side fixed, a line hung at (30, 0) on the bottom goes to (-20, 0) as the width, measured from the left, is set to 150. The library left it where it was, with nothing said, or refused the value. Held in a way of their own, or also by a side that stays, such lines are answered as before.
+
+**FIXED.** `DxfMText.ActualWidth`, `ActualHeight`, `GeometricExtents` and `Explode` measure words in an SHX font of shapes (`symap`, `iso`, `gdt`, `Roman`, `script`), as they did its TEXT: they were 0. Words of two heights, a paragraph that begins left of where it stands (`times.shx`) and stacks are not measured, as before.
+
+**CHANGED.** A dynamic block of constraints whose anonymous block has an entity no constraint holds moved or changed is set, the entity staying as drawn, as AutoCAD 2021 leaves it: it was refused.
+
+**CHANGED.** Some values of a block of constraints are now refused with `NotSupportedException`, nothing written, where they were set otherwise than AutoCAD 2021 sets them, with nothing said: among them a chain or a line hung on the geometry that `Equal` holds, two distances with a line in one with a side they move, a distance on a fixed side taken by a hung line's point, and a line that goes on from a side the distance runs along. Each kind was measured; of 4,731 values that were set as AutoCAD, 20 are refused now.
+
+**FIXED.** `DxfDatabase.RenumberHandlesGivenTwice` (what a damaged file with a handle given twice needs) leaves out a record of a table or a LAYOUT written again as it is, instead of keeping two records of one name, which AutoCAD 2021 audits with errors.
+
+**FIXED.** `Rotation` of an aligned or fitted TEXT whose angle is worked out from its two points is from 0 up to a full turn, as AutoCAD 2021 holds it: points going down and to the left give 225 degrees, not -135.
+
+**CHANGED.** `TransformBy` that turns a TEXT held by its middle across its upright leaves its first point where it stood from the second, as AutoCAD 2021's MIRROR does: "ABC" held at (30, 45) with its first point (26, 43.5), mirrored about x = 40, is at (46, 43.5), where it was at (54, 43.5).
+
 **CHANGED.** A DXF whose header leaves a variable out is read with the value AutoCAD 2021 gives on opening it, that of its
 imperial drawing: `Measurement` English (it was Metric), `Dimdsep` a point (it was a comma), the dimension sizes 0.18 (they
 were ISO-25's 2.5), `Dimstyle` Standard, `PsolWidth` 0.25 and `PsolHeight` 4. `HideText` is 0 before R2004 and 1 from then

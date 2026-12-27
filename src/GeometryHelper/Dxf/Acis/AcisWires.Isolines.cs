@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -37,6 +38,9 @@ namespace GeometryHelper.Dxf
 
         // The most steps the loops of one face are cut into; broken data stops here.
         private const int MaxSteps = 200000;
+
+        // How far to one side of a line it is cut, so that no vertex lies on it.
+        private const double Hair = 1.234E-9;
 
         private readonly struct Step
         {
@@ -91,6 +95,7 @@ namespace GeometryHelper.Dxf
         private readonly double? _seamV;
         private List<AcisPiece> _patch;
         private readonly FaceRange[] _ranges = new FaceRange[2];
+        private readonly List<double>[] _along = new List<double>[2];
 
         internal AcisTrimmedFace(AcisFrameFace face, AcisFrame frame)
         {
@@ -295,7 +300,7 @@ namespace GeometryHelper.Dxf
         }
 
         // The crossings of the loops with the line of constant u (or v) at a value.
-        private List<Crossing> Crossings(bool constantU, double value)
+        private List<Crossing> Crossings(bool constantU, double value, double hair = Hair)
         {
             var crossings = new List<Crossing>();
             double period = constantU ? _surface.UPeriod : _surface.VPeriod;
@@ -304,8 +309,7 @@ namespace GeometryHelper.Dxf
             Bounds(constantU, out double least, out double most);
             double close = _surface is AcisSplineSurface ? 1E-10 * (most - least) : 1E-13 * (1.0 + Math.Abs(value));
 
-            // A hair to one side, so that no vertex lies on the line.
-            value += 1.234E-9;
+            value += hair;
 
             for (int index = 0; index < _steps.Count; index++)
             {
@@ -399,16 +403,18 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The parts of the line of constant u (or v) that lie on the face, as ranges of the other parameter.</summary>
-        internal List<KeyValuePair<double, double>> Intervals(bool constantU, double value)
+        internal List<KeyValuePair<double, double>> Intervals(bool constantU, double value, double hair = Hair)
         {
             var parts = new List<KeyValuePair<double, double>>();
             double period = constantU ? _surface.VPeriod : _surface.UPeriod;
             Bounds(!constantU, out double min, out double max);
-            List<Crossing> crossings = Crossings(constantU, value);
+            List<Crossing> crossings = Crossings(constantU, value, hair);
 
             if (crossings.Count == 0)
             {
-                if (Contains(constantU ? value : double.NaN, constantU ? double.NaN : value))
+                // Asked on the side the line is cut on: a line along an edge of the face, as the meridian of a sphere in the
+                // side of a box added to it, is on neither side of it as it stands.
+                if (Contains(constantU ? value + hair : double.NaN, constantU ? double.NaN : value + hair))
                 {
                     if (period > 0.0)
                     {
@@ -873,7 +879,7 @@ namespace GeometryHelper.Dxf
             {
                 foreach (double at in Places(constantU, constantU ? alongV : alongU))
                 {
-                    foreach (KeyValuePair<double, double> part in Intervals(constantU, at))
+                    foreach (KeyValuePair<double, double> part in Parts(constantU, at))
                     {
                         AcisPiece piece = constantU
                             ? _surface.AlongV(at, part.Key, part.Value)
@@ -883,6 +889,146 @@ namespace GeometryHelper.Dxf
                         {
                             yield return piece;
                         }
+                    }
+                }
+            }
+        }
+
+        // The parts of a line to draw: those on the face, and, where the line runs along an edge, the face on one of its sides
+        // alone, that part as a line of its own, as AutoCAD 2021 draws it.
+        private List<KeyValuePair<double, double>> Parts(bool constantU, double value)
+        {
+            List<KeyValuePair<double, double>> one = Intervals(constantU, value);
+
+            if (!RunsAlong(constantU, value))
+            {
+                return one;
+            }
+
+            // Farther to the other side: the hair the line is cut at is added again where the loops are asked.
+            List<KeyValuePair<double, double>> other = Intervals(constantU, value, -100.0 * Hair);
+            List<KeyValuePair<double, double>> onlyOne = Apart(one, other, constantU).ToList();
+            var parts = Apart(one, onlyOne, constantU).ToList();
+            parts.AddRange(onlyOne);
+            parts.AddRange(Apart(other, one, constantU));
+            return parts;
+        }
+
+        // Whether some edge of the face runs along the line.
+        private bool RunsAlong(bool constantU, double value)
+        {
+            double period = constantU ? _surface.UPeriod : _surface.VPeriod;
+
+            foreach (double at in Along(constantU))
+            {
+                if (Math.Abs(period > 0.0 ? Math.IEEERemainder(at - value, period) : at - value) < 1E-6)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // The values of u (or v) some step of the loops stays at, found once: most faces have few, and every line asks.
+        private List<double> Along(bool ofU)
+        {
+            List<double> found = _along[ofU ? 0 : 1];
+
+            if (found != null)
+            {
+                return found;
+            }
+
+            found = new List<double>();
+
+            for (int i = 0; i < _steps.Count; i++)
+            {
+                Step step = _steps[i];
+                double from = ofU ? step.U0 : step.V0;
+                double to = ofU ? step.U1 : step.V1;
+
+                if (
+                    !_seamSteps.Contains(i)
+                    && Math.Abs(to - from) < 1E-6
+                    && (found.Count == 0 || Math.Abs(from - found[found.Count - 1]) >= 1E-7)
+                )
+                {
+                    found.Add(from);
+                }
+            }
+
+            _along[ofU ? 0 : 1] = found;
+            return found;
+        }
+
+        // What of some ranges of a line other ranges do not cover.
+        private IEnumerable<KeyValuePair<double, double>> Apart(
+            List<KeyValuePair<double, double>> ranges,
+            List<KeyValuePair<double, double>> had,
+            bool constantU
+        )
+        {
+            double period = constantU ? _surface.VPeriod : _surface.UPeriod;
+
+            foreach (KeyValuePair<double, double> one in ranges)
+            {
+                var left = new List<KeyValuePair<double, double>> { one };
+
+                foreach (KeyValuePair<double, double> part in had)
+                {
+                    // A range past the end of a turn stands at its start too.
+                    foreach (double turn in period > 0.0 ? new[] { -period, 0.0, period } : new[] { 0.0 })
+                    {
+                        double from = part.Key + turn;
+                        double to = part.Value + turn;
+
+                        for (int i = left.Count - 1; i >= 0; i--)
+                        {
+                            KeyValuePair<double, double> rest = left[i];
+
+                            if (to <= rest.Key || from >= rest.Value)
+                            {
+                                continue;
+                            }
+
+                            left.RemoveAt(i);
+
+                            if (to < rest.Value)
+                            {
+                                left.Insert(i, new KeyValuePair<double, double>(to, rest.Value));
+                            }
+
+                            if (from > rest.Key)
+                            {
+                                left.Insert(i, new KeyValuePair<double, double>(rest.Key, from));
+                            }
+                        }
+                    }
+                }
+
+                // What is left of a whole turn runs on over the place the turn starts at.
+                if (
+                    period > 0.0
+                    && left.Count > 1
+                    && one.Value - one.Key >= period - 1E-9
+                    && left[0].Key == one.Key
+                    && left[left.Count - 1].Value == one.Value
+                )
+                {
+                    left[left.Count - 1] = new KeyValuePair<double, double>(
+                        left[left.Count - 1].Key,
+                        left[0].Value + period
+                    );
+                    left.RemoveAt(0);
+                }
+
+                // The two sides of a crossing differ by the hair, over the slope of the edge there.
+                foreach (KeyValuePair<double, double> rest in left)
+                {
+                    if (rest.Value - rest.Key > 1E-4)
+                    {
+                        yield return rest;
                     }
                 }
             }

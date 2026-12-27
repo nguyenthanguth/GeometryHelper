@@ -1200,6 +1200,8 @@ namespace GeometryHelper.Dwg
             switch (one.Name)
             {
                 case "ACAD_EVALUATION_GRAPH":
+                // A history whose graph is left out goes too, and is kept with it as the file holds them.
+                case "ACSH_HISTORY_CLASS":
                     return !PointersAreKept(one, 360, null);
                 case "ACDBASSOCNETWORK":
                     return !PointersAreKept(one, 360, "AcDbAssocNetwork") || !IsKept(one.Owner);

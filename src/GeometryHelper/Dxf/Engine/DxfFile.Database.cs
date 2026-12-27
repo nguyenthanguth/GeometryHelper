@@ -719,6 +719,8 @@ namespace GeometryHelper.Dxf
                 records[0] = closed;
             }
 
+            string named = type == "3DSOLID" ? source.HistoryNamed(records[0]) : null;
+
             // A copy of an entity of another drawing points at objects of that drawing: each pointer is taken to the object of
             // the same name here, or left out, as AutoCAD's deep clone between databases maps or drops them.
             bool deferred = false;
@@ -747,8 +749,18 @@ namespace GeometryHelper.Dxf
             )
             {
                 // A solid's history is its own: a copy sharing the original's would be changed, and erased, with it. The
-                // copy names none, as one into another drawing does.
+                // copy names none here, and is given one of its own once it is written.
                 records[0] = unrecorded;
+            }
+
+            // The history of a solid copied: that its copy in no file carries, else that of the solid it is copied from, whose
+            // pointer the lines above made nought.
+            DxfSolidHistory history = null;
+
+            if (type == "3DSOLID" && HistoryNamed(records[0]) == "0")
+            {
+                history = from.CopiedHistory ?? (origin ?? (source.Origin == this ? this : null))?.HistoryOf(named);
+                history = CanHold(history) ? history : null;
             }
 
             Rec head = records[0];
@@ -799,7 +811,30 @@ namespace GeometryHelper.Dxf
             }
 
             EntityEdited(item);
+
+            if (history != null)
+            {
+                SetHistoryNamed(item, WriteHistory(history, handle));
+            }
+
             return item;
+        }
+
+        /// <summary>The history a 3DSOLID's record names (350); null where it has no such group.</summary>
+        private string HistoryNamed(Rec record) => Record(record).Text(350)?.Trim();
+
+        private void SetHistoryNamed(DxfItem item, string history)
+        {
+            IReadOnlyList<DxfTypedValue> groups = GroupsOf(item);
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                if (groups[i].TypeCode == 350)
+                {
+                    SetValueAt(item, i, history);
+                    return;
+                }
+            }
         }
 
         /// <summary>
@@ -3417,7 +3452,8 @@ namespace GeometryHelper.Dxf
                     }
                     else if (code == 350 && record.Type == "3DSOLID")
                     {
-                        // A solid's history does not come with it, and AutoCAD reads no solid without the group: 0 for none.
+                        // A solid's history is written for it once it is (WriteHistory), and AutoCAD reads no solid without
+                        // the group: 0 for none until then.
                         b.Group(code, "0");
                     }
 

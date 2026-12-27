@@ -105,6 +105,29 @@ namespace GeometryHelper.Dxf
             return null;
         }
 
+        /// <summary>
+        /// The lines of a SAT of the groups 1 and 3 from <paramref name="at"/> on, deciphered, <paramref name="at"/> left
+        /// past them: <see cref="SatGroups"/> the other way.
+        /// </summary>
+        internal static List<string> SatLinesAt(IReadOnlyList<KeyValuePair<int, string>> groups, ref int at)
+        {
+            var lines = new List<string>();
+            var line = new StringBuilder();
+
+            for (; at < groups.Count && (groups[at].Key == 1 || groups[at].Key == 3); at++)
+            {
+                line.Append(groups[at].Value);
+
+                if (groups[at].Key == 1)
+                {
+                    lines.Add(Plain(line.ToString()));
+                    line.Clear();
+                }
+            }
+
+            return lines;
+        }
+
         /// <summary>The groups of the lines of a SAT: each ciphered, a line past 255 characters in pieces of 255, each but the last under group 3, never ending on a caret.</summary>
         internal static List<KeyValuePair<int, string>> SatGroups(IEnumerable<string> lines)
         {
@@ -476,11 +499,9 @@ namespace GeometryHelper.Dxf
 
             _madeShape = null;
 
-            // AutoCAD 2021 moves the history of a solid with it; the library leaves it out, a pointer of nought being what a solid
-            // of no history has.
-            if (DxfName == "3DSOLID" && GetOwnGroups(0).Any(g => g.TypeCode == 350 && g.Value != "0"))
+            if (DxfName == "3DSOLID")
             {
-                ReplaceGroups(0, new[] { 350 }, new KeyValuePair<int, string>(350, "0"));
+                MoveHistory(transform);
             }
 
             if (data != null)
@@ -495,6 +516,42 @@ namespace GeometryHelper.Dxf
             {
                 Item.File.ScaleSurfaceAction(Item, scale);
             }
+        }
+
+        // The history moves with its solid as AutoCAD 2021 moves it where every step can be moved (DxfSolidHistory.TryMove).
+        // One that cannot is left out, taken from the drawing with its graph and nodes, and the solid names none, as one with
+        // no history does.
+        private void MoveHistory(GeoTransform3 transform)
+        {
+            string named = GetOwnGroups(0).FirstOrDefault(g => g.TypeCode == 350).Value?.Trim();
+
+            if (named == null || named == "0")
+            {
+                return;
+            }
+
+            DxfSolidHistory history = IsResident ? Item.File.HistoryOf(named) : Item.CopiedHistory;
+
+            if (history != null && history.TryMove(transform))
+            {
+                if (IsResident)
+                {
+                    Item.File.RewriteHistory(history);
+                }
+
+                return;
+            }
+
+            if (IsResident)
+            {
+                Item.File.RemoveHistory(named);
+            }
+            else
+            {
+                Item.CopiedHistory = null;
+            }
+
+            ReplaceGroups(0, new[] { 350 }, new KeyValuePair<int, string>(350, "0"));
         }
 
         private NotSupportedException NotMoved() =>
