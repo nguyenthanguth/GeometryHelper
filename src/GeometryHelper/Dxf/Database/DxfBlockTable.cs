@@ -623,7 +623,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The entities of the block; those of the ENTITIES section for model and paper space, read when first asked for.</summary>
-        private DxfSpace Space
+        internal DxfSpace Space
         {
             get
             {
@@ -7119,7 +7119,7 @@ namespace GeometryHelper.Dxf
         /// The handles of the linked columns the MTEXTs of entities list, letters of either case the same, found in one pass;
         /// null where none lists any.
         /// </summary>
-        private static HashSet<string> LinkedColumns(IReadOnlyList<DxfItem> items)
+        internal static HashSet<string> LinkedColumns(IReadOnlyList<DxfItem> items)
         {
             HashSet<string> columns = null;
 

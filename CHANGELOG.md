@@ -6,6 +6,27 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **CHANGED.** A move in a draw order (`MoveAbove`, `MoveBelow`, `MoveToTop`, `MoveToBottom`) and the reading of the order
+  after it cost what they move: one entity put over another among 100 000 takes 1.5 ms where it took 120 ms (220 ms on .NET
+  Framework), after the table's first move. The record is made when next read or saved, byte for byte as before.
+
+- **CHANGED.** A dimension's record is parsed once until it is written anew, not at every property read.
+
+- **NEW.** `DxfDBText.SetPlacement` gives a text its normal, turn, lean, flags and both points at once, measured once: 400
+  justified attributes take 3 ms where setting them one by one takes 10.
+
+- **FIXED.** The alternate measurement of a dimension takes `DIMDSEP` only where `DIMLUNIT` is 2, and the tolerances of
+  the Windows desktop's alternate units are architectural ones, as AutoCAD 2021 writes them: `7.0438E+01 [1789.125]`.
+
+- **NEW.** Setters for `DxfTable.FlowDirection`, `DxfTextStyleTableRecord.IsShapeFile` and
+  `DxfLinetypeTableRecord.IsScaledToFit`; `DxfMLeader.MText` keeps its words' flow direction; a layer's `LineWeight` takes
+  `ByLayer` and `ByBlock`; a text style's `FileName`, a linetype's `Comments`, `DIMPOST` and `DIMAPOST` take a line break.
+
+- **FIXED.** A state written with a token stops while the drawing's tables are still being made whole.
+
+- **CHANGED.** A state for an undo list keeps no list of its own for an entity of one record when it joins the records
+  written since the file was read into long runs: the first state of 300 000 lines made in code holds 25 MB less.
+
 - **FIXED.** A drawing saved as R2000 or R2004 keeps the header variables those versions have no place for where AutoCAD
   2021 keeps them: `HideText`, `DimAssoc`, the sorting, halo, intersection and obscured line variables, the loft, polysolid,
   camera and location variables and their like in DICTIONARYVARs, and the dimension, material and visual style variables

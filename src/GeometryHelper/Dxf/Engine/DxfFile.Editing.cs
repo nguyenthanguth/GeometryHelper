@@ -129,6 +129,17 @@ namespace GeometryHelper.Dxf
             internal JoinedImage Joined;
 
             /// <summary>
+            /// The same for a piece of one record, as nearly every entity made in code is, kept in the piece itself: the record it
+            /// was joined from and where its bytes lie in the joined array. An image of its own for each of 300 000 pieces, with
+            /// a list of one record, took the first state 100 ms of collections.
+            /// </summary>
+            internal byte[] OneJoined;
+            internal byte[] OneOf;
+            internal int OneAt;
+            internal int OneStart;
+            internal int OneEnd;
+
+            /// <summary>
             /// The records, as they stand: the cells a table has had written since its record was last read (<see cref="Defer"/>)
             /// are put into it first, once, so that whoever reads the records reads those. Set, the records are those given and
             /// nothing is pending.
@@ -904,6 +915,12 @@ namespace GeometryHelper.Dxf
 
             TakePendingData(item, records);
             _editCount++;
+
+            // An MTEXT written anew may name others of its block as its columns, which are then no entities of their own.
+            if (_drawOrders != null && item.Space != null && item.Type == "MTEXT")
+            {
+                ForgetDrawOrders(item.Space);
+            }
 
             // A record that follows an entity is written in its place among the entity's records.
             if (item.Parent != null)
@@ -4293,8 +4310,13 @@ namespace GeometryHelper.Dxf
 
             internal OrderLineage(Rec record) => Follow(record);
 
+            /// <summary>The record still to be made that the token was given for; null where it was given for a record.</summary>
+            internal PendingSortents Moved;
+
             internal bool Stands(Rec record) =>
-                ReferenceEquals(Bytes, record.Bytes) && Start == record.Start && End == record.End;
+                Moved != null
+                    ? Moved.IsMade && Same(Moved.Made, record)
+                    : ReferenceEquals(Bytes, record.Bytes) && Start == record.Start && End == record.End;
 
             internal void Follow(Rec record)
             {
@@ -4318,7 +4340,9 @@ namespace GeometryHelper.Dxf
         // It writes a Dictionary, so it is not safe off the UI thread (no caller does so today).
         internal object OrderLineageOf(DxfItem item)
         {
-            Rec record = RecordAt(item, 0);
+            // A table whose order was moved and whose record is not made of it yet goes on as the move left it, unmade.
+            var moved = item.Parent == null ? item.Piece?.Pending as PendingSortents : null;
+            Rec record = moved != null ? moved.Base : RecordAt(item, 0);
 
             if (record.Bytes == null || !HandleOf(record, out ulong handle))
             {
@@ -4327,9 +4351,12 @@ namespace GeometryHelper.Dxf
 
             _orderLineages = _orderLineages ?? new Dictionary<ulong, OrderLineage>();
 
-            if (!_orderLineages.TryGetValue(handle, out OrderLineage lineage) || !lineage.Stands(record))
+            if (
+                !_orderLineages.TryGetValue(handle, out OrderLineage lineage)
+                || (moved != null ? lineage.Moved != moved : !lineage.Stands(record))
+            )
             {
-                lineage = new OrderLineage(record);
+                lineage = new OrderLineage(record) { Moved = moved };
                 _orderLineages[handle] = lineage;
             }
 
@@ -4339,6 +4366,8 @@ namespace GeometryHelper.Dxf
         /// <summary>A draw order table that the cleaning wrote again, with the entities removed taken out of it, goes on under its token.</summary>
         private void FollowOrderLineage(Rec before, Rec after)
         {
+            FollowDrawOrder(before, after);
+
             if (
                 _orderLineages != null
                 && HandleOf(before, out ulong handle)
@@ -4346,6 +4375,7 @@ namespace GeometryHelper.Dxf
                 && lineage.Stands(before)
             )
             {
+                lineage.Moved = null;
                 lineage.Follow(after);
             }
         }

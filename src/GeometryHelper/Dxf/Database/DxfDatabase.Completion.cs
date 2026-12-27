@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Threading;
 
 namespace GeometryHelper.Dxf
 {
@@ -18,7 +19,12 @@ namespace GeometryHelper.Dxf
         /// list (<paramref name="forState"/>) is read back by the library alone: the pointers to the objects kept as the DWG
         /// holds them stay, and no application is added.
         /// </summary>
-        private DxfFile Completed(int target = 0, bool forState = false, int written = 0)
+        private DxfFile Completed(
+            int target = 0,
+            bool forState = false,
+            int written = 0,
+            CancellationToken stop = default
+        )
         {
             // A step of an undo list is the drawing's own, whatever it lacks: nothing is made whole at every edit.
             DxfFile whole = forState ? null : Whole();
@@ -97,10 +103,11 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            DxfFile made = needTables ? Complete() : ordered;
+            DxfFile made = needTables ? Complete(stop) : ordered;
 
             if (needMlatt)
             {
+                stop.ThrowIfCancellationRequested();
                 DxfFile source = made ?? File;
                 HashSet<ulong> left = forState ? File.SkippedNotKept : File.SkippedHandles;
                 string text =
@@ -606,7 +613,7 @@ namespace GeometryHelper.Dxf
             + ".";
 
         /// <summary>The copy of the file with the content of its tables and styles made, as <see cref="Completed"/> describes it; null where there is nothing to make.</summary>
-        private DxfFile Complete()
+        private DxfFile Complete(CancellationToken stop)
         {
             List<string> written = File.WrittenHandles("ACAD_TABLE", "TABLESTYLE");
             bool needed = false;
@@ -617,6 +624,7 @@ namespace GeometryHelper.Dxf
 
             foreach (string handle in written)
             {
+                stop.ThrowIfCancellationRequested();
                 DxfDBObject found = inDrawing.TryGetValue(handle, out DxfItem item)
                     ? DxfEntity.Of(item)
                     : ObjectByHandle(handle) ?? (TryGetObject(handle, out DxfDBObject other) ? other : null);
@@ -632,6 +640,8 @@ namespace GeometryHelper.Dxf
             {
                 return null;
             }
+
+            stop.ThrowIfCancellationRequested();
 
             // The copy is opened from the bytes the file saves as, where they are its text; the text is the way where they are not.
             DxfFile bytes = File.CopyFromBytes();
@@ -649,6 +659,7 @@ namespace GeometryHelper.Dxf
             {
                 foreach (string handle in written)
                 {
+                    stop.ThrowIfCancellationRequested();
                     DxfDBObject found = tables.TryGetValue(handle, out DxfItem item)
                         ? DxfEntity.Of(item)
                         : copy.ObjectByHandle(handle)

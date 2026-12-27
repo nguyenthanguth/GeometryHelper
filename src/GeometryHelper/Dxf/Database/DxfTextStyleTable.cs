@@ -104,6 +104,7 @@ namespace GeometryHelper.Dxf
         private double _xScale = 1.0;
         private double _obliquing;
         private bool _vertical;
+        private bool _shapeFile;
         private byte _flagBits;
 
         // The records that name a text style by its name (group 7), and the sections they are in.
@@ -133,11 +134,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the file of the style's font (group 3), as AutoCAD's <c>FileName</c>: <c>romans.shx</c>, <c>arial.ttf</c>; empty where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the name set has a line break in it.</exception>
+        /// <value>Set, the file's name; a line break is written <c>^J</c>, as AutoCAD 2021 writes one.</value>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
         public string FileName
         {
-            get => Item == null ? _fileName : Item.File.ValueOf(Item, 3) ?? string.Empty;
+            get => Item == null ? _fileName : DxfReader.LineBreaks(Item.File.ValueOf(Item, 3) ?? string.Empty);
             set => SetText(3, value, ref _fileName, FileName);
         }
 
@@ -321,8 +322,31 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets whether the style is of shapes, not letters (flag 1 of group 70), as AutoCAD's <c>IsShapeFile</c>.</summary>
-        public bool IsShapeFile => (Flags & 1) != 0;
+        /// <summary>
+        /// Gets or sets whether the style is of shapes, not letters (flag 1 of group 70), as AutoCAD's <c>IsShapeFile</c>.
+        /// </summary>
+        /// <value>Set, the flag alone: the name and the file stay, where AutoCAD 2021 also empties the name of a style it
+        /// makes one of shapes.</value>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        public bool IsShapeFile
+        {
+            get => Item == null ? _shapeFile : (Flags & 1) != 0;
+            set
+            {
+                if (value == IsShapeFile)
+                {
+                    return;
+                }
+
+                if (Item == null)
+                {
+                    _shapeFile = value;
+                    return;
+                }
+
+                Set(70, (value ? Flags | 1 : Flags & ~1).ToString(CultureInfo.InvariantCulture));
+            }
+        }
 
         /// <summary>Gets or sets whether the style's texts run down (flag 4 of group 70), as AutoCAD's <c>IsVertical</c>.</summary>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
@@ -413,11 +437,11 @@ namespace GeometryHelper.Dxf
         {
             DxfItem item = file.AddTextStyle(
                 Name,
-                _vertical ? 4 : 0,
+                (_vertical ? 4 : 0) | (_shapeFile ? 1 : 0),
                 _textSize,
                 _xScale,
                 _obliquing,
-                _fileName,
+                DxfReader.WithLineBreaks(_fileName),
                 _bigFontFileName,
                 _priorSize
             );
@@ -568,7 +592,8 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(value));
             }
 
-            if (value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0)
+            // AutoCAD 2021 takes a line break in a style's FileName, and writes it ^J; the big font's is refused as before.
+            if (code != 3 && (value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0))
             {
                 throw new ArgumentException("A file's name is one line, with no line break in it.", nameof(value));
             }
@@ -579,7 +604,7 @@ namespace GeometryHelper.Dxf
             }
             else if (!string.Equals(value, now, StringComparison.Ordinal))
             {
-                Set(code, value);
+                Set(code, DxfReader.WithLineBreaks(value));
             }
         }
 
