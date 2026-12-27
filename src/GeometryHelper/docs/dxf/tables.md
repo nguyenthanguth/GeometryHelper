@@ -745,7 +745,9 @@ table.RecomputeTableBlock();                                  // draws every pie
 
 A file holds a broken table as several ACAD_TABLEs, the first with the rows of the first piece. They are joined as the
 drawing is opened and split as it is saved, so that a move, a copy, an erase or a row put in concerns the whole table.
-`GetBreakOffset` and `SetBreakOffset` read and set where a piece stands from the table's point; `AllowManualHeights` with
-`SetBreakHeight` gives a piece a height of its own. A drawing before R2007 (AC1021) cannot be given breaks. A table of
+`HitTest`, `GetCellExtents` and `AttachmentPoint` answer for a cell where its piece stands, a repeated title or header as
+the table's own row. `GetBreakOffset` and `SetBreakOffset` read and set where a piece stands from the table's point;
+`AllowManualHeights` with `SetBreakHeight` gives a piece a height of its own. A drawing before R2007 (AC1021)
+cannot be given breaks. A table of
 AutoCAD's Standard style has no footer rows, so `RepeatBottomLabels` is kept for AutoCAD and repeats nothing here.
 

@@ -172,8 +172,19 @@ namespace GeometryHelper.Dxf
             }
 
             GeoVector3 offset = origin.GetVectorTo(point);
-            int column = Place(layout, layout.ColumnAt, offset.DotProduct(along), slack);
-            int row = Place(layout, layout.RowAt, offset.DotProduct(down), slack);
+            List<BreakPiece> pieces = BreakPieces();
+            int row,
+                column;
+
+            if (pieces.Count > 1)
+            {
+                PlaceInPieces(layout, pieces, offset, along, down, slack, out row, out column);
+            }
+            else
+            {
+                column = Place(layout, layout.ColumnAt, offset.DotProduct(along), slack);
+                row = Place(layout, layout.RowAt, offset.DotProduct(down), slack);
+            }
 
             if (
                 row < 0

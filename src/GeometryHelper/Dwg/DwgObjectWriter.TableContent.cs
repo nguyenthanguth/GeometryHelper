@@ -1124,15 +1124,17 @@ namespace GeometryHelper.Dwg
                 List<int> heights = Places(piece.Body, 141);
                 List<int> cells = Places(piece.Body, 171);
                 int columns = Places(piece.Body, 142).Count;
-                int end = piece.Body.FindLastIndex(g => g.Key == 304 && g.Value.Trim() == "ACVALUE_END") + 1;
 
-                if (labels >= heights.Count || cells.Count != heights.Count * columns || end == 0)
+                if (columns == 0 || labels >= heights.Count || cells.Count != heights.Count * columns)
                 {
                     continue;
                 }
 
+                // Where the cells end, in the groups of R2004 and before as in those of R2007, which alone have CELL_VALUEs.
+                int end = DxfTable.EndOfCells(piece.Body, cells[cells.Count - 1]);
                 List<int> mine = Places(body, 141);
-                int last = body.FindLastIndex(g => g.Key == 304 && g.Value.Trim() == "ACVALUE_END") + 1;
+                List<int> own = Places(body, 171);
+                int last = DxfTable.EndOfCells(body, own[own.Count - 1]);
                 body.InsertRange(last, piece.Body.GetRange(cells[labels * columns], end - cells[labels * columns]));
                 body.InsertRange(
                     mine[mine.Count - 1] + 1,

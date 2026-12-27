@@ -267,8 +267,79 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(read, Saved(back));
         }
 
+        // The pieces gone, the blocks they were drawn with are no longer used here, so a purge takes them.
+        [Theory]
+        [InlineData("broken")]
+        [InlineData("broken-repeat")]
+        public void ATableWhoseBlocksOfPiecesArePurgedIsSavedWithBlocksThatAreThere(string name)
+        {
+            DxfDatabase database = Open(Sample(name));
+
+            foreach (DxfDBObject block in database.Purge(database.BlockTable.Cast<DxfDBObject>().ToList()))
+            {
+                block.Erase();
+            }
+
+            byte[] saved = Saved(database);
+
+            string[] lines = Encoding.UTF8.GetString(saved).Replace("\r", string.Empty).Split('\n');
+            var blocks = new HashSet<string>();
+            var used = new List<string>();
+            string record = string.Empty;
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                string code = lines[i].Trim();
+                record = code == "0" ? lines[i + 1].Trim() : record;
+
+                if (code == "2" && record == "BLOCK")
+                {
+                    blocks.Add(lines[i + 1].Trim());
+                }
+                else if (code == "2" && record == "ACAD_TABLE")
+                {
+                    used.Add(lines[i + 1].Trim());
+                }
+            }
+
+            Assert.All(used, block => Assert.Contains(block, blocks));
+            Assert.Equal(8, Tables(Open(saved))[0].NumRows);
+        }
+
+        // A drawing of R2004 holds its words in the code page of its header: the table style, whose reactors lose the pieces
+        // of an erased table while the other's stay, keeps its own.
+        [Fact]
+        public void ATableStyleOfAnOlderDrawingKeepsItsWordsWhereOneOfItsBrokenTablesIsErased()
+        {
+            const string words = "Kh\u00f4ng \u00e9 caf\u00e9";
+            DxfDatabase database = Open(Sample("broken"));
+            var second = (DxfTable)Tables(database)[0].Clone();
+            database.ModelSpace.AppendEntity(second);
+            second.TransformBy(GeoTransform3.Translation(new GeoVector3(0, -600, 0)));
+            ((DxfTableStyle)second.TableStyle).Description = words;
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".dxf");
+
+            try
+            {
+                database.Save(path, "AC1018");
+                DxfDatabase read = DxfDatabase.Open(path);
+                Tables(read).Last(t => t.BreakEnabled).Erase();
+
+                DxfDatabase back = Open(Saved(read));
+
+                Assert.Equal(words, ((DxfTableStyle)Tables(back)[0].TableStyle).Description);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
         // AutoCAD 2021 joins the pieces of a DWG only where the content of the table holds every row of theirs.
         [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        [InlineData("AC1021")]
         [InlineData("AC1024")]
         [InlineData("AC1032")]
         public void ABrokenTableSavedAsADwgKeepsEveryRowInItsContent(string version)

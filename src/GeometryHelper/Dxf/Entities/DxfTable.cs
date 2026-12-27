@@ -797,7 +797,7 @@ namespace GeometryHelper.Dxf
             GeoVector3 down = Normal
                 .CrossProduct(along)
                 .Multiply(FlowDirection == DxfFlowDirection.BottomToTop ? 1.0 : -1.0);
-            GeoPoint3 origin = Position;
+            GeoPoint3 origin = Position.Add(ShiftOfRow(layout, range.TopRow, DxfOcsTransform.Normalized(down)));
             GeoPoint3 Corner(double x, double y) => origin.Add(along.Multiply(x)).Add(down.Multiply(y));
             return new[] { Corner(left, top), Corner(right, top), Corner(right, bottom), Corner(left, bottom) };
         }
@@ -1308,7 +1308,7 @@ namespace GeometryHelper.Dxf
             }
 
             g.Write(Order);
-            TransformBreaks(linear, scale);
+            TransformBreaks(mirrored ? null : linear, scale);
             DxfBlockTableRecord block = IsResident ? BlockTableRecord : null;
 
             if (block == null)

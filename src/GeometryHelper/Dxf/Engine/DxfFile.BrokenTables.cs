@@ -28,6 +28,9 @@ namespace GeometryHelper.Dxf
             /// <summary>The data of its XRECORD of breaks as joining left it.</summary>
             internal IReadOnlyList<DxfTypedValue> Breaks;
 
+            /// <summary>The block records the pieces were drawn with, which a purge takes once the pieces are gone.</summary>
+            internal readonly List<string> Blocks = new List<string>();
+
             /// <summary>The handles of the pieces.</summary>
             internal readonly List<string> Handles = new List<string>();
 
@@ -124,6 +127,9 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // One character a byte, so that the lines kept go back as they came, whatever the file's code page.
+        private static readonly System.Text.Encoding Bytes = System.Text.Encoding.GetEncoding(28591);
+
         private static List<string> Lines(Rec record)
         {
             var lines = new List<string>();
@@ -132,7 +138,7 @@ namespace GeometryHelper.Dxf
             {
                 int to = Array.IndexOf(record.Bytes, (byte)'\n', from, record.End - from);
                 to = to < 0 ? record.End : to + 1;
-                lines.Add(System.Text.Encoding.UTF8.GetString(record.Bytes, from, to - from));
+                lines.Add(Bytes.GetString(record.Bytes, from, to - from));
                 from = to;
             }
 
@@ -161,7 +167,7 @@ namespace GeometryHelper.Dxf
         private static byte[] Encoded(List<string> lines, HashSet<string> left, Rec was) =>
             left.Count == 0
                 ? was.Bytes.Skip(was.Start).Take(was.End - was.Start).ToArray()
-                : System.Text.Encoding.UTF8.GetBytes(string.Concat(Without(lines, left)));
+                : Bytes.GetBytes(string.Concat(Without(lines, left)));
 
         /// <summary>
         /// Puts a table's record back as the file had it, and the records of its pieces after those they stood after, in a

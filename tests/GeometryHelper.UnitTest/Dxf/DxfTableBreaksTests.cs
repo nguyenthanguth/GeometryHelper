@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -44,6 +45,85 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.False(table.AllowManualHeights);
             Assert.Equal(229.5, table.GetBreakOffset(2).X, 6);
             Assert.True(Broken("broken-repeat").RepeatTopLabels);
+        }
+
+        // AutoCAD 2021 on the same drawing: the cell (3, 0), first of the second piece, has its corners from (114.75, 0) to
+        // (144.75, -9), its content at (129.75, -1.5), and is hit there; where it would stand unbroken, nothing is.
+        [Fact]
+        public void TheCellsOfALaterPieceAreWhereThePieceIs()
+        {
+            DxfTable table = Broken();
+
+            IReadOnlyList<GeoPoint3> corners = table.GetCellExtents(3, 0, false);
+            Assert.Equal(114.75, corners[0].X, 6);
+            Assert.Equal(0.0, corners[0].Y, 6);
+            Assert.Equal(144.75, corners[2].X, 6);
+            Assert.Equal(-9.0, corners[2].Y, 6);
+            Assert.Equal(129.75, table.AttachmentPoint(3, 0).X, 6);
+            Assert.Equal(-1.5, table.AttachmentPoint(3, 0).Y, 6);
+            Assert.Equal(-19.5, table.AttachmentPoint(5, 0).Y, 6);
+
+            DxfTableHitTestInfo hit = table.HitTest(new GeoPoint3(129.75, -13, 0), new GeoVector3(0, 0, 1));
+            Assert.Equal((4, 0), (hit.Row, hit.Column));
+            Assert.Equal(
+                DxfTableHitTestType.None,
+                table.HitTest(new GeoPoint3(15, -33, 0), new GeoVector3(0, 0, 1)).Type
+            );
+            Assert.Equal(
+                DxfTableHitTestType.None,
+                table.HitTest(new GeoPoint3(100, -5, 0), new GeoVector3(0, 0, 1)).Type
+            );
+        }
+
+        // AutoCAD 2021's MIRROR of a table with its second piece put at (150, -80) leaves it at (150, -80) from the table's
+        // point, in the Y axis, the X axis and at 45 degrees alike.
+        [Theory]
+        [InlineData(1.0, 0.0)]
+        [InlineData(0.0, 1.0)]
+        [InlineData(1.0, -1.0)]
+        public void AMirrorLeavesAPiecePutAsideWhereItIsFromTheTable(double x, double y)
+        {
+            DxfTable table = Broken();
+            table.SetBreakOffset(1, new GeoVector3(150, -80, 0));
+
+            table.TransformBy(GeoTransform3.Mirror(new GeoPlane3(new GeoPoint3(0, 0, 0), new GeoVector3(x, y, 0))));
+
+            Assert.Equal(150.0, table.GetBreakOffset(1).X, 6);
+            Assert.Equal(-80.0, table.GetBreakOffset(1).Y, 6);
+        }
+
+        // Mirrored in the X axis the rows run up, and AutoCAD 2021 puts the pieces of the direction Down above one another:
+        // the second 53.75 up, the third 105.5.
+        [Fact]
+        public void PiecesDownwardsOfATableWhoseRowsRunUpStandAbove()
+        {
+            DxfTable table = Broken();
+            table.BreakFlowDirection = DxfTableBreakFlowDirection.Down;
+
+            table.TransformBy(GeoTransform3.Mirror(new GeoPlane3(new GeoPoint3(0, 0, 0), new GeoVector3(0, 1, 0))));
+
+            Assert.Equal(DxfFlowDirection.BottomToTop, table.FlowDirection);
+            Assert.Equal(53.75, table.GetBreakOffset(1).Y, 6);
+            Assert.Equal(105.5, table.GetBreakOffset(2).Y, 6);
+        }
+
+        // The title and header a later piece repeats are those of the table: hit there, they are its rows 0 and 1.
+        [Fact]
+        public void ALabelRepeatedOnALaterPieceHitsAsTheTablesOwn()
+        {
+            DxfTable table = Broken("broken-repeat");
+            double x = table.GetBreakOffset(1).X;
+
+            DxfTableHitTestInfo title = table.HitTest(new GeoPoint3(x + 15, -5, 0), new GeoVector3(0, 0, 1));
+            Assert.Equal((0, 0), (title.Row, title.Column));
+            DxfTableHitTestInfo header = table.HitTest(new GeoPoint3(x + 45, -15, 0), new GeoVector3(0, 0, 1));
+            Assert.Equal((1, 1), (header.Row, header.Column));
+
+            int row = table.BreakPieces()[1].First;
+            IReadOnlyList<GeoPoint3> corners = table.GetCellExtents(row, 0, false);
+            var middle = new GeoPoint3((corners[0].X + corners[2].X) / 2, (corners[0].Y + corners[2].Y) / 2, 0);
+            Assert.Equal(x + 15, middle.X, 6);
+            Assert.Equal(row, table.HitTest(middle, new GeoVector3(0, 0, 1)).Row);
         }
 
         [Fact]

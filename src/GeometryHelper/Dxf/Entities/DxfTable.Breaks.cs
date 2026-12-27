@@ -621,6 +621,93 @@ namespace GeometryHelper.Dxf
             return labels;
         }
 
+        // How far a row is drawn from its place in the whole table: nought, but for the rows of the later pieces of a broken
+        // table. The labels a later piece repeats are a row of the first.
+        private GeoVector3 ShiftOfRow(Layout layout, int row, GeoVector3 down)
+        {
+            List<BreakPiece> pieces = BreakPieces();
+
+            for (int k = 1; k < pieces.Count; k++)
+            {
+                if (row >= pieces[k].First && row <= pieces[k].Last)
+                {
+                    // The piece's rows stand below its labels, the rows before the first piece's first.
+                    double up = 0.0;
+
+                    for (int r = pieces[0].First; r < pieces[k].First; r++)
+                    {
+                        up += Real(layout.Groups, layout.RowAt[r]);
+                    }
+
+                    return pieces[k].Offset + down.Multiply(-up);
+                }
+            }
+
+            return new GeoVector3(0.0, 0.0, 0.0);
+        }
+
+        // The row and column of a broken table under a point given from the table's point: each piece in turn, its repeated
+        // labels above its rows; false where no piece is there.
+        private bool PlaceInPieces(
+            Layout layout,
+            List<BreakPiece> pieces,
+            GeoVector3 offset,
+            GeoVector3 along,
+            GeoVector3 down,
+            double slack,
+            out int row,
+            out int column
+        )
+        {
+            double labelled = 0.0;
+
+            for (int r = 0; r < pieces[0].First; r++)
+            {
+                labelled += Real(layout.Groups, layout.RowAt[r]);
+            }
+
+            foreach (BreakPiece piece in pieces)
+            {
+                GeoVector3 local = offset - piece.Offset;
+                column = Place(layout, layout.ColumnAt, local.DotProduct(along), slack);
+                double y = local.DotProduct(down);
+
+                if (column < 0 || y < -slack)
+                {
+                    continue;
+                }
+
+                if (labelled > 0.0 && y <= labelled + slack)
+                {
+                    row = Place(layout, layout.RowAt, y, slack);
+                    return true;
+                }
+
+                double above = 0.0;
+
+                for (int r = 0; r < piece.First; r++)
+                {
+                    above += Real(layout.Groups, layout.RowAt[r]);
+                }
+
+                row = Place(layout, layout.RowAt, y - labelled + above, slack);
+
+                // The top line of a piece is the bottom of the rows before it, which are not in it.
+                if (row >= 0)
+                {
+                    row = Math.Max(row, piece.First);
+                }
+
+                if (row >= 0 && row <= piece.Last)
+                {
+                    return true;
+                }
+            }
+
+            row = column = -1;
+            return false;
+        }
+
         /// <summary>The pieces the table is broken into as its rows stand; one of every row where it is not broken.</summary>
         internal List<BreakPiece> BreakPieces()
         {
@@ -658,9 +745,12 @@ namespace GeometryHelper.Dxf
 
             double labelled = high.Take(labels).Sum();
             double width = Width;
-            Frame(layout, out GeoVector3 normal, out _, out GeoVector3 along, out _);
+            Frame(layout, out GeoVector3 normal, out _, out GeoVector3 along, out GeoVector3 down);
             GeoVector3 across = DxfOcsTransform.Normalized(along);
             GeoVector3 up = DxfOcsTransform.Normalized(normal.CrossProduct(across));
+
+            // Which way the rows run along that: AutoCAD 2021's direction Down is up for a table whose rows run up.
+            double onward = down.DotProduct(up) > 0.0 ? 1.0 : -1.0;
             if (labels >= rows)
             {
                 labels = 0;
@@ -722,7 +812,7 @@ namespace GeometryHelper.Dxf
                     }
                     else if (breaks.Flow == (int)DxfTableBreakFlowDirection.Down)
                     {
-                        y -= before + breaks.Spacing;
+                        y += onward * (before + breaks.Spacing);
                     }
                     else
                     {
@@ -748,7 +838,8 @@ namespace GeometryHelper.Dxf
         }
 
         // A move, turn or scale carried into what the breaks hold of their own: their points, heights and spacing. The places
-        // of pieces nobody put anywhere follow from the table's frame.
+        // of pieces nobody put anywhere follow from the table's frame. A mirror (no turn given) leaves the points where they
+        // are from the table's point, as AutoCAD 2021's MIRROR leaves a piece put at (150, -80) in any mirror line.
         private void TransformBreaks(GeoTransform3 linear, double scale)
         {
             var x = new GeoVector3(1.0, 0.0, 0.0);
@@ -756,8 +847,10 @@ namespace GeometryHelper.Dxf
 
             // A move alone leaves the record as it is, as AutoCAD 2021's MOVE does.
             bool turned =
-                !linear.Transform(x).IsEqualTo(x, Tolerance.Default)
-                || !linear.Transform(y).IsEqualTo(y, Tolerance.Default);
+                linear == null
+                    ? Math.Abs(scale - 1.0) > 1E-9
+                    : !linear.Transform(x).IsEqualTo(x, Tolerance.Default)
+                        || !linear.Transform(y).IsEqualTo(y, Tolerance.Default);
             TableBreaks breaks = turned ? ReadBreaks() : null;
 
             if (breaks == null || breaks.Kind != 1)
@@ -770,7 +863,7 @@ namespace GeometryHelper.Dxf
             foreach (BreakEntryOf entry in breaks.Entries)
             {
                 entry.Height *= scale;
-                entry.Point = linear.Transform(entry.Point);
+                entry.Point = linear == null ? entry.Point.Multiply(scale) : linear.Transform(entry.Point);
             }
 
             WriteBreaks(breaks);

@@ -9,14 +9,15 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **NEW.** A table broken into pieces is one `DxfTable` with all its rows, as AutoCAD 2021 has it, and its breaks are read
   and set as AutoCAD's Properties take them: `BreakEnabled`, `TableBreakHeight`, `GetBreakHeight`/`SetBreakHeight`,
   `GetBreakOffset`/`SetBreakOffset`, `BreakSpacing`, `BreakFlowDirection` (`DxfTableBreakFlowDirection`), `RepeatTopLabels`,
-  `RepeatBottomLabels`, `AllowManualPositions` and `AllowManualHeights`. `RecomputeTableBlock` draws every piece.
+  `RepeatBottomLabels`, `AllowManualPositions` and `AllowManualHeights`. `RecomputeTableBlock` draws every piece, and
+  `HitTest`, `GetCellExtents` and `AttachmentPoint` find the cells of a later piece where the piece stands.
 - **CHANGED.** The later pieces of a broken table, `DxfTable`s of their own in a drawing opened before, are no longer
   entities of model space: their rows are the first one's. A save writes them again, and a drawing nobody touched is written
   byte for byte.
-- **FIXED.** A broken table moved, turned or scaled takes its pieces with it: moved alone, the first piece left the others
-  where they stood.
-- **FIXED.** A DWG saved of a broken table keeps every row in its TABLECONTENT: AutoCAD 2021 read the first piece's rows
-  alone.
+- **FIXED.** A broken table moved, turned, mirrored or scaled takes its pieces with it: moved alone, the first piece left
+  the others where they stood.
+- **FIXED.** A DWG saved of a broken table, of any version from R2000, keeps every row in its TABLECONTENT: AutoCAD 2021
+  read the first piece's rows alone.
 - **FIXED.** A cell given another text style, or its overrides taken away, no longer leaves the style before named in the
   table's TABLECONTENT, so that it can be purged.
 

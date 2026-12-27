@@ -10,6 +10,10 @@ namespace GeometryHelper.Dxf
     // their own as it is saved.
     public sealed partial class DxfTable
     {
+        /// <summary>The place after the last cell of a table's groups, the one whose first group (171) is at a place.</summary>
+        internal static int EndOfCells(List<KeyValuePair<int, string>> groups, int lastCell) =>
+            Layout.EndOfLast(groups, lastCell, groups.Count);
+
         /// <summary>The table's record in its file, for the joining and splitting of its pieces.</summary>
         internal DxfItem Record => Item;
 
@@ -57,6 +61,9 @@ namespace GeometryHelper.Dxf
             DxfFile file = Item.File;
             var was = new DxfFile.JoinedTable { Written = file.RecordAt(Item, 0) };
             was.Handles.AddRange(pieces.Select(piece => piece.Handle));
+            was.Blocks.AddRange(
+                pieces.Where(piece => piece.BlockTableRecord != null).Select(piece => piece.BlockTableRecord.Handle)
+            );
             DxfItem style = file.ObjectItem(Own().Text(342, Own().Sub));
 
             if (style != null)
@@ -118,14 +125,20 @@ namespace GeometryHelper.Dxf
             file.JoinedTables[Handle] = was;
         }
 
-        /// <summary>Whether the table and its breaks stand as joining left them.</summary>
+        /// <summary>Whether the table and its breaks stand as joining left them, and the pieces' blocks are there.</summary>
         internal bool IsAsJoined(DxfFile.JoinedTable joined)
         {
             DxfFile.Rec now = Item.File.RecordAt(Item, 0);
             DxfXrecord record = BreakRecord();
             int length = joined.Joined.End - joined.Joined.Start;
 
-            if (record == null || now.End - now.Start != length)
+            DxfDatabase database = Item.File.Database;
+
+            if (
+                record == null
+                || now.End - now.Start != length
+                || !joined.Blocks.All(block => database.TryGetObject(block, out DxfDBObject found) && !found.IsErased)
+            )
             {
                 return false;
             }
