@@ -59,7 +59,9 @@ writes one; the drawing in the memory stays of its own version, and its `Filenam
 version is the bytes `Save(path)` writes. A drawing of R12 to R14 is saved as it is only (R12 is also written of a drawing of R2000 or later), and a version that is
 none of the seven is refused. Every kind of entity and object stays, as AutoCAD keeps them: a drawing of 1 300 lines, 130 hatches, 2 tables
 and 15 multileaders saved as R2000 has them all, with the header variables, the groups of each record and the counts of the
-classes (which AutoCAD opens no drawing of R2004 or later without) of that version; of its 785 records that carry a handle,
+classes (which AutoCAD opens no drawing of R2004 or later without) of that version; a header variable the version has no
+place for is kept where AutoCAD keeps it, a DICTIONARYVAR or, for the dimension variables of R2007, an XRECORD of
+`ACAD_2007HEADERVARS_RT`, and is back in the header when the drawing is saved later again; of its 785 records that carry a handle,
 735 are group for group, value for value, what AutoCAD 2021 wrote of the same drawing as R2000, and the others are what
 AutoCAD adds to remember what R2000 cannot hold. A true colour or a transparency, the gradient of a
 hatch (left filled solid with its first colour before R2004), a viewport's lighting and the other groups a later version brought are left out of an older one; text beyond the code page of a

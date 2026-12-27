@@ -1563,9 +1563,25 @@ namespace GeometryHelper.Dxf
 
             var b = new Builder(this);
             bool reactors = false;
+            bool data = false;
 
             for (int i = 0; i < pairs.Count; i++)
             {
+                data |= pairs[i].Code == 1001;
+
+                if (
+                    edit.LostData != null
+                    && data
+                    && pairs[i].Code == 1005
+                    && edit.LostData.Contains(Text(record, pairs[i]).Trim())
+                )
+                {
+                    b.Raw(record, pairs[i].Start, pairs[i].ValueStart);
+                    b.Value("0");
+                    b.Raw(record, pairs[i].ValueEnd, pairs[i].End);
+                    continue;
+                }
+
                 if (edit.Pointers != null)
                 {
                     int code = pairs[i].Code;

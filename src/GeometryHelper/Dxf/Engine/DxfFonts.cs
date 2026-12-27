@@ -1377,6 +1377,7 @@ namespace GeometryHelper.Dxf
             bool slants = false
         )
         {
+            DxfFont style = font;
             fonts = cell?.Fonts ?? fonts;
 
             if (!ByUnicode(font))
@@ -1635,6 +1636,9 @@ namespace GeometryHelper.Dxf
                         }
 
                         font = other;
+
+                        // The text style's own font named again begins no run, as AutoCAD 2021 explodes it.
+                        other = ReferenceEquals(other, style) ? null : other;
                         i = end + 1;
                         continue;
                     }

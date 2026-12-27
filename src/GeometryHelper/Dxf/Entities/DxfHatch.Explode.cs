@@ -507,6 +507,22 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>
+            /// Whether at a parameter a conic runs along a direction and on to the same side of it on both hands: a turn of an
+            /// arc within it, or the seam of a whole circle or ellipse that lies there.
+            /// </summary>
+            internal bool Touches(double t, double dx, double dy)
+            {
+                if (!IsConic || (t == From || t == To) && !(Math.Abs(Math.Abs(To - From) - 2.0 * Math.PI) <= 1E-9))
+                {
+                    return false;
+                }
+
+                double x = Math.Cos(t) * _vx - Math.Sin(t) * _ux;
+                double y = Math.Cos(t) * _vy - Math.Sin(t) * _uy;
+                return Math.Abs(dx * y - dy * x) <= 1E-9 * Math.Sqrt(x * x + y * y);
+            }
+
+            /// <summary>
             /// The parameters it is cut at so that each piece between two runs one way across the lines of a direction: a line
             /// whole; a conic where it turns back across them, square to them; a spline at sixteen even steps of each span of its
             /// knots. From its start to its end as it runs.
@@ -1058,12 +1074,14 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    if (onA)
+                    // Where a conic only touches a line, turning back from it, its two pieces are no edges leaving the point:
+                    // AutoCAD 2021 counts what else meets there alone, the side a circle rests on once.
+                    if (onA && !piece.Curve.Touches(piece.Ta, _dx, _dy))
                     {
                         ends.Add(((long)ka, AlongLine(piece.A, (long)ka), piece.Ub > piece.Ua ? 1 : -1));
                     }
 
-                    if (onB)
+                    if (onB && !piece.Curve.Touches(piece.Tb, _dx, _dy))
                     {
                         ends.Add(((long)kb, AlongLine(piece.B, (long)kb), piece.Ua > piece.Ub ? 1 : -1));
                     }

@@ -20,7 +20,8 @@ namespace GeometryHelper.Dxf
         /// is filled 80 000 square units, and a HATCH of loose loops alone gives nothing. The outer style and the one ignoring
         /// islands fill the loops they take by their flags, as <see cref="Explode"/> says, by the even-odd rule. A loop of a
         /// polyline that is not closed and not flagged so is filled without its last vertex, as AutoCAD 2021 fills one: the
-        /// vertices (50, 50), (150, 50), (150, 150), (50, 150) give the triangle of the first three, 5 000 square units.
+        /// vertices (50, 50), (150, 50), (150, 150), (50, 150) give the triangle of the first three, 5 000 square units. Loops
+        /// that run through one another are filled together by the even-odd rule, as AutoCAD 2021 fills them.
         /// </summary>
         /// <returns>The SOLIDs, then the LINEs, in no file.</returns>
         /// <exception cref="InvalidOperationException">Thrown when a loop has an edge that is no shape.</exception>
@@ -67,7 +68,27 @@ namespace GeometryHelper.Dxf
             GeoVector3 turned = flat ? new GeoVector3(0.0, 0.0, -1.0) : normal.Multiply(-1.0);
             var trapezoids = new List<DxfHatchStrips.Trapezoid>();
 
+            // Loops that run through one another have no depths: AutoCAD 2021 fills them all together by the even-odd rule, a
+            // rectangle and a triangle half out of it filled but where they lie over each other.
+            var kept = new List<IReadOnlyList<GeoPoint2>>();
+
             for (int i = 0; i < count; i++)
+            {
+                if (!leftOut[i] && outlines[i].Count > 2)
+                {
+                    kept.Add(outlines[i]);
+                }
+            }
+
+            List<double> crossings = DxfHatchStrips.CrossingHeights(kept, tolerance);
+            bool crossed = crossings.Count > 0;
+
+            if (crossed)
+            {
+                trapezoids.AddRange(DxfHatchStrips.Cut(kept, Tolerance.Default, crossings));
+            }
+
+            for (int i = 0; i < count && !crossed; i++)
             {
                 if (leftOut[i] || depths[i] % 2 != 0)
                 {

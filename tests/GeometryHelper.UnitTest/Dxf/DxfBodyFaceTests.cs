@@ -550,6 +550,57 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.InRange(held, 1398938.07 - 396318.58 * 0.05, 1398938.07 + 396318.58 * 0.05);
         }
 
+        // The ears of a face with 400 holes are cut as a fan from one corner: turning it into a strip takes as many turns as
+        // the square of its triangles, and a limit of 20 times them left 2 500 slivers on each hole's wall, split until they
+        // lay on it: 1 048 012 triangles in 13 s.
+        [Fact]
+        public void APlateOfFourHundredHolesAtOneHundredthOfAMillimetre_IsNotCutIntoSlivers()
+        {
+            DxfUnknownEntity plate = DwgReader
+                .Open(new MemoryStream(DwgAnswerKey.Dwg("acisbig_AC1032")))
+                .ModelSpace.OfType<DxfUnknownEntity>()
+                .Single(e => e.Handle == "78");
+            GeoTriangle3[] triangles = plate.GetTriangles(0.01, Tolerance.Default);
+
+            Assert.InRange(triangles.Length, 40_000, 100_000);
+            AssertClosed(triangles);
+            Measure(triangles, out _, out double held);
+            Assert.InRange(held, 1398938.07 - 396318.58 * 0.01, 1398938.07 + 396318.58 * 0.01);
+        }
+
+        // A closed spline extruded 10 up, saved as R2000: ACIS 4.00 holds the wall as the sum of the spline and a line
+        // (sumsur), with no surface of its own. AutoCAD's AREA is 1 237.05337, MASSPROP's volume 3 041.3240.
+        [Fact]
+        public void ASolidOfR2000ExtrudedFromASpline_IsExplodedAndCutIntoTriangles()
+        {
+            DxfUnknownEntity solid = Open("splinesum_2000.dxf")
+                .ModelSpace.OfType<DxfUnknownEntity>()
+                .Single(e => e.DxfName == "3DSOLID");
+            GeoTriangle3[] triangles = solid.GetTriangles(0.002, Tolerance.Default);
+
+            AssertClosed(triangles);
+            Measure(triangles, out double area, out double volume);
+            Assert.InRange(area, 1237.05337 * 0.998, 1237.05337 * 1.002);
+            Assert.InRange(volume, 3041.324 * 0.998, 3041.324 * 1.002);
+            Assert.Equal(3, solid.Explode().Count);
+        }
+
+        // A sphere of radius 15 turned into a surface of splines (CONVTONURBS): its face runs along its seam alone, both
+        // ways. AutoCAD's AREA is 2 827.4334, four pi by the square of 15.
+        [Fact]
+        public void ASurfaceOfSplinesClosedWithItsSeamForALoop_IsCutIntoTriangles()
+        {
+            DxfUnknownEntity surface = Open("nurbssphere_2000.dxf")
+                .ModelSpace.OfType<DxfUnknownEntity>()
+                .Single(e => e.DxfName.Contains("SURFACE"));
+            GeoTriangle3[] triangles = surface.GetTriangles(0.01, Tolerance.Default);
+
+            AssertClosed(triangles);
+            Measure(triangles, out double area, out double volume);
+            Assert.InRange(area, 2827.4334 * 0.995, 2827.4334 * 1.002);
+            Assert.InRange(Math.Abs(volume), 14137.17 * 0.99, 14137.17 * 1.002);
+        }
+
         // AutoCAD writes a solid of R2000 with edges run against their curves, after a shell, a fillet or a draft.
         [Theory]
         [InlineData("shb", 12, 4456.0)]

@@ -156,6 +156,9 @@ namespace GeometryHelper.Dxf
 
             internal string NewOwner { get; set; }
 
+            /// <summary>The handles of the record's extended data (1005) that name nothing, each to be written as nought.</summary>
+            internal HashSet<string> LostData { get; set; }
+
             /// <summary>
             /// The handles the record points at with 360, the 350 of a DICTIONARY or a reactor, each to be written as another:
             /// those of a record copied with it, which was given a new handle too. Null for none.
@@ -2160,8 +2163,23 @@ namespace GeometryHelper.Dxf
         // of an evaluation graph given twice, which AutoCAD 2021 never ends opening where they are written to a DWG.
         private void CheckReferences()
         {
-            if (_inPlace || !_markers)
+            if (!_markers)
             {
+                return;
+            }
+
+            // An open drawing has its hatches and graphs as the library reads them; a handle of extended data that names
+            // nothing stays in it, as in AutoCAD 2021's own samples, where its AUDIT finds it.
+            if (_inPlace)
+            {
+                foreach (Section section in _sections)
+                {
+                    foreach (Record record in section.Records)
+                    {
+                        CheckExtendedData(record);
+                    }
+                }
+
                 return;
             }
 
@@ -2246,6 +2264,13 @@ namespace GeometryHelper.Dxf
                 if (_fix)
                 {
                     SetValue(tag, "0");
+
+                    if (_inPlace && record.SectionIndex >= 0)
+                    {
+                        RecordEdit edit = EditFor(record);
+                        (edit.LostData ?? (edit.LostData = new HashSet<string>(StringComparer.Ordinal))).Add(named);
+                        edit.Repairs.Add(_repairs.Count - 1);
+                    }
                 }
             }
         }

@@ -784,6 +784,92 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>
+        /// Gives the header of a drawing written in a later version the variables the earlier one keeps elsewhere (a
+        /// DICTIONARYVAR, or an XRECORD of <c>ACAD_2007HEADERVARS_RT</c>), as AutoCAD reads them there: a drawing of R2000
+        /// saved as R2018 has no converter in between.
+        /// </summary>
+        internal void BringKeptVariables(string written)
+        {
+            int source = DxfVersions.Number(Version);
+            int target = DxfVersions.Number(written);
+
+            if (source < 1015 || source >= target)
+            {
+                return;
+            }
+
+            DwgRecord root = DwgFileWriter.Root(this);
+
+            if (root == null)
+            {
+                return;
+            }
+
+            DwgRecord variables = Find(DwgFileWriter.EntryOf(root, "AcDbVariableDictionary"));
+            DwgRecord roundTrip = target >= 1021 ? Find(DwgFileWriter.EntryOf(root, "ACAD_2007HEADERVARS_RT")) : null;
+
+            foreach (DxfVersionConverter.KeptVariable variable in DxfVersionConverter.Kept)
+            {
+                int since = DxfVersions.SinceOfVariable("$" + variable.Name);
+
+                if (since <= source || since > target || _header.ContainsKey(variable.Name))
+                {
+                    continue;
+                }
+
+                DwgRecord holder = variable.XrecordCode == 0 ? variables : roundTrip;
+                DwgRecord kept = holder == null ? null : Find(DwgFileWriter.EntryOf(holder, variable.Entry));
+                string value = kept == null ? null : KeptValue(variable, kept);
+
+                if (value == null)
+                {
+                    continue;
+                }
+
+                _header[variable.Name] = new List<KeyValuePair<int, string>>
+                {
+                    new KeyValuePair<int, string>(variable.Code, value),
+                };
+                HeaderNames.Add(variable.Name);
+            }
+        }
+
+        private string KeptValue(DxfVersionConverter.KeptVariable variable, DwgRecord record)
+        {
+            int code = variable.XrecordCode == 0 ? 1 : variable.XrecordCode;
+            bool data = variable.XrecordCode == 0;
+
+            foreach (KeyValuePair<int, string> group in record.Body)
+            {
+                // The cloning flag (280) of an XRECORD stands before its data.
+                if (!data)
+                {
+                    data = group.Key == 280;
+                    continue;
+                }
+
+                if (group.Key != code)
+                {
+                    continue;
+                }
+
+                string value = group.Value.Trim();
+
+                if (variable.Code == 6)
+                {
+                    DwgRecord linetype = Find(DwgRecord.Hex(value));
+                    return linetype?.Body.FirstOrDefault(g => g.Key == 2).Value;
+                }
+
+                return code == 1004
+                    ? DxfVersionConverter.ColorIndex(value)?.ToString(CultureInfo.InvariantCulture)
+                    : value;
+            }
+
+            return null;
+        }
+
         /// <summary>The first value of the header variable <paramref name="name"/>; <paramref name="otherwise"/> where the file has none.</summary>
         public string HeaderText(string name, string otherwise)
         {

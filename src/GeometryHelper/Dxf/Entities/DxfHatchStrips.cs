@@ -121,8 +121,13 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="loops">The loops, each a closed run of corners (the first not written again); the first is the outer one, and the others the holes in it.</param>
         /// <param name="tolerance">What is the same height or place.</param>
+        /// <param name="crossings">The heights at which sides cross (<see cref="CrossingHeights"/>): levels of their own, so that none cross within a strip; none where the loops do not.</param>
         /// <returns>The trapezoids, in no order.</returns>
-        internal static List<Trapezoid> Cut(IReadOnlyList<IReadOnlyList<GeoPoint2>> loops, Tolerance tolerance)
+        internal static List<Trapezoid> Cut(
+            IReadOnlyList<IReadOnlyList<GeoPoint2>> loops,
+            Tolerance tolerance,
+            IReadOnlyList<double> crossings = null
+        )
         {
             double eps = tolerance.EqualPoint;
             var edges = new List<Edge>();
@@ -157,6 +162,10 @@ namespace GeometryHelper.Dxf
                 edges.AddRange(made);
             }
 
+            if (crossings != null)
+            {
+                heights.AddRange(crossings);
+            }
             heights.Sort((p, q) => q.CompareTo(p));
             var levels = new List<double>();
 
@@ -247,6 +256,75 @@ namespace GeometryHelper.Dxf
 
             cut.RemoveAll(t => t == null);
             return cut;
+        }
+
+        /// <summary>
+        /// The heights at which a side of one loop runs through a side of another, or of its own: each passes from one side of the
+        /// other to the other side by more than the tolerance, so loops that only touch give none. Sorted along the x they begin
+        /// at, so that a hatch of thousands of chords is not tried pair by pair.
+        /// </summary>
+        internal static List<double> CrossingHeights(IReadOnlyList<IReadOnlyList<GeoPoint2>> loops, double eps)
+        {
+            var sides = new List<(GeoPoint2 A, GeoPoint2 B, double Left, double Right)>();
+
+            foreach (IReadOnlyList<GeoPoint2> loop in loops)
+            {
+                for (int i = 0; i < loop.Count; i++)
+                {
+                    GeoPoint2 a = loop[i];
+                    GeoPoint2 b = loop[(i + 1) % loop.Count];
+                    sides.Add((a, b, Math.Min(a.X, b.X), Math.Max(a.X, b.X)));
+                }
+            }
+
+            var order = new int[sides.Count];
+
+            for (int i = 0; i < order.Length; i++)
+            {
+                order[i] = i;
+            }
+
+            Array.Sort(order, (p, q) =>
+            {
+                int c = sides[p].Left.CompareTo(sides[q].Left);
+                return c != 0 ? c : p.CompareTo(q);
+            });
+            var heights = new List<double>();
+
+            for (int i = 0; i < order.Length; i++)
+            {
+                (GeoPoint2 a, GeoPoint2 b, double _, double right) = sides[order[i]];
+
+                for (int j = i + 1; j < order.Length && sides[order[j]].Left < right - eps; j++)
+                {
+                    (GeoPoint2 c, GeoPoint2 d, double _, double _) = sides[order[j]];
+
+                    if (Apart(a, b, c, d, eps) && Apart(c, d, a, b, eps))
+                    {
+                        double share = Away(c, d, a) / (Away(c, d, a) - Away(c, d, b));
+                        heights.Add(a.Y + (b.Y - a.Y) * share);
+                    }
+                }
+            }
+
+            return heights;
+        }
+
+        // The signed distance of a point from the line of a side; nought for a side of no length.
+        private static double Away(GeoPoint2 a, GeoPoint2 b, GeoPoint2 p)
+        {
+            double x = b.X - a.X;
+            double y = b.Y - a.Y;
+            double length = Math.Sqrt(x * x + y * y);
+            return length > 0.0 ? (x * (p.Y - a.Y) - y * (p.X - a.X)) / length : 0.0;
+        }
+
+        // Whether the ends of c-d lie on the two sides of the line of a-b, each further than the tolerance from it.
+        private static bool Apart(GeoPoint2 a, GeoPoint2 b, GeoPoint2 c, GeoPoint2 d, double eps)
+        {
+            double one = Away(a, b, c);
+            double other = Away(a, b, d);
+            return one > eps && other < -eps || one < -eps && other > eps;
         }
 
         /// <summary>Marks the edges that leave a corner where the area is pointed inwards: two edges that both go down, or both go up, from a corner the area wraps round.</summary>

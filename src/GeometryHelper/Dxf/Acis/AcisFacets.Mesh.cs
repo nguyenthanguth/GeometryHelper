@@ -163,35 +163,32 @@ namespace GeometryHelper.Dxf
             int n = ring.Count;
             var next = new int[n];
             var previous = new int[n];
+            var xs = new double[n];
+            var ys = new double[n];
 
             for (int i = 0; i < n; i++)
             {
                 next[i] = (i + 1) % n;
                 previous[i] = (i + n - 1) % n;
+                xs[i] = x(ring[i]);
+                ys[i] = y(ring[i]);
             }
 
             double span = 0.0;
 
             for (int i = 0; i < n; i++)
             {
-                span = Math.Max(span, Math.Abs(x(ring[i]) - x(ring[0])) + Math.Abs(y(ring[i]) - y(ring[0])));
+                span = Math.Max(span, Math.Abs(xs[i] - xs[0]) + Math.Abs(ys[i] - ys[0]));
             }
 
             double tiny = 1E-12 * span * span;
             var triangles = new List<int[]>(Math.Max(0, n - 2));
+            var corners = new CornerGrid(xs, ys);
             int left = n;
             int at = 0;
             int failed = 0;
 
-            double Turn(int i) =>
-                Cross(
-                    x(ring[previous[i]]),
-                    y(ring[previous[i]]),
-                    x(ring[i]),
-                    y(ring[i]),
-                    x(ring[next[i]]),
-                    y(ring[next[i]])
-                );
+            double Turn(int i) => Cross(xs[previous[i]], ys[previous[i]], xs[i], ys[i], xs[next[i]], ys[next[i]]);
 
             bool Ear(int i)
             {
@@ -200,34 +197,7 @@ namespace GeometryHelper.Dxf
                     return false;
                 }
 
-                int a = previous[i];
-                int b = next[i];
-                double ax = x(ring[a]);
-                double ay = y(ring[a]);
-                double ix = x(ring[i]);
-                double iy = y(ring[i]);
-                double bx = x(ring[b]);
-                double by = y(ring[b]);
-
-                for (int k = next[b]; k != a; k = next[k])
-                {
-                    double px = x(ring[k]);
-                    double py = y(ring[k]);
-
-                    if (
-                        (px == ax && py == ay)
-                        || (px == ix && py == iy)
-                        || (px == bx && py == by)
-                        || !Inside(ax, ay, ix, iy, bx, by, px, py)
-                    )
-                    {
-                        continue;
-                    }
-
-                    return false;
-                }
-
-                return true;
+                return !corners.Within(previous[i], i, next[i]);
             }
 
             while (left > 3)
@@ -266,6 +236,7 @@ namespace GeometryHelper.Dxf
                 triangles.Add(new[] { ring[previous[at]], ring[at], ring[next[at]] });
                 next[previous[at]] = next[at];
                 previous[next[at]] = previous[at];
+                corners.Remove(at);
                 left--;
                 at = previous[at];
             }
@@ -276,6 +247,105 @@ namespace GeometryHelper.Dxf
             }
 
             return triangles;
+        }
+
+        // The corners of a ring still to be cut, in the cells of a grid, so that whether one lies within a triangle is asked
+        // of those near it: a plate with 400 holes has 19 000 of them.
+        private sealed class CornerGrid
+        {
+            private readonly double[] _x;
+            private readonly double[] _y;
+            private readonly List<int>[] _cells;
+            private readonly int[] _cell;
+            private readonly double _minX;
+            private readonly double _minY;
+            private readonly double _size;
+            private readonly int _across;
+            private readonly int _up;
+
+            internal CornerGrid(double[] x, double[] y)
+            {
+                _x = x;
+                _y = y;
+                _minX = x.Min();
+                _minY = y.Min();
+                double width = x.Max() - _minX;
+                double height = y.Max() - _minY;
+                int wanted = Math.Max(1, x.Length / 2);
+                _size = Math.Sqrt(width * height / wanted);
+
+                // A ring along a line has no area: its longer side alone is cut.
+                _size = Math.Max(_size, Math.Max(width, height) / wanted);
+
+                if (!(_size > 0.0))
+                {
+                    _size = 1.0;
+                }
+
+                _across = (int)(width / _size) + 1;
+                _up = (int)(height / _size) + 1;
+                _cells = new List<int>[_across * _up];
+                _cell = new int[x.Length];
+
+                for (int i = 0; i < x.Length; i++)
+                {
+                    int cell = Column(x[i]) + _across * Row(y[i]);
+                    _cell[i] = cell;
+                    (_cells[cell] ?? (_cells[cell] = new List<int>(4))).Add(i);
+                }
+            }
+
+            private int Column(double x) => Math.Min(_across - 1, (int)((x - _minX) / _size));
+
+            private int Row(double y) => Math.Min(_up - 1, (int)((y - _minY) / _size));
+
+            internal void Remove(int i) => _cells[_cell[i]].Remove(i);
+
+            // Whether a corner left, other than those at the three themselves, lies within the triangle a, i, b.
+            internal bool Within(int a, int i, int b)
+            {
+                double ax = _x[a];
+                double ay = _y[a];
+                double ix = _x[i];
+                double iy = _y[i];
+                double bx = _x[b];
+                double by = _y[b];
+                int left = Column(Math.Min(ax, Math.Min(ix, bx)));
+                int right = Column(Math.Max(ax, Math.Max(ix, bx)));
+                int low = Row(Math.Min(ay, Math.Min(iy, by)));
+                int high = Row(Math.Max(ay, Math.Max(iy, by)));
+
+                for (int row = low; row <= high; row++)
+                {
+                    for (int column = left; column <= right; column++)
+                    {
+                        List<int> cell = _cells[column + _across * row];
+
+                        if (cell == null)
+                        {
+                            continue;
+                        }
+
+                        foreach (int k in cell)
+                        {
+                            double px = _x[k];
+                            double py = _y[k];
+
+                            if (
+                                !(px == ax && py == ay)
+                                && !(px == ix && py == iy)
+                                && !(px == bx && py == by)
+                                && Inside(ax, ay, ix, iy, bx, by, px, py)
+                            )
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+
+                return false;
+            }
         }
     }
 
@@ -462,7 +532,9 @@ namespace GeometryHelper.Dxf
         {
             var pending = new Stack<KeyValuePair<int, int>>(edges);
             var turned = new List<KeyValuePair<int, int>>();
-            int most = 20 * _triangles.Count + 1000;
+            // Turning ears cut as a fan into a strip takes as many turns as the square of the triangles; the limit only ends a
+            // run that rounding would keep going.
+            long most = 20L * _triangles.Count + 1000 + (long)_triangles.Count * _triangles.Count;
 
             while (pending.Count > 0 && most-- > 0)
             {

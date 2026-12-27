@@ -11,8 +11,11 @@ namespace GeometryHelper.Dxf
         // The length from which OpenCAD2D's undo list keeps a run where it lies, and copies what is shorter.
         private const int JoinedLeast = 64 * 1024;
 
-        // The length at which one array of joined records ends and the next begins: an edit in one of them splits no more.
-        private const int JoinedMost = 256 * 1024;
+        // The length at which one array of joined records ends and the next begins: an edit in one of them splits no more. An
+        // array of 85 000 bytes and more is of the large object heap, which only the collections of the oldest generation
+        // free: joined into 256 KB, a random edit of 30 000 lines took 0.9 ms of 4.2 longer on .NET Framework, and 1 000 of
+        // them allocated 2.1 GB where this allocates 379 MB.
+        private const int JoinedMost = 66 * 1024;
 
         /// <summary>The records of a piece as they stand joined with those of its neighbours in one array, which is never changed.</summary>
         internal sealed class JoinedImage

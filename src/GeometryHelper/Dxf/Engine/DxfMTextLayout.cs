@@ -898,6 +898,7 @@ namespace GeometryHelper.Dxf
             && a.Align == b.Align
             && (a.Marks & (strikes ? 3 : 7)) == (b.Marks & (strikes ? 3 : 7))
             && a.Color == b.Color
-            && a.Slant == b.Slant;
+            && a.Slant == b.Slant
+            && ReferenceEquals(a.Font, b.Font);
     }
 }

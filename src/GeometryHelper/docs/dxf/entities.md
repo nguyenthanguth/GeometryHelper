@@ -420,7 +420,8 @@ read is refused whole.
 the chord tolerance, the edges between two faces sampled once, so that a solid's triangles close. At 0.005 the 18 solids
 AutoCAD made for the tests close and fill the volume of its MASSPROP within the area times 0.006. A 3DSOLID whose triangles
 do not close is refused rather than given open, and so is a face that cannot be cut within the chord tolerance, as some
-spline surfaces cannot, and a face of a closed spline surface bounded along its seam alone. `StlWriter` writes them as an STL
+spline surfaces cannot. A closed spline surface whose loops are its seam alone (a sphere turned into splines) is
+cut whole. `StlWriter` writes them as an STL
 file, binary or text:
 
 ```csharp

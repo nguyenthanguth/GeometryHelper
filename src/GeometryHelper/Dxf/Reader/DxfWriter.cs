@@ -19,7 +19,9 @@ namespace GeometryHelper.Dxf
     /// <para>
     /// Every shape added is drawn on a layer, named as given and made on first use in the colour AutoCAD calls white, with
     /// the continuous line; none given means layer 0. CAD colours by layer, so there is no colour to pass. The drawing is
-    /// in millimetres. Numbers are written exactly, as a text that reads back to the same double on .NET Framework and on .NET 10
+    /// in millimetres, which the header says by <c>$INSUNITS</c> and <c>$MEASUREMENT</c> 1 (AutoCAD 2021 opens a file that gives no
+    /// <c>$MEASUREMENT</c> as one of inches, so that a hatch pattern or a dashed linetype added there comes out 25.4 times
+    /// too large). Numbers are written exactly, as a text that reads back to the same double on .NET Framework and on .NET 10
     /// alike (the digits may differ between the two). A shape with a number in it that is not finite (NaN or infinity) is refused with an
     /// <see cref="ArgumentException"/> before anything of it is written.
     /// </para>
@@ -1936,6 +1938,9 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // Last, where the new drawing of DxfDatabase has it.
+            file.Str(9, "$MEASUREMENT");
+            file.Int(70, 1);
             file.Str(0, "ENDSEC");
         }
 

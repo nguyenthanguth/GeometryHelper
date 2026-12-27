@@ -781,7 +781,9 @@ namespace GeometryHelper.Dxf
             }
 
             ConvertSummaryInfo(header);
+            KeepVariablesGoingDown(header);
             ConvertHeader(header);
+            BringVariablesBack(header);
             Regions();
             Solids();
             Plan();
@@ -1833,6 +1835,23 @@ namespace GeometryHelper.Dxf
                     made.Groups.Add(Whole(281, 0));
                     classes.Records.Add(made);
                 }
+            }
+
+            // A variable kept out of the header needs the class of the object that keeps it.
+            if (
+                _keptVariables
+                && !classes.Records.Exists(r => r.Groups.Exists(g => g.Code == 1 && g.Value == "DICTIONARYVAR"))
+            )
+            {
+                var made = new Record();
+                made.Groups.Add(new Group(0, "CLASS"));
+                made.Groups.Add(new Group(1, "DICTIONARYVAR"));
+                made.Groups.Add(new Group(2, "AcDbDictionaryVar"));
+                made.Groups.Add(new Group(3, "ObjectDBX Classes"));
+                made.Groups.Add(Whole(90, 0));
+                made.Groups.Add(Whole(280, 0));
+                made.Groups.Add(Whole(281, 0));
+                classes.Records.Add(made);
             }
 
             // The data tables made for the cells of a table going to R2000 or R2004 need their class.

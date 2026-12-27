@@ -1195,6 +1195,11 @@ namespace GeometryHelper.Dwg
                 return false;
             }
 
+            if (fromForm < 2 && toForm == 2)
+            {
+                TolerantTails(records);
+            }
+
             for (int i = 0; i < records.Count; i++)
             {
                 List<Token> record = records[i];
@@ -1343,19 +1348,6 @@ namespace GeometryHelper.Dwg
                 return true;
             }
 
-            // AutoCAD 2021 reads an exact spline surface of R2004 and R2007 in no data of R2010 or later (a modeling error, a solid
-            // of no volume, or no drawing at all): it writes the surface in another form there (a lofted one), which no grammar
-            // of ours gives. One made of the surface of ACIS 4.00 it reads.
-            if (
-                to == 2
-                && from < 2
-                && !fromAcis4
-                && record.Exists(t => t.Kind == 'N' && (t.Text == "exact_spl_sur" || t.Text == "exactsur"))
-            )
-            {
-                return false;
-            }
-
             if (from == 2 && to < 2 && record.Exists(IsSweepOrLoft))
             {
                 return false;
@@ -1378,6 +1370,48 @@ namespace GeometryHelper.Dwg
             }
 
             return true;
+        }
+
+        // What the tolerant edges and vertices of R2010 end with beyond those of R2007, as AutoCAD 2021's SAVEAS adds it: the
+        // version of its tolerance (21301) after an edge's, and on a vertex its tolerance twice, the greatest of its edges'
+        // and 1E-10. Without them AutoCAD 2021 reads a surface of R2007 in a drawing of R2018 with no area.
+        private static void TolerantTails(List<List<Token>> records)
+        {
+            var reach = new Dictionary<long, double>();
+
+            foreach (List<Token> record in records)
+            {
+                if (NameOf(record) != "tedge-edge" || record.Count == 0 || record[record.Count - 1].Kind != 'd')
+                {
+                    continue;
+                }
+
+                double tolerance = record[record.Count - 1].Real;
+                List<Token> named = record.FindAll(x => x.Kind == 'r');
+
+                // The edge's pointers: its attribute, its owner, the vertices it begins and ends at, its coedge and its curve.
+                for (int k = 2; k < 4 && k < named.Count; k++)
+                {
+                    reach[named[k].Whole] = reach.TryGetValue(named[k].Whole, out double was)
+                        ? Math.Max(was, tolerance)
+                        : tolerance;
+                }
+
+                record.Add(new Token { Kind = 'i', Whole = 21301 });
+            }
+
+            foreach (KeyValuePair<long, double> one in reach)
+            {
+                if (one.Key < 0 || one.Key >= records.Count || NameOf(records[(int)one.Key]) != "tvertex-vertex")
+                {
+                    continue;
+                }
+
+                for (int k = 0; k < 2; k++)
+                {
+                    records[(int)one.Key].Add(new Token { Kind = 'd', Real = one.Value + 1E-10 });
+                }
+            }
         }
 
         private static bool IsSweepOrLoft(Token token) =>

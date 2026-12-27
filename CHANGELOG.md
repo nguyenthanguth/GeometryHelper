@@ -6,6 +6,35 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A drawing saved as R2000 or R2004 keeps the header variables those versions have no place for where AutoCAD
+2021 keeps them: `HideText`, `DimAssoc`, the sorting, halo, intersection and obscured line variables, the loft, polysolid,
+camera and location variables and their like in DICTIONARYVARs, and the dimension, material and visual style variables R2007
+brought in XRECORDs of `ACAD_2007HEADERVARS_RT`. Saved in a later version again, a DWG too, they are back in the header.
+Before, they were dropped: AutoCAD read a drawing saved down with `$PSOLWIDTH` 7 as one of 0.25.
+
+- **FIXED.** A drawing of `DxfWriter` says `$MEASUREMENT` 1 in its header: AutoCAD 2021 opens a file that gives none as
+  one of inches.
+
+- **FIXED.** A HATCH whose loops run through one another is filled by the even-odd rule, as AutoCAD 2021 fills it: a
+  rectangle and a triangle half out of it, 1 070 square units, give 30 144 and not 31 080. A circle or an ellipse that only
+  touches a line of a pattern where something else meets it adds no crossing of its own.
+
+- **FIXED.** The triangles of a face with many holes are no longer cut into slivers: a plate 400 by 400 with 400 holes at
+  0.01 gives 73 612 triangles in 1.1 s, where it gave 1 048 012 in 14 s.
+
+- **FIXED.** The spline faces of a solid of R2000 (a closed spline extruded) are read, exploded and cut into triangles; a
+  closed spline surface whose loops are its seam alone (a sphere turned into splines) is cut into triangles; the tolerant
+  and spline bodies of R2004 and R2007 are written when saved as R2018, with AutoCAD's areas and volumes.
+
+- **FIXED.** `Audit` finds a handle of extended data that names nothing in an open drawing, as AutoCAD 2021 does in its own
+  dynamic block samples ("XData Handle Unknown"), and `Audit(true)` sets it to nought.
+
+- **FIXED.** A change of font (`\f`) in an MTEXT begins a run of its own, placed after the ink of the letters before it as
+  AutoCAD 2021 places it: seven of 100 MTEXTs with italic or bold runs were up to 1.2 mm narrow.
+
+- **FIXED.** A random edit of a drawing of 30 000 lines kept for undo is as fast on .NET Framework as before the records
+  were joined: the arrays they are joined into are 66 KB, not 256 KB.
+
 **CHANGED.** A DXF whose header leaves a variable out is read with the value AutoCAD 2021 gives on opening it, that of its
 imperial drawing: `Measurement` English (it was Metric), `Dimdsep` a point (it was a comma), the dimension sizes 0.18 (they
 were ISO-25's 2.5), `Dimstyle` Standard, `PsolWidth` 0.25 and `PsolHeight` 4. `HideText` is 0 before R2004 and 1 from then

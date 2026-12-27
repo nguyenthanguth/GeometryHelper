@@ -401,6 +401,147 @@ namespace GeometryHelper.Dxf
             return new AcisSplineSurface(pu, pv, u, v, Controls(tokens, ref at, (int)(nu * nv), rational), rational);
         }
 
+        // A curve swept along a straight line with no approximation of the surface written: the sumsur of ACIS 4.00 (R2000),
+        // the curve, the straight line and a point, and the cyl_spl_sur of a later version turned from it, the curve, the
+        // direction and a point; then the bounds along the curve and along the line. The surface is that of the curve's
+        // control points and the same moved along the direction.
+        private static AcisSplineSurface Swept(List<Token> tokens, int open, List<KeyValuePair<Record, int>> subtypes)
+        {
+            bool sum = IsWord(tokens, open + 1, "sumsur");
+
+            if (!sum && !IsWord(tokens, open + 1, "cyl_spl_sur"))
+            {
+                return null;
+            }
+
+            int at = open + 2;
+
+            for (; at < tokens.Count && !IsWord(tokens, at, "intcurve"); at++) { }
+
+            bool reversed = at + 1 < tokens.Count && tokens[at + 1].Kind == 'b' && tokens[at + 1].Number != 0.0;
+
+            for (; at < tokens.Count && !IsWord(tokens, at, "{"); at++) { }
+
+            List<Token> curveTokens = tokens;
+            int curveOpen = at;
+
+            if (IsWord(tokens, at + 1, "ref"))
+            {
+                int index = (int)Number(tokens, at + 2);
+
+                if (index < 0 || index >= subtypes.Count)
+                {
+                    return null;
+                }
+
+                curveTokens = subtypes[index].Key.Tokens;
+                curveOpen = subtypes[index].Value;
+            }
+
+            int block = Block(curveTokens, curveOpen, false);
+            AcisSpline curve = block < 0 ? null : SplineCurve(curveTokens, block);
+
+            if (curve == null)
+            {
+                return null;
+            }
+
+            // Past the curve's subtype, its bounds and then the line or the direction.
+            for (int depth = 0; at < tokens.Count; at++)
+            {
+                depth +=
+                    IsWord(tokens, at, "{") ? 1
+                    : IsWord(tokens, at, "}") ? -1
+                    : 0;
+
+                if (depth == 0)
+                {
+                    at++;
+                    break;
+                }
+            }
+
+            bool Bound(out double value)
+            {
+                bool set = at < tokens.Count && tokens[at].Kind == 'b' && tokens[at].Number != 0.0;
+                at++;
+                value = set ? Number(tokens, at++) : 0.0;
+                return set;
+            }
+
+            AcisVec Triple()
+            {
+                var v = new AcisVec(Number(tokens, at), Number(tokens, at + 1), Number(tokens, at + 2));
+                at += 3;
+                return v;
+            }
+
+            Bound(out _);
+            Bound(out _);
+            AcisVec along;
+            var shift = new AcisVec(0.0, 0.0, 0.0);
+
+            if (sum)
+            {
+                if (!IsWord(tokens, at++, "straight"))
+                {
+                    return null;
+                }
+
+                AcisVec from = Triple();
+                along = Triple();
+                Bound(out _);
+                Bound(out _);
+                shift = from - Triple();
+            }
+            else
+            {
+                along = Triple();
+                Triple();
+                at++;
+            }
+
+            if (!Bound(out _) | !Bound(out _) | !Bound(out double low) | !Bound(out double high) || !(high > low))
+            {
+                return null;
+            }
+
+            int n = curve.Points.Count;
+            var u = new List<double>(curve.Knots);
+            var controls = new List<double[]>(2 * n);
+
+            if (reversed)
+            {
+                u.Reverse();
+
+                for (int i = 0; i < u.Count; i++)
+                {
+                    u[i] = -u[i];
+                }
+            }
+
+            foreach (double height in new[] { low, high })
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    int k = reversed ? n - 1 - i : i;
+                    var point = new AcisVec(curve.Points[k].X, curve.Points[k].Y, curve.Points[k].Z);
+                    AcisVec moved = point + shift + along * height;
+                    double weight = curve.Weights == null ? 1.0 : curve.Weights[k];
+                    controls.Add(new[] { moved.X * weight, moved.Y * weight, moved.Z * weight, weight });
+                }
+            }
+
+            return new AcisSplineSurface(
+                curve.Degree,
+                1,
+                u,
+                new List<double> { low, low, high, high },
+                controls,
+                curve.Weights != null
+            );
+        }
+
         private static AcisSurface Surface(
             Record surface,
             int o,
@@ -481,7 +622,7 @@ namespace GeometryHelper.Dxf
                     // The surface's own block, or the approximation of the shape it is made by, is the last of the subtype.
                     frame.Read(1);
                     int block = Block(tokens, open, true);
-                    AcisSplineSurface read = block < 0 ? null : SplineSurface(tokens, block);
+                    AcisSplineSurface read = block < 0 ? Swept(tokens, open, subtypes) : SplineSurface(tokens, block);
 
                     if (read != null)
                     {
