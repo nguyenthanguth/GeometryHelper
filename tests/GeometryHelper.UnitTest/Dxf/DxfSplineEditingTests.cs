@@ -421,10 +421,11 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ASplineWithACorner_IsOffsetPieceByPiece_ItsCornerRunOnAsAPolylinesIs()
+        public void ASplineWithACorner_IsOffsetPieceByPiece_AnArcAboutTheCornerOutsideIt()
         {
-            // The L of degree 2 from (0, 0) along x to (10, 0), then up to (10, 10), its corner the knot 1 standing twice: offset
-            // by 1 to its right, it runs along y = -1 to (11, -1), up x = 11, within the point tolerance all along.
+            // The L of degree 2 from (0, 0) along x to (10, 0), then up to (10, 10), its corner the knot 1 standing twice. AutoCAD
+            // 2021's GetOffsetCurves of it: by 1 to its right a spline along y = -1 to (10, -1), a quarter arc about (10, 0) to
+            // (11, 0) and a spline up x = 11; by -1, inside the corner, two splines that end at (9, 1).
             var l = new DxfSpline(
                 2,
                 false,
@@ -443,33 +444,19 @@ namespace GeometryHelper.UnitTest.Dxf
                 0,
                 0
             );
-            var offset = (DxfSpline)Assert.Single(l.GetOffsetCurves(1.0));
-            double worst = 0.0;
+            DxfCurve[] outside = l.GetOffsetCurves(1.0).Cast<DxfCurve>().ToArray();
+            DxfCurve[] inside = l.GetOffsetCurves(-1.0).Cast<DxfCurve>().ToArray();
 
-            for (int i = 0; i <= 400; i++)
-            {
-                GeoPoint3 q = offset.GetPointAtParameter(
-                    offset.StartParam + (offset.EndParam - offset.StartParam) * i / 400
-                );
-                double along = Math.Min(Segment(q, 0, -1, 11, -1), Segment(q, 11, -1, 11, 10));
-                worst = Math.Max(worst, along);
-            }
-
-            Assert.True(worst <= Tolerance.Default.EqualPoint, "The offset strays " + worst);
-            Assert.True(offset.StartPoint.IsEqualTo(new GeoPoint3(0, -1, 0), Tight));
-            Assert.True(offset.EndPoint.IsEqualTo(new GeoPoint3(11, 10, 0), Tight));
-            Assert.True(
-                offset.GetClosestPointTo(new GeoPoint3(11, -1, 0), false).IsEqualTo(new GeoPoint3(11, -1, 0), Tight)
-            );
-
-            // Offset into the inside of the corner by 1: the pieces cut back to where they cross, at (9, 1).
-            var inner = (DxfSpline)Assert.Single(l.GetOffsetCurves(-1.0));
-            Assert.True(
-                inner
-                    .GetClosestPointTo(new GeoPoint3(9, 1, 0), false)
-                    .IsEqualTo(new GeoPoint3(9, 1, 0), new Tolerance(1E-6, 1E-6))
-            );
-            Assert.True(inner.EndPoint.IsEqualTo(new GeoPoint3(9, 10, 0), Tight));
+            Assert.Equal(new[] { "DxfSpline", "DxfArc", "DxfSpline" }, outside.Select(c => c.GetType().Name).ToArray());
+            var arc = (DxfArc)outside[1];
+            Assert.True(arc.Center.IsEqualTo(new GeoPoint3(10, 0, 0), Tolerance.Default));
+            Assert.Equal(1.0, arc.Radius, 9);
+            Assert.Equal(Math.PI / 2.0, arc.GetDistanceAtParameter(arc.EndParam), 9);
+            Assert.True(outside[0].EndPoint.IsEqualTo(new GeoPoint3(10, -1, 0), Tolerance.Default));
+            Assert.True(outside[2].StartPoint.IsEqualTo(new GeoPoint3(11, 0, 0), Tolerance.Default));
+            Assert.Equal(2, inside.Length);
+            Assert.True(inside[0].EndPoint.IsEqualTo(new GeoPoint3(9, 1, 0), Tolerance.Default));
+            Assert.True(inside[1].StartPoint.IsEqualTo(new GeoPoint3(9, 1, 0), Tolerance.Default));
         }
 
         [Fact]

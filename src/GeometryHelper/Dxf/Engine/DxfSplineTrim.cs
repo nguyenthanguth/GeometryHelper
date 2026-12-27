@@ -54,7 +54,18 @@ namespace GeometryHelper.Dxf
         private int _from;
         private int _until;
 
-        private DxfSplineTrim(DxfNurbs nurbs, List<double> spans, GeoVector3 normal, double distance)
+        // Of a spline with corners, the ends of the smooth piece whose offset is being tried: a point at one of them is moved
+        // square to the spline as it is within the piece.
+        private double _low = double.NegativeInfinity;
+        private double _high = double.PositiveInfinity;
+
+        private DxfSplineTrim(
+            DxfNurbs nurbs,
+            List<double> spans,
+            GeoVector3 normal,
+            double distance,
+            List<double> corners = null
+        )
         {
             _nurbs = nurbs;
             _normal = normal;
@@ -86,7 +97,9 @@ namespace GeometryHelper.Dxf
                     bool within = Bend(0.5 * (_t[i] + t), out middles[i], out GeoVector3 half) < Easy;
                     bool after = Bend(t, out GeoPoint3 point, out GeoVector3 next) < Easy;
                     _turned[i + 1] = _turned[i] + Angle(way, half) + Angle(half, next);
-                    _tight[i + 1] = _tight[i] + (before || within || after ? 1 : 0);
+                    // Beside a corner the spline bends tighter than any distance.
+                    bool cornered = corners != null && (corners.Contains(_t[i]) || corners.Contains(t));
+                    _tight[i + 1] = _tight[i] + (before || within || after || cornered ? 1 : 0);
                     way = next;
                     before = after;
                     Keep(t, point);
@@ -197,8 +210,117 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            var trim = new DxfSplineTrim(nurbs, spans, normal, distance);
-            List<double> tried = trim.Parameters(spans);
+            return new DxfSplineTrim(nurbs, spans, normal, distance).Parts(spans, 0);
+        }
+
+        /// <summary>
+        /// The trimming of a spline with corners inside its domain (<paramref name="corners"/>, its ends among them), whose
+        /// smooth pieces' offsets and the arcs about its corners are then asked for by <see cref="Piece"/> and
+        /// <see cref="Arc"/>: each keeps the distance from all of the spline.
+        /// </summary>
+        internal static DxfSplineTrim Cornered(
+            DxfNurbs nurbs,
+            List<double> spans,
+            GeoVector3 normal,
+            double distance,
+            List<double> corners
+        ) => new DxfSplineTrim(nurbs, spans, normal, distance, corners);
+
+        /// <summary>The parts of one smooth piece, between two corners, whose offset keeps the distance.</summary>
+        internal List<(double From, double To)> Piece(List<double> spans, double low, double high)
+        {
+            _low = low;
+            _high = high;
+            int first = spans.IndexOf(low);
+            List<double> within = spans.GetRange(first, spans.IndexOf(high) - first + 1);
+            List<(double From, double To)> kept = Parts(within, first);
+            return kept ?? new List<(double From, double To)> { (low, high) };
+        }
+
+        /// <summary>
+        /// The parts of an arc about a corner, from an angle of its own over a sweep, that keep the distance from all of the
+        /// spline, as shares of the sweep.
+        /// </summary>
+        internal List<(double From, double To)> Arc(Func<double, GeoPoint3> at, double length)
+        {
+            const int Steps = 64;
+            double Clear(double share)
+            {
+                double most = _nearer + 0.5 * Math.Abs(_distance);
+                double best = most;
+                _from = 0;
+                _until = 0;
+                Near(at(share), 1, 0, _stray.Length, ref best);
+                return best - _nearer;
+            }
+
+            double Cut(double keeping, double trimmed)
+            {
+                for (int i = 0; i < 60; i++)
+                {
+                    double middle = 0.5 * (keeping + trimmed);
+
+                    if (Clear(middle) >= 0.0)
+                    {
+                        keeping = middle;
+                    }
+                    else
+                    {
+                        trimmed = middle;
+                    }
+                }
+
+                return keeping;
+            }
+
+            var kept = new List<(double, double)>();
+            double from = 0.0;
+            bool keeps = Clear(0.0) >= 0.0;
+
+            void Add(double to)
+            {
+                if ((to - from) * length > 2.0 * Tolerance.Default.EqualPoint)
+                {
+                    kept.Add((from, to));
+                }
+            }
+
+            for (int i = 1; i <= Steps; i++)
+            {
+                double share = (double)i / Steps;
+
+                if (Clear(share) >= 0.0 == keeps)
+                {
+                    continue;
+                }
+
+                double before = (double)(i - 1) / Steps;
+
+                if (keeps)
+                {
+                    Add(Cut(before, share));
+                }
+                else
+                {
+                    from = Cut(share, before);
+                }
+
+                keeps = !keeps;
+            }
+
+            if (keeps)
+            {
+                Add(1.0);
+            }
+
+            return kept;
+        }
+
+        // The parts of the domain the spans cover whose offset keeps the distance; null where all of it does.
+        private List<(double From, double To)> Parts(List<double> spans, int first)
+        {
+            DxfSplineTrim trim = this;
+            List<double> tried = trim.Parameters(spans, first);
             var spare = new double[tried.Count];
             bool all = true;
 
@@ -219,7 +341,7 @@ namespace GeometryHelper.Dxf
             {
                 // Offset by its radius, a circle's spline keeps the distance at its centre alone: no curve.
                 GeoPoint3 start = trim.Moved(tried[0], 1);
-                return tried.TrueForAll(t => trim.Moved(t, 0).DistanceTo(start) <= Tolerance.Default.EqualPoint)
+                return tried.TrueForAll(t => Moved(t, 0).DistanceTo(start) <= Tolerance.Default.EqualPoint)
                     ? new List<(double, double)>()
                     : null;
             }
@@ -353,10 +475,19 @@ namespace GeometryHelper.Dxf
             return keeping;
         }
 
-        private GeoPoint3 Moved(double t, int side) => DxfSplineOffset.Moved(_nurbs, t, side, _normal, _distance);
+        private GeoPoint3 Moved(double t, int side) =>
+            DxfSplineOffset.Moved(
+                _nurbs,
+                t,
+                t == _low ? 1
+                    : t == _high ? -1
+                    : side,
+                _normal,
+                _distance
+            );
 
         // The parameters tried, in order.
-        private List<double> Parameters(List<double> spans)
+        private List<double> Parameters(List<double> spans, int first)
         {
             var tried = new List<double> { spans[0] };
             double apart = Math.Abs(_distance) / 2.0;
@@ -365,7 +496,7 @@ namespace GeometryHelper.Dxf
             {
                 double length = 0.0;
 
-                for (int k = s * Chain; k < (s + 1) * Chain; k++)
+                for (int k = (first + s) * Chain; k < (first + s + 1) * Chain; k++)
                 {
                     length += _p[k].DistanceTo(_p[k + 1]);
                 }

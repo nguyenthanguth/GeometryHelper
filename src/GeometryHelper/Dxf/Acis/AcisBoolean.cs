@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using GeometryHelper.Core;
 using GeometryHelper.Geometry;
 
@@ -26,7 +27,7 @@ namespace GeometryHelper.Dxf
     /// An edge that lies on no chord (the booleans moved a point further than the tolerance) is kept straight.
     /// </para>
     /// </remarks>
-    internal static class AcisBoolean
+    internal static partial class AcisBoolean
     {
         /// <summary>The share of the point tolerance a chord may stray from its arc (a quarter of it).</summary>
         private const double ChordShare = 0.25;
@@ -45,6 +46,8 @@ namespace GeometryHelper.Dxf
             internal AcisVec Origin { get; }
 
             internal AcisVec Normal { get; }
+
+            internal KeyValuePair<AcisVec, AcisVec> Plane => new KeyValuePair<AcisVec, AcisVec>(Origin, Normal);
 
             internal AcisVec X { get; }
 
@@ -111,6 +114,9 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The parameters of the curves of regions too large to be cut fine everywhere, in the order they are flattened; null for the rest.</summary>
             internal List<double>[] Cuts;
+
+            /// <summary>The points curves are cut at beside their own, where the chords alone would lose what two bodies share.</summary>
+            internal Dictionary<int, List<Imprint>> Extra;
 
             /// <summary>The first chord of each spline and the one after its last, by the number of its curve.</summary>
             internal readonly Dictionary<int, KeyValuePair<int, int>> SplineChords =
@@ -324,47 +330,131 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            bool coarse = false;
+
+            try
+            {
+                return Answer(bodies, tools, kind, tolerance, frame, Cutting.Needed, ref coarse);
+            }
+            catch (ArgumentException refused)
+            {
+                // Where the answer cannot be traced back, as of two splines a hair apart whose chords say otherwise than they
+                // do, the booleans run once more on outlines cut at every meeting of their curves, and then on outlines cut at
+                // none; not where chords at a meeting stray far, since outlines not cut there lose what is thin in silence.
+                foreach (Cutting cutting in coarse ? new[] { Cutting.Every } : new[] { Cutting.Every, Cutting.None })
+                {
+                    try
+                    {
+                        AcisBody again = Answer(bodies, tools, kind, tolerance, frame, cutting, ref coarse);
+
+                        // Nothing, of chords that stray far, is not taken for an answer: what was refused may be thin.
+                        if (again != null || !coarse)
+                        {
+                            return again;
+                        }
+                    }
+                    catch (ArgumentException) { }
+                }
+
+                ExceptionDispatchInfo.Capture(refused).Throw();
+                throw;
+            }
+        }
+
+        // At which meetings of the curves of two bodies the outlines are cut before they are flattened into the booleans.
+        private enum Cutting
+        {
+            Needed,
+            Every,
+            None,
+        }
+
+        // The booleans run on the chords and traced back.
+        private static AcisBody Answer(
+            IReadOnlyList<AcisBody> bodies,
+            IReadOnlyList<AcisBody> tools,
+            Kind kind,
+            Tolerance tolerance,
+            Frame frame,
+            Cutting cutting,
+            ref bool coarse
+        )
+        {
+            double point = tolerance.EqualPoint;
             var sources = new Sources();
             sources.Cuts = Cuts(bodies.Concat(tools), frame, point);
             var operands = bodies.Select(b => Faces(b, frame, sources, point)).ToList();
             var toolFaces = tools.Select(b => Faces(b, frame, sources, point)).ToList();
+            List<int> owners = bodies
+                .Concat(tools)
+                .SelectMany((b, i) => b.Faces.SelectMany(f => f.Loops).SelectMany(l => l.Curves).Select(c => i))
+                .ToList();
+            bool thin = false;
+            Dictionary<int, List<Imprint>> extra = null;
+
+            if (cutting != Cutting.None)
+            {
+                extra = Imprints(sources, owners, frame, point, cutting == Cutting.Every, out thin, out bool far);
+                coarse |= far;
+            }
+            Tolerance booleans = tolerance;
+
+            if (extra != null)
+            {
+                // Cut again, at the meetings too. A lens thinner than a few tolerances is a loop whose area over perimeter the
+                // booleans take for nothing, so they are run finer for it.
+                sources = new Sources { Cuts = sources.Cuts, Extra = extra };
+                operands = bodies.Select(b => Faces(b, frame, sources, point)).ToList();
+                toolFaces = tools.Select(b => Faces(b, frame, sources, point)).ToList();
+
+                if (thin)
+                {
+                    booleans = new Tolerance(
+                        0.25 * point,
+                        tolerance.EqualVector,
+                        tolerance.EqualAngleRad,
+                        tolerance.EqualPlanar
+                    );
+                }
+            }
+
             sources.Index(point);
             GeoFace2[] answer;
 
             switch (kind)
             {
                 case Kind.Union:
-                    answer = Boolean2.Union(operands.SelectMany(f => f), tolerance);
+                    answer = Boolean2.Union(operands.SelectMany(f => f), booleans);
                     break;
                 case Kind.Subtract:
-                    GeoFace2[] held = Boolean2.Union(operands.SelectMany(f => f), tolerance);
-                    GeoFace2[] gone = Boolean2.Union(toolFaces.SelectMany(f => f), tolerance);
+                    GeoFace2[] held = Boolean2.Union(operands.SelectMany(f => f), booleans);
+                    GeoFace2[] gone = Boolean2.Union(toolFaces.SelectMany(f => f), booleans);
                     var left = new List<GeoFace2>();
 
                     foreach (GeoFace2 face in held)
                     {
-                        left.AddRange(gone.Length == 0 ? new[] { face } : Boolean2.Subtract(face, gone, tolerance));
+                        left.AddRange(gone.Length == 0 ? new[] { face } : Boolean2.Subtract(face, gone, booleans));
                     }
 
                     answer = left.ToArray();
                     break;
                 default:
-                    GeoFace2[] kept = Boolean2.Union(operands[0], tolerance);
+                    GeoFace2[] kept = Boolean2.Union(operands[0], booleans);
 
                     for (int i = 1; i < operands.Count && kept.Length > 0; i++)
                     {
-                        GeoFace2[] other = Boolean2.Union(operands[i], tolerance);
+                        GeoFace2[] other = Boolean2.Union(operands[i], booleans);
                         var common = new List<GeoFace2>();
 
                         foreach (GeoFace2 a in kept)
                         {
                             foreach (GeoFace2 b in other)
                             {
-                                common.AddRange(Boolean2.Intersect(a, b, tolerance));
+                                common.AddRange(Boolean2.Intersect(a, b, booleans));
                             }
                         }
 
-                        kept = Boolean2.Union(common, tolerance);
+                        kept = Boolean2.Union(common, booleans);
                     }
 
                     answer = kept;
@@ -472,11 +562,20 @@ namespace GeometryHelper.Dxf
                 List<GeoPoint2> cut;
 
                 List<double> coarse = sources.Cuts?[id];
+                List<Imprint> more = null;
+                sources.Extra?.TryGetValue(id, out more);
 
                 if (curve.IsSpline)
                 {
                     List<double> at = coarse ?? AcisFlat.Parameters(curve.Spline, tolerance * ChordShare);
                     cut = at.ConvertAll(t => frame.To2(curve.Spline.At(t)));
+
+                    if (more != null)
+                    {
+                        at = new List<double>(at);
+                        Merge(at, cut, more, tolerance);
+                    }
+
                     sources.SplineChords[id] = new KeyValuePair<int, int>(
                         sources.Chords.Count,
                         sources.Chords.Count + cut.Count - 1
@@ -494,10 +593,20 @@ namespace GeometryHelper.Dxf
                     cut = some
                         ? coarse.ConvertAll(t => frame.To2(curve.At(t)))
                         : Cut(curve, frame, tolerance * ChordShare);
+                    List<double> at = some ? coarse : null;
+
+                    if (more != null)
+                    {
+                        at =
+                            curve.IsLine ? new List<double> { 0.0, 1.0 }
+                            : some ? new List<double>(coarse)
+                            : CutAt(curve, frame, tolerance * ChordShare);
+                        Merge(at, cut, more, tolerance);
+                    }
 
                     for (int i = 0; i + 1 < cut.Count; i++)
                     {
-                        double stray = some ? Strayed(curve, coarse[i], coarse[i + 1], tolerance) : 0.0;
+                        double stray = some ? Strayed(curve, at[i], at[i + 1], tolerance) : 0.0;
                         sources.Chords.Add(new Chord(cut[i], cut[i + 1], id, stray: stray));
                     }
                 }
@@ -661,8 +770,8 @@ namespace GeometryHelper.Dxf
                     .ToList();
                 AcisBody one =
                     sources.SplineChords.Count == 0
-                        ? AcisBody.Create(outer, ordered, tolerance.EqualPoint, checkSimple: false)
-                        : Followed(face, outer, ordered, sources, tolerance.EqualPoint);
+                        ? AcisBody.Create(outer, ordered, tolerance.EqualPoint, checkSimple: false, plane: frame.Plane)
+                        : Followed(face, outer, ordered, sources, tolerance.EqualPoint, frame.Plane);
                 built.Add(new KeyValuePair<GeoPoint2, AcisFace>(Corner(face.Boundary.Vertices), one.Faces[0]));
             }
 
@@ -685,7 +794,8 @@ namespace GeometryHelper.Dxf
             IReadOnlyList<AcisCurve> outer,
             IReadOnlyList<IReadOnlyList<AcisCurve>> holes,
             Sources sources,
-            double tolerance
+            double tolerance,
+            KeyValuePair<AcisVec, AcisVec> plane
         )
         {
             const string Refused = "The regions cannot be combined: the answer cannot be traced back to their splines.";
@@ -693,7 +803,7 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                one = AcisBody.Create(outer, holes, tolerance, checkSimple: false);
+                one = AcisBody.Create(outer, holes, tolerance, checkSimple: false, plane: plane);
             }
             catch (ArgumentException e)
             {
@@ -775,6 +885,11 @@ namespace GeometryHelper.Dxf
             {
                 pieces[i].Curve = -1;
                 int chord = sources.Find(ring[i], ring[(i + 1) % n], point, out bool forward);
+
+                if (chord < 0 && sources.Extra != null)
+                {
+                    chord = Spanning(sources, ring[i], ring[(i + 1) % n], frame, point, out forward);
+                }
 
                 if (chord >= 0)
                 {
@@ -925,6 +1040,39 @@ namespace GeometryHelper.Dxf
             }
 
             return curves;
+        }
+
+        // A side over several chords of one curve: cut at the meetings too, a curve has chords so short that they lie in a line,
+        // and the booleans make one side of them. The curve of the chord its middle lies on, where both its ends are on it.
+        private static int Spanning(
+            Sources sources,
+            GeoPoint2 u,
+            GeoPoint2 v,
+            Frame frame,
+            double tolerance,
+            out bool forward
+        )
+        {
+            var middle = new GeoPoint2(0.5 * (u.X + v.X), 0.5 * (u.Y + v.Y));
+            int chord = sources.Find(middle, middle, tolerance, out _);
+            forward = true;
+
+            if (chord < 0)
+            {
+                return -1;
+            }
+
+            AcisCurve curve = sources.Curves[sources.Chords[chord].Curve];
+
+            if (Apart(curve, frame.To3(u), out _) > tolerance || Apart(curve, frame.To3(v), out _) > tolerance)
+            {
+                return -1;
+            }
+
+            GeoPoint2 a = sources.Chords[chord].A;
+            GeoPoint2 b = sources.Chords[chord].B;
+            forward = (v.X - u.X) * (b.X - a.X) + (v.Y - u.Y) * (b.Y - a.Y) >= 0.0;
+            return chord;
         }
 
         // Where the chords of two splines lie within the tolerance of each other, as two pieces of one curve do, a side is as

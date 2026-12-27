@@ -20,6 +20,9 @@ namespace GeometryHelper.Dxf
             _curve = new DxfNurbs(degree, knots, points, weights);
         }
 
+        /// <summary>The same spline as the walker of SPLINE records has it.</summary>
+        internal DxfNurbs Nurbs => _curve;
+
         internal int Degree { get; }
 
         internal List<double> Knots { get; }
