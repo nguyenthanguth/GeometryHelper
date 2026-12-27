@@ -9,8 +9,9 @@ namespace GeometryHelper.Dxf
     {
         /// <summary>
         /// Writes the drawing as <see cref="SaveState(Stream)"/> does, giving it up with an
-        /// <see cref="OperationCanceledException"/> when the token says so: before it starts, and between the runs of bytes,
-        /// none longer than a mebibyte, the stream is handed. What the stream holds then is no drawing.
+        /// <see cref="OperationCanceledException"/> when the token says so: before it starts, between one table made whole
+        /// and the next, and between the runs of bytes, none longer than a mebibyte, the stream is handed. What the stream
+        /// holds then is no drawing.
         /// </summary>
         /// <param name="stream">The stream; it is written to and left open.</param>
         /// <param name="stop">The token.</param>
@@ -22,7 +23,15 @@ namespace GeometryHelper.Dxf
             }
 
             stop.ThrowIfCancellationRequested();
-            SaveState(stop.CanBeCanceled ? new Stopping(stream, stop) : stream);
+            SaveStateUnless(stop.CanBeCanceled ? new Stopping(stream, stop) : stream, stop);
+        }
+
+        // The state of the drawing, completed as SaveState completes it, the token looked at while it is.
+        private void SaveStateUnless(Stream stream, CancellationToken stop)
+        {
+            DxfFile file = Completed(0, true, 0, stop) ?? File;
+            stop.ThrowIfCancellationRequested();
+            file.SaveState(stream, File.SkippedNotKept);
         }
 
         // A stream that only takes bytes, in pieces, and throws between two of them when the token says so.

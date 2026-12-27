@@ -156,6 +156,7 @@ namespace GeometryHelper.Dxf
                     case "ARC":
                     case "ELLIPSE":
                     case "SPLINE":
+                    case "HELIX":
                     case "LWPOLYLINE":
                     case "3DFACE":
                     case "SOLID":
@@ -201,6 +202,7 @@ namespace GeometryHelper.Dxf
                             ReadEllipse(r);
                             break;
                         case "SPLINE":
+                        case "HELIX":
                             ReadSpline(r);
                             break;
                         case "LWPOLYLINE":
@@ -1216,6 +1218,13 @@ namespace GeometryHelper.Dxf
                 for (int i = 0; i < r.Count; i++)
                 {
                     int code = r.CodeAt(i);
+
+                    // What a HELIX was made from comes after its spline, under its own marker.
+                    if (code == 100 && r.Type == "HELIX" && r.ValueAt(i).Trim() == "AcDbHelix")
+                    {
+                        break;
+                    }
+
                     double value = code >= 10 && code <= 59 ? r.NumberAt(i) : 0.0;
 
                     switch (code)

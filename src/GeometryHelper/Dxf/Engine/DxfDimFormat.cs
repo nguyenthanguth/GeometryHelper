@@ -151,8 +151,7 @@ namespace GeometryHelper.Dxf
                     suffixed = Suffixed(post, "<>", under);
                 }
 
-                // AutoCAD 2021 writes scientific and engineering units with a point, whatever DIMDSEP says, but for the
-                // alternate units, which take it: 1,23E+02 and 10'-3,46" there.
+                // AutoCAD 2021 writes scientific and engineering units with a point, whatever DIMDSEP says.
                 char own = lunit == 1 || lunit == 3 ? '.' : separator;
                 // In a dimension of the Windows desktop's units (DIMLUNIT 6), AutoCAD 2021 groups the figures of every number of
                 // the words, the alternate units' among them whatever they are, 1,524,067 3/8 and 127,005'-7 3/8"; in any other,
@@ -179,7 +178,7 @@ namespace GeometryHelper.Dxf
                 if ((bool)value("Dimalt"))
                 {
                     // DIMALTU: 1 scientific, 2 decimal, 3 engineering, 4 architectural and 5 fractional stacked as DIMFRAC stacks
-                    // them (across where it stacks none), 6 and 7 the same not stacked, 8 the Windows desktop.
+                    // them (across the line, as 1, where it stacks none), 6 and 7 the same not stacked, 8 the Windows desktop.
                     int alternateUnits = (int)value("Dimaltu");
                     int units =
                         alternateUnits == 6 ? 4
@@ -188,7 +187,7 @@ namespace GeometryHelper.Dxf
                         : alternateUnits;
                     int alternateFraction =
                         alternateUnits == 6 || alternateUnits == 7 ? 2
-                        : fraction == 2 ? 0
+                        : fraction == 2 ? 1
                         : fraction;
                     double altFactor = (double)value("Dimaltf");
                     double size = Round(length * altFactor, (double)value("Dimaltrnd"));
@@ -209,26 +208,48 @@ namespace GeometryHelper.Dxf
                         alternatePost = Suffixed(alternatePost, "[]", alternateUnder);
                     }
 
-                    // The Windows desktop's units take DIMDSEP too where they are the alternate ones.
+                    // AutoCAD 2021 gives the alternate units DIMDSEP where the dimension's own are decimal (DIMLUNIT 2), and
+                    // only there (checked on every DIMLUNIT and DIMALTU with "." and ","): 70,4380 [1789,125], but
+                    // 7.0438E+01 [1789.125] under DIMLUNIT 1. Beside the Windows desktop's units (6) they take Windows'.
+                    char other =
+                        lunit == 2 ? separator
+                        : lunit == 6 ? CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator[0]
+                        : '.';
+
+                    // The Windows desktop's units take it too where they are the alternate ones.
                     Func<string, string> separated =
                         units == 6
                             ? text =>
                                 text.Replace(
                                     CultureInfo.CurrentCulture.NumberFormat.NumberDecimalSeparator,
-                                    separator.ToString()
+                                    other.ToString()
                                 )
                             : (Func<string, string>)(text => text);
                     string Other(double v, int places, int zeros, int stacking)
                     {
                         string text = separated(
-                            Length(v, units == 6 && !grouped ? 2 : units, places, zeros, separator, stacking, tfac)
+                            Length(v, units == 6 && !grouped ? 2 : units, places, zeros, other, stacking, tfac)
                         );
                         return grouped && units != 6 ? Grouped(text) : text;
                     }
 
+                    // AutoCAD 2021 writes the tolerances and limits of the alternate units 7 (fractional, not stacked) and 8
+                    // (the Windows desktop) as architectural ones, not stacked, whatever the dimension's own units: 1789 1/8
+                    // with +1'-0 3/4" and -6 3/8".
+                    string Tolerated(double v)
+                    {
+                        if (alternateUnits != 7 && alternateUnits != 8)
+                        {
+                            return Other(v, alttd, alttz, 2);
+                        }
+
+                        string text = Length(v, 4, alttd, alttz, other, 2, tfac);
+                        return grouped ? Grouped(text) : text;
+                    }
+
                     alternate = FormatWithTolerance(
                         v => Other(v, altd, altz, alternateFraction),
-                        v => Other(v, alttd, alttz, 2),
+                        Tolerated,
                         Fuzzed(size),
                         tp * altFactor,
                         tm * altFactor,

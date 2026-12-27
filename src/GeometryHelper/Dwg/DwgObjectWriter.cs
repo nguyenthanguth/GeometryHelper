@@ -201,6 +201,12 @@ namespace GeometryHelper.Dwg
                     || (type == "ACDBASSOCGEOMDEPENDENCY" && R2013Plus && !EdgeNameIsKnown(record))
                     || (IsSurface(type) && (!HasAcisData(record) || !SurfaceDataIsWritable(record)))
                     || (type == "ACSH_BREP_CLASS" && ShBody(record) == null)
+                    // A HELIX without its spline or what it was made from is left out: AutoCAD 2021 opens no drawing
+                    // that holds one.
+                    || (
+                        type == "HELIX"
+                        && (record.Of("AcDbSpline").Each(10).Count == 0 || record.Of("AcDbHelix").Each(10).Count == 0)
+                    )
                     || (IsHistoryNode(type) && !ShCurvesAreWritable(record))
                     ? -1
                     : number;
@@ -574,6 +580,8 @@ namespace GeometryHelper.Dwg
                 case "DATATABLE":
                 case "ACDBDATATABLE":
                     return R2007Plus ? (Action)null : WriteDataTable;
+                case "HELIX":
+                    return WriteHelix;
                 case "MULTILEADER":
                     return WriteMultiLeader;
                 case "MLEADERSTYLE":

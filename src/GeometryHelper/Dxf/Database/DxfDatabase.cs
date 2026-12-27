@@ -741,8 +741,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(stream));
             }
 
-            DxfFile file = Completed(0, true) ?? File;
-            file.SaveState(stream, File.SkippedNotKept);
+            SaveStateUnless(stream, default);
         }
 
         /// <summary>

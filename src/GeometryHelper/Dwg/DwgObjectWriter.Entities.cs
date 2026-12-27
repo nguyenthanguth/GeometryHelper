@@ -183,6 +183,22 @@ namespace GeometryHelper.Dwg
             return points;
         }
 
+        private void WriteHelix()
+        {
+            WriteSpline();
+            DwgGroups helix = _record.Of("AcDbHelix");
+            _data.BitLong(helix.Int(90, 33));
+            _data.BitLong(helix.Int(91, 174));
+            _data.Point3(helix.Point(10));
+            _data.Point3(helix.Point(11));
+            _data.Point3(helix.Point(12));
+            _data.BitDouble(helix.Double(40, 0.0));
+            _data.BitDouble(helix.Double(41, 0.0));
+            _data.BitDouble(helix.Double(42, 0.0));
+            _data.Bit(helix.Int(290) != 0);
+            _data.RawChar((byte)helix.Int(280));
+        }
+
         private void WriteSpline()
         {
             DwgGroups spline = _record.Of("AcDbSpline");

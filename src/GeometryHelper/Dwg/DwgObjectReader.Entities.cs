@@ -145,6 +145,23 @@ namespace GeometryHelper.Dwg
             _object.AddPoint(11, _data.Point3());
         }
 
+        // A HELIX is the data of a spline and then what it was made from (ODA 20.4, HELIX).
+        private void ReadHelix()
+        {
+            ReadSpline();
+            _object.Add(100, "AcDbHelix");
+            _object.Add(90, _data.BitLong());
+            _object.Add(91, _data.BitLong());
+            _object.AddPoint(10, _data.Point3());
+            _object.AddPoint(11, _data.Point3());
+            _object.AddPoint(12, _data.Point3());
+            _object.Add(40, _data.BitDouble());
+            _object.Add(41, _data.BitDouble());
+            _object.Add(42, _data.BitDouble());
+            _object.Add(290, _data.Bit() ? 1 : 0);
+            _object.Add(280, _data.RawChar());
+        }
+
         private void ReadSpline()
         {
             int scenario = _data.BitLong();

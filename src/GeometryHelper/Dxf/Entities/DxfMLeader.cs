@@ -263,6 +263,13 @@ namespace GeometryHelper.Dxf
                 Mask(mtext, m);
                 Columns(mtext, m);
 
+                // AutoCAD 2021 reads a flow direction of 1, which it writes into every new multileader, as by style (5), and
+                // one of 3 as top to bottom.
+                if (Whole(Text(m, 172), 1) == (int)DxfFlowDirection.TopToBottom)
+                {
+                    mtext.FlowDirection = DxfFlowDirection.TopToBottom;
+                }
+
                 int style = Whole(Text(m, 170), 1);
                 mtext.LineSpacingStyle = style == 2 ? DxfLineSpacingStyle.Exactly : DxfLineSpacingStyle.AtLeast;
                 string textStyle = Text(m, 340)?.Trim();
@@ -347,6 +354,19 @@ namespace GeometryHelper.Dxf
                 Put(m, 171, (((int)value.Attachment - 1) % 3 + 1).ToString(CultureInfo.InvariantCulture), ContextOrder);
                 PutMask(m, value);
                 PutColumns(m, value);
+
+                // The words' flow direction (172), where they say one of their own; by style, what a record says already is
+                // kept, but for top to bottom.
+                DxfFlowDirection flow = value.FlowDirection;
+
+                if (flow == DxfFlowDirection.LeftToRight || flow == DxfFlowDirection.TopToBottom)
+                {
+                    Put(m, 172, ((int)flow).ToString(CultureInfo.InvariantCulture), ContextOrder);
+                }
+                else if (Whole(Text(m, 172), 1) == (int)DxfFlowDirection.TopToBottom)
+                {
+                    Put(m, 172, ((int)DxfFlowDirection.ByStyle).ToString(CultureInfo.InvariantCulture), ContextOrder);
+                }
                 ctx.Head.RemoveRange(from, to - from);
                 ctx.Head.InsertRange(from, m);
 

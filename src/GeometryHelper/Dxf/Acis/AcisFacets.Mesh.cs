@@ -558,35 +558,6 @@ namespace GeometryHelper.Dxf
             return turned;
         }
 
-        /// <summary>Makes a corner within a triangle of one, cutting it in three; a corner outside every triangle is left.</summary>
-        internal void Insert(int m)
-        {
-            for (int t = 0; t < _triangles.Count; t++)
-            {
-                int[] c = _triangles[t];
-
-                if (Cross(c[0], c[1], m) > 0.0 && Cross(c[1], c[2], m) > 0.0 && Cross(c[2], c[0], m) > 0.0)
-                {
-                    Unlink(t);
-                    _triangles[t] = new[] { c[0], c[1], m };
-                    _triangles.Add(new[] { c[1], c[2], m });
-                    _triangles.Add(new[] { c[2], c[0], m });
-                    Link(t);
-                    Link(_triangles.Count - 2);
-                    Link(_triangles.Count - 1);
-                    Legalize(
-                        new[]
-                        {
-                            new KeyValuePair<int, int>(c[0], c[1]),
-                            new KeyValuePair<int, int>(c[1], c[2]),
-                            new KeyValuePair<int, int>(c[2], c[0]),
-                        }
-                    );
-                    return;
-                }
-            }
-        }
-
         /// <summary>Whether a corner lies so that splitting an edge at it leaves all four triangles the right way round.</summary>
         internal bool Holds(int a, int b, int m)
         {

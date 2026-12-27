@@ -442,6 +442,7 @@ namespace GeometryHelper.Dwg
             new[] { "REVOLVEDSURFACE", "AcDbRevolvedSurface", "ObjectDBX Classes", "0", "1", "0" },
             new[] { "LOFTEDSURFACE", "AcDbLoftedSurface", "ObjectDBX Classes", "0", "1", "0" },
             new[] { "SWEPTSURFACE", "AcDbSweptSurface", "ObjectDBX Classes", "0", "1", "0" },
+            new[] { "HELIX", "AcDbHelix", "ObjectDBX Classes", "4095", "1", "0" },
             new[] { "MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", "1025", "1", "0" },
             new[] { "ARC_DIMENSION", "AcDbArcDimension", "ObjectDBX Classes", "1025", "1", "0" },
             new[] { "LARGE_RADIAL_DIMENSION", "AcDbRadialDimensionLarge", "ObjectDBX Classes", "1025", "1", "0" },
