@@ -349,11 +349,12 @@ far it is off (6.5e-4 for the end circles of a pipe of radius 3 along a helix): 
 along a helix, cut off by a box, was the whole pipe. ACIS 4.00, the version of R2000, has no such edges: a lofted
 surface there is not sliced, in the DWG AutoCAD saves neither. A loft closed on itself goes as its surface too, and an extrusion with
 a taper, which is a sweep along a law ("-(0.05*X)") and has no words even in R2010, goes there and below as AutoCAD saves
-it, its rim the spline it holds. A tolerant vertex of R2004 has its tolerance, the greatest of its tolerant edges'; in a
-DWG of R2000 tolerant edges, coedges and vertices are plain ones, as AutoCAD writes them. Of the 46 solids of a drawing
-saved by AutoCAD 2021 as R2007, R2010, R2013 and R2018, every version takes all, their volumes within 5E-5 of AutoCAD's
-own save. What cannot go is named in `leftOut`: a body that keeps a helix as the curve of an edge is left out of
-R2000, which has no such curve, and so is a body whose data are cut short or broken.
+it, its rim the spline it holds. A tolerant vertex of R2004 has its tolerance, the greatest of its tolerant edges', and
+from R2010 two numbers more of it, of the body's greatest where no tolerant edge ends there: without them AutoCAD 2021
+does not open the DWG of R2010. In a DWG of R2000 tolerant edges, coedges and vertices are plain ones, as AutoCAD writes
+them. Of the 46 solids of a drawing saved by AutoCAD 2021 as R2007, R2010, R2013 and R2018, every version takes all,
+their volumes within 5E-5 of AutoCAD's own save. What cannot go is named in `leftOut`: a body that keeps a helix as the
+curve of an edge is left out of R2000, which has no such curve, and so is a body whose data are cut short or broken.
 
 The history of a solid keeps a spline (the profile of a revolve, a path, a section of a loft) in the bits of its version,
 which R2013 changed. AutoCAD 2021 does not finish opening a drawing of R2007 or R2010 with one of R2018, and reads one of

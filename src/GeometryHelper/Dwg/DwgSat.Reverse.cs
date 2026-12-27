@@ -122,7 +122,7 @@ namespace GeometryHelper.Dwg
 
             if (
                 !WholeOf(sat, ref at, out read.Version)
-                || !WholeOf(sat, ref at, out int _)
+                || !WholeOf(sat, ref at, out int records)
                 || !WholeOf(sat, ref at, out read.Roots)
                 || !WholeOf(sat, ref at, out int _)
                 || !(IsKnownVersion(read.Version) || read.Version == Acis4Version)
@@ -202,7 +202,15 @@ namespace GeometryHelper.Dwg
                 read.Records.Add(reader.Result);
             }
 
-            if (read.Records.Count == 0 || (read.Version == Acis4Version && !Finish(read, cut)))
+            // The head counts the records, or says 0. Fewer, and a pointer beyond the last of them: a body cut short or one
+            // that has lost a record, whose pointers name others than they did. AutoCAD 2021 did not open a DWG with one.
+            int count = read.Records.Count;
+
+            if (
+                count == 0
+                || (count < records && read.Records.Exists(r => r.Exists(t => t.Kind == 'r' && t.Whole >= count)))
+                || (read.Version == Acis4Version && !Finish(read, cut))
+            )
             {
                 return null;
             }
@@ -1147,11 +1155,11 @@ namespace GeometryHelper.Dwg
         /// known, and where the records are not laid out as those of the version are (a file cut short or broken): the body is
         /// then left out and named, and the drawing is written.
         /// </summary>
-        private static bool Adjust(List<List<Token>> records, int from, AcisFormat to, bool cached)
+        private static bool Adjust(List<List<Token>> records, int from, AcisFormat to, bool cached, bool laws = false)
         {
             try
             {
-                return Turn(records, from, to, cached);
+                return Turn(records, from, to, cached, laws);
             }
             catch (Exception e)
                 when (e is FormatException
@@ -1165,7 +1173,7 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        private static bool Turn(List<List<Token>> records, int from, AcisFormat to, bool cached)
+        private static bool Turn(List<List<Token>> records, int from, AcisFormat to, bool cached, bool laws)
         {
             if (!IsKnownVersion(from) && from != Acis4Version)
             {
@@ -1195,8 +1203,8 @@ namespace GeometryHelper.Dwg
             }
 
             // A sweep along a law (a twist written as a formula, "-(0.052*X)") has no words in the text of R2010: AutoCAD 2021
-            // saves such a solid with the surface it holds, to R2010 too.
-            if (fromForm == 2 && toForm == 2 && !to.Binary && records.Exists(IsSweepWithoutText))
+            // saves such a solid with the surface it holds, to R2010 too. ToSat asks for that where the records do not print.
+            if (laws)
             {
                 if (!Cached(records, to))
                 {
@@ -1421,24 +1429,30 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            foreach (KeyValuePair<long, double> one in reach)
-            {
-                if (one.Key < 0 || one.Key >= records.Count || NameOf(records[(int)one.Key]) != "tvertex-vertex")
-                {
-                    continue;
-                }
+            // A tolerant vertex where no tolerant edge ends (its own edges exact) has the two as well, of the greatest of the
+            // body's: left without them, the DWG of R2010 is one AutoCAD 2021 does not open (modeling error 75007).
+            double most = reach.Count > 0 ? reach.Values.Max() : 1E-6;
 
-                List<Token> vertex = records[(int)one.Key];
+            for (int i = 0; i < records.Count; i++)
+            {
+                List<Token> vertex = records[i];
 
                 // A vertex that has its two already ends in three reals.
-                if (vertex.Count > 2 && vertex[vertex.Count - 2].Kind == 'd' && vertex[vertex.Count - 3].Kind == 'd')
+                if (
+                    NameOf(vertex) != "tvertex-vertex"
+                    || (
+                        vertex.Count > 2 && vertex[vertex.Count - 2].Kind == 'd' && vertex[vertex.Count - 3].Kind == 'd'
+                    )
+                )
                 {
                     continue;
                 }
+
+                double tolerance = (reach.TryGetValue(i, out double near) ? near : most) + 1E-10;
 
                 for (int k = 0; k < 2; k++)
                 {
-                    vertex.Add(new Token { Kind = 'd', Real = one.Value + 1E-10 });
+                    vertex.Add(new Token { Kind = 'd', Real = tolerance });
                 }
             }
         }
@@ -1498,10 +1512,6 @@ namespace GeometryHelper.Dwg
         private static bool IsSweepOrLoft(Token token) =>
             token.Kind == 'N'
             && (token.Text == "sweep_sur" || token.Text == "loft_spl_sur" || token.Text == "cl_loft_spl_sur");
-
-        private static bool IsSweepWithoutText(List<Token> record) =>
-            record.Exists(t => t.Kind == 'N' && t.Text == "sweep_sur")
-            && !new Writer(record, new StringBuilder(), 21500).Record();
 
         /// <summary>
         /// Writes each sweep and loft of the records going below R2010 as the exact spline surface it holds. A record names a
@@ -1694,10 +1704,13 @@ namespace GeometryHelper.Dwg
                 int close = Close(record, i);
                 int nulls = record.FindIndex(i, close - i, t => t.Kind == 'N' && t.Text == "nullbs");
 
-                // nullbs nullbs, the two bounds, three counts of discontinuities and one whole number more.
+                // null_surface null_surface nullbs nullbs, the two bounds, three counts of discontinuities and one whole number
+                // more.
                 if (
-                    nulls < 0
+                    nulls < 2
                     || nulls + 7 >= close
+                    || record[nulls - 1].Text != "null_surface"
+                    || record[nulls - 2].Text != "null_surface"
                     || record[nulls + 1].Text != "nullbs"
                     || record.GetRange(nulls + 2, 2).Exists(t => t.Kind != 'b')
                     || record.GetRange(nulls + 4, 4).Exists(t => t.Kind != 'i' || t.Whole != 0)

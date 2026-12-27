@@ -303,7 +303,7 @@ namespace GeometryHelper.Dwg
         /// record the grammars do not place or is of a version whose records are not known. With <paramref name="cached"/> a
         /// sweep or a loft going below R2010 is written as the surface that approximates it, else it is null.
         /// </summary>
-        internal static string ToSat(byte[] sab, AcisFormat form, bool cached = false)
+        internal static string ToSat(byte[] sab, AcisFormat form, bool cached = false, bool laws = false)
         {
             if (sab == null)
             {
@@ -374,14 +374,14 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            if (form != null && !Adjust(records, Int(sab, 15), form, cached))
+            if (form != null && !Adjust(records, Int(sab, 15), form, cached, laws))
             {
                 return null;
             }
 
             try
             {
-                return Print(
+                string text = Print(
                     records,
                     records.Count - 1,
                     form == null ? Int(sab, 15) : form.Version,
@@ -391,6 +391,21 @@ namespace GeometryHelper.Dwg
                     reals,
                     form != null && form.Version == Acis4Version
                 );
+
+                // Text of R2010 has no words for a sweep along a law: the body is turned again, the sweep as its surface. It
+                // is asked only where the printing failed, so that no other sweep is printed twice.
+                if (
+                    text == null
+                    && !laws
+                    && form?.Version >= 21500
+                    && !form.Binary
+                    && records.Exists(r => r.Exists(t => t.Kind == 'N' && t.Text == "sweep_sur"))
+                )
+                {
+                    return ToSat(sab, form, cached, laws: true);
+                }
+
+                return text;
             }
             catch (FormatException)
             {

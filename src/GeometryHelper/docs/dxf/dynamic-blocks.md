@@ -83,7 +83,10 @@ distance moves its first point and a Fix of a line holds its second, the points 
 with them, those on a side the distance does not measure too: of a box 100 by 60 with its right side fixed, a line hung
 at (30, 0) goes to (-20, 0) as the width, measured from the left, is set to 150. Where the only distance, nothing fixed, between two
 points level or one above the other, takes first the point of a hung line at a corner, the right or upper of the two,
-that point moves with its line and the other is kept. A line the constraints leave free to
+that point moves with its line and the other is kept. The same where the point is taken of the side that runs across the
+distance and a hung line goes on from the corner the same way, whatever else holds the block: of a box 100 by 50 with a
+line hung straight down from its lower right corner, the width taken first of the right side there and set to 150 keeps
+the left side. A line the constraints leave free to
 turn, to stretch or to stay is otherwise refused by name, as AutoCAD 2021 follows no rule found there. So are blocks of the kinds
 AutoCAD 2021 was measured to draw otherwise than these rules and for which no rule is known: among them `Equal` on what
 hangs on the geometry beside a `Fix` or a stretched side, two distances with a hung line in one with a side that moves,

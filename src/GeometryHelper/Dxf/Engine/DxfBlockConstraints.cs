@@ -1523,13 +1523,16 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        // Whether the only distance, nothing fixed, between two points level or one above the other, takes first a point of a
-        // hung line at a corner, the right or the upper of the two: AutoCAD 2021 moved that point with its line and kept the
-        // other. Of a box 40 by 80, its right side measured from a top corner a line hung there was picked by, set 104, the
-        // top went up to 104; picked by the side's own end, the line drawn after the distance, the bottom went down to -24. A
-        // point measured to a line, and two points neither level nor upright, it took as any other distance. A hung line
-        // starting at the other point too changes nothing: of 89 boxes 100 by 50 measured from right to left from a hung
-        // line's point, AutoCAD 2021 kept the other point every time.
+        // Whether a distance between two points level or one above the other takes first the right or the upper of the two,
+        // and AutoCAD 2021 moved that point and kept the other. It does in two cases, at a corner a hung line is at.
+        // Where the point is of the side that runs across the distance and the hung line goes on from the corner the same way:
+        // of 450 and 200 boxes it did whatever else held them, a Fix of the bottom or a second distance too.
+        // Where the point is of the hung line, and only as the only distance with nothing fixed: of a box 40 by 80, its right
+        // side measured from a top corner a line hung there was picked by, set 104, the top went up to 104; picked by the
+        // side's own end, the line drawn after the distance, the bottom went down to -24. A hung line starting at the other
+        // point too changes nothing: of 89 boxes 100 by 50 measured from right to left from a hung line's point, AutoCAD 2021
+        // kept the other point every time. A point measured to a line, and two points neither level nor upright, it took as
+        // any other distance.
         private bool Gives(Rule rule, double[] start)
         {
             Node taken = rule.Ends[0];
@@ -1541,32 +1544,49 @@ namespace GeometryHelper.Dxf
                 || rule.Ends[1].Kind != Kind.Point
                 || taken.Owner.Kind != Kind.Line
                 || rule.Ends[1].Owner.Kind != Kind.Line
-                || _rules.Exists(r =>
-                    r.Class == "AcFixedConstraint" || r.Class == "AcDistanceConstraint" && r.Variable != rule.Variable
-                )
             )
             {
                 return false;
             }
 
-            HashSet<Node> loose = Loosely();
             double[] at = Point(taken, start);
             double[] apart = Minus(at, Point(rule.Ends[1], start));
+            bool level = apart[0] > Moved && Math.Abs(apart[1]) <= Moved;
+
+            if (!level && !(Math.Abs(apart[0]) <= Moved && apart[1] > Moved))
+            {
+                return false;
+            }
+
+            HashSet<Node> loose = Loosely();
             List<Node> here = _shapes.FindAll(line => line.Kind == Kind.Line && Ends(line, at));
+
+            if (here.Count(loose.Contains) != 1)
+            {
+                return false;
+            }
+
+            if (!loose.Contains(taken.Owner))
+            {
+                return Across(taken.Owner) && Across(here.Find(loose.Contains));
+            }
 
             // At a corner of two lines of the geometry, one hung line besides. Of a polyline segment with other hung lines in
             // the block, AutoCAD 2021 kept it (a case of 500 more).
-            return (
-                    (apart[0] > Moved && Math.Abs(apart[1]) <= Moved)
-                    || (Math.Abs(apart[0]) <= Moved && apart[1] > Moved)
+            return !_rules.Exists(r =>
+                    r.Class == "AcFixedConstraint" || r.Class == "AcDistanceConstraint" && r.Variable != rule.Variable
                 )
-                && loose.Contains(taken.Owner)
-                && here.Count(loose.Contains) == 1
                 && !(IsSegment(taken.Owner) && loose.Count > 1)
                 && here.Count(line => !loose.Contains(line)) >= 2;
 
             bool Ends(Node line, double[] point) =>
                 Length(Place(line, 0, start), point) <= Moved || Length(Place(line, 1, start), point) <= Moved;
+
+            bool Across(Node line)
+            {
+                int along = level ? 0 : 1;
+                return Math.Abs(Place(line, 1, start)[along] - Place(line, 0, start)[along]) <= Moved;
+            }
         }
 
         /// <summary>
