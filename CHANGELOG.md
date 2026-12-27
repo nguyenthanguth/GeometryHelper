@@ -6,6 +6,24 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A name with a | that the drawing has a record of its own of, a layer `x|z` AutoCAD 2021 saved as current, is
+  taken by every setter that takes a name (`Layer`, `TextStyleName`, `DimensionStyleName`, `Clayer`, `Dimstyle`), where each
+  refused it and a program drawing on the current layer of such a DWG drew nothing. A name with a | and no record is refused
+  as before.
+- **FIXED.** `BindXref` keeps the objects of a reference x on the drawing's own layer `x|z`, linetype and text style, bound
+  and inserted, as AutoCAD 2021 does, where it made `x$0$z`.
+- **CHANGED.** `AppendVertex`, `SetVertexAt` and `RemoveLastVertex` of an annotative LEADER change the context of the scale
+  `CANNOSCALE` names, as AutoCAD 2021 does, where they wrote the default scale's anew from the record; `SetPlane` lays every
+  context in the plane.
+- **FIXED.** `DwgWriter` leaves the start of a LEADER's hook line out of its vertices, as AutoCAD 2021 does, where a DWG
+  of a DXF leader lost its hook line and drew its start as a vertex. A leader read from a DWG and made annotative or given a
+  context keeps every vertex, where its last but one was left out.
+- **FIXED.** A dynamic block's distance with a set of increments is taken as AutoCAD 2021 takes it: the steps counted from
+  the block's own distance (of 102.01 to 200 by 15, 105 goes to 117.01, not 102.01; 200 to 207.01; 215 to 192.01), and a
+  minimum of nought lets a linear distance be nought.
+- **FIXED.** A flip of an entity an array copies draws the array once it is set, as AutoCAD 2021 does, where one copy was
+  drawn.
+
 - **FIXED.** The area of a REGION loop or a HATCH loop far from (0, 0) is the area it has at the origin, where its
   curves end a little apart: a box with a half circle, 772, with ends 0.0009 apart at (10 000 000, 7 000 000) gave 2 482,
   and it gives 772.29 as at the origin; with ends exact it was 0.0025 off. Such curves at a height (z = 5 000, ends

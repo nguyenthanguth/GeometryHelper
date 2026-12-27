@@ -84,7 +84,7 @@ namespace GeometryHelper.Dxf
 
                 case "LEADER":
                     type = "ACDB_LEADEROBJECTCONTEXTDATA_CLASS";
-                    LeaderContext(groups, ofDwg);
+                    LeaderContext(groups);
                     return true;
 
                 case "DIMENSION":
@@ -165,8 +165,9 @@ namespace GeometryHelper.Dxf
         }
 
         // The vertices, the horizontal direction (211), the side of the hook line (74) and the offsets (212, 213) of a LEADER. A
-        // DXF of R2000 lists the end of the hook line among the vertices where there is one (75), and the context does not.
-        private void LeaderContext(List<KeyValuePair<int, string>> groups, bool ofDwg)
+        // DXF of R2000 lists the end of the hook line among the vertices where there is one (75), and the context does not; a
+        // DWG lists none, so the vertex is told by its segment, which runs along the horizontal direction.
+        private void LeaderContext(List<KeyValuePair<int, string>> groups)
         {
             var vertices = new List<double[]>();
 
@@ -191,7 +192,13 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (!ofDwg && Rec(75, 0.0) == 1.0 && vertices.Count >= 3)
+            if (
+                Rec(75, 0.0) == 1.0
+                && DxfLeader.EndsInHook(
+                    vertices.ConvertAll(v => new GeoPoint3(v[0], v[1], v[2])),
+                    new GeoVector3(Rec(211, 1.0), Rec(221, 0.0), Rec(231, 0.0))
+                )
+            )
             {
                 vertices.RemoveAt(vertices.Count - 2);
             }

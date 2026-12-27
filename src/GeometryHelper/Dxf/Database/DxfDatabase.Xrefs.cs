@@ -190,7 +190,9 @@ namespace GeometryHelper.Dxf
         /// named block of the drawing comes under the reference's name, <c>$0$</c> and its own, the 0 raised past a name the
         /// drawing has (<c>GRID$1$WALL</c> where <c>GRID$0$WALL</c> is taken), as AutoCAD 2021's -XREF Bind names them; layer 0,
         /// Defpoints, ByBlock, ByLayer and Continuous are this drawing's. Inserted (true), each keeps its own name and is merged
-        /// by name, this drawing's own kept, as <see cref="Insert(string, DxfDatabase, bool)"/> merges them.
+        /// by name, this drawing's own kept, as <see cref="Insert(string, DxfDatabase, bool)"/> merges them. Either way, a layer,
+        /// linetype or text style of the reference that this drawing has a record of its own of under the reference's name, its
+        /// layer <c>GRID|WALL</c> with flag 16 not set, is that record: AutoCAD 2021 keeps the reference's objects on it.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -287,10 +289,16 @@ namespace GeometryHelper.Dxf
                 renamed[table] = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             }
 
+            Dictionary<string, Dictionary<string, string>> bars = OwnBarRecords(source, name);
+
             if (!insertBind)
             {
-                RenameBound(source, name, renamed);
+                RenameBound(source, name, renamed, bars);
                 RenameBoundDefinitions(source, name);
+            }
+            else
+            {
+                RenameTables(source.File, bars);
             }
 
             DxfDatabase renamedOnly = source;
@@ -564,6 +572,73 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The layers, linetypes and text styles of a copy of a drawing referenced that this drawing has records of its own of
+        /// under the reference's name, a | between, each by its own name with that record's: AutoCAD 2021 keeps the
+        /// reference's objects on this drawing's layer x|WALL, bound and inserted, and makes no x$0$WALL.
+        /// </summary>
+        private Dictionary<string, Dictionary<string, string>> OwnBarRecords(DxfDatabase source, string name)
+        {
+            var found = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            string prefix = name + "|";
+
+            foreach (string table in new[] { "LAYER", "LTYPE", "STYLE" })
+            {
+                // This drawing's own records under the reference's name, each by the rest of its name, gathered in one walk.
+                var mine = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var theirs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                found[table] = theirs;
+
+                foreach (DxfItem item in File.TableItems(table))
+                {
+                    string record = DxfReader.NameOf(File.ValueOf(item, 2) ?? string.Empty);
+
+                    if (record.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && !IsBroughtBy(item, prefix))
+                    {
+                        mine[record.Substring(prefix.Length)] = record;
+                    }
+                }
+
+                if (mine.Count == 0)
+                {
+                    continue;
+                }
+
+                foreach (DxfItem item in source.File.TableItems(table))
+                {
+                    string record = DxfReader.NameOf(source.File.ValueOf(item, 2) ?? string.Empty);
+
+                    if (mine.TryGetValue(record, out string kept))
+                    {
+                        theirs[record] = kept;
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>Renames the layers, linetypes and text styles of a copy of a drawing, with what draws by each.</summary>
+        private static void RenameTables(DxfFile file, Dictionary<string, Dictionary<string, string>> renamed)
+        {
+            RenameRecords(file, "LAYER", renamed["LAYER"]);
+            file.Rename(
+                new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" },
+                (type, code) => code == 8 && type != "XRECORD",
+                1003,
+                renamed["LAYER"]
+            );
+            RenameRecords(file, "LTYPE", renamed["LTYPE"]);
+            file.Rename(new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" }, NamesLinetype, -1, renamed["LTYPE"]);
+            RenameRecords(file, "STYLE", renamed["STYLE"]);
+            file.Rename(
+                new[] { "ENTITIES", "BLOCKS", "OBJECTS" },
+                DxfTextStyleTableRecord.NamesStyle,
+                -1,
+                renamed["STYLE"]
+            );
+        }
+
+        /// <summary>
         /// Renames the records of a copy of a drawing referenced as binding names them: <c>GRID$0$WALL</c> for its layer WALL,
         /// the number raised past a name this drawing or the copy has; layer 0, Defpoints, ByBlock, ByLayer, Continuous, the
         /// records of its own references and the blocks and layers AutoCAD names itself (<c>*ADSK_ASSOC_ENTITY_BACKUPS</c>, the
@@ -572,7 +647,8 @@ namespace GeometryHelper.Dxf
         private void RenameBound(
             DxfDatabase source,
             string name,
-            Dictionary<string, Dictionary<string, string>> renamed
+            Dictionary<string, Dictionary<string, string>> renamed,
+            Dictionary<string, Dictionary<string, string>> bars
         )
         {
             var layers = new List<DxfLayerTableRecord>();
@@ -673,23 +749,16 @@ namespace GeometryHelper.Dxf
             // Layers, linetypes, text styles, dimension styles and blocks each renamed in one walk of the copy, their records first;
             // a style AutoCAD keeps for a kind of dimension (D1$0 of D1) by its own name, and a block with every
             // INSERT of it. One walk for each table, not one for each record: 182 blocks of a drawing of 43 MB took 14.7 s.
+            foreach (KeyValuePair<string, Dictionary<string, string>> table in bars)
+            {
+                foreach (KeyValuePair<string, string> record in table.Value)
+                {
+                    renamed[table.Key][record.Key] = record.Value;
+                }
+            }
+
             DxfFile file = source.File;
-            RenameRecords(file, "LAYER", renamed["LAYER"]);
-            file.Rename(
-                new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" },
-                (type, code) => code == 8 && type != "XRECORD",
-                1003,
-                renamed["LAYER"]
-            );
-            RenameRecords(file, "LTYPE", renamed["LTYPE"]);
-            file.Rename(new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" }, NamesLinetype, -1, renamed["LTYPE"]);
-            RenameRecords(file, "STYLE", renamed["STYLE"]);
-            file.Rename(
-                new[] { "ENTITIES", "BLOCKS", "OBJECTS" },
-                DxfTextStyleTableRecord.NamesStyle,
-                -1,
-                renamed["STYLE"]
-            );
+            RenameTables(file, renamed);
 
             DxfDimStyleTableRecord.Rename(file, dimensionStyles, renamed["DIMSTYLE"]);
             DxfBlockTableRecord.Rename(file, blocks, blockNames);

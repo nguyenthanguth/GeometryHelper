@@ -445,7 +445,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the style new dimensions are drawn in (<c>$DIMSTYLE</c>), by name: <c>Standard</c> where the header gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the name set is one AutoCAD does not take.</exception>
+        /// <exception cref="ArgumentException">Thrown when the name set is one AutoCAD does not take: with a | in it, one the
+        /// drawing has no dimension style of its own of.</exception>
         public string Dimstyle
         {
             get => Name("$DIMSTYLE", 2, "Standard");
@@ -458,7 +459,11 @@ namespace GeometryHelper.Dxf
 
                 if (!string.Equals(value, Dimstyle, StringComparison.Ordinal))
                 {
-                    DxfSymbolTable.CheckName(value, nameof(value));
+                    if (!File.TakesBarName("DIMSTYLE", value))
+                    {
+                        DxfSymbolTable.CheckName(value, nameof(value));
+                    }
+
                     Set("$DIMSTYLE", 2, value);
                 }
             }

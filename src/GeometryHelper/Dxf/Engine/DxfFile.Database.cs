@@ -568,6 +568,7 @@ namespace GeometryHelper.Dxf
 
             layer = null;
             string linetype = null;
+            string textStyle = null;
             bool weighted = false;
             bool coloured = false;
             bool ownLook = false;
@@ -610,6 +611,9 @@ namespace GeometryHelper.Dxf
                         break;
                     case 6:
                         linetype = linetype ?? value;
+                        break;
+                    case 7:
+                        textStyle = textStyle ?? value;
                         break;
                     case 370:
                         weighted = true;
@@ -657,6 +661,16 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            if (source._detached)
+            {
+                CheckBarName(source, "LAYER", layer, origin);
+
+                if (type == "TEXT" || type == "MTEXT" || type == "ATTRIB" || type == "ATTDEF")
+                {
+                    CheckBarName(source, "STYLE", textStyle, origin);
+                }
+            }
+
             // A copy of another drawing takes a linetype this one has not with it, where that one has it.
             if (
                 linetype != null
@@ -672,6 +686,30 @@ namespace GeometryHelper.Dxf
                     "The linetype "
                         + DxfReader.NameOf(linetype)
                         + " is not in the file's linetype table: give one of it, BYLAYER or BYBLOCK.",
+                    "entity"
+                );
+            }
+        }
+
+        /// <summary>
+        /// Refuses a name with a | of an entity in no file that neither this drawing has a record of its own of, nor the drawing
+        /// the entity was copied from a record of: made in code, the setters took it for no drawing.
+        /// </summary>
+        private void CheckBarName(DxfFile source, string table, string written, DxfFile origin)
+        {
+            string name = written == null ? string.Empty : DxfReader.NameOf(written);
+
+            if (
+                name.IndexOf('|') >= 0
+                && !HasRecordNamed(table, name, true)
+                && !(source.Origin is DxfFile from && from != Template && from.HasRecordNamed(table, name, false))
+                && !(origin != null && origin.HasRecordNamed(table, name, false))
+            )
+            {
+                throw new ArgumentException(
+                    "The name "
+                        + name
+                        + " has a |, and the drawing has no record of it: add the record, or give one the drawing has.",
                     "entity"
                 );
             }
