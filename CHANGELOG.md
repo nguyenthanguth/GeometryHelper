@@ -6,6 +6,17 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
+  moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
+  refused. Of 450 small blocks 383 values are now set as AutoCAD sets them (324 before), and 9 385 measured cases show none
+  worse.
+
+- **FIXED.** Solids and surfaces that were left out of a drawing saved to an older version are written: those with tolerant
+  edges from R2007 to R2004 and R2000, a loft closed on itself, an extrusion with a taper (a sweep along a law), and
+  surfaces of an R2018 DWG with tolerant coedges, to R2010 and below. Of 46 solids of one drawing saved by AutoCAD 2021 as
+  R2007 to R2018 every older version takes all, AUDIT 0, the volumes within 5E-5 of AutoCAD's own save.
+
+
 - **NEW.** The primitive a 3DSOLID still is, a box, wedge, cylinder, cone, sphere, torus or pyramid, is read from its history
   (`DxfUnknownEntity.GetSolidPrimitive`, a `DxfSolidPrimitive`: the sizes, `SolidPosition`, `ShowHistory`, `RecordHistory`)
   and set (`SetSolidPrimitive`): the body is made again on the same base, as AutoCAD 2021's Properties make it, in DXF and

@@ -1527,7 +1527,9 @@ namespace GeometryHelper.Dxf
         // hung line at a corner, the right or the upper of the two: AutoCAD 2021 moved that point with its line and kept the
         // other. Of a box 40 by 80, its right side measured from a top corner a line hung there was picked by, set 104, the
         // top went up to 104; picked by the side's own end, the line drawn after the distance, the bottom went down to -24. A
-        // point measured to a line, and two points neither level nor upright, it took as any other distance.
+        // point measured to a line, and two points neither level nor upright, it took as any other distance. A hung line
+        // starting at the other point too changes nothing: of 89 boxes 100 by 50 measured from right to left from a hung
+        // line's point, AutoCAD 2021 kept the other point every time.
         private bool Gives(Rule rule, double[] start)
         {
             Node taken = rule.Ends[0];
@@ -1559,7 +1561,6 @@ namespace GeometryHelper.Dxf
                     || (Math.Abs(apart[0]) <= Moved && apart[1] > Moved)
                 )
                 && loose.Contains(taken.Owner)
-                && !loose.Contains(rule.Ends[1].Owner)
                 && here.Count(loose.Contains) == 1
                 && !(IsSegment(taken.Owner) && loose.Count > 1)
                 && here.Count(line => !loose.Contains(line)) >= 2;

@@ -180,6 +180,64 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(expected, edges);
         }
 
+        // lowered: an ellipse extruded with a taper of 3 degrees (a sweep along a law), a loft of two circles along a line
+        // (closed on itself), a line swept along an arc and a loft of two arcs. The R2007 drawing holds the first two and the
+        // last as AutoCAD 2021 saves them there, with tolerant edges and vertices.
+        [Theory]
+        [InlineData("lowered_AC1032", "AC1015")]
+        [InlineData("lowered_AC1032", "AC1018")]
+        [InlineData("lowered_AC1032", "AC1021")]
+        [InlineData("lowered_AC1032", "AC1024")]
+        [InlineData("lowered_AC1021", "AC1015")]
+        [InlineData("lowered_AC1021", "AC1018")]
+        public void ASolidThatGoesDownAsItsSurfaces_IsInTheDwg(string drawing, string version)
+        {
+            DxfDatabase database = Key(drawing);
+
+            Assert.Equal(4, Bodies(database).Length);
+            Assert.Equal(Bodies(database), Bodies(ThroughDwg(database, version)));
+        }
+
+        // R2010 has a sweep, but no words for its law "-(0.05*X)" or the offset curve of its rim: AutoCAD 2021 saves the
+        // surface and the spline it holds.
+        [Fact]
+        public void ASweepAlongALaw_GoesToR2010AsTheSurfaceItHolds()
+        {
+            var written = new MemoryStream();
+
+            Assert.Empty(Key("lowered_AC1032").Save(written, "AC1024"));
+
+            var database = DxfDatabase.Open(new MemoryStream(written.ToArray(), false));
+            List<string[]> solid = Records(database)[0];
+
+            Assert.Equal(4, Bodies(database).Length);
+            Assert.Contains(solid, record => record.Contains("exact_spl_sur"));
+            Assert.Contains(solid, record => record.Contains("exact_int_cur"));
+            Assert.DoesNotContain(solid, record => record.Contains("sweep_sur") || record.Contains("offset_int_cur"));
+        }
+
+        // R2004 keeps the tolerance of a tolerant vertex, where R2007 has -1 and R2010 two numbers more for it. ACIS 4.00 has
+        // no tolerant records.
+        [Fact]
+        public void ATolerantVertex_HasItsToleranceInR2004_AndNoneInR2000()
+        {
+            DxfDatabase source = ThroughDwg(Key("lowered_AC1021"), "AC1024");
+            string[][] vertices = Records(ThroughDwg(source, "AC1018"))
+                .SelectMany(body => body)
+                .Where(record => record[0] == "tvertex-vertex")
+                .ToArray();
+
+            Assert.NotEmpty(vertices);
+            Assert.All(vertices, vertex =>
+            {
+                Assert.InRange(Value(vertex.Last()), 1E-12, 1E-2);
+                Assert.StartsWith("$", vertex[vertex.Length - 2]);
+            });
+            Assert.DoesNotContain(Records(ThroughDwg(source, "AC1015")).SelectMany(body => body), record =>
+                record[0].StartsWith("t", StringComparison.Ordinal) && record[0].Contains("-")
+            );
+        }
+
         // An edge of ACIS 4.00 holds no parameters. The circle of a spline turned by 359 degrees goes from -6.283 to -0.017, and
         // with its edge from 0 to 6.266, the same arc a turn on, AutoCAD 2021 cut 3 388 off a solid where it cuts 62 846.
         [Fact]
