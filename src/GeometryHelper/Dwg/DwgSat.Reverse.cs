@@ -107,7 +107,12 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>Reads the SAT of a body into its head and records; null where it holds a record, a subtype or a value the grammars do not place.</summary>
-        private static SatBody ParseSat(IReadOnlyList<string> lines, int sabVersion = 0, bool cut = false)
+        private static SatBody ParseSat(
+            IReadOnlyList<string> lines,
+            int sabVersion = 0,
+            bool cut = false,
+            bool asked = false
+        )
         {
             var text = new StringBuilder();
 
@@ -208,8 +213,14 @@ namespace GeometryHelper.Dwg
 
             if (
                 count == 0
-                || (count < records && read.Records.Exists(r => r.Exists(t => t.Kind == 'r' && t.Whole >= count)))
-                || (read.Version == Acis4Version && !Finish(read, cut))
+                || (
+                    !asked
+                    && count < records
+                    && read.Records.Exists(r => r.Exists(t => t.Kind == 'r' && t.Whole >= count))
+                )
+                || (read.Version == Acis4Version && !Finish(read, cut, asked))
+                // A body to be written again has to name what it should; one only read for its faces is taken as it is.
+                || (!cut && !Sound(read.Records))
             )
             {
                 return null;
@@ -1052,85 +1063,136 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// Takes off each tolerant coedge of ASM 218 and later the curve that may stand after its values: a 1, the word
         /// intcurve and the curve itself, or a 0 and the word null_curve where it has none, which AutoCAD's SAVEAS to R2010
-        /// leaves out. The subtypes after one taken out are
-        /// numbered anew; false where another record names a subtype taken out.
+        /// leaves out. A subtype taken out that another record names is written there, at its first naming, and the
+        /// subtypes are numbered anew.
         /// </summary>
         private static bool DropCoedgeCurves(List<List<Token>> records)
         {
-            var dropped = new List<int>();
-            int subtype = 0;
+            // Most curves taken off hold no subtype, and nothing is numbered then.
+            bool taken = false;
 
             foreach (List<Token> record in records)
             {
-                int tail = -1;
+                int at = CoedgeCurve(record);
+                taken |= at >= 0 && record.FindIndex(at, t => t.Kind == '{') >= 0;
+            }
 
-                if (NameOf(record) == "tcoedge-coedge")
+            if (!taken)
+            {
+                foreach (List<Token> record in records)
                 {
-                    // r i r r r r r b r i r d d r, then the tail: i, N intcurve and the curve.
-                    int at = FirstValue(record) + 14;
+                    int at = CoedgeCurve(record);
 
-                    if (
-                        at + 1 < record.Count
-                        && record[at].Kind == 'i'
-                        && (record[at + 1].Text == "intcurve" || record[at + 1].Text == "null_curve")
-                    )
+                    if (at >= 0)
                     {
-                        tail = at;
+                        record.RemoveRange(at, record.Count - at);
+                    }
+                }
+
+                return true;
+            }
+
+            // Each subtype that is no naming of another is numbered in the order they open, those within others counted: the
+            // number is carried on its brace while the records are changed, and its values kept to be written again.
+            var values = new List<List<Token>>();
+
+            foreach (List<Token> record in records)
+            {
+                for (int i = 0; i < record.Count; i++)
+                {
+                    if (record[i].Kind == '{' && !IsNaming(record, i))
+                    {
+                        record[i] = new Token { Kind = '{', Whole = values.Count };
+                        values.Add(null);
                     }
                 }
 
                 for (int i = 0; i < record.Count; i++)
                 {
-                    if (record[i].Kind == '{' && !(i + 1 < record.Count && record[i + 1].Text == "ref"))
+                    if (record[i].Kind == '{' && !IsNaming(record, i))
                     {
-                        if (tail >= 0 && i > tail)
-                        {
-                            dropped.Add(subtype);
-                        }
+                        int close = Close(record, i);
 
-                        subtype++;
-                    }
-                }
-
-                if (tail >= 0)
-                {
-                    record.RemoveRange(tail, record.Count - tail);
-                }
-            }
-
-            if (dropped.Count == 0)
-            {
-                return true;
-            }
-
-            foreach (List<Token> record in records)
-            {
-                for (int i = 0; i + 2 < record.Count; i++)
-                {
-                    if (record[i].Kind != '{' || record[i + 1].Text != "ref")
-                    {
-                        continue;
-                    }
-
-                    long named = record[i + 2].Whole;
-                    int before = 0;
-
-                    foreach (int gone in dropped)
-                    {
-                        if (gone == named)
+                        if (close < 0)
                         {
                             return false;
                         }
 
-                        before += gone < named ? 1 : 0;
+                        values[(int)record[i].Whole] = record.GetRange(i, close - i + 1);
+                    }
+                }
+
+                int at = CoedgeCurve(record);
+
+                if (at >= 0)
+                {
+                    record.RemoveRange(at, record.Count - at);
+                }
+            }
+
+            var numbers = new Dictionary<long, long>();
+            long next = 0;
+
+            foreach (List<Token> record in records)
+            {
+                for (int i = 0; i < record.Count; i++)
+                {
+                    if (record[i].Kind != '{')
+                    {
+                        continue;
                     }
 
-                    record[i + 2] = new Token { Kind = record[i + 2].Kind, Whole = named - before };
+                    if (!IsNaming(record, i))
+                    {
+                        numbers[record[i].Whole] = next++;
+                        record[i] = new Token { Kind = '{' };
+                        continue;
+                    }
+
+                    long named = i + 2 < record.Count ? record[i + 2].Whole : -1;
+
+                    if (numbers.TryGetValue(named, out long now))
+                    {
+                        record[i + 2] = new Token { Kind = record[i + 2].Kind, Whole = now };
+                    }
+                    else if (named >= 0 && named < values.Count && i + 3 < record.Count && record[i + 3].Kind == '}')
+                    {
+                        // The subtype named was taken out with its coedge's curve: it stands here now, and is read again.
+                        record.RemoveRange(i, 4);
+                        record.InsertRange(i, values[(int)named]);
+                        i--;
+                    }
+                    else
+                    {
+                        return false;
+                    }
                 }
             }
 
             return true;
         }
+
+        /// <summary>Where the curve after the values of a tolerant coedge begins (a 1 and the curve, or a 0 and no curve); -1 for none.</summary>
+        private static int CoedgeCurve(List<Token> record)
+        {
+            if (NameOf(record) != "tcoedge-coedge")
+            {
+                return -1;
+            }
+
+            // r i r r r r r b r i r d d r, then the tail: i, N intcurve and the curve.
+            int at = FirstValue(record) + 14;
+            return
+                at + 1 < record.Count
+                && record[at].Kind == 'i'
+                && (record[at + 1].Text == "intcurve" || record[at + 1].Text == "null_curve")
+                ? at
+                : -1;
+        }
+
+        /// <summary>Whether the brace at <paramref name="open"/> names a subtype before it (<c>ref 4</c>) and holds none.</summary>
+        private static bool IsNaming(List<Token> record, int open) =>
+            open + 1 < record.Count && record[open + 1].Text == "ref";
 
         private static string NameOf(List<Token> record)
         {

@@ -730,8 +730,12 @@ namespace GeometryHelper.Dxf
                 /// <summary>Whether the placement flattens the plane onto a line or a point.</summary>
                 internal bool Collapsed { get; }
 
-                /// <summary>Whether the placed plane is the floor, its normal straight up or down and its axes level, to the bit.</summary>
-                internal bool OnFloor => !Collapsed && Normal.X == 0.0 && Normal.Y == 0.0 && U.Z == 0.0 && V.Z == 0.0;
+                /// <summary>Whether the placed plane is the floor, its normal straight up or down and its axes level, within a hair.</summary>
+                internal bool OnFloor =>
+                    !Collapsed
+                    && IsAxis(Normal)
+                    && Math.Abs(U.Z) <= AxisHair * U.Length
+                    && Math.Abs(V.Z) <= AxisHair * V.Length;
 
                 internal GeoPoint3 World(GeoPoint3 p) => _place.Apply(_ocs.World(p));
 

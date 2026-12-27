@@ -267,7 +267,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 },
                 parts.Select(p => p.GetType().Name.Substring(3))
             );
-            Assert.Equal(new[] { 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 1 }, parts.Select(p => p.ColorIndex));
+            // Both halves of the arc at the end are of one colour, that of the element of the least offset (blue), as AutoCAD
+            // 2021 explodes this multiline; the arc at the start has each element's colour.
+            Assert.Equal(new[] { 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 1, 5, 5, 5 }, parts.Select(p => p.ColorIndex));
             Near(new GeoPoint3(0, 0, 0), ((DxfLine)parts[0]).EndPoint);
             var start = (DxfArc)parts[2];
             Near(new GeoPoint3(0, 0, 0), start.Center);
