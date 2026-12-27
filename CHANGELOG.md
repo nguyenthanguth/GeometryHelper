@@ -8,19 +8,25 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 - **CHANGED.** A move in a draw order (`MoveAbove`, `MoveBelow`, `MoveToTop`, `MoveToBottom`) and the reading of the order
   after it cost what they move: one entity put over another among 100 000 takes 1.5 ms where it took 120 ms (220 ms on .NET
-  Framework), after the table's first move. The record is made when next read or saved, byte for byte as before.
+  Framework). The order is kept from the first time the table is read or moved, so that a drawing opened and read to be drawn
+  pays no more for its first move (under 10 ms); a move in a drawing whose order was not read yet reads the record once, 90
+  to 280 ms. The record is made when next read or saved, byte for byte as before. Several threads may read the order of a
+  drawing at once while it is not being changed.
 
 - **CHANGED.** A dimension's record is parsed once until it is written anew, not at every property read.
 
 - **NEW.** `DxfDBText.SetPlacement` gives a text its normal, turn, lean, flags and both points at once, measured once: 400
   justified attributes take 3 ms where setting them one by one takes 10.
 
-- **FIXED.** The alternate measurement of a dimension takes `DIMDSEP` only where `DIMLUNIT` is 2, and the tolerances of
-  the Windows desktop's alternate units are architectural ones, as AutoCAD 2021 writes them: `7.0438E+01 [1789.125]`.
+- **FIXED.** The alternate measurement of a dimension takes `DIMDSEP` only where `DIMLUNIT` is 2, the tolerances and limits
+  of the alternate units 7 and 8 are architectural ones, and under `DIMFRAC` 2 the fractions of the alternate units 4 and 5
+  are stacked across the line, as AutoCAD 2021 writes them: `7.0438E+01 [1789.125]`.
 
 - **NEW.** Setters for `DxfTable.FlowDirection`, `DxfTextStyleTableRecord.IsShapeFile` and
   `DxfLinetypeTableRecord.IsScaledToFit`; `DxfMLeader.MText` keeps its words' flow direction; a layer's `LineWeight` takes
   `ByLayer` and `ByBlock`; a text style's `FileName`, a linetype's `Comments`, `DIMPOST` and `DIMAPOST` take a line break.
+  A style made one of shapes is written without its name, as AutoCAD 2021 writes it (AutoCAD cannot open a DXF with a style
+  of shapes under a name), and has its name again when it is made one of letters.
 
 - **FIXED.** A state written with a token stops while the drawing's tables are still being made whole.
 

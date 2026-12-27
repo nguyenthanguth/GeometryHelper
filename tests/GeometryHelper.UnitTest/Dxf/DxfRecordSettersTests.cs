@@ -30,18 +30,45 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(weight, Read(db).LayerTable["L1"].LineWeight);
         }
 
-        [Fact]
-        public void ATextStyle_IsMadeOfShapesAndBack()
+        // AutoCAD 2021 refuses a DXF with a style of shapes that has a name ("Invalid textstyle name for shapeFile"), and
+        // one with a style of letters that has none: a style made of shapes is written without its name, which comes back.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ATextStyle_IsMadeOfShapesWithoutItsName_AndBackWithIt(bool madeSo)
         {
             var db = new DxfDatabase("AC1027");
-            var made = new DxfTextStyleTableRecord { Name = "S1", IsShapeFile = true };
+            var made = new DxfTextStyleTableRecord { Name = "S1", IsShapeFile = madeSo };
             db.TextStyleTable.Add(made);
+            made.IsShapeFile = true;
 
-            Assert.True(Read(db).TextStyleTable["S1"].IsShapeFile);
+            Assert.True(made.IsShapeFile);
+            Assert.Equal(string.Empty, made.Name);
+            DxfTextStyleTableRecord read = Read(db).TextStyleTable.Single(s => s.IsShapeFile);
+            Assert.Equal(string.Empty, read.Name);
+            // Read without a name, it has none to come back to.
+            Assert.Throws<InvalidOperationException>(() => read.IsShapeFile = false);
+            Assert.True(read.IsShapeFile);
+
             made.IsShapeFile = false;
+
+            Assert.Equal("S1", made.Name);
             Assert.False(Read(db).TextStyleTable["S1"].IsShapeFile);
             made.IsShapeFile = true;
-            Assert.True(Read(db).TextStyleTable["S1"].IsShapeFile);
+            Assert.Equal(string.Empty, made.Name);
+        }
+
+        [Fact]
+        public void AStyleOfShapes_DoesNotComeBackToANameAnotherHasTaken()
+        {
+            var db = new DxfDatabase("AC1027");
+            var made = new DxfTextStyleTableRecord { Name = "S1" };
+            db.TextStyleTable.Add(made);
+            made.IsShapeFile = true;
+            db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "s1" });
+
+            Assert.Throws<InvalidOperationException>(() => made.IsShapeFile = false);
+            Assert.True(made.IsShapeFile);
         }
 
         [Fact]

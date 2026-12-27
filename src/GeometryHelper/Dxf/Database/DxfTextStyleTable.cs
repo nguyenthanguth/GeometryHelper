@@ -105,6 +105,9 @@ namespace GeometryHelper.Dxf
         private double _obliquing;
         private bool _vertical;
         private bool _shapeFile;
+
+        // The name of a style made one of shapes, which its record is written without.
+        private string _shapeName;
         private byte _flagBits;
 
         // The records that name a text style by its name (group 7), and the sections they are in.
@@ -325,9 +328,13 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets or sets whether the style is of shapes, not letters (flag 1 of group 70), as AutoCAD's <c>IsShapeFile</c>.
         /// </summary>
-        /// <value>Set, the flag alone: the name and the file stay, where AutoCAD 2021 also empties the name of a style it
-        /// makes one of shapes.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        /// <value>Set, the flag, and the name with it: a style made one of shapes is written without a name, as AutoCAD 2021
+        /// writes it, which refuses a DXF holding a style of shapes under a name, and one holding a style of letters under
+        /// none. Set back to false, the style has its name again: <c>S1</c> made of shapes reads an empty
+        /// <see cref="DxfSymbolTableRecord.Name"/>, and <c>S1</c> once more when it is of letters again. A text written in it
+        /// goes on naming <c>S1</c>, as AutoCAD 2021 writes it. A style not yet added keeps its name until it is added.</value>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased; or when it is set to false and has no
+        /// name to go back to, as one read of a file without one, or its name is another style's by now.</exception>
         public bool IsShapeFile
         {
             get => Item == null ? _shapeFile : (Flags & 1) != 0;
@@ -344,8 +351,59 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                Set(70, (value ? Flags | 1 : Flags & ~1).ToString(CultureInfo.InvariantCulture));
+                string name = value ? string.Empty : NameBack();
+
+                if (value)
+                {
+                    _shapeName = Name;
+                }
+
+                Item.File.SetValues(
+                    Item,
+                    new[]
+                    {
+                        new KeyValuePair<int, string>(2, name),
+                        new KeyValuePair<int, string>(
+                            70,
+                            (value ? Flags | 1 : Flags & ~1).ToString(CultureInfo.InvariantCulture)
+                        ),
+                    },
+                    Order,
+                    false
+                );
             }
+        }
+
+        // The name a style of shapes takes on becoming one of letters: the one it has, or had, where no other has it.
+        private string NameBack()
+        {
+            string name = Name.Length > 0 ? Name : _shapeName;
+
+            if (string.IsNullOrEmpty(name))
+            {
+                throw new InvalidOperationException(
+                    "The style of shapes has no name, and AutoCAD takes no style of letters without one."
+                );
+            }
+
+            foreach (DxfItem other in Item.File.TableItems("STYLE"))
+            {
+                if (
+                    other != Item
+                    && string.Equals(
+                        DxfReader.NameOf(Item.File.ValueOf(other, 2) ?? string.Empty),
+                        name,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                {
+                    throw new InvalidOperationException(
+                        "The text style table has another style named " + name + " by now."
+                    );
+                }
+            }
+
+            return name;
         }
 
         /// <summary>Gets or sets whether the style's texts run down (flag 4 of group 70), as AutoCAD's <c>IsVertical</c>.</summary>
@@ -437,7 +495,7 @@ namespace GeometryHelper.Dxf
         {
             DxfItem item = file.AddTextStyle(
                 Name,
-                (_vertical ? 4 : 0) | (_shapeFile ? 1 : 0),
+                _vertical ? 4 : 0,
                 _textSize,
                 _xScale,
                 _obliquing,
@@ -458,6 +516,11 @@ namespace GeometryHelper.Dxf
             if (_flagBits != 0)
             {
                 Set(71, _flagBits.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (_shapeFile)
+            {
+                IsShapeFile = true;
             }
         }
 

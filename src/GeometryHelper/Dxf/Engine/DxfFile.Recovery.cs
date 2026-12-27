@@ -1431,6 +1431,8 @@ namespace GeometryHelper.Dxf
 
             if (edits.Count > 0)
             {
+                // A repair may give an entity another handle where it stands, which an order kept would go on writing.
+                ForgetDrawOrders();
                 var bySection = new Dictionary<int, Dictionary<int, DxfRecovery.RecordEdit>>();
 
                 foreach (DxfRecovery.RecordEdit edit in edits)

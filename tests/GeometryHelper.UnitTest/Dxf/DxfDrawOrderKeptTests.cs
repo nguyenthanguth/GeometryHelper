@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -17,6 +19,12 @@ namespace GeometryHelper.UnitTest.Dxf
     {
         private static DxfLine Line(int i) =>
             new DxfLine(new GeoPoint3(i % 300 * 10, i / 300 * 10, 0), new GeoPoint3(i % 300 * 10 + 5, i / 300 * 10, 0));
+
+        private static DxfEntity Appended(DxfDatabase db, DxfEntity entity)
+        {
+            db.ModelSpace.AppendEntity(entity);
+            return entity;
+        }
 
         private static byte[] State(DxfDatabase db)
         {
@@ -57,6 +65,39 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(times[3] < 20, "A move took " + times[3] + " ms.");
             IReadOnlyList<DxfEntity> order = table.GetFullDrawOrder();
             Assert.Equal(lines[50000].Handle, order[50000].Handle);
+        }
+
+        // A drawing opened is read to be drawn: the first move after it costs what the next ones do.
+        [Fact]
+        public void TheFirstMoveOfAnOpenedDrawingAmongAHundredThousand_TakesMilliseconds()
+        {
+            var made = new DxfDatabase("AC1032");
+            var lines = new List<DxfLine>();
+
+            for (int i = 0; i < 100000; i++)
+            {
+                lines.Add(Line(i));
+                made.ModelSpace.AppendEntity(lines[i]);
+            }
+
+            made.ModelSpace.CreateDrawOrderTable().MoveToBottom(new[] { lines[99999] });
+            var db = DxfDatabase.Parse(made.ToText());
+            DxfDrawOrderTable table = db.ModelSpace.DrawOrderTable;
+            IReadOnlyList<DxfEntity> order = table.GetFullDrawOrder();
+            var watch = Stopwatch.StartNew();
+
+            table.MoveAbove(new[] { order[0] }, order[50000]);
+
+            // Read and written whole it took 130 ms on .NET 10 and 200 ms on .NET Framework; kept from the read, 8 ms.
+            Assert.True(
+                watch.Elapsed.TotalMilliseconds < 60,
+                "The move took " + watch.Elapsed.TotalMilliseconds + " ms."
+            );
+            Assert.Equal(order[0].Handle, table.GetFullDrawOrder()[50000].Handle);
+            Assert.Equal(
+                DxfDatabase.Parse(db.ToText()).ModelSpace.DrawOrderTable.GetFullDrawOrder().Select(e => e.Handle),
+                table.GetFullDrawOrder().Select(e => e.Handle)
+            );
         }
 
         [Theory]
@@ -186,6 +227,114 @@ namespace GeometryHelper.UnitTest.Dxf
 
             said.Add(db.ToText());
             return said;
+        }
+
+        // The app draws, plots and saves copies from other threads while the drawing is left as it is: the first read after a
+        // change brings the kept order up to the block, which two readers must not do at once.
+        [Fact]
+        public void TheOrderReadByEightThreadsAtOnce_IsTheOrderEachOfThemWouldReadAlone()
+        {
+            var db = new DxfDatabase("AC1032");
+            var expected = new List<DxfEntity>();
+
+            for (int i = 0; i < 20000; i++)
+            {
+                expected.Add(Appended(db, Line(i)));
+            }
+
+            DxfDrawOrderTable table = db.ModelSpace.CreateDrawOrderTable();
+            table.MoveToBottom(new[] { expected[19999] });
+            expected.Insert(0, expected[19999]);
+            expected.RemoveAt(expected.Count - 1);
+            var random = new Random(1);
+
+            for (int round = 0; round < 60; round++)
+            {
+                // Some taken out of the order, some added above it, with no read in between.
+                for (int i = 0; i < 20; i++)
+                {
+                    int at = random.Next(expected.Count);
+                    expected[at].Erase();
+                    expected.RemoveAt(at);
+                }
+
+                for (int i = 0; i < 40; i++)
+                {
+                    expected.Add(Appended(db, Line(30000 + round * 40 + i)));
+                }
+
+                string[] handles = expected.Select(e => e.Handle).ToArray();
+                var read = new string[8][];
+                var failed = new Exception[8];
+                var start = new Barrier(8);
+                Thread[] threads = Enumerable
+                    .Range(0, 8)
+                    .Select(t => new Thread(() =>
+                    {
+                        start.SignalAndWait();
+
+                        try
+                        {
+                            read[t] = db.ModelSpace.DrawOrderTable.GetFullDrawOrder().Select(e => e.Handle).ToArray();
+                        }
+                        catch (Exception e)
+                        {
+                            failed[t] = e;
+                        }
+                    }))
+                    .ToArray();
+
+                foreach (Thread thread in threads)
+                {
+                    thread.Start();
+                }
+
+                foreach (Thread thread in threads)
+                {
+                    thread.Join();
+                }
+
+                for (int t = 0; t < 8; t++)
+                {
+                    Assert.Null(failed[t]);
+                    Assert.Equal(handles, read[t]);
+                }
+
+                // A move now and then, so that the next round starts from a record still to be made.
+                table.MoveToTop(new[] { expected[0] });
+                expected.Add(expected[0]);
+                expected.RemoveAt(0);
+            }
+        }
+
+        [Theory]
+        [InlineData("0")]
+        [InlineData("1")]
+        public void AnAuditThatGivesAnEntityAnotherHandle_IsFollowedByTheNextMove(string bad)
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfLine[] lines = Enumerable.Range(0, 5).Select(Line).ToArray();
+
+            foreach (DxfLine line in lines)
+            {
+                db.ModelSpace.AppendEntity(line);
+            }
+
+            db.ModelSpace.CreateDrawOrderTable();
+            // The third line under the handle 0, or under one a record before it has.
+            var open = DxfDatabase.Parse(
+                Regex.Replace(db.ToText(), @"(LINE\r?\n  5\r?\n)" + lines[2].Handle + @"(\r?\n)", "${1}" + bad + "$2")
+            );
+            open.ModelSpace.DrawOrderTable.MoveToBottom(new[] { open.ModelSpace.ToList()[4] });
+            Assert.NotEmpty(open.Audit(true).Repairs);
+            DxfDrawOrderTable table = open.ModelSpace.DrawOrderTable;
+
+            table.MoveToBottom(new[] { open.ModelSpace.ToList()[2] });
+
+            Assert.Equal(
+                DxfDatabase.Parse(open.ToText()).ModelSpace.DrawOrderTable.GetFullDrawOrder().Select(e => e.Handle),
+                table.GetFullDrawOrder().Select(e => e.Handle)
+            );
         }
 
         [Fact]

@@ -178,7 +178,7 @@ namespace GeometryHelper.Dxf
                 if ((bool)value("Dimalt"))
                 {
                     // DIMALTU: 1 scientific, 2 decimal, 3 engineering, 4 architectural and 5 fractional stacked as DIMFRAC stacks
-                    // them (across where it stacks none), 6 and 7 the same not stacked, 8 the Windows desktop.
+                    // them (across the line, as 1, where it stacks none), 6 and 7 the same not stacked, 8 the Windows desktop.
                     int alternateUnits = (int)value("Dimaltu");
                     int units =
                         alternateUnits == 6 ? 4
@@ -187,7 +187,7 @@ namespace GeometryHelper.Dxf
                         : alternateUnits;
                     int alternateFraction =
                         alternateUnits == 6 || alternateUnits == 7 ? 2
-                        : fraction == 2 ? 0
+                        : fraction == 2 ? 1
                         : fraction;
                     double altFactor = (double)value("Dimaltf");
                     double size = Round(length * altFactor, (double)value("Dimaltrnd"));
@@ -233,11 +233,12 @@ namespace GeometryHelper.Dxf
                         return grouped && units != 6 ? Grouped(text) : text;
                     }
 
-                    // AutoCAD 2021 writes the tolerances and limits of the Windows desktop's alternate units as architectural
-                    // ones, not stacked, whatever the dimension's own units: 1789.125 with +1'-0 3/4" and -6 3/8".
+                    // AutoCAD 2021 writes the tolerances and limits of the alternate units 7 (fractional, not stacked) and 8
+                    // (the Windows desktop) as architectural ones, not stacked, whatever the dimension's own units: 1789 1/8
+                    // with +1'-0 3/4" and -6 3/8".
                     string Tolerated(double v)
                     {
-                        if (units != 6)
+                        if (alternateUnits != 7 && alternateUnits != 8)
                         {
                             return Other(v, alttd, alttz, 2);
                         }

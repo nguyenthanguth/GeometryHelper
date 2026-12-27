@@ -11,8 +11,14 @@ namespace GeometryHelper.Dxf
         // .NET 10 and 220 ms on .NET Framework: the order is kept as it stands instead, and the record is made of it once, when
         // it is next read or saved, byte for byte as the writing at each move made it.
 
-        /// <summary>The draw orders kept of the tables written, by the table: see <see cref="DxfDrawOrderTable"/>.</summary>
+        /// <summary>The draw orders kept of the tables read or moved, by the table: see <see cref="DxfDrawOrderTable"/>.</summary>
         private Dictionary<DxfItem, SortentsOrder> _drawOrders;
+
+        /// <summary>
+        /// Held while an order kept is found, brought up to its block and listed: a read does that, and the drawing is read
+        /// by several threads while it is left as it is. A record's own lock is taken inside it, never the other way round.
+        /// </summary>
+        internal object DrawOrdersLock { get; } = new object();
 
         /// <summary>
         /// One entity of an order kept: its item, its handle as a number, and as it is written where that is not the number in
@@ -26,7 +32,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The order of the entities of a block as its table was last written: the entities, the back first, and the sort handle of
+        /// The order of the entities of a block as its table gives it: the entities, the back first, and the sort handle of
         /// each place, ascending, so that the table lists every entity whose sort handle is not its own. A move changes the
         /// entities where they are and leaves the sort handles as they stand.
         /// </summary>
@@ -43,8 +49,8 @@ namespace GeometryHelper.Dxf
             /// <summary>The greatest handle an entity of the order has had: one above it is an entity added since.</summary>
             internal ulong Top;
 
-            /// <summary>Whether an entity taken out of the order since the table was written may still be listed in its record.</summary>
-            internal bool ListsGone;
+            /// <summary>Whether the record may not be what the order writes: it lists an entity since taken out, or in another order.</summary>
+            internal bool RecordDiffers;
 
             /// <summary>The record as last made or to be made.</summary>
             internal PendingSortents Written;
@@ -59,16 +65,22 @@ namespace GeometryHelper.Dxf
             private readonly Rec _record;
             private readonly Writing _style;
 
+            // The order as it stood when the record was left to be made: entities a read finds added later go on past the
+            // count, into larger arrays where these are full.
+            private readonly SortentsEntry[] _entries;
+            private readonly ulong[] _keys;
+            private readonly int _count;
+
             internal PendingSortents(DxfFile file, SortentsOrder order, byte[] head, byte[] tail, Rec record)
             {
                 _style = file.Style;
                 _record = record;
-                Order = order;
+                _entries = order.Entries;
+                _keys = order.Keys;
+                _count = order.Count;
                 Head = head;
                 Tail = tail;
             }
-
-            internal SortentsOrder Order { get; }
 
             internal byte[] Head { get; }
 
@@ -99,9 +111,9 @@ namespace GeometryHelper.Dxf
                 byte[] end = _style.LineEnd;
                 byte[] entity = Builder.CodeLine(331, _style.Padded);
                 byte[] sort = Builder.CodeLine(5, _style.Padded);
-                SortentsEntry[] entries = Order.Entries;
-                ulong[] keys = Order.Keys;
-                int count = Order.Count;
+                SortentsEntry[] entries = _entries;
+                ulong[] keys = _keys;
+                int count = _count;
                 int each = entity.Length + sort.Length + 4 * end.Length;
                 int length = Head.Length + Tail.Length;
 
@@ -218,11 +230,12 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            if (!table.IsRemoved && table.Piece != null && table.PendingRecords == null)
+            if (!table.IsRemoved && table.PendingRecords == null)
             {
-                PendingRecord pending = table.Piece.Pending;
+                // A table of an opened file has no piece until it is written: its record is the file's own.
+                PendingRecord pending = table.Piece?.Pending;
 
-                if (pending != null ? ReferenceEquals(pending, order.Written) : Stands(order, table.Piece.Records[0]))
+                if (pending != null ? ReferenceEquals(pending, order.Written) : Stands(order, RecordAt(table, 0)))
                 {
                     return order;
                 }
@@ -239,52 +252,138 @@ namespace GeometryHelper.Dxf
             ReferenceEquals(a.Bytes, b.Bytes) && a.Start == b.Start && a.End == b.End;
 
         /// <summary>
-        /// Keeps the order a table was just written in, for the moves to come; nothing is kept where the record is not the groups
-        /// before the pairs, the pairs of the order as they would be made of it, and the groups after them.
+        /// Reads the order of a table from its record and keeps it: each entity of the block has the sort handle the record
+        /// lists for it, or its own. Nothing is kept, and null given, where the pairs of the record do not stand in one run, two
+        /// entities share a sort handle, one lies above every entity's handle, or an entity has no handle.
         /// </summary>
-        internal void KeepDrawOrder(DxfItem table, SortentsOrder order, IReadOnlyList<int> codes)
+        internal SortentsOrder ReadDrawOrder(DxfItem table, DxfSpace space, DxfItem[] items, IReadOnlyList<int> codes)
         {
             _drawOrders?.Remove(table);
 
-            if (table.Parent != null || table.Piece == null || table.PendingRecords != null || table.Piece.Count != 1)
+            if (table.Parent != null || table.IsRemoved || table.PendingRecords != null || RecordCount(table) != 1)
             {
-                return;
+                return null;
             }
 
-            Rec record = table.Piece.Records[0];
-            List<Pair> pairs = PairsOfSized(record, 2 * order.Count);
+            Rec record = RecordAt(table, 0);
+            List<Pair> pairs = PairsOfSized(record, 2 * items.Length);
             int data = DataAt(record, pairs);
             int body = BodyAt(record, pairs, data);
-            int put = -1;
 
-            for (int i = body >= 0 ? body + 1 : 1; i < data && put < 0; i++)
+            if (body < 0)
             {
-                if (pairs[i].Code == 331)
+                return null;
+            }
+
+            var sorts = new Dictionary<ulong, ulong>(items.Length);
+            int put = -1;
+            int until = -1;
+            bool braced = false;
+
+            for (int i = body + 1; i < data; i++)
+            {
+                int code = pairs[i].Code;
+
+                if (code == 102)
                 {
-                    put = i;
+                    braced = Text(record, pairs[i]).Trim().StartsWith("{", StringComparison.Ordinal);
+                    continue;
                 }
+
+                if (braced || (code != 331 && code != 5))
+                {
+                    continue;
+                }
+
+                if ((put >= 0 && i != until) || code != 331 || i + 1 >= data || pairs[i + 1].Code != 5)
+                {
+                    return null;
+                }
+
+                if (
+                    TryHex(record.Bytes, pairs[i].ValueStart, pairs[i].ValueEnd, out ulong entity)
+                    && TryHex(record.Bytes, pairs[i + 1].ValueStart, pairs[i + 1].ValueEnd, out ulong sort)
+                )
+                {
+                    sorts[entity] = sort;
+                }
+
+                put = put < 0 ? i : put;
+                until = i + 2;
+                i++;
             }
 
             // A table that lists nothing has its pairs put where the order of its groups says.
             if (put < 0)
             {
-                put = OwnPlaceOf(record, pairs, 331, codes);
+                put = until = OwnPlaceOf(record, pairs, 331, codes);
             }
 
-            int head = put < pairs.Count ? pairs[put].Start - record.Start : record.End - record.Start;
-            var none = new PendingSortents(this, order, Array.Empty<byte>(), Array.Empty<byte>(), record);
-            byte[] listed = none.Bytes();
-            int tail = record.End - record.Start - head - listed.Length;
+            int room = items.Length + items.Length / 8 + 16;
+            var entries = new SortentsEntry[room];
+            var keys = new ulong[room];
+            ulong top = 0;
 
-            if (tail < 0 || !Matches(record, head, listed))
+            for (int i = 0; i < items.Length; i++)
             {
-                return;
+                string handle = items[i].Handle;
+
+                if (
+                    items[i].IsRemoved
+                    || !ulong.TryParse(
+                        handle,
+                        NumberStyles.AllowHexSpecifier,
+                        CultureInfo.InvariantCulture,
+                        out ulong own
+                    )
+                )
+                {
+                    return null;
+                }
+
+                entries[i] = new SortentsEntry
+                {
+                    Item = items[i],
+                    Handle = AsKept(handle, own),
+                    Own = own,
+                };
+                keys[i] = sorts.TryGetValue(own, out ulong sort) ? sort : own;
+                top = Math.Max(top, own);
             }
 
-            var before = new byte[head];
-            var after = new byte[tail];
-            Buffer.BlockCopy(record.Bytes, record.Start, before, 0, head);
-            Buffer.BlockCopy(record.Bytes, record.End - tail, after, 0, tail);
+            Array.Sort(keys, entries, 0, items.Length);
+
+            for (int i = 1; i < items.Length; i++)
+            {
+                if (keys[i] == keys[i - 1])
+                {
+                    return null;
+                }
+            }
+
+            // A sort handle above every entity's own, as a damaged table may give, would not stay below those added.
+            if (items.Length > 0 && keys[items.Length - 1] > top)
+            {
+                return null;
+            }
+
+            var order = new SortentsOrder
+            {
+                Space = space,
+                Version = space.Version,
+                Entries = entries,
+                Keys = keys,
+                Count = items.Length,
+                Top = top,
+            };
+            int from = put < pairs.Count ? pairs[put].Start : record.End;
+            int to = until < pairs.Count ? pairs[until].Start : record.End;
+            var before = new byte[from - record.Start];
+            var after = new byte[record.End - to];
+            Buffer.BlockCopy(record.Bytes, record.Start, before, 0, before.Length);
+            Buffer.BlockCopy(record.Bytes, to, after, 0, after.Length);
+            byte[] listed = new PendingSortents(this, order, Array.Empty<byte>(), Array.Empty<byte>(), record).Bytes();
+            order.RecordDiffers = listed.Length != to - from || !Matches(record, before.Length, listed);
             order.Written = new PendingSortents(this, order, before, after, record);
             order.Written.Keep(record);
 
@@ -294,6 +393,7 @@ namespace GeometryHelper.Dxf
             }
 
             _drawOrders[table] = order;
+            return order;
         }
 
         private static bool Matches(Rec record, int from, byte[] bytes)
@@ -317,12 +417,17 @@ namespace GeometryHelper.Dxf
         {
             PendingSortents was = order.Written;
             order.Written = new PendingSortents(this, order, was.Head, was.Tail, was.IsMade ? was.Made : was.Base);
-            order.ListsGone = false;
+            order.RecordDiffers = false;
 
             if (KeepsTableNames)
             {
                 TableWritten(was.Base, null);
                 _objects = null;
+            }
+
+            if (table.Piece == null)
+            {
+                SetRecords(table, RecordsOf(table));
             }
 
             table.Piece.Defer(order.Written);

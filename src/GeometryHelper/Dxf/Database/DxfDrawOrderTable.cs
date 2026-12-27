@@ -57,9 +57,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table has no block.</exception>
         public IReadOnlyList<DxfEntity> GetFullDrawOrder()
         {
-            if (Kept() is DxfFile.SortentsOrder order)
+            if (ListedAsKept() is IReadOnlyList<DxfEntity> listed)
             {
-                return Listed(order);
+                return listed;
             }
 
             List<DxfEntity> entities = Entities(out ulong[] keys);
@@ -207,7 +207,7 @@ namespace GeometryHelper.Dxf
 
             DxfFile file = InFile("be reordered");
 
-            if (Kept() is DxfFile.SortentsOrder kept && Move(file, kept, entities, target, over))
+            if ((Kept() ?? Read()) is DxfFile.SortentsOrder kept && Move(file, kept, entities, target, over))
             {
                 return;
             }
@@ -550,7 +550,6 @@ namespace GeometryHelper.Dxf
             }
 
             file.ReplaceOwn(Item, 0, PairCodes, groups, Order, false);
-            Keep(file, ordered, keys);
         }
 
         private static bool TryHex(string text, out ulong value)

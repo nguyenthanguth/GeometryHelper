@@ -4,8 +4,8 @@ using System.Globalization;
 
 namespace GeometryHelper.Dxf
 {
-    // The order kept of a table written, so that a move among 100 000 entities costs the entities it moves and those between
-    // the two places, not the reading and the writing of the whole table: see DxfFile.DrawOrder.cs.
+    // The order kept of a table read or moved, so that a move among 100 000 entities costs the entities it moves and
+    // those between the two places, not the reading and the writing of the whole table: see DxfFile.DrawOrder.cs.
     public sealed partial class DxfDrawOrderTable
     {
         // As many entities as are sought one by one before a set of them is made.
@@ -25,7 +25,20 @@ namespace GeometryHelper.Dxf
                 "target"
             );
 
-        /// <summary>The entities of an order kept, the back first, a new list.</summary>
+        /// <summary>The entities of the order kept of the table, the back first, a new list; null where none can be kept.</summary>
+        private IReadOnlyList<DxfEntity> ListedAsKept()
+        {
+            if (Item == null)
+            {
+                return null;
+            }
+
+            lock (Item.File.DrawOrdersLock)
+            {
+                return (Kept() ?? Read()) is DxfFile.SortentsOrder order ? Listed(order) : null;
+            }
+        }
+
         private static IReadOnlyList<DxfEntity> Listed(DxfFile.SortentsOrder order)
         {
             var entities = new DxfEntity[order.Count];
@@ -50,7 +63,7 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile.SortentsOrder order = Item.File.DrawOrderOf(Item);
-            DxfSpace space = order == null ? null : _block.Space;
+            DxfSpace space = order == null ? null : _block.EntitySpace;
 
             if (space == null || space != order.Space)
             {
@@ -86,7 +99,7 @@ namespace GeometryHelper.Dxf
                 }
                 else
                 {
-                    order.ListsGone |= order.Entries[i].Own != order.Keys[i];
+                    order.RecordDiffers |= order.Entries[i].Own != order.Keys[i];
                 }
             }
 
@@ -150,75 +163,30 @@ namespace GeometryHelper.Dxf
 
         private static bool Stays(DxfItem item, DxfSpace space) => !item.IsRemoved && item.Space == space;
 
-        /// <summary>Keeps the order just written, where the block's entities can be kept track of.</summary>
-        private void Keep(DxfFile file, List<string> ordered, ulong[] keys)
+        /// <summary>
+        /// The order of the table read from its record as it stands, and kept; null where the block's entities cannot be kept
+        /// track of, or the record is not one the order can be written back into.
+        /// </summary>
+        private DxfFile.SortentsOrder Read()
         {
-            DxfSpace space = _block.Space;
+            DxfSpace space = _block?.EntitySpace;
 
             // An entity kept unread has a place in the table and none in the block, a linked column a place in the block and
             // none of its own: neither is followed.
-            if (space == null || space.Count != ordered.Count || file.UnreadEntityHandles(_block.Handle) != null)
+            if (space == null || Item == null || IsErased || Item.File.UnreadEntityHandles(_block.Handle) != null)
             {
-                return;
+                return null;
             }
 
-            var items = new Dictionary<string, DxfItem>(ordered.Count, StringComparer.OrdinalIgnoreCase);
-
-            foreach (DxfEntity entity in _block)
-            {
-                if (entity.Handle != null)
-                {
-                    items[DxfDatabase.HandleKey(entity.Handle)] = entity.Item;
-                }
-            }
-
-            if (items.Count != ordered.Count)
-            {
-                return;
-            }
-
-            var order = new DxfFile.SortentsOrder
-            {
-                Space = space,
-                Version = space.Version,
-                Entries = new DxfFile.SortentsEntry[ordered.Count + ordered.Count / 8 + 16],
-                Keys = new ulong[ordered.Count + ordered.Count / 8 + 16],
-                Count = ordered.Count,
-            };
-
-            for (int i = 0; i < ordered.Count; i++)
-            {
-                if (
-                    !TryHex(ordered[i], out ulong own)
-                    || !items.TryGetValue(DxfDatabase.HandleKey(ordered[i]), out DxfItem item)
-                    || (i > 0 && keys[i] <= keys[i - 1])
-                )
-                {
-                    return;
-                }
-
-                order.Entries[i] = new DxfFile.SortentsEntry
-                {
-                    Item = item,
-                    Handle = DxfFile.AsKept(ordered[i], own),
-                    Own = own,
-                };
-                order.Keys[i] = keys[i];
-                order.Top = Math.Max(order.Top, own);
-            }
-
-            // A sort handle above every entity's own, as a damaged table may give, would not stay below those added.
-            if (ordered.Count > 0 && keys[ordered.Count - 1] > order.Top)
-            {
-                return;
-            }
-
-            file.KeepDrawOrder(Item, order, Order);
+            DxfItem[] items = space.Snapshot();
+            return DxfBlockTableRecord.LinkedColumns(items) == null
+                ? Item.File.ReadDrawOrder(Item, space, items, Order)
+                : null;
         }
 
         /// <summary>
-        /// Moves entities in the order kept as <see cref="Reorder"/> moves them; false where nothing moves and the record still
-        /// lists what was erased, which writing it anew takes out.
+        /// Moves entities in the order kept as <see cref="Reorder"/> moves them; false where nothing moves and the record is not
+        /// what the order writes (it still lists what was erased, or lists in another order), which writing it anew puts right.
         /// </summary>
         private bool Move(
             DxfFile file,
@@ -305,7 +273,7 @@ namespace GeometryHelper.Dxf
 
             if (places[0] == at && places[places.Count - 1] == at + places.Count - 1)
             {
-                return !order.ListsGone;
+                return !order.RecordDiffers;
             }
 
             lock (order.Written)

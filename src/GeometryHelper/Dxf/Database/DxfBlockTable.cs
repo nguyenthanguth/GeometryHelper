@@ -623,7 +623,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The entities of the block; those of the ENTITIES section for model and paper space, read when first asked for.</summary>
-        internal DxfSpace Space
+        private DxfSpace Space
         {
             get
             {
