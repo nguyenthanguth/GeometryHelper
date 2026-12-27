@@ -37,6 +37,7 @@ namespace GeometryHelper.Dxf
             "ATTDEF",
             "HATCH",
             "MULTILEADER",
+            "LEADER",
         };
 
         /// <summary>
@@ -100,7 +101,8 @@ namespace GeometryHelper.Dxf
         /// text height, the arrowhead, the landing gap, the dogleg) multiplied by the default's scale over the new one's, the landing
         /// and its lines kept, and the content moved out from the landing by the new dogleg: text 0.2 high at 1:50 is 0.4 at 1:100,
         /// a dogleg of 0.36 is 0.72, and the words stand 9.72 right of the landing (check GHAN4). The record of the other kinds is
-        /// kept: their size at the other scale is worked out from it.
+        /// kept: their size at the other scale is worked out from it. A LEADER is given the default context's points as they
+        /// are, as AutoCAD 2021's -OBJECTSCALE Add gave them: its arrow and words are sized from its dimension variables.
         /// </summary>
         /// <param name="context">The scale, of the object's drawing's list.</param>
         /// <exception cref="ArgumentNullException">Thrown when the scale is null.</exception>
@@ -153,6 +155,7 @@ namespace GeometryHelper.Dxf
                 && kind != "HATCH"
                 && kind != "INSERT"
                 && kind != "MULTILEADER"
+                && kind != "LEADER"
             )
             {
                 throw new NotSupportedException(
@@ -215,7 +218,8 @@ namespace GeometryHelper.Dxf
         /// Makes an entity annotative as AutoCAD 2021 writes it, at the scale of its place: its extended data
         /// <c>AcadAnnotative</c> (a multileader its group 293 instead), an extension dictionary holding
         /// AcDbContextDataManager and ACDB_ANNOTATIONSCALES, and in it the default context of the scale CANNOSCALE names, or 1:1
-        /// in paper space. A HATCH has the lines of its pattern multiplied by 1 over the scale, as AutoCAD 2021 multiplies them.
+        /// in paper space. A HATCH has the lines of its pattern multiplied by 1 over the scale, as AutoCAD 2021 multiplies them;
+        /// a LEADER has its arrow and text sizes brought to their sizes on the sheet (<c>SizeForSheet</c>).
         /// </summary>
         private void MakeEntityAnnotative(DxfFile file)
         {
@@ -269,6 +273,9 @@ namespace GeometryHelper.Dxf
                 case "HATCH":
                     HatchContextGroups(groups, 1.0 / ratio);
                     break;
+                case "LEADER":
+                    LeaderContext(groups, false);
+                    break;
                 default:
                     MLeaderContextGroups(groups);
                     break;
@@ -286,8 +293,151 @@ namespace GeometryHelper.Dxf
                 WriteXData(AnnotativeOn(), false);
             }
 
+            if (this is DxfLeader leader)
+            {
+                SizeForSheet(leader, ratio);
+            }
+
             DxfDBDictionary scales = EnsureContextDictionary(_item);
             WriteContext(scales, type, scale, true, groups);
+        }
+
+        // Paper units over drawing units of the default context's scale; null where the object holds none that can be read.
+        private double? DefaultScaleRatio(DxfFile file)
+        {
+            ScaleContext first = ScaleContexts().Find(c => c.IsDefault);
+            DxfItem source = string.IsNullOrEmpty(first.Key) ? null : FindContext(first.Key);
+
+            if (source == null)
+            {
+                return null;
+            }
+
+            double ratio = ScaleRatioOf(file, ScaleHandleOf(source.File.ObjectGroupsOf(source)));
+            return Guard.IsFinite(ratio) && ratio > 0.0 ? ratio : (double?)null;
+        }
+
+        /// <summary>
+        /// Carries the points of every context of a LEADER with it, its direction (11) and its offsets (12, 13) as vectors, as
+        /// AutoCAD 2021's MOVE, ROTATE, SCALE and MIRROR carried both contexts of a leader of 1:50 and 1:2: it draws the leader
+        /// by the context of the scale shown, so that one left behind stayed where it was.
+        /// </summary>
+        internal void TransformLeaderContexts(GeoTransform3 transform)
+        {
+            foreach (ScaleContext held in ScaleContexts())
+            {
+                DxfItem context = FindContext(held.Key);
+
+                if (context == null)
+                {
+                    continue;
+                }
+
+                var groups = new List<KeyValuePair<int, string>>();
+                double x = 0.0,
+                    y = 0.0;
+                bool placed = false;
+
+                foreach (DxfTypedValue group in context.File.TailOf(context, 0))
+                {
+                    if (group.TypeCode == 100)
+                    {
+                        placed = group.Value.Trim() == ScaleContextMarker;
+                        continue;
+                    }
+
+                    int code = group.TypeCode;
+
+                    if (!placed || code == 340)
+                    {
+                        continue;
+                    }
+
+                    // The three groups of a point, gathered and written when its last comes.
+                    if (code >= 10 && code <= 13)
+                    {
+                        x = NumberOf(group);
+                    }
+                    else if (code >= 20 && code <= 23)
+                    {
+                        y = NumberOf(group);
+                    }
+                    else if (code >= 30 && code <= 33)
+                    {
+                        double z = NumberOf(group);
+
+                        if (code == 30)
+                        {
+                            GeoPoint3 point = transform.Transform(new GeoPoint3(x, y, z));
+                            AddPoint(groups, 10, point.X, point.Y, point.Z);
+                        }
+                        else
+                        {
+                            GeoVector3 vector = transform.Transform(new GeoVector3(x, y, z));
+
+                            // The direction stays of unit length under a scale, as AutoCAD 2021 keeps it.
+                            if (code == 31 && vector.Length > 0.0)
+                            {
+                                vector = vector.Normalize();
+                            }
+
+                            AddPoint(groups, code - 20, vector.X, vector.Y, vector.Z);
+                        }
+                    }
+                    else
+                    {
+                        groups.Add(new KeyValuePair<int, string>(code, group.Value));
+                    }
+                }
+
+                if (groups.Count > 0)
+                {
+                    ReplaceContextData(context, groups);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Writes the context of the default scale of a LEADER anew from its record, after its vertices were changed: AutoCAD
+        /// draws an annotative leader by its context. The contexts of other scales are left as they are.
+        /// </summary>
+        internal void RefreshLeaderContext()
+        {
+            if (_item == null || (_item.CopiedContexts == null && !_item.File.OpensWithExtensionDictionary(_item)))
+            {
+                return;
+            }
+
+            ScaleContext first = ScaleContexts().Find(c => c.IsDefault);
+            DxfItem context = string.IsNullOrEmpty(first.Key) ? null : FindContext(first.Key);
+
+            if (context != null)
+            {
+                var groups = new List<KeyValuePair<int, string>>();
+                LeaderContext(groups, false);
+                ReplaceContextData(context, groups);
+            }
+        }
+
+        // The sizes of a LEADER made annotative are those on the sheet, its DIMSCALE nought: each the size it was drawn with
+        // over the scale, so that it is drawn as before at the scale it is made at. AutoCAD 2021 at 1:50 made a leader of
+        // DIMSCALE 3, DIMASZ 0.5 and DIMTXT 0.25 one of 0, 0.03 and 0.015; DIMGAP it left, and at 1:1 it wrote DIMSCALE alone.
+        private static void SizeForSheet(DxfLeader leader, double ratio)
+        {
+            double scale = leader.Dimscale > 0.0 ? leader.Dimscale : 1.0;
+            double arrow = leader.Dimasz;
+            double text = leader.Dimtxt;
+            leader.Dimscale = 0.0;
+
+            if (arrow * scale * ratio != arrow)
+            {
+                leader.Dimasz = arrow * scale * ratio;
+            }
+
+            if (text * scale * ratio != text && text * scale * ratio > 0.0)
+            {
+                leader.Dimtxt = text * scale * ratio;
+            }
         }
 
         /// <summary>
@@ -328,6 +478,8 @@ namespace GeometryHelper.Dxf
                     return DxfDBText.AttributeContextType;
                 case "MTEXT":
                     return DxfMText.ContextType;
+                case "LEADER":
+                    return "ACDB_LEADEROBJECTCONTEXTDATA_CLASS";
                 case "HATCH":
                     return HatchContextType;
                 default:
@@ -953,6 +1105,8 @@ namespace GeometryHelper.Dxf
                     return "AcDbMTextAttributeObjectContextData";
                 case DxfMText.ContextType:
                     return "AcDbMTextObjectContextData";
+                case "ACDB_LEADEROBJECTCONTEXTDATA_CLASS":
+                    return "AcDbLeaderObjectContextData";
                 case HatchContextType:
                     return "AcDbHatchScaleContextData";
                 case HatchViewContextType:

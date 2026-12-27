@@ -122,6 +122,25 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains(reopened.BlockTable, b => b.Name == anonymous.Name);
         }
 
+        // AutoCAD 2021 sets and resets the properties of an INSERT scaled unlike along its axes, though it gives false for its
+        // IsDynamicBlock: ResetBlock of one left it as it was set.
+        [Fact]
+        public void AnInsertScaledUnlikeThenReset_PlacesTheDynamicBlockAgain()
+        {
+            DxfDatabase db = Panel(new GeoPoint3(0, 0, 0), out DxfBlockTableRecord block);
+            DxfBlockReference insert = TheInsert(db);
+            insert.ScaleFactors = new GeoVector3(2, 1, 2);
+            Property(insert, "Width").Value = 400.0;
+            Assert.True(insert.BlockTableRecord.IsAnonymous);
+            Assert.False(insert.IsDynamicBlock);
+
+            insert.ResetBlock();
+
+            Assert.Same(block, insert.BlockTableRecord);
+            Assert.False(insert.ExtensionDictionary.Contains("AcDbBlockRepresentation"));
+            Assert.Equal(200.0, Assert.IsType<double>(Property(insert, "Width").Value), 9);
+        }
+
         [Fact]
         public void AResetInsert_IsSetAgainAsAnyOther()
         {

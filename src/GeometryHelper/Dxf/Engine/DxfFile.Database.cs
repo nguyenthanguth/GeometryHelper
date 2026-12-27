@@ -1299,6 +1299,7 @@ namespace GeometryHelper.Dxf
                             || item.Type == "ATTDEF"
                             || item.Type == "INSERT"
                             || item.Type == "HATCH"
+                            || item.Type == "LEADER"
                             || item.Type == "MULTILEADER"
                             || IsDimensionType(item.Type)
                         )

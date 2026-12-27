@@ -885,6 +885,18 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // What a grip does to a polar parameter measured from its middle was not measured: AutoCAD 2021's console gives no
+        // grip of a dynamic block to move.
+        private static void UndraggedPolar(Param parameter)
+        {
+            if (parameter is Polar { Middle: true })
+            {
+                throw new NotSupportedException(
+                    "The grips and the Origin of a polar parameter measured from its middle are not ones the library moves."
+                );
+            }
+        }
+
         /// <summary>
         /// Drags the end grip of a polar parameter to a point in the coordinates of the file, as a grip of AutoCAD's does: the
         /// point worked into the block's coordinates, the distance and the angle from the base point (where the INSERT keeps
@@ -898,6 +910,8 @@ namespace GeometryHelper.Dxf
             GeoPoint3 to
         )
         {
+            UndraggedPolar(parameter);
+
             if (parameter is Linear { Middle: true })
             {
                 throw new NotSupportedException(
@@ -2207,6 +2221,8 @@ namespace GeometryHelper.Dxf
             GeoVector3 by
         )
         {
+            UndraggedPolar(parameter);
+
             if (parameter is Linear { Middle: true })
             {
                 throw new NotSupportedException(
@@ -2394,6 +2410,8 @@ namespace GeometryHelper.Dxf
             GeoPoint3 to
         )
         {
+            UndraggedPolar(parameter);
+
             if (parameter is Linear { Middle: true })
             {
                 throw new NotSupportedException(
@@ -4982,6 +5000,13 @@ namespace GeometryHelper.Dxf
         {
             GeoPoint3 pivot = action.Pivot(parameter);
 
+            // The base point of a linear measured from its middle goes back by half as its distance grows.
+            if (MovesPivot(action, parameter))
+            {
+                double[] back = parameter.BaseMoved(values[parameter.Id]);
+                pivot = new GeoPoint3(pivot.X + back[0], pivot.Y + back[1], pivot.Z);
+            }
+
             // The base point of a parameter a move carries goes with it, and the pivot with the base point.
             if (
                 action.Independent == null
@@ -5007,6 +5032,10 @@ namespace GeometryHelper.Dxf
 
             return pivot;
         }
+
+        /// <summary>Whether the point a scale works about goes with its parameter's value: the base point of a linear measured from its middle, the scale's base point dependent.</summary>
+        private static bool MovesPivot(BlockAction action, Param parameter) =>
+            action.Kind == ActionKind.Scale && action.Independent == null && parameter is Linear { Middle: true };
 
         private static GeoTransform3 Transform(
             Block block,
@@ -5566,6 +5595,14 @@ namespace GeometryHelper.Dxf
 
                 // An array follows its parameter's base point: the entity, the first copy, goes where a grip is taking the base point.
                 double[] delta = parameter.DeltaOf(now);
+
+                // Measured from its middle, the entities and their copies go back by half of what the distance grew, as
+                // AutoCAD 2021 drew four copies of a distance of 160 from 30 behind where one of 100 has its one.
+                if (parameter is Linear { Middle: true })
+                {
+                    double[] back = parameter.BaseMoved(now);
+                    delta = new[] { (delta?[0] ?? 0.0) + back[0], (delta?[1] ?? 0.0) + back[1], delta?[2] ?? 0.0 };
+                }
 
                 if (delta != null)
                 {
@@ -8591,10 +8628,19 @@ namespace GeometryHelper.Dxf
             private Allowed _distance;
             private Allowed _angle;
 
+            /// <summary>Whether the distance is measured from the middle (177 1), whose grips are not moved.</summary>
+            internal bool Middle { get; private set; }
+
             internal static Polar Of(IReadOnlyList<DxfTypedValue> groups, string id, string block)
             {
                 var polar = new Polar();
-                TwoPoints(polar, groups, id, "polar", block);
+                // A polar parameter measured from its middle (177 1) is set and drawn as one measured from its start: AutoCAD
+                // 2021 moved and scaled by both alike.
+                TwoPoints(polar, groups, id, "polar", block, "1");
+                polar.Middle =
+                    DxfDynamicProperties
+                        .Text(DxfDynamicProperties.Section(groups, "AcDbBlock2PtParameter"), 177)
+                        ?.Trim() == "1";
                 List<DxfTypedValue> own = DxfDynamicProperties.Section(groups, "AcDbBlockPolarParameter");
                 double dx = polar.End.X - polar.Base.X,
                     dy = polar.End.Y - polar.Base.Y;
@@ -9397,17 +9443,13 @@ namespace GeometryHelper.Dxf
                             );
                         break;
                     case ActionKind.Scale:
-                        // The base point of a linear measured from its middle moves with the value, and AutoCAD 2021 then scaled
-                        // from where the last set had left the entities (check df4b).
-                        fits = parameter is Linear scaled && (!scaled.Middle || Independent != null);
+                        fits = parameter is Linear || parameter is Polar;
                         break;
                     case ActionKind.Rotate:
                         fits = parameter is Turning;
                         break;
                     case ActionKind.Array:
-                        fits =
-                            parameter is Linear { Middle: false }
-                            || (parameter is Planar && Rows > Tolerance.Default.EqualPoint);
+                        fits = parameter is Linear || (parameter is Planar && Rows > Tolerance.Default.EqualPoint);
                         break;
                     case ActionKind.PolarStretch:
                         fits = parameter is Polar;

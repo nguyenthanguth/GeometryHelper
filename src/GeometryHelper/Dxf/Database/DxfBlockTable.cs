@@ -4863,6 +4863,37 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gives the block a scale action tied to a polar parameter of it, as
+        /// <see cref="AddScaleAction(DxfBlockLinearParameter, IEnumerable{DxfEntity})"/> does of a linear one: the entities
+        /// are scaled about the parameter's base point by the distance over the block's own, the angle leaving them as they
+        /// are.
+        /// </summary>
+        /// <param name="parameter">The polar parameter of this block the action follows.</param>
+        /// <param name="entities">The entities of the block to scale.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter, the entities or one of them is null.</exception>
+        /// <exception cref="ArgumentException">Thrown as <see cref="AddMoveAction(DxfBlockLinearParameter, IEnumerable{DxfEntity})"/>
+        /// says. Nothing is written then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        /// <exception cref="NotSupportedException">Thrown as <see cref="AddScaleAction(DxfBlockLinearParameter, IEnumerable{DxfEntity})"/>
+        /// says. Nothing is written then.</exception>
+        public void AddScaleAction(DxfBlockPolarParameter parameter, IEnumerable<DxfEntity> entities)
+        {
+            if (parameter == null)
+            {
+                throw new ArgumentNullException(nameof(parameter));
+            }
+
+            List<DxfEntity> acted = Acted(parameter.Block, parameter.DistanceName, parameter.Node, entities, "scale");
+            DxfDynamicBlockWriter.AddScale(
+                parameter.Block,
+                parameter.Node,
+                parameter.DistanceName,
+                parameter.EndPoint,
+                acted
+            );
+        }
+
+        /// <summary>
         /// Gives the block a rotate action tied to a rotation parameter of it, AutoCAD's Rotate action as its Block Editor makes
         /// one: the entities turn about the parameter's base point by the parameter's angle less the block's own.
         /// </summary>

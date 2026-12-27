@@ -85,6 +85,21 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   `GetBreakOffset`/`SetBreakOffset`, `BreakSpacing`, `BreakFlowDirection` (`DxfTableBreakFlowDirection`), `RepeatTopLabels`,
   `RepeatBottomLabels`, `AllowManualPositions` and `AllowManualHeights`. `RecomputeTableBlock` draws every piece, and
   `HitTest`, `GetCellExtents` and `AttachmentPoint` find the cells of a later piece where the piece stands.
+- **NEW.** `DxfTable.GetBreakPieces` gives the pieces a table is drawn in (`DxfTableBreakPiece`: the offset, the first and
+  last row). `GetBreakHeight` of a later piece is nought unless it has a height of its own, a `BreakFlowDirection` of 3 in a
+  file reads and lays out as Down, and a break height below nought puts a row in each piece, as AutoCAD 2021 does each.
+- **NEW.** A LEADER is made annotative (`Annotative`), shown at scales (`AddContext`, `RemoveContext`) and carried with its
+  contexts by `TransformBy` and its vertex methods, as AutoCAD 2021 writes it.
+- **NEW.** `DxfBlockTableRecord.AddScaleAction` takes a polar parameter.
+- **FIXED.** `DxfBlockReference.ResetBlock` puts back an INSERT scaled unlike along its axes, whose properties are set;
+  it left one as it was.
+- **FIXED.** A LEADER in a block copied into another drawing keeps the scales it is shown at.
+- **FIXED.** A dynamic block's entities are scaled on from where the set before left them where two scales of a polar
+  parameter hold one entity, and where a scale stands beside an array; a flipped array of a linear parameter measured
+  from its middle is set again once saved and opened.
+- **FIXED.** An INSERT of a dynamic block is set where its linear parameter measured from its middle has a scale or an
+  array, and where a polar parameter is measured from its middle or has a scale action: of 200 random blocks none is
+  refused, and 798 of their 800 sets draw as AutoCAD 2021 (the two at a bound of an increment set).
 - **CHANGED.** The later pieces of a broken table, `DxfTable`s of their own in a drawing opened before, are no longer
   entities of model space: their rows are the first one's. A save writes them again, and a drawing nobody touched is written
   byte for byte.
