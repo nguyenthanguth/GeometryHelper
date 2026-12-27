@@ -746,7 +746,9 @@ namespace GeometryHelper.Dxf
 
             for (int k = 0; k < found.Length; k++)
             {
-                found[k] = new DxfTableBreakPiece(pieces[k].Offset, pieces[k].First, pieces[k].Last);
+                // In one piece the labels a later one would repeat are rows of it like the others.
+                int first = found.Length == 1 ? 0 : pieces[k].First;
+                found[k] = new DxfTableBreakPiece(pieces[k].Offset, first, pieces[k].Last);
             }
 
             return Array.AsReadOnly(found);

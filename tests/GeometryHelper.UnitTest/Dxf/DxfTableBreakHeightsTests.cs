@@ -25,6 +25,19 @@ namespace GeometryHelper.UnitTest.Dxf
         private static DxfTable Reopened(DxfDatabase database) =>
             DxfTableBrokenTests.Tables(DxfTableBrokenTests.Open(DxfTableBrokenTests.Saved(database)))[0];
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ATableInOnePieceGivesItsEveryRowInIt(bool repeated)
+        {
+            var (_, table) = Broken(1000);
+            table.RepeatTopLabels = repeated;
+
+            DxfTableBreakPiece piece = Assert.Single(table.GetBreakPieces());
+
+            Assert.Equal((0, 7), (piece.FirstRow, piece.LastRow));
+        }
+
         private static double[] Heights(DxfTable table) =>
             Enumerable.Range(0, 4).Select(table.GetBreakHeight).ToArray();
 

@@ -54,6 +54,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **NEW.** A LEADER is made annotative (`Annotative`), shown at scales (`AddContext`, `RemoveContext`) and carried with its
   contexts by `TransformBy` and its vertex methods, as AutoCAD 2021 writes it.
 - **NEW.** `DxfBlockTableRecord.AddScaleAction` takes a polar parameter.
+- **FIXED.** `DxfBlockReference.ResetBlock` puts back an INSERT scaled unlike along its axes, whose properties are set;
+  it left one as it was.
+- **FIXED.** A LEADER in a block copied into another drawing keeps the scales it is shown at.
+- **FIXED.** A dynamic block's entities are scaled on from where the set before left them where two scales of a polar
+  parameter hold one entity, and where a scale stands beside an array; a flipped array of a linear parameter measured
+  from its middle is set again once saved and opened.
 - **FIXED.** An INSERT of a dynamic block is set where its linear parameter measured from its middle has a scale or an
   array, and where a polar parameter is measured from its middle or has a scale action: of 200 random blocks none is
   refused, and 798 of their 800 sets draw as AutoCAD 2021 (the two at a bound of an increment set).

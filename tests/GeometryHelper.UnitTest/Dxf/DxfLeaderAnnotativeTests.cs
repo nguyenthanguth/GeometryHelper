@@ -155,6 +155,30 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("0: " + Points, contexts[1]);
         }
 
+        // A copy of an INSERT into another drawing brings the block's definition, and the contexts of the LEADER in it with
+        // it: without them the LEADER keeps its flag and shows at no scale.
+        [Fact]
+        public void ALeaderInABlockCopiedToAnotherDrawingKeepsItsScales()
+        {
+            var (database, leader) = Made("1:2");
+            var block = new DxfBlockTableRecord { Name = "HOLD" };
+            database.BlockTable.Add(block);
+            var held = new DxfLeader();
+            held.AppendVertex(new GeoPoint3(0, 0, 0));
+            held.AppendVertex(new GeoPoint3(20, 30, 0));
+            block.AppendEntity(held);
+            held.Annotative = DxfAnnotativeStates.True;
+            held.AddContext(Scale(database, "1:50"));
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            database.ModelSpace.AppendEntity(insert);
+            var other = new DxfDatabase("AC1032");
+
+            database.WblockCloneObjects(new DxfEntity[] { insert }, other.ModelSpace);
+
+            DxfLeader copied = other.BlockTable["HOLD"].OfType<DxfLeader>().Single();
+            Assert.Equal(new[] { "1:2", "1:50" }, copied.GetContexts().Select(c => c.Name).OrderBy(n => n.Length));
+        }
+
         [Theory]
         [InlineData("AC1018")]
         [InlineData("AC1015")]
