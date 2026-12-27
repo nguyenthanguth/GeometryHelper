@@ -218,7 +218,7 @@ namespace GeometryHelper.Dxf
         /// and a fitted one (5) the width factor, its two points apart over the box's right gives the one it has.
         /// </summary>
         // A copy in no file is placed only where the library asks, measured in the fonts of the drawing it was copied from.
-        internal void Realign(bool inNoFile = false)
+        internal void Realign(bool inNoFile = false, bool measured = false)
         {
             if (_realigning || (!IsResident && !inNoFile))
             {
@@ -235,7 +235,8 @@ namespace GeometryHelper.Dxf
 
             // AutoCAD 2021's AdjustAlignment gives the words of an attribute of several lines no width: its first point stands
             // above, on or below its second alone.
-            bool noWidth = this is DxfAttributeReference && Embedded;
+            // EXPLODE, which turns one over, gives them their width all the same (measured).
+            bool noWidth = !measured && this is DxfAttributeReference && Embedded;
             string text = FittedWords;
             DxfTextLine words = Words(
                 Height,
@@ -245,7 +246,7 @@ namespace GeometryHelper.Dxf
                 out bool verticalStyle,
                 text,
                 turned: true,
-                ofSeveral: noWidth
+                ofSeveral: this is DxfAttributeReference && Embedded
             );
 
             // Written backwards or upside down, the words are drawn mirrored about the first point, so that the offset from

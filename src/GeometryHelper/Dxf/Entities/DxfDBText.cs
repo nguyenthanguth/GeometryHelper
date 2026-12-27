@@ -821,12 +821,23 @@ namespace GeometryHelper.Dxf
             bool several = _exploding && IsAttribute && Embedded && TextContexts() == null;
             bool? upright = null;
 
+            bool upsideDown = false;
+
             if (several && transform.GetDeterminant() < 0.0)
             {
                 GeoVector3 along = Baseline();
-                upright = DxfOcsTransform.AcrossUpright(along, Normal, transform);
-                GeoVector3 across = upright.Value ? along : Normal.CrossProduct(along);
-                turned = GeoTransform3.Mirror(new GeoPlane3(Position, across));
+
+                // One scaled unevenly besides is turned across its baseline and then written upside down (flag 4 of group
+                // 71), its attachment kept, as AutoCAD 2021 writes one (measured out of an INSERT scaled (2, 2, 0.5)).
+                upsideDown = !DxfOcsTransform.IsUniform3D(transform);
+                bool across = !upsideDown && DxfOcsTransform.AcrossUpright(along, Normal, transform);
+                upright = upsideDown ? (bool?)null : across;
+
+                // About the point the words are held by, which the attachment turns over about: a box of words held by its
+                // top left stays where it was when it is named by its bottom left.
+                turned = GeoTransform3.Mirror(
+                    new GeoPlane3(EmbeddedPoint() ?? Position, across ? along : Normal.CrossProduct(along))
+                );
             }
 
             if (turned != null)
@@ -896,6 +907,19 @@ namespace GeometryHelper.Dxf
                 {
                     SetText(TextPointGroups(10, WorldToOcs(Normal, first.Value)));
                 }
+            }
+
+            // Held anew by another point of its words, the attribute of several lines has its first point where the baseline
+            // of its first line starts from that: AutoCAD 2021 writes it a third of the height above the point for one held
+            // at its bottom, a height below for one held at its top.
+            if (upsideDown)
+            {
+                IsMirroredInY = !IsMirroredInY;
+            }
+
+            if (upsideDown || upright.HasValue)
+            {
+                Realign(true, true);
             }
 
             if (_exploding && turned != null && !several && TextContexts() == null)
@@ -1800,6 +1824,23 @@ namespace GeometryHelper.Dxf
             return at < 0 ? null : own.GetRange(at + 1, own.Count - at - 1);
         }
 
+        // The point the MTEXT of an attribute of several lines is held by (10 of the embedded object), in world coordinates.
+        private GeoPoint3? EmbeddedPoint()
+        {
+            List<DxfTypedValue> tail = EmbeddedTail();
+            double? Read(int code) =>
+                tail != null
+                && tail.FindIndex(g => g.TypeCode == code) is int at
+                && at >= 0
+                && Numbers.TryRead(tail[at].Value.Trim(), out double value)
+                    ? value
+                    : (double?)null;
+
+            return Read(10) is double x && Read(20) is double y && Read(30) is double z
+                ? new GeoPoint3(x, y, z)
+                : (GeoPoint3?)null;
+        }
+
         /// <summary>The text of the first group of a code in the attribute's part of an ATTRIB or ATTDEF, as its type (71) from R2018; null where it has none.</summary>
         private string AttributeValue(int code)
         {
@@ -2432,6 +2473,26 @@ namespace GeometryHelper.Dxf
             finally
             {
                 _exploding = false;
+            }
+        }
+
+        /// <summary>
+        /// Gives the second point of an annotative block's attribute, held by its first point alone, the elevation of
+        /// that one, as AutoCAD 2021 writes it: (0, 0, 25) for words at Z 25.
+        /// </summary>
+        internal void HoldElevation()
+        {
+            if (TextInt(72, 0) != 0 || TextInt(VerticalCode, 0) != 0)
+            {
+                return;
+            }
+
+            var second = new GeoPoint3(0.0, 0.0, (TextPoint(10) ?? Origin).Z);
+
+            // One already so, as at elevation nought, is not written again.
+            if (!(TextPoint(11) is GeoPoint3 held) || !held.Equals(second))
+            {
+                SetText(AlignmentGroups(second));
             }
         }
 

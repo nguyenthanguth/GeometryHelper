@@ -7,11 +7,20 @@ using System.Text;
 
 namespace GeometryHelper.Dxf
 {
-    // What a recovery does with a record of data or a dictionary whose owner is in no record of the drawing: one that a
-    // dictionary or an extension dictionary still lists belongs to its lister, and one that nothing lists is left out with
+    // What a recovery does with a record of data, a dictionary, a draw order table or an object of a dynamic block whose
+    // owner is in no record of the drawing: one that a dictionary or an extension dictionary still lists belongs to its lister, and one that nothing lists is left out with
     // what it owns, as AutoCAD 2021 leaves out an object whose owner is not in the file. Kept, each is an error Audit counts.
     public sealed partial class DxfDatabase
     {
+        private static bool LeftOutWithoutOwner(string type) =>
+            type == "XRECORD"
+            || type == "DICTIONARY"
+            || type == "SORTENTSTABLE"
+            || type == "ACAD_EVAL_GRAPH"
+            || type.StartsWith("BLOCK", StringComparison.Ordinal) && type != "BLOCK" && type != "BLOCK_RECORD"
+            || type.StartsWith("ACDB_BLOCK", StringComparison.Ordinal)
+            || type.StartsWith("ACDB_DYNAMICBLOCK", StringComparison.Ordinal);
+
         private void MendOrphans(List<DxfRepair> repairs)
         {
             List<DxfRepair> orphans = repairs
@@ -19,7 +28,7 @@ namespace GeometryHelper.Dxf
                     r.Kind == DxfRepairKind.BadOwner
                     && !r.IsFixed
                     && r.Handle != null
-                    && (r.ObjectType == "XRECORD" || r.ObjectType == "DICTIONARY")
+                    && LeftOutWithoutOwner(r.ObjectType)
                 )
                 .ToList();
 

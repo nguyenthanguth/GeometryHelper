@@ -56,6 +56,11 @@
         <EmbeddedResource Include="Dxf\Data\Constraints\*.gz" />
     </ItemGroup>
 
+    <!-- The primitive solids AutoCAD 2021 made with their histories, saved as DWG. -->
+    <ItemGroup>
+        <EmbeddedResource Include="Dxf\Data\Solids\*.gz" />
+    </ItemGroup>
+
     <!-- The check that a type has one summary reads the documentation file beside the assembly. -->
     <ItemGroup>
         <Compile Include="..\Shared\TypeSummaries.cs" Link="Shared\TypeSummaries.cs" />

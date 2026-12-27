@@ -3646,6 +3646,13 @@ namespace GeometryHelper.Dxf
 
                 if (entity is DxfBlockReference nested)
                 {
+                    // One of an annotative block that cannot hold the placing is left out: AutoCAD 2021 makes nothing of it.
+                    if (nested.TryBlockToExplode(nested.Item.File)?.Annotative == DxfAnnotativeStates.True)
+                    {
+                        lost?.Add(entity.Item.Type);
+                        continue;
+                    }
+
                     // Its own parts, in this block's coordinates, placed in turn: the INSERT that cannot hold the placing is
                     // exploded one level more, as nothing else keeps its image; its slot the complement of its place.
                     if (depth < 64)
@@ -3757,6 +3764,20 @@ namespace GeometryHelper.Dxf
             }
 
             (copy as DxfMText)?.Unlink();
+
+            // The attributes of an annotative block's INSERT, moved out of the one exploded.
+            if (
+                copy is DxfBlockReference insert
+                && entity is DxfBlockReference source
+                && source.TryBlockToExplode(source.Item.File)?.Annotative == DxfAnnotativeStates.True
+            )
+            {
+                foreach (DxfAttributeReference attribute in insert.AttributeCollection)
+                {
+                    attribute.HoldElevation();
+                }
+            }
+
             return copy;
         }
 

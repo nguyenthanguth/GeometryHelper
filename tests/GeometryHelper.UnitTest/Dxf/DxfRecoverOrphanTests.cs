@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dxf
@@ -62,6 +63,48 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Contains("one", saved.Split('\n').Select(l => l.Trim()));
             Assert.Equal(0, DxfDatabase.Parse(saved).Audit(false).CountOf(DxfRepairKind.BadOwner));
+        }
+
+        [Fact]
+        public void TheDrawOrderTableOfALostDictionary_IsLeftOut()
+        {
+            var database = new DxfDatabase("AC1032");
+            var lines = new[]
+            {
+                new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0)),
+                new DxfLine(new GeoPoint3(0, 1, 0), new GeoPoint3(1, 1, 0)),
+            };
+            lines.ToList().ForEach(l => database.ModelSpace.AppendEntity(l));
+            database.ModelSpace.CreateDrawOrderTable().MoveToTop(new[] { lines[0] });
+            string text = database.ToText().Replace("\r\n", "\n");
+            Match table = Regex.Match(
+                text,
+                "  0\nSORTENTSTABLE\n  5\n[0-9A-F]+\n(?:102\n[^\n]*\n330\n[^\n]*\n102\n\\}\n)?330\n([0-9A-F]+)\n"
+            );
+            Assert.True(table.Success);
+
+            string saved = Recovered(Without(text, table.Groups[1].Value), out DxfRepairReport report).ToText();
+
+            Assert.DoesNotContain(
+                "SORTENTSTABLE",
+                saved.Split('\n').Select(l => l.Trim()).SkipWhile(l => l != "OBJECTS")
+            );
+            Assert.Equal(0, DxfDatabase.Parse(saved).Audit(false).CountOf(DxfRepairKind.BadOwner));
+        }
+
+        [Theory]
+        [InlineData("ACAD_EVAL_GRAPH", "AcDbEvalGraph")]
+        [InlineData("BLOCKVISIBILITYPARAMETER", "AcDbEvalExpr")]
+        public void AnObjectOfADynamicBlockWhoseOwnerIsLost_IsLeftOut(string type, string marker)
+        {
+            string text = new DxfDatabase("AC1032").ToText().Replace("\r\n", "\n");
+            int end = text.LastIndexOf("  0\nENDSEC\n", System.StringComparison.Ordinal);
+            text = text.Insert(end, "  0\n" + type + "\n  5\nEEE2\n330\nDEAD\n100\n" + marker + "\n 96\n0\n");
+
+            string saved = Recovered(text, out DxfRepairReport report).ToText();
+
+            Assert.DoesNotContain("EEE2", saved.Split('\n').Select(l => l.Trim()));
+            Assert.Contains(report.Repairs, r => r.Handle == "EEE2" && r.IsFixed);
         }
     }
 }

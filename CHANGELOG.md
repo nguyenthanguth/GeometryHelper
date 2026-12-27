@@ -6,6 +6,20 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **NEW.** The primitive a 3DSOLID still is, a box, wedge, cylinder, cone, sphere, torus or pyramid, is read from its history
+  (`DxfUnknownEntity.GetSolidPrimitive`, a `DxfSolidPrimitive`: the sizes, `SolidPosition`, `ShowHistory`, `RecordHistory`)
+  and set (`SetSolidPrimitive`): the body is made again on the same base, as AutoCAD 2021's Properties make it, in DXF and
+  DWG. 51 primitives of AutoCAD's made again by the library have its MASSPROP and AUDIT 0.
+
+- **FIXED.** An attribute of several lines of a nested INSERT exploded mirrored is turned over about the point its words are
+  held by, not about the start of its baseline, which stood it two heights off; its first point is worked out again with
+  its words' width; one scaled unevenly besides is written upside down, as AutoCAD 2021 writes it. An annotative
+  attribute exploded keeps its elevation in its second point, and an INSERT of an annotative block that cannot hold the
+  placing is left out. Of 150 nests compared with AutoCAD's EXPLODE, 41 differed and none does.
+
+- **FIXED.** `Recover` leaves out a draw order table (SORTENTSTABLE) and the objects of dynamic blocks whose owner is lost
+  and that nothing lists, as it left out XRECORDs and dictionaries.
+
 - **NEW.** A HELIX is read, of DXF and of DWG, as `DxfHelix`, a `DxfCurve`: its base point, start point, axis, radii, turns,
   turn height, handedness and constraint, set as AutoCAD 2021's Properties set them, its spline made again; moved, turned,
   mirrored and scaled alike as AutoCAD moves one, stretched as its STRETCH does, and written to DXF and DWG (AUDIT 0). Before,

@@ -462,6 +462,25 @@ AutoCAD's STLOUT counts its triangles by FACETRES, not by a chord: 108, 216 and 
 30 at FACETRES 0.5, 2 and 10, and 1 368, 5 624 and 28 560 for a sphere of radius 8. It moves a solid that reaches below
 zero up to the positive side along those axes; the writer writes coordinates as given.
 
+### Primitives of solids
+
+A 3DSOLID drawn with its history (`SOLIDHIST` 1) that is still a box, wedge, cylinder, cone, sphere, torus or pyramid
+gives it as a [`DxfSolidPrimitive`](xref:GeometryHelper.Dxf.DxfSolidPrimitive), with the sizes AutoCAD 2021's properties
+name. Set, the body is made again where the solid stands, its base (`SolidPosition`, of a sphere and a torus the centre)
+kept:
+
+```csharp
+DxfSolidPrimitive box = solid.GetSolidPrimitive();   // null for a union, an extrusion, a solid with no history
+box.Height = 40;                                     // below nought turns it over, down from its base
+solid.SetSolidPrimitive(box);
+```
+
+A size the kind has not reads as `double.NaN`. `BaseRadius` and `TopRadius` of a pyramid are those of the circle inside
+its base and top, and its corners stay on their circle when `Sides` changes: 4 sides of base radius 10 set to 6 have
+12.247. What AutoCAD refuses is refused: a size of nought or below (but a height, and the top radius of a cone), fewer than
+3 sides, and a pyramid cut short made pointed. A torus whose tube is thicker than its radius is pointed where it crosses
+itself. A union, a fillet or a move off the axes by an uneven scale leaves no primitive.
+
 ### Surfaces
 
 The seven surfaces (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) have

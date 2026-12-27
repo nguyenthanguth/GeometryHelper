@@ -566,10 +566,13 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Writes the groups of a history moved (<see cref="DxfSolidHistory.TryMove"/>) back to its records.</summary>
-        internal void RewriteHistory(DxfSolidHistory history)
+        /// <summary>
+        /// Writes the groups of a history changed (<see cref="DxfSolidHistory.TryMove"/>) back to its nodes, and with
+        /// <paramref name="switches"/> to the history itself.
+        /// </summary>
+        internal void RewriteHistory(DxfSolidHistory history, bool switches = false)
         {
-            foreach (DxfSolidHistory.Node node in history.Records.Skip(2))
+            foreach (DxfSolidHistory.Node node in history.Records.Where((_, i) => i >= 2 || (switches && i == 0)))
             {
                 SetClassGroups(ObjectItem(node.Handle), node.Groups);
             }
