@@ -569,14 +569,15 @@ namespace GeometryHelper.UnitTest.Dxf
         // DxfTableStyle began listing TABLESTYLE in CLASSES (+93 bytes LF / +101 bytes AC1027 / +87 bytes R2000).
         // And when the 8 parts of a table's picture became transparent by block (440 of 16777216) and the last, a line of no length,
         // hidden (60 of 1), as AutoCAD 2021 draws them (+110 bytes; R2000 holds no 440: +6).
+        // And when R2000 was given HIDETEXT 1 and DIMASSOC 2 as variables of its dictionary, as AutoCAD 2021 writes them (+491).
         [Theory]
         [InlineData(true, null, "B862CD2B2A25A33F55D2335AA364C0460800AF81A15F6BFAC3602F031EE5AA8E", 21712)]
         [InlineData(true, "AC1027", "C1FF8F7C1013C24C04354DB5F0FB396EE2AF9DA3843E0591664348E92E077107", 21582)]
         // C2: a long text in R2000 is now written as AutoCAD's table, not as its block (11254 bytes before).
-        [InlineData(true, "AC1015", "4A1946B0503AE9ACF34727374C540D3CFDBC11ED0473B1205A74CB0EEAA08763", 22223)]
+        [InlineData(true, "AC1015", "02A0D550152F9B16C52E0530C4462E8C80FA814B0BC9DC66FED221E2CF182520", 22714)]
         [InlineData(false, null, "57E4D79DBC07DD97A0FD36A73FEFEA307B7665DA0111F578764D2702D3A6404E", 20529)]
         [InlineData(false, "AC1027", "56F455AC2FDFF28B92289F3AF489A2CF53E203301ABD050B95507BD91E686799", 20399)]
-        [InlineData(false, "AC1015", "3838F2C75661A1CE5C076B6BEC957FD007D972401A757FEA50A28005DF1A3E6B", 21063)]
+        [InlineData(false, "AC1015", "9402C840BC254986E4256C0F735B7AA73F07A7D685BFEA0653E2E694ABD133EA", 21554)]
         public void ALongTextAndAnAccentedOne_AreSavedAsTheyWereBeforeTheChange(
             bool longText,
             string version,
