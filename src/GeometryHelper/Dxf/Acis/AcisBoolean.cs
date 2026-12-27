@@ -607,7 +607,10 @@ namespace GeometryHelper.Dxf
                     .ThenByDescending(h => h.Key.Y)
                     .Select(h => h.Value)
                     .ToList();
-                AcisBody one = AcisBody.Create(outer, ordered, tolerance.EqualPoint, checkSimple: false);
+                AcisBody one =
+                    sources.SplineChords.Count == 0
+                        ? AcisBody.Create(outer, ordered, tolerance.EqualPoint, checkSimple: false)
+                        : Followed(face, outer, ordered, tolerance.EqualPoint);
                 built.Add(new KeyValuePair<GeoPoint2, AcisFace>(Corner(face.Boundary.Vertices), one.Faces[0]));
             }
 
@@ -618,6 +621,40 @@ namespace GeometryHelper.Dxf
 
             // The faces from the left, then from the bottom, a stable sort again.
             return new AcisBody(built.OrderBy(b => b.Key.X).ThenBy(b => b.Key.Y).Select(b => b.Value).ToList());
+        }
+
+        /// <summary>
+        /// The face of the edges traced back where splines are among the curves, checked against the face of chords they were
+        /// traced from: each side of it is within the tolerance of its curve, so their areas are within the tolerance along
+        /// the outline of each other. An answer that is not is refused rather than given with a wrong area.
+        /// </summary>
+        private static AcisBody Followed(
+            GeoFace2 chords,
+            IReadOnlyList<AcisCurve> outer,
+            IReadOnlyList<IReadOnlyList<AcisCurve>> holes,
+            double tolerance
+        )
+        {
+            const string Refused = "The regions cannot be combined: the answer cannot be traced back to their splines.";
+            AcisBody one;
+
+            try
+            {
+                one = AcisBody.Create(outer, holes, tolerance, checkSimple: false);
+            }
+            catch (ArgumentException e)
+            {
+                throw new ArgumentException(Refused, e);
+            }
+
+            double off = Math.Abs(one.Faces[0].Area - chords.Area);
+
+            if (!(off <= 2.0 * tolerance * chords.Length + 1E-9 * chords.Area))
+            {
+                throw new ArgumentException(Refused);
+            }
+
+            return one;
         }
 
         /// <summary>The lower left corner of the box of a loop.</summary>
@@ -751,7 +788,9 @@ namespace GeometryHelper.Dxf
                 int a = pieces[before[0]].Curve;
                 int b = pieces[next[0]].Curve;
                 int last = (before[0] + before[1] - 1) % n;
-                meets.Add(Meet(at, a, b, sources, point, pieces[last].Chord, pieces[next[0]].Chord));
+                AcisVec back = frame.To3(ring[(next[0] + n - 1) % n]);
+                AcisVec on = frame.To3(ring[(next[0] + 1) % n]);
+                meets.Add(Meet(at, back, on, a, b, sources, point, pieces[last].Chord, pieces[next[0]].Chord));
             }
 
             for (int r = 0; r < runs.Count; r++)
@@ -768,12 +807,30 @@ namespace GeometryHelper.Dxf
                 }
                 else if (sources.Curves[curve].IsSpline)
                 {
+                    double along = 0.0;
+
+                    for (int i = 0; i < run[1]; i++)
+                    {
+                        along += ring[(run[0] + i) % n].DistanceTo(ring[(run[0] + i + 1) % n]);
+                    }
+
+                    AcisCurve of = sources.Curves[curve];
+
+                    // One run round the whole of a closed spline, from a point back to it, as where all its sides were taken as
+                    // those of one spline of two that lie within the tolerance of each other: the spline itself.
+                    if (runs.Count == 1 && along > 0.5 * of.Length && of.Start.DistanceTo(of.End) <= 1E-6)
+                    {
+                        curves.Add(pieces[run[0]].Forward ? of : of.Reversed());
+                        return curves;
+                    }
+
                     made = Part(
-                        sources.Curves[curve],
+                        of,
                         pieces[run[0]],
                         pieces[(run[0] + run[1] - 1) % n],
                         from,
                         to,
+                        along < 0.5 * of.Length,
                         sources
                     );
                 }
@@ -838,6 +895,13 @@ namespace GeometryHelper.Dxf
                     KeyValuePair<int, int> chords = sources.SplineChords[before.Curve];
                     double middle = 0.5 * (a + b);
 
+                    // A side over the seam of a closed spline has its two parameters at the two ends of it.
+                    if (Math.Abs(b - a) > 0.5 * (curve.T1 - curve.T0) && curve.Start.DistanceTo(curve.End) <= 1E-6)
+                    {
+                        middle = a > b ? 0.5 * (a + curve.T1) : 0.5 * (a + curve.T0);
+                        b = a + (a > b ? 1.0 : -1.0);
+                    }
+
                     for (int c = chords.Key; c < chords.Value; c++)
                     {
                         if (middle >= sources.Chords[c].From && middle <= sources.Chords[c].To)
@@ -853,6 +917,7 @@ namespace GeometryHelper.Dxf
         }
 
         // Whether two sides in a row lie on one spline but the second starts its parameters again: the seam of a closed one.
+        // Told by the chords' places in the spline and not by their parameters, since one straight side may take most of them.
         private static bool Restarts(Piece before, Piece after, Sources sources)
         {
             if (before.Curve < 0 || before.Curve != after.Curve || !sources.Curves[before.Curve].IsSpline)
@@ -860,9 +925,9 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            Chord a = sources.Chords[before.Chord];
-            Chord b = sources.Chords[after.Chord];
-            return before.Forward ? b.From < a.From - (a.To - a.From) : b.From > a.From + (a.To - a.From);
+            KeyValuePair<int, int> chords = sources.SplineChords[before.Curve];
+            int half = (chords.Value - chords.Key) / 2;
+            return before.Forward ? before.Chord - after.Chord > half : after.Chord - before.Chord > half;
         }
 
         // The closed spline a whole loop runs round once, where every side lies on it, one way; null where it does not.
@@ -905,6 +970,7 @@ namespace GeometryHelper.Dxf
             Piece last,
             AcisVec from,
             AcisVec to,
+            bool shortRun,
             Sources sources
         )
         {
@@ -915,7 +981,24 @@ namespace GeometryHelper.Dxf
             double tiny = 1E-7 * (curve.T1 - curve.T0);
             bool closed = curve.Start.DistanceTo(curve.End) <= 1E-6;
 
-            if (closed && first.Forward)
+            if (closed && shortRun)
+            {
+                // A short run goes the short way, whatever its sides say: a short run from the seam to the seam is nothing,
+                // not the whole spline. At the seam the parameter is that of the end of the spline its chord is nearer.
+                KeyValuePair<int, int> chords = sources.SplineChords[first.Curve];
+                int middle = (chords.Key + chords.Value) / 2;
+
+                if (a <= curve.T0 + tiny || a >= curve.T1 - tiny)
+                {
+                    a = first.Chord < middle ? curve.T0 : curve.T1;
+                }
+
+                if (b <= curve.T0 + tiny || b >= curve.T1 - tiny)
+                {
+                    b = last.Chord < middle ? curve.T0 : curve.T1;
+                }
+            }
+            else if (closed && first.Forward)
             {
                 a = a >= curve.T1 - tiny ? curve.T0 : a;
                 b = b <= curve.T0 + tiny ? curve.T1 : b;
@@ -936,7 +1019,8 @@ namespace GeometryHelper.Dxf
 
             AcisSpline part = curve.Spline.Piece(low, high);
             AcisCurve made = AcisCurve.FromSpline(part, part == curve.Spline ? curve.Closure : 0, curve.AgainstEdge);
-            return first.Forward ? made : made.Reversed();
+            // From the first point to the second.
+            return a < b ? made : made.Reversed();
         }
 
         // The parameter of a spline at a point near a chord of it: from the point's place along the chord, by Newton's steps.
@@ -969,10 +1053,21 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            double off = curve.Spline.At(t).DistanceTo(point);
+
+            // A spline of degree one turns corners, where the steps stop short of a point on another of its sides.
+            if (curve.Spline.Degree == 1 && off > 1E-2)
+            {
+                double nearest = curve.Spline.ParameterOf(point);
+
+                if (curve.Spline.At(nearest).DistanceTo(point) <= 1E-3)
+                {
+                    return nearest;
+                }
+            }
+
             // Far from the chord, as at a side the booleans moved, the nearest point of the whole spline.
-            return curve.Spline.At(t).DistanceTo(point) <= 4.0 * along.Length + 1E-2
-                ? t
-                : curve.Spline.ParameterOf(point);
+            return off <= 4.0 * along.Length + 1E-2 ? t : curve.Spline.ParameterOf(point);
         }
 
         /// <summary>
@@ -1037,7 +1132,17 @@ namespace GeometryHelper.Dxf
         /// Where two runs meet: the end of an input curve within half the point tolerance of the point the booleans gave, else the
         /// meeting of the two curves nearest that point, else the point as it is.
         /// </summary>
-        private static AcisVec Meet(AcisVec at, int a, int b, Sources sources, double tolerance, int chordA, int chordB)
+        private static AcisVec Meet(
+            AcisVec at,
+            AcisVec back,
+            AcisVec on,
+            int a,
+            int b,
+            Sources sources,
+            double tolerance,
+            int chordA,
+            int chordB
+        )
         {
             AcisVec best = at;
             double bestDistance = tolerance * 0.5;
@@ -1063,7 +1168,9 @@ namespace GeometryHelper.Dxf
             AcisCurve first = sources.Curves[a];
             AcisCurve second = sources.Curves[b];
 
-            // Two splines that run along one another cross nowhere: one hands over to the other where either of them ends.
+            // Two splines that run along one another cross nowhere: one hands over to the other where either of them ends, an
+            // end on one of the two sides of the answer that meet here. A straight stretch is one long chord, and an end
+            // farther along it than the answer goes is no place to hand over.
             if (first.IsSpline && second.IsSpline)
             {
                 double near = Math.Max(Length(sources.Chords[chordA]), Length(sources.Chords[chordB]));
@@ -1072,8 +1179,14 @@ namespace GeometryHelper.Dxf
                 {
                     double d = end.DistanceTo(at);
 
+                    // Halfway there both curves must run too: a corner of one may lie on a straight stretch of the other.
+                    AcisVec half = (at + end) * 0.5;
+
                     if (
                         d < near
+                        && (Off(end, back, at) <= tolerance || Off(end, at, on) <= tolerance)
+                        && first.PointAt(first.ParameterOf(half)).DistanceTo(half) <= tolerance
+                        && second.PointAt(second.ParameterOf(half)).DistanceTo(half) <= tolerance
                         && first.PointAt(first.ParameterOf(end)).DistanceTo(end) <= tolerance
                         && second.PointAt(second.ParameterOf(end)).DistanceTo(end) <= tolerance
                     )
@@ -1142,6 +1255,14 @@ namespace GeometryHelper.Dxf
                 : at;
 
             static double Length(Chord chord) => chord.A.DistanceTo(chord.B);
+
+            static double Off(AcisVec p, AcisVec from, AcisVec to)
+            {
+                AcisVec side = to - from;
+                double squared = side.Dot(side);
+                double t = squared > 0.0 ? Math.Max(0.0, Math.Min(1.0, (p - from).Dot(side) / squared)) : 0.0;
+                return p.DistanceTo(from + side * t);
+            }
         }
 
         #endregion

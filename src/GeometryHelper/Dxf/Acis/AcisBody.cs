@@ -28,10 +28,20 @@ namespace GeometryHelper.Dxf
         internal double Area(AcisVec normal)
         {
             AcisVec sum = default(AcisVec);
+            bool splines = Curves.Any(c => c.IsSpline);
 
-            foreach (AcisCurve curve in Curves)
+            for (int i = 0; i < Curves.Count; i++)
             {
-                sum += curve.AreaVector();
+                sum += Curves[i].AreaVector();
+
+                // The chord from where a curve ends to where the next starts, where they do not meet: the ends a boolean
+                // finds are within the tolerance only, and a gap of 0.001 at 1500 from (0, 0) is an area of 1.
+                AcisVec next = Curves[(i + 1) % Curves.Count].Start;
+
+                if (splines && Curves[i].End.DistanceTo(next) > 1E-9)
+                {
+                    sum += Curves[i].End.Cross(next) * 0.5;
+                }
             }
 
             return Math.Abs(sum.Dot(normal));
@@ -157,7 +167,11 @@ namespace GeometryHelper.Dxf
             bool checkSimple = true
         )
         {
-            List<AcisCurve> outerChain = Chain(outer, tolerance, "The outer loop");
+            // A boolean gives its edges in the order the loop runs. With splines they are taken as they are, since a loop that
+            // touches itself at a point, as one does where what was taken away touched from inside, cannot be put in order by
+            // its ends.
+            List<AcisCurve> outerChain =
+                !checkSimple && Follow(outer, tolerance) ? outer.ToList() : Chain(outer, tolerance, "The outer loop");
             AcisVec turn = Turn(outerChain);
 
             if (turn.Length < tolerance * tolerance)
@@ -193,7 +207,8 @@ namespace GeometryHelper.Dxf
             for (int i = 0; i < holes.Count; i++)
             {
                 string name = "Hole " + (i + 1).ToString(CultureInfo.InvariantCulture);
-                List<AcisCurve> chain = Chain(holes[i], tolerance, name);
+                List<AcisCurve> chain =
+                    !checkSimple && Follow(holes[i], tolerance) ? holes[i].ToList() : Chain(holes[i], tolerance, name);
                 AcisVec holeTurn = Turn(chain);
 
                 if (holeTurn.Length < tolerance * tolerance)
@@ -748,7 +763,10 @@ namespace GeometryHelper.Dxf
 
                     if (between > 0.5 * Math.PI)
                     {
-                        throw new ArgumentException(what + " intersects itself.", paramName);
+                        throw new ArgumentException(
+                            what + " intersects itself, or turns back on itself at a cusp.",
+                            paramName
+                        );
                     }
                 }
             }
@@ -856,6 +874,25 @@ namespace GeometryHelper.Dxf
         /// Orders edges into one closed loop: from the first, each next edge is the one that starts (or, turned over, ends) where
         /// the last stopped, until the loop returns to its first point. A whole ellipse is a loop of itself.
         /// </summary>
+        // Whether a loop with a spline has each edge start where the one before it ends, round the loop.
+        private static bool Follow(IReadOnlyList<AcisCurve> curves, double tolerance)
+        {
+            if (!curves.Any(c => c.IsSpline))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < curves.Count; i++)
+            {
+                if (curves[i].End.DistanceTo(curves[(i + 1) % curves.Count].Start) > tolerance)
+                {
+                    return false;
+                }
+            }
+
+            return curves.Count > 0;
+        }
+
         private static List<AcisCurve> Chain(IReadOnlyList<AcisCurve> curves, double tolerance, string what)
         {
             if (curves == null || curves.Count == 0)

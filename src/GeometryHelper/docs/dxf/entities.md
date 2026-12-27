@@ -385,7 +385,7 @@ A spline bounds a region as the spline it is, never as chords. The closed spline
 (25, 20), (10, 30) and (-5, 15) is a region of area 741.6562 (AutoCAD 2021) and perimeter 97.4076; `Area` and `Perimeter`
 are integrals along the curve (741.6566, AutoCAD's own figures being within 2E-5 of them). `Create` takes any `DxfSpline`,
 open or closed, fit or control points, rational or periodic, and refuses as AutoCAD's REGION does one that crosses itself
-or touches itself; one with a cusp is refused too, where AutoCAD approximates it with a spline of 127 points. The booleans
+or touches itself; one with a cusp is refused too, where AutoCAD approximates it with a spline of 129 control points. The booleans
 cut a spline at the points where it meets the other curves and keep the pieces as splines over the knots between, so that
 the union of that closed spline and a circle of radius 8 about (25, 20) is an arc and two splines, the closed one left in
 two at its seam, as AutoCAD leaves it. Two regions that share part of a spline are united along it, the first one's piece
@@ -395,7 +395,10 @@ and united, subtracted and intersected) AutoCAD 2021's area is within 1.6E-5, it
 within 0.002 of the integral along the library's curves. The pieces of a second region that a subtraction or an
 intersection keeps can come out of AutoCAD's `Explode` the other way round than the library's. A spline of degree one is
 straight between its knots and is combined as the lines it is. An intersection thinner than the point tolerance is nothing,
-where AutoCAD can keep a sliver of it.
+where AutoCAD can keep a sliver of it. Where the answer cannot be traced back to the splines, its area then not that of the
+chords it was found with, the boolean throws an `ArgumentException` rather than give a wrong shape: 3 of 524 random pairs
+and triples did, two of them a spline 30 000 across and its copy turned by 0.000005 rad, one a shrunk copy touching from
+inside.
 
 A drawing saved in another version (`DxfDatabase.Save(path, version)`) has the data of each region written for the
 version: a region of SAT text goes to the data store at R2013 and back, R2013 to R2018 and the texts of R2000, R2004, R2007

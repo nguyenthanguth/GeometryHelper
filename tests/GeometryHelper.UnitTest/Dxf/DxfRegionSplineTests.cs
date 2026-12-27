@@ -368,6 +368,225 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(50.0, spline.StartPoint.Y, 9);
         }
 
+        // The circle of radius 1000 about (cx, cy) as a rational spline of degree two, nine control points.
+        private static DxfSpline RationalCircle(double cx, double cy)
+        {
+            double w = Math.Sqrt(0.5);
+            double[] x = { 1, 1, 0, -1, -1, -1, 0, 1, 1 };
+            double[] y = { 0, 1, 1, 1, 0, -1, -1, -1, 0 };
+            return new DxfSpline(
+                2,
+                true,
+                true,
+                false,
+                x.Select((v, i) => P(cx + 1000 * v, cy + 1000 * y[i])).ToList(),
+                new double[] { 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4 },
+                Enumerable.Range(0, 9).Select(i => i % 2 == 0 ? 1.0 : w).ToList(),
+                1e-10,
+                1e-9
+            );
+        }
+
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(1e7, 3e6)]
+        public void TheAreaOfARationalSplineRegion_IsExactAndSoonTold(double x, double y)
+        {
+            DxfRegionShape shape = Shape(RationalCircle(x, y));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            double area = shape.Area;
+            watch.Stop();
+
+            Assert.Equal(Math.PI * 1e6, area, 2);
+
+            // Halved until the halves agreed to their own round-off, it took seconds.
+            Assert.True(watch.ElapsedMilliseconds < 500, watch.ElapsedMilliseconds + " ms");
+        }
+
+        [Fact]
+        public void AClosedSplineWhoseLastSideIsMostOfItsKnots_IsFollowedOverItsSeam()
+        {
+            // A triangle as a spline of degree one, the side that ends at the seam eight tenths of its parameters.
+            DxfRegionShape triangle = Shape(
+                Spline(1, new double[] { 0, 0, 1, 2, 10, 10 }, P(0, 0), P(20, 0), P(10, 15), P(0, 0))
+            );
+            DxfRegionShape box = Box(-5, -5, 10, 10);
+
+            DxfRegionShape common = Intersect(triangle, box);
+            DxfRegionShape left = Subtract(triangle, box);
+
+            Assert.Equal(200.0 / 3, common.Area, 6);
+            Assert.Equal(250.0 / 3, left.Area, 6);
+            Assert.Equal(225 + 250.0 / 3, Unite(triangle, box).Area, 6);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1500)]
+        [InlineData(1e7)]
+        public void RegionsAHairApart_FarFromTheOrigin_KeepTheSumOfTheirAreas(double x)
+        {
+            DxfRegionShape a = Closed(x);
+
+            foreach (double shift in new[] { 0.0015, 0.003, 0.05, 0.3 })
+            {
+                DxfRegionShape b = Closed(x + shift);
+
+                double both = Unite(a, b).Area + Intersect(a, b).Area;
+                double common = Intersect(a, b).Area + Subtract(a, b).Area;
+
+                Assert.Equal(a.Area + b.Area, both, 1);
+                Assert.Equal(a.Area, common, 1);
+            }
+        }
+
+        [Theory]
+        [InlineData(2, -2.86, 8.68)]
+        [InlineData(1, -3, 8.5)]
+        [InlineData(2, 3, 25)]
+        public void ABoxAlongAStraightStretchOfASpline_UnitesIntoBothAreas(int degree, double x0, double x1)
+        {
+            // A closed spline whose first stretch runs straight along y = 0, and a box below that line, itself a spline of
+            // degree one: they share a part of the line and nothing else.
+            GeoPoint3[] points =
+            {
+                P(0, 0),
+                P(5, 0),
+                P(10, 0),
+                P(15, 0),
+                P(20, 0),
+                P(22, 10),
+                P(12, 17),
+                P(-2, 9),
+                P(0, 0),
+            };
+            var knots = new List<double>();
+            knots.AddRange(Enumerable.Repeat(0.0, degree));
+            knots.AddRange(Enumerable.Range(0, points.Length - degree + 1).Select(i => (double)i));
+            knots.AddRange(Enumerable.Repeat((double)(points.Length - degree), degree));
+            DxfRegionShape a = Shape(Spline(degree, knots.ToArray(), points));
+            DxfRegionShape b = Shape(
+                Spline(1, new double[] { 0, 0, 1, 2, 3, 4, 4 }, P(x0, 0), P(x1, 0), P(x1, -6), P(x0, -6), P(x0, 0))
+            );
+
+            DxfRegionShape both = Unite(a, b);
+
+            Assert.Equal(a.Area + b.Area, both.Area, 6);
+            Assert.Single(both.Loops);
+        }
+
+        [Fact]
+        public void AShrunkSplineTouchingFromInside_IsTakenAway()
+        {
+            DxfRegionShape a = Closed();
+            DxfSpline small = ClosedSpline(0);
+            small.TransformBy(GeoTransform3.Scaling(P(0, 0), 0.4));
+            DxfRegionShape b = Shape(small);
+
+            DxfRegionShape left = Subtract(a, b);
+
+            Assert.Equal(a.Area - b.Area, left.Area, 2);
+        }
+
+        [Fact]
+        public void AShrunkCopySharingACornerAndPartOfTwoSides_KeepsTheSumOfTheAreas()
+        {
+            // A notched square as a spline of degree one, and the same half the size about its first corner, which pokes
+            // out into the notch: their sides at that corner lie on one another.
+            double[] knots = { 0, 0, 1, 2, 3, 4, 5, 5 };
+            DxfRegionShape a = Shape(Spline(1, knots, P(0, 0), P(20, 0), P(20, 20), P(10, 4), P(0, 20), P(0, 0)));
+            DxfRegionShape b = Shape(Spline(1, knots, P(0, 0), P(10, 0), P(10, 10), P(5, 2), P(0, 10), P(0, 0)));
+
+            double common = Intersect(a, b).Area;
+
+            Assert.Equal(a.Area + b.Area, Unite(a, b).Area + common, 6);
+            Assert.Equal(a.Area - common, Subtract(a, b).Area, 6);
+            Assert.Equal(b.Area - common, Subtract(b, a).Area, 6);
+        }
+
+        [Theory]
+        [InlineData(double.NaN)]
+        [InlineData(1e308)]
+        public void TheAreaOfARationalSplineOfDamagedNumbers_IsSoonTold(double bad)
+        {
+            // What damaged ACIS data may give: a point of no number, or one so far that its squares are none.
+            var spline = new AcisSpline(
+                2,
+                new List<double> { 0, 0, 0, 1, 2, 3, 4, 4, 4 },
+                new List<GeoPoint3> { P(0, 0), P(10, 0), P(bad, 10), P(0, 10), P(-5, 5), P(0, 0) },
+                new List<double> { 1, 0.7, 1, 0.7, 1, 1 }
+            );
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            spline.AreaVector();
+
+            Assert.True(watch.ElapsedMilliseconds < 500, watch.ElapsedMilliseconds + " ms");
+        }
+
+        [Theory]
+        [InlineData(1, 3e-5)]
+        [InlineData(1, 5e-4)]
+        [InlineData(0.05, 3e-5)]
+        [InlineData(0.05, 1e-4)]
+        [InlineData(0.05, 5e-4)]
+        public void TwoSplinesWithinTheToleranceOfEachOther_IntersectIntoOne(double scale, double shift)
+        {
+            DxfSpline one = ClosedSpline(0);
+            one.TransformBy(GeoTransform3.Scaling(P(0, 0), scale));
+            var other = (DxfSpline)one.Clone();
+            other.TransformBy(GeoTransform3.Translation(new GeoVector3(shift, shift / 3, 0)));
+            DxfRegionShape a = Shape(one);
+
+            DxfRegionShape common = Intersect(a, Shape(other));
+
+            Assert.NotNull(common);
+            Assert.Equal(a.Area, common.Area, 2);
+        }
+
+        [Fact]
+        public void ASmallSplineAndItsCopyLessThanTheToleranceAway_IntersectIntoIt()
+        {
+            // A six-sided spline of degree one 1.8 across, and the same moved by 0.0001.
+            double[] knots = { 0, 0, 1.48, 1.89, 4.64, 6.00, 7.45, 8.88, 8.88 };
+            double[] x = { 0.599, 0.967, 2.004, 1.854, 1.006, 0.168, 0.599 };
+            double[] y = { 0.665, 0.456, 0.485, 1.401, 1.862, 1.310, 0.665 };
+            DxfSpline Moved(double by) => Spline(1, knots, x.Select((v, i) => P(v + by, y[i] + by * 0.3)).ToArray());
+            DxfRegionShape a = Shape(Moved(0));
+
+            DxfRegionShape common = Intersect(a, Shape(Moved(9.4e-5)));
+
+            Assert.NotNull(common);
+            Assert.Equal(a.Area, common.Area, 3);
+        }
+
+        [Fact]
+        public void AnAnswerThatCannotBeTracedBack_IsRefused_NeverGivenWithAWrongArea()
+        {
+            // An eight-sided spline of degree one and the same shrunk about its first corner, which pokes out of it: found by
+            // random shapes, the intersection came back as the whole of the small one.
+            double[] knots = { 0, 0, 3.14, 3.60, 3.99, 6.06, 8.73, 9.86, 12.82, 16.03, 16.03 };
+            DxfRegionShape Of(double[] x, double[] y) =>
+                Shape(Spline(1, knots, x.Select((v, i) => P(v, y[i])).ToArray()));
+            DxfRegionShape a = Of(
+                new[] { 1.312, 6.442, 14.428, 7.441, 0.796, -10.233, -11.487, -6.505, 1.312 },
+                new[] { 2.681, 14.484, 22.105, 27.784, 33.056, 31.541, 18.439, 11.542, 2.681 }
+            );
+            DxfRegionShape b = Of(
+                new[] { 1.312, 3.546, 7.022, 3.980, 1.088, -3.714, -4.260, -2.091, 1.312 },
+                new[] { 2.681, 7.820, 11.138, 13.610, 15.905, 15.245, 9.541, 6.539, 2.681 }
+            );
+
+            try
+            {
+                DxfRegionShape common = Intersect(a, b);
+                Assert.Equal(a.Area + b.Area, Unite(a, b).Area + common.Area, 2);
+            }
+            catch (ArgumentException refused)
+            {
+                Assert.Contains("cannot be traced back", refused.Message);
+            }
+        }
+
         private static DxfSpline Spline(int degree, double[] knots, params GeoPoint3[] points) =>
             new DxfSpline(degree, false, false, false, points, knots, null, 1e-10, 1e-9);
     }

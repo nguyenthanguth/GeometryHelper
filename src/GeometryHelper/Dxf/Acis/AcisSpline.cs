@@ -58,6 +58,18 @@ namespace GeometryHelper.Dxf
             AcisVec origin = At(Start);
             AcisVec sum = default(AcisVec);
 
+            // What two halves may differ from their whole by: a share of the square of the spline's size, and of what the
+            // round-off of coordinates far from (0, 0) leaves. Not a share of a piece's own integral, which is all noise where
+            // the piece lies at the start.
+            double size = 0.0;
+
+            foreach (GeoPoint3 point in Points)
+            {
+                size = Math.Max(size, new AcisVec(point.X, point.Y, point.Z).DistanceTo(origin));
+            }
+
+            double tiny = size * (1E-13 * size + 1E-15 * origin.Length);
+
             for (int k = Degree; k < Points.Count; k++)
             {
                 double a = Knots[k];
@@ -65,7 +77,7 @@ namespace GeometryHelper.Dxf
 
                 if (b > a)
                 {
-                    sum += Swept(a, b, origin, Sweep(a, b, origin), 0);
+                    sum += Swept(a, b, origin, Sweep(a, b, origin), tiny, 0);
                 }
             }
 
@@ -73,7 +85,7 @@ namespace GeometryHelper.Dxf
         }
 
         // The integral of (p - origin) x dp over a piece of a span, halved where the halves do not agree with the whole.
-        private AcisVec Swept(double a, double b, AcisVec origin, AcisVec whole, int depth)
+        private AcisVec Swept(double a, double b, AcisVec origin, AcisVec whole, double tiny, int depth)
         {
             if (Weights == null && Degree <= 8)
             {
@@ -85,9 +97,10 @@ namespace GeometryHelper.Dxf
             AcisVec right = Sweep(middle, b, origin);
             AcisVec both = left + right;
 
-            return depth >= 20 || (both - whole).Length <= 1E-13 * (1.0 + both.Length)
+            // Negated, so that data of no number stops at once too.
+            return depth >= 20 || !((both - whole).Length > tiny)
                 ? both
-                : Swept(a, middle, origin, left, depth + 1) + Swept(middle, b, origin, right, depth + 1);
+                : Swept(a, middle, origin, left, tiny, depth + 1) + Swept(middle, b, origin, right, tiny, depth + 1);
         }
 
         private AcisVec Sweep(double a, double b, AcisVec origin)

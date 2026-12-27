@@ -182,7 +182,8 @@ namespace GeometryHelper.Dxf
         /// <returns>The shape; two that lie far apart are one shape of two faces (a region of two lumps, as AutoCAD keeps them), a box
         /// and a circle inside it the box; null where nothing is covered.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the shapes or one of them is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when there is no shape, or the shapes do not lie in one plane.</exception>
+        /// <exception cref="ArgumentException">Thrown when there is no shape, or the shapes do not lie in one plane, or an answer
+        /// with splines cannot be traced back to them.</exception>
         /// <remarks>
         /// The library's booleans work on straight edges, so each curve is cut into chords, the booleans are run on them, and each
         /// edge of the answer is traced back to the curve it lies on: a line, an arc, an ellipse or a spline of the answer is that
@@ -202,7 +203,8 @@ namespace GeometryHelper.Dxf
         /// <param name="tolerance">The tolerance, as <see cref="Unite"/> says.</param>
         /// <returns>The shape; null where nothing is left.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the shapes, the tools or one of them is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when there is no shape to take from, or the shapes and tools do not lie in one plane.</exception>
+        /// <exception cref="ArgumentException">Thrown when there is no shape to take from, or the shapes and tools do not lie in one
+        /// plane, or an answer with splines cannot be traced back to them.</exception>
         public static DxfRegionShape Subtract(
             IEnumerable<DxfRegionShape> shapes,
             IEnumerable<DxfRegionShape> tools,
@@ -225,7 +227,8 @@ namespace GeometryHelper.Dxf
         /// <param name="tolerance">The tolerance, as <see cref="Unite"/> says.</param>
         /// <returns>The shape; null where they have nothing in common.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the shapes or one of them is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when there is no shape, or the shapes do not lie in one plane.</exception>
+        /// <exception cref="ArgumentException">Thrown when there is no shape, or the shapes do not lie in one plane, or an answer
+        /// with splines cannot be traced back to them.</exception>
         public static DxfRegionShape Intersect(IEnumerable<DxfRegionShape> shapes, Tolerance tolerance) =>
             Combine(shapes, null, tolerance, (bodies, tools) => AcisBoolean.Intersect(bodies, tolerance));
 
