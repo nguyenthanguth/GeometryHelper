@@ -106,6 +106,72 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        // One entity of a block made in code erased, then brought back while the records are held: first of all that is
+        // done, after the last append, and between two appends; alone and with another of its block.
+        private static byte[] BroughtBack(bool together, int appendsBefore, int appendsAfter, int count)
+        {
+            var db = new DxfDatabase("AC1032");
+            List<DxfBlockTableRecord> blocks = Blocks(db, 3);
+            List<DxfEntity> erased = blocks[1].Take(count).ToList();
+
+            foreach (DxfEntity entity in erased)
+            {
+                entity.Erase();
+            }
+
+            using (together ? db.PlaceTogether() : null)
+            {
+                for (int i = 0; i < appendsBefore; i++)
+                {
+                    blocks[1].AppendEntity(Line(5, i));
+                }
+
+                db.UneraseObjects(erased);
+
+                for (int i = 0; i < appendsAfter; i++)
+                {
+                    blocks[1].AppendEntity(Line(6, i));
+                }
+            }
+
+            Assert.Equal(3 + appendsBefore + appendsAfter, blocks[1].Count);
+            return Saved(db);
+        }
+
+        [Theory]
+        [InlineData(0, 0, 1)]
+        [InlineData(2, 0, 1)]
+        [InlineData(0, 2, 1)]
+        [InlineData(2, 2, 1)]
+        [InlineData(2, 2, 2)]
+        public void AnEntityBroughtBackWhileHeld_IsWrittenOnceAsWithoutHolding(int before, int after, int count)
+        {
+            byte[] plain = BroughtBack(false, before, after, count);
+            byte[] held = BroughtBack(true, before, after, count);
+
+            Assert.Equal(Records(plain), Records(held));
+        }
+
+        [Fact]
+        public void TheHolding_GoesOnAfterAnEntityIsBroughtBack()
+        {
+            var db = new DxfDatabase("AC1032");
+            List<DxfBlockTableRecord> blocks = Blocks(db, 3);
+            DxfEntity erased = blocks[1].First();
+            erased.Erase();
+
+            using (db.PlaceTogether())
+            {
+                db.UneraseObjects(new[] { erased });
+
+                // Held still: none other may begin to hold.
+                Assert.False(db.File.BeginBulkPlace());
+            }
+
+            Assert.True(db.File.BeginBulkPlace());
+            db.File.StopBulkPlace();
+        }
+
         private static string Records(byte[] file)
         {
             string text = System.Text.Encoding.UTF8.GetString(file);

@@ -199,6 +199,28 @@ lies within 5E-6 of the radius of the true helix where the two radii are equal; 
 30 from radii 30 to 10 in 3 turns (AutoCAD's own 2.5E-2) and 2.4E-3 of 1000 from 1000 to 10 in an eighth of a turn. R12 has
 no helix: saved so it is left out and said, as AutoCAD leaves it out.
 
+A helix stays a helix when it is cut or turned round, as AutoCAD 2021's BREAK, TRIM and REVERSE leave it.
+`GetSplitCurves` gives pieces of the same turn height, handedness and `Constrain`, each based where the axis is at the
+height the piece starts at: radii 30 to 10, 40 high in 3 turns, cut in the middle, are two helixes of 1.5 turns, the
+second based at (0, 0, 20). Their splines, joined again, run along the helix they were cut from. `ReverseCurve` bases it at
+the old top of the axis, turns the axis over and swaps the radii: here from (0, 0, 40) along (0, 0, -1), radius 10 to 30.
+`Explode` gives the spline, one SPLINE. `Area` is nought for a helix that rises, and for a flat one what its spline closes
+with the chord: 4084.07 for radii 30 to 10 in 3 turns, where AutoCAD, measuring its own spline, says 4080.55.
+`DxfSpline.JoinEntity` takes a helix; a helix takes nothing itself, and `GetOffsetCurves` refuses one.
+
+`Turns`, `Height` and `TurnHeight` take nought where AutoCAD's Properties do, and a `Height` below nought turns the axis
+over: -5 is 5 high along (0, 0, -1). An `AxisVector` set is made of unit length and puts the start into the plane of the
+base: (2, 2, 2) on a helix from (30, 0, 0) starts it at (20, -10, -10). A new helix has turns above nought; set to nought
+afterwards it keeps its data and has no shape: `EndPoint` is its `StartPoint`, as in AutoCAD, `GetGeometry` is empty,
+`Area` nought, and the walking members, `Explode` and `GetSplitCurves` throw `InvalidOperationException`. Better leave none
+in a drawing: a DWG with one opens in AutoCAD 2021, but AutoCAD cannot open the DWG it saves of it (ErrorStatus 53). Both
+radii nought, an axis of no length and a height for a flat helix whose turn height stays are refused with
+`ArgumentException`.
+
+A file AutoCAD wrote after its own `AxisVector` was set holds a spline that is not the one of the helix's data. The
+library draws, moves and explodes that spline as it is held (AutoCAD makes it anew from the data at MOVE, ROTATE, MIRROR
+and SCALE), while a setting, `ReverseCurve` and `GetSplitCurves` here make it anew from the data.
+
 ```csharp
 var helix = new DxfHelix(new GeoPoint3(0, 0, 0), new GeoPoint3(30, 0, 0), new GeoVector3(0, 0, 1), 10, 3, 40.0 / 3);
 database.ModelSpace.AppendEntity(helix);

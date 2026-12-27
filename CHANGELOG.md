@@ -92,6 +92,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   as its STRETCH does, drawn inside blocks, exploded from an unevenly scaled INSERT as AutoCAD explodes it, and written to DXF
   and DWG (AUDIT 0; one with no data is left out of a DWG; R12 has none). Before, a DWG left a HELIX out and a DXF kept it
   unread. **BREAKING:** a `DxfUnknownEntity` named HELIX is a `DxfHelix` now.
+- **NEW.** A `DxfHelix` is cut and turned round, and stays a helix, as AutoCAD 2021's BREAK, TRIM and REVERSE leave it:
+  `GetSplitCurves` gives pieces of the same turn height, each based where its axis is at the height it starts at (30 to 10,
+  40 high, cut in the middle: two of 1.5 turns, the second based at (0, 0, 20)), and `ReverseCurve` one based at the old top
+  along the axis turned over. `Explode` gives its spline, a SPLINE joins it (`JoinEntity`), and `Area` is that of a flat
+  one's spline (4084.07 for 30 to 10 in 3 turns; AutoCAD, measuring its own spline, says 4080.55).
+- **CHANGED.** A helix takes what AutoCAD 2021 takes of one: `Turns`, `Height` and `TurnHeight` of nought (no turns: no
+  shape, the end at the start, written and read as AutoCAD writes it), and a `Height` below nought, which turns the axis over. `AxisVector`, set or
+  given to the constructor, is made of unit length, and set it puts the start into the plane of the base.
 
 - **CHANGED.** The triangles of a cylinder or a cone keep its straight sides in long triangles. A cylinder of radius 5
   sliced aslant gave 5 084 triangles at AutoCAD's chord of FACETRES 2 (AutoCAD writes 392), and gives 302; one with a boss
