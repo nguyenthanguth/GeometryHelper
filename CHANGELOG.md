@@ -13,6 +13,21 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   drawing. On 1 000 000 entities an audit answered a stop within 0.2 s and a recovery within 0.4 s. Without a progress and a token the reports and drawings
   are as before.
 
+- **NEW.** A table broken into pieces is one `DxfTable` with all its rows, as AutoCAD 2021 has it, and its breaks are read
+  and set as AutoCAD's Properties take them: `BreakEnabled`, `TableBreakHeight`, `GetBreakHeight`/`SetBreakHeight`,
+  `GetBreakOffset`/`SetBreakOffset`, `BreakSpacing`, `BreakFlowDirection` (`DxfTableBreakFlowDirection`), `RepeatTopLabels`,
+  `RepeatBottomLabels`, `AllowManualPositions` and `AllowManualHeights`. `RecomputeTableBlock` draws every piece, and
+  `HitTest`, `GetCellExtents` and `AttachmentPoint` find the cells of a later piece where the piece stands.
+- **CHANGED.** The later pieces of a broken table, `DxfTable`s of their own in a drawing opened before, are no longer
+  entities of model space: their rows are the first one's. A save writes them again, and a drawing nobody touched is written
+  byte for byte.
+- **FIXED.** A broken table moved, turned, mirrored or scaled takes its pieces with it: moved alone, the first piece left
+  the others where they stood.
+- **FIXED.** A DWG saved of a broken table, of any version from R2000, keeps every row in its TABLECONTENT: AutoCAD 2021
+  read the first piece's rows alone.
+- **FIXED.** A cell given another text style, or its overrides taken away, no longer leaves the style before named in the
+  table's TABLECONTENT, so that it can be purged.
+
 - **NEW.** The primitive a 3DSOLID still is, a box, wedge, cylinder, cone, sphere, torus or pyramid, is read from its history
   (`DxfUnknownEntity.GetSolidPrimitive`, a `DxfSolidPrimitive`: the sizes, `SolidPosition`, `ShowHistory`, `RecordHistory`)
   and set (`SetSolidPrimitive`): the body is made again on the same base, as AutoCAD 2021's Properties make it, in DXF and

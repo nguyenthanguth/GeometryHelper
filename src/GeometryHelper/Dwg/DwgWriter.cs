@@ -411,6 +411,7 @@ namespace GeometryHelper.Dwg
             held = held.Database?.WithTableStyles(held) ?? held;
             // Asked of the drawing itself, whose tables are read already, and done in a copy of the file as it stands now.
             held = file.Database?.WithTableLines(held) ?? held;
+            held = file.Database?.WithTableBreaks(held) ?? held;
             DwgDrawing drawing = RecordsOf(held.Database?.WithAnonymousNames(held, target) ?? held, named, steps);
             drawing.MergeKeptNetworks(file.RawObjects, DxfVersions.Number(named));
             drawing.AddRawObjects(file.RawObjects);
