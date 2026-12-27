@@ -12,7 +12,8 @@ namespace GeometryHelper.Dxf
     /// <remarks>
     /// An outer loop runs counter-clockwise about the normal of its region and a hole clockwise. A whole circle or ellipse is one
     /// <see cref="DxfCircle"/> or <see cref="DxfEllipse"/>; each straight piece is a <see cref="DxfLine"/>, each piece of a circle
-    /// a <see cref="DxfArc"/>, each piece of an ellipse a <see cref="DxfEllipse"/> of the parameters it spans. The curves are in no
+    /// a <see cref="DxfArc"/>, each piece of an ellipse a <see cref="DxfEllipse"/> of the parameters it spans, and each piece of a
+    /// spline a <see cref="DxfSpline"/> of control points over the knots it spans, running as its edge does. The curves are in no
     /// drawing: <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/> adds them to one.
     /// </remarks>
     public sealed class DxfRegionLoop
@@ -67,12 +68,18 @@ namespace GeometryHelper.Dxf
     /// <para>
     /// A box 40 by 30 with a circular hole of radius 5 in its middle has two loops, the circle first, a hole, then the box, and
     /// area 1 121.46 (1 200 less 78.54) and perimeter 171.42 (140 and 31.42). <see cref="Create"/> makes the shape of closed loops
-    /// of lines, arcs, circles, ellipses and polylines with bulges; <see cref="DxfUnknownEntity.GetRegionShape"/> reads the
+    /// of lines, arcs, circles, ellipses, splines and polylines with bulges; <see cref="DxfUnknownEntity.GetRegionShape"/> reads the
     /// shape of a REGION that AutoCAD or this library wrote, and <see cref="DxfUnknownEntity.CreateRegion"/> makes a REGION of
     /// one.
     /// </para>
     /// <para>
-    /// A region of AutoCAD whose ACIS body holds a face that is not flat, or an edge that is a spline, has no shape here.
+    /// A spline edge is the spline itself, never a run of chords: its area and length are integrals along it, the booleans cut
+    /// it at the parameters where it meets another curve, and ACIS data keeps its knots and control points. The closed spline
+    /// through (0, 0), (20, 5), (25, 20), (10, 30) and (-5, 15) is a region of area 741.6562 and perimeter 97.4076, as
+    /// AutoCAD 2021 has it.
+    /// </para>
+    /// <para>
+    /// A region of AutoCAD whose ACIS body holds a face that is not flat has no shape here.
     /// </para>
     /// </remarks>
     public sealed class DxfRegionShape
@@ -115,13 +122,16 @@ namespace GeometryHelper.Dxf
         /// normal of its plane (+Z for a loop that lies flat on the XY plane) and a hole clockwise.
         /// </summary>
         /// <param name="outer">The curves of the outer loop: <see cref="DxfLine"/>, <see cref="DxfArc"/>, <see cref="DxfCircle"/>,
-        /// <see cref="DxfEllipse"/>, <see cref="DxfPolyline"/> or <see cref="DxfPolyline2d"/>, the polylines with their bulges.</param>
+        /// <see cref="DxfEllipse"/>, <see cref="DxfSpline"/> (one of fit points alone is the cubic through them),
+        /// <see cref="DxfPolyline"/> or <see cref="DxfPolyline2d"/>, the polylines with their bulges.</param>
         /// <param name="holes">The curves of each hole, or null for none. A hole is not checked to lie inside the outer loop.</param>
         /// <param name="tolerance">The tolerance: two ends within its point tolerance meet, and a point within it of the plane lies in it.</param>
         /// <returns>The shape.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the outer curves or a curve is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when a curve is of a type that cannot bound a region (a spline, a ray, a
-        /// polyline of one vertex), a loop does not close, a loop intersects itself, or the loops do not lie in one plane.</exception>
+        /// <exception cref="ArgumentException">Thrown when a curve is of a type that cannot bound a region (a ray, a polyline of
+        /// one vertex, a spline whose data makes no curve or breaks apart), a loop does not close, a loop intersects itself, or
+        /// the loops do not lie in one plane. A spline with a cusp is refused too, as a loop that intersects itself: AutoCAD
+        /// approximates such a curve.</exception>
         /// <example>
         /// A box 40 by 30 with a hole of radius 5: <c>DxfRegionShape.Create(new[] { box }, new[] { new[] { circle } },
         /// Tolerance.Default)</c> has area 1 121.46.
@@ -175,9 +185,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when there is no shape, or the shapes do not lie in one plane.</exception>
         /// <remarks>
         /// The library's booleans work on straight edges, so each curve is cut into chords, the booleans are run on them, and each
-        /// edge of the answer is traced back to the curve it lies on: a line, an arc or an ellipse of the answer is that curve
-        /// between exact ends (the meeting of two curves, or the end of one of the shapes' edges), as AutoCAD's solid modeler
-        /// gives them, not a run of chords.
+        /// edge of the answer is traced back to the curve it lies on: a line, an arc, an ellipse or a spline of the answer is that
+        /// curve between exact ends (the meeting of two curves, or the end of one of the shapes' edges), as AutoCAD's solid
+        /// modeler gives them, not a run of chords. A closed spline the answer goes round over its seam is two splines there.
         /// </remarks>
         public static DxfRegionShape Unite(IEnumerable<DxfRegionShape> shapes, Tolerance tolerance) =>
             Combine(shapes, null, tolerance, (bodies, tools) => AcisBoolean.Unite(bodies, tolerance));
@@ -277,9 +287,28 @@ namespace GeometryHelper.Dxf
             return made;
         }
 
-        /// <summary>The entity of a curve of a loop: a line, a whole circle or ellipse about the face's normal, an arc, or an elliptical arc.</summary>
+        /// <summary>The entity of a curve of a loop: a line, a whole circle or ellipse about the face's normal, an arc, an elliptical arc, or a spline.</summary>
         internal static DxfCurve ToEntity(AcisCurve curve, AcisVec faceNormal)
         {
+            if (curve.IsSpline)
+            {
+                // In the direction of its edge, as a line is, and with the flags AutoCAD's Explode gives it.
+                AcisSpline spline = curve.AgainstEdge ? curve.Spline.Reversed() : curve.Spline;
+
+                // A knot run turned over twice is the run it was, its sign of nought made plain.
+                return new DxfSpline(
+                    spline.Degree,
+                    spline.Weights != null,
+                    curve.Closure > 0,
+                    curve.Closure == 2,
+                    spline.Points,
+                    spline.Knots.Select(k => k == 0.0 ? 0.0 : k),
+                    spline.Weights,
+                    1E-10,
+                    1E-9
+                );
+            }
+
             if (curve.IsLine)
             {
                 return curve.AgainstEdge

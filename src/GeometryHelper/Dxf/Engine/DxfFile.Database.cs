@@ -6929,7 +6929,7 @@ namespace GeometryHelper.Dxf
         /// (from the group after the first where it has none) to its extended data, with no list of its groups made and no group
         /// made a string but the widths themselves, where the typed values of every coordinate were made and dropped by the
         /// question asked of every polyline a drawing draws. The answer no is kept on the item (<see cref="DxfItem.KnownWithoutWidth"/>),
-        /// where the look found it in its own walk of the record (<see cref="LookOf(DxfItem, out string, out bool, bool, out bool)"/>) or
+        /// where the look found it in its own walk of the record (<see cref="LookOf(DxfItem, out string, out bool, bool, out bool, out bool)"/>) or
         /// this one did, so that a REGEN does not walk each polyline again to be told it.
         /// </summary>
         internal bool HasWidthOf(DxfItem item)

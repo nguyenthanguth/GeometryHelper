@@ -365,7 +365,8 @@ namespace GeometryHelper.Dxf
         public DxfTransparency Transparency
         {
             get =>
-                int.TryParse(
+                Item.MayHoldTransparency
+                && int.TryParse(
                     Item.File.CommonValueOf(Item, 440)?.Trim(),
                     NumberStyles.Integer,
                     CultureInfo.InvariantCulture,

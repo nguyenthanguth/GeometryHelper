@@ -857,13 +857,13 @@ namespace GeometryHelper.Dxf
         /// the million entities of a drawing with a few looks did. A look not among them is read from the record's groups
         /// and shared as before; the handle is the one string made. The same walk over the record settles whether the entity is
         /// hidden, as <see cref="IsHidden"/> reads it, which every entity drawn is asked, so that the record is walked once and
-        /// not twice.
+        /// not twice; and whether the part all entities have holds a transparency (440), which every entity drawn is asked too.
         /// </summary>
         internal Look LookOf(DxfItem item, out string handle) => LookOf(item, out handle, out _);
 
         /// <inheritdoc cref="LookOf(DxfItem, out string)"/>
         internal Look LookOf(DxfItem item, out string handle, out bool hidden) =>
-            LookOf(item, out handle, out hidden, false, out _);
+            LookOf(item, out handle, out hidden, false, out _, out _);
 
         /// <summary>
         /// Whether an entity type's own subclass reuses common AcDbEntity look codes (6, 8, 62, 370, 420, 430, 48, 440, 390)
@@ -877,10 +877,19 @@ namespace GeometryHelper.Dxf
         /// As <see cref="LookOf(DxfItem, out string, out bool)"/>; for a drawing, which asks what else of the record it is about to
         /// draw (<paramref name="display"/>), the same walk of the record settles what the question of each would walk it for: of
         /// a LWPOLYLINE whether it has no width (<paramref name="noWidth"/>, see <see cref="HasWidthOf"/>), which every polyline
-        /// drawn is asked, again at every REGEN.
+        /// drawn is asked, again at every REGEN. <paramref name="transparent"/> says whether a group 440 stands where
+        /// <see cref="CommonValueOf(DxfItem, int)"/> looks for one.
         /// </summary>
-        internal Look LookOf(DxfItem item, out string handle, out bool hidden, bool display, out bool noWidth)
+        internal Look LookOf(
+            DxfItem item,
+            out string handle,
+            out bool hidden,
+            bool display,
+            out bool noWidth,
+            out bool transparent
+        )
         {
+            transparent = false;
             Rec record = ObjectHead(item);
             bool stopAtBody = BodyReusesLookCodes(record.Type);
             var width = default(WidthScan);
@@ -1019,6 +1028,9 @@ namespace GeometryHelper.Dxf
                         break;
                     case 420 when commonAllowed:
                         spans.SetFirst(ref spans.TrueColour, start, end);
+                        break;
+                    default:
+                        transparent |= code == 440 && !inBody;
                         break;
                 }
             }

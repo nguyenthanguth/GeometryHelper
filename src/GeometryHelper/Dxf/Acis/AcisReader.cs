@@ -9,8 +9,8 @@ namespace GeometryHelper.Dxf
 {
     /// <summary>
     /// Reads the ACIS data of a REGION, as SAT text or as SAB bytes, into the planar body it holds: the faces on planes, their
-    /// loops of lines and arcs of ellipses. Anything else (a face on a cone or a spline, an edge that is a spline) is not read:
-    /// the data gives no body.
+    /// loops of lines, arcs of ellipses and splines. Anything else (a face on a cone or a spline) is not read: the data gives
+    /// no body.
     /// </summary>
     internal static partial class AcisReader
     {
@@ -232,7 +232,7 @@ namespace GeometryHelper.Dxf
         {
             try
             {
-                return Body(SabRecords(sab));
+                return Body(SabRecords(sab, true, true));
             }
             catch (Exception e)
                 when (e is FormatException
@@ -512,6 +512,12 @@ namespace GeometryHelper.Dxf
             var faces = new List<AcisFace>();
             Record body = records.Find(r => r.Name == "body");
 
+            // What the splines of the edges are read by, made for the first of them: the subtypes a { ref n } names, and the
+            // counts that keep a crafted file from asking for more than a body is read for.
+            var splines = new Lazy<KeyValuePair<List<KeyValuePair<Record, int>>, AcisFrame>>(() =>
+                new KeyValuePair<List<KeyValuePair<Record, int>>, AcisFrame>(Subtypes(records), new AcisFrame())
+            );
+
             if (body == null)
             {
                 return null;
@@ -546,7 +552,7 @@ namespace GeometryHelper.Dxf
                                 return null;
                             }
 
-                            AcisFace read = Face(face, o, history, At, Field);
+                            AcisFace read = Face(face, o, history, At, Field, splines);
 
                             if (read == null)
                             {
@@ -570,7 +576,7 @@ namespace GeometryHelper.Dxf
                     ? Moved(new AcisBody(faces), transform, history ? 2 : 1)
                     : new AcisBody(faces);
             }
-            catch (Exception e) when (e is InvalidOperationException || e is NotSupportedException)
+            catch (Exception e) when (IsBroken(e))
             {
                 return null;
             }
@@ -818,7 +824,8 @@ namespace GeometryHelper.Dxf
             int o,
             bool history,
             Func<Token, Record> at,
-            Func<Record, int, Token> field
+            Func<Record, int, Token> field,
+            Lazy<KeyValuePair<List<KeyValuePair<Record, int>>, AcisFrame>> splines
         )
         {
             Record surface = at(field(face, o + 4));
@@ -871,7 +878,35 @@ namespace GeometryHelper.Dxf
                         return null;
                     }
 
-                    AcisCurve curve = Edge(coedge, o, history, at, field);
+                    Record edge = at(field(coedge, o + 3));
+                    Record geometry = edge == null ? null : at(field(edge, history ? o + 5 : o + 3));
+                    AcisCurve curve;
+
+                    if (geometry != null && geometry.Name == "intcurve-curve")
+                    {
+                        AcisSpline spline = SplineEdge(
+                            geometry,
+                            edge,
+                            o,
+                            history,
+                            splines.Value.Key,
+                            splines.Value.Value,
+                            at,
+                            field,
+                            out int closure
+                        );
+                        curve = spline == null ? null : AcisCurve.FromSpline(spline, closure);
+
+                        // The coedge's sense says whether the loop runs against the edge.
+                        if (curve != null && field(coedge, o + 4).Number != 0.0)
+                        {
+                            curve = curve.Reversed();
+                        }
+                    }
+                    else
+                    {
+                        curve = Edge(coedge, o, history, at, field);
+                    }
 
                     if (curve == null)
                     {
