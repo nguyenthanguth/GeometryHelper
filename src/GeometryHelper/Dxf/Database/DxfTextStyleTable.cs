@@ -577,7 +577,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private protected override void Rename(string name)
         {
-            DxfSymbolTable.CheckName(name, "value");
+            DxfSymbolTable.CheckRename(name, "value");
             string old = Name;
 
             if (IsDependent)

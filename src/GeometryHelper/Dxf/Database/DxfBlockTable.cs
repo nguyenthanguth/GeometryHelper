@@ -7250,6 +7250,8 @@ namespace GeometryHelper.Dxf
         /// <summary>The flags of the block's BLOCK (group 70); nought for model and paper space with none.</summary>
         private protected override int Flags => _block?.Head == null || _file == null ? 0 : FlagsOf(_block.Head);
 
+        private protected override bool NameMakesDependent => (Name ?? string.Empty).IndexOf('|') >= 0;
+
         /// <summary>
         /// Flags the block of an external reference resolved or not (32 of its BLOCK's 70), as AutoCAD 2021 writes 36 for a
         /// drawing attached and loaded and 4 once it is unloaded; any other block is left as it is.

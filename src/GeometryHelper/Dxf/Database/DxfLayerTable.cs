@@ -1096,7 +1096,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private protected override void Rename(string name)
         {
-            DxfSymbolTable.CheckName(name, "value");
+            DxfSymbolTable.CheckRename(name, "value");
             string old = Name;
 
             // Layer 0 keeps its name; Defpoints is renamed, as AutoCAD 2021's -RENAME and entmod rename it.

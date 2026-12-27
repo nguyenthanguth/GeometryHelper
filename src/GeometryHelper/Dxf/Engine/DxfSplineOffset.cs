@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -9,6 +10,8 @@ namespace GeometryHelper.Dxf
     /// gives it: the spline cut at its corners (knots standing as many times as its degree where its direction turns), each
     /// smooth piece offset by a cubic fitted to the true offset span by span, and the pieces joined as a polyline's offsets
     /// join them, run on to where they meet past a corner they part at, cut back to where they cross at one they overlap at.
+    /// A spline with no corner inside its domain is trimmed: what of the true offset comes nearer the spline than the
+    /// distance goes, and each part left is a curve of its own.
     /// </summary>
     /// <remarks>
     /// A piece is fitted through points of the true offset, each the spline's point moved the distance square to its direction
@@ -21,9 +24,14 @@ namespace GeometryHelper.Dxf
         private const int First = 4;
         private const int Most = 512;
 
+        // How near the end of a part left is to the start of the one it runs on into: a crossing shallow enough leaves them so
+        // far apart, and what lies between them is shorter than what trimming looks into.
+        private const double Meeting = 0.02;
+
         /// <summary>
-        /// The control points and knots of the cubic at a distance from a spline, and whether it is closed: over the spline's
-        /// domain where the spline has no corner; past corners, from the spline's start over the length along the offset.
+        /// The cubics at a distance from a spline, each its control points and knots and whether it is closed: over the spline's
+        /// domain, or the parts of it left after trimming, where the spline has no corner; past corners, from the spline's start
+        /// over the length along the offset.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the spline runs along the normal somewhere, or stands still.</exception>
         internal static void Offset(
@@ -33,9 +41,7 @@ namespace GeometryHelper.Dxf
             bool closed,
             GeoVector3 normal,
             double distance,
-            out List<GeoPoint3> points,
-            out List<double> knotsOut,
-            out bool closedOut
+            List<(List<GeoPoint3> Points, List<double> Knots, bool Closed)> result
         )
         {
             var corners = new List<double> { nurbs.Start };
@@ -71,6 +77,18 @@ namespace GeometryHelper.Dxf
 
             spans.Add(nurbs.End);
             corners.Add(nurbs.End);
+            GeoVector3 startWay = Direction(nurbs, nurbs.Start, 1).Normalize();
+            GeoVector3 endWay = Direction(nurbs, nurbs.End, -1).Normalize();
+            bool seam = closed && !startWay.IsEqualTo(endWay, Tolerance.Default);
+            List<(double From, double To)> kept =
+                corners.Count == 2 ? DxfSplineTrim.Kept(nurbs, spans, normal, distance, closed && !seam) : null;
+
+            if (kept != null)
+            {
+                Trimmed(nurbs, spans, kept, closed, seam, normal, distance, result);
+                return;
+            }
+
             var pieces = new List<Piece>();
 
             for (int c = 0; c + 1 < corners.Count; c++)
@@ -78,22 +96,17 @@ namespace GeometryHelper.Dxf
                 pieces.Add(Fitted(nurbs, spans.FindAll(t => t >= corners[c] && t <= corners[c + 1]), normal, distance));
             }
 
-            GeoVector3 startWay = Direction(nurbs, nurbs.Start, 1).Normalize();
-            GeoVector3 endWay = Direction(nurbs, nurbs.End, -1).Normalize();
-            bool seam = closed && !startWay.IsEqualTo(endWay, Tolerance.Default);
-
             if (pieces.Count == 1 && !seam)
             {
                 GeoSpline3 fit = pieces[0].Fit;
-                points = new List<GeoPoint3>(fit.ControlPoints);
-                knotsOut = new List<double>(fit.Knots.Count);
-
-                foreach (double knot in fit.Knots)
-                {
-                    knotsOut.Add(knot == 1.0 ? nurbs.End : nurbs.Start + (nurbs.End - nurbs.Start) * knot);
-                }
-
-                closedOut = closed && fit.StartPoint.IsEqualTo(fit.EndPoint, Tolerance.Default);
+                result.Add(
+                    Over(
+                        fit,
+                        nurbs.Start,
+                        nurbs.End,
+                        closed && fit.StartPoint.IsEqualTo(fit.EndPoint, Tolerance.Default)
+                    )
+                );
                 return;
             }
 
@@ -129,6 +142,16 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            result.Add(Whole(nurbs, parts, closed));
+        }
+
+        /// <summary>The fitted cubics and lines of an offset past corners as one, over its length from the spline's start.</summary>
+        private static (List<GeoPoint3> Points, List<double> Knots, bool Closed) Whole(
+            DxfNurbs nurbs,
+            List<KeyValuePair<List<double>, List<double[]>>> parts,
+            bool closed
+        )
+        {
             KeyValuePair<List<double>, List<double[]>> whole = parts[0];
 
             for (int i = 1; i < parts.Count; i++)
@@ -136,9 +159,179 @@ namespace GeometryHelper.Dxf
                 whole = Join(whole, parts[i]);
             }
 
-            DxfNurbsEdit.Split(whole.Value, out points, out _);
-            knotsOut = whole.Key.ConvertAll(k => nurbs.Start + k);
-            closedOut = closed && points[0].IsEqualTo(points[points.Count - 1], Tolerance.Default);
+            DxfNurbsEdit.Split(whole.Value, out List<GeoPoint3> points, out _);
+            return (
+                points,
+                whole.Key.ConvertAll(k => nurbs.Start + k),
+                closed && points[0].IsEqualTo(points[points.Count - 1], Tolerance.Default)
+            );
+        }
+
+        /// <summary>
+        /// A cubic fitted to each part left of a trimmed offset, in order. Of a closed spline with a corner at its seam, where
+        /// the offset keeps both sides of the corner the last part runs on into the first, joined as a polyline's offsets are.
+        /// </summary>
+        private static void Trimmed(
+            DxfNurbs nurbs,
+            List<double> spans,
+            List<(double From, double To)> kept,
+            bool closed,
+            bool seam,
+            GeoVector3 normal,
+            double distance,
+            List<(List<GeoPoint3> Points, List<double> Knots, bool Closed)> result
+        )
+        {
+            bool round = seam && kept.Count > 1 && kept[0].From == nurbs.Start && kept[kept.Count - 1].To == nurbs.End;
+            List<(double From, double To)> ordered = Ordered(nurbs, kept, closed, round, normal, distance);
+
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                (double from, double to) = ordered[i];
+                Piece piece = Smooth(from, to);
+
+                if (round && to == nurbs.End && i + 1 < ordered.Count && ordered[i + 1].From == nurbs.Start)
+                {
+                    Piece next = Smooth(ordered[i + 1].From, ordered[i + 1].To);
+                    List<GeoPoint3> corner = Join(nurbs, piece, next, normal);
+                    var parts = new List<KeyValuePair<List<double>, List<double[]>>> { Part(piece.Fit) };
+
+                    for (int k = 0; k + 1 < corner.Count; k++)
+                    {
+                        parts.Add(Line(corner[k], corner[k + 1]));
+                    }
+
+                    parts.Add(Part(next.Fit));
+                    result.Add(Whole(nurbs, parts, true));
+                    i++;
+                    continue;
+                }
+
+                GeoSpline3 fit = piece.Fit;
+                result.Add(Over(fit, from, to, fit.StartPoint.IsEqualTo(fit.EndPoint, Tolerance.Default)));
+            }
+
+            Piece Smooth(double from, double to)
+            {
+                var within = new List<double> { from };
+                within.AddRange(spans.FindAll(t => t > from && t < to));
+                within.Add(to);
+                return Fitted(nurbs, within, normal, distance);
+            }
+        }
+
+        /// <summary>A fitted cubic over a part of the spline's domain.</summary>
+        private static (List<GeoPoint3> Points, List<double> Knots, bool Closed) Over(
+            GeoSpline3 fit,
+            double from,
+            double to,
+            bool closed
+        )
+        {
+            var knots = new List<double>(fit.Knots.Count);
+
+            foreach (double knot in fit.Knots)
+            {
+                knots.Add(knot == 1.0 ? to : from + (to - from) * knot);
+            }
+
+            return (new List<GeoPoint3>(fit.ControlPoints), knots, closed);
+        }
+
+        /// <summary>
+        /// The parts left in the order AutoCAD 2021 gives them, found on offsets of 200 random splines: parts that meet end to start stay together, in that order; of an open spline, those
+        /// with its start first; the rest from the end of the spline back, parts that run round in a ring starting with the
+        /// last of them. Of a closed spline the rings alone are given, as AutoCAD gives no part left open.
+        /// </summary>
+        private static List<(double From, double To)> Ordered(
+            DxfNurbs nurbs,
+            List<(double From, double To)> kept,
+            bool closed,
+            bool round,
+            GeoVector3 normal,
+            double distance
+        )
+        {
+            int count = kept.Count;
+            var next = new int[count];
+            var met = new bool[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                GeoPoint3 end = Moved(nurbs, kept[i].To, -1, normal, distance);
+                double nearest = Meeting;
+                next[i] = -1;
+
+                for (int j = 0; j < count; j++)
+                {
+                    double apart = Moved(nurbs, kept[j].From, 1, normal, distance).DistanceTo(end);
+
+                    if (j != i && !met[j] && apart <= nearest)
+                    {
+                        next[i] = j;
+                        nearest = apart;
+                    }
+                }
+
+                if (next[i] >= 0)
+                {
+                    met[next[i]] = true;
+                }
+            }
+
+            if (round)
+            {
+                next[count - 1] = 0;
+                met[0] = true;
+            }
+
+            var chains = new List<List<int>>();
+            var taken = new bool[count];
+
+            // The chains that begin somewhere first, then those that run round in a ring.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    if (taken[i] || (pass == 0 && met[i]))
+                    {
+                        continue;
+                    }
+
+                    var chain = new List<int>();
+
+                    for (int j = i; j >= 0 && !taken[j]; j = next[j])
+                    {
+                        taken[j] = true;
+                        chain.Add(j);
+                    }
+
+                    if (pass == 1)
+                    {
+                        int last = chain.IndexOf(chain.Max());
+                        chain = chain.Skip(last).Concat(chain.Take(last)).ToList();
+                    }
+
+                    chains.Add(chain);
+                }
+            }
+
+            // What a closed spline's offset leaves open AutoCAD gives none of: a chain that does not come round to where it began.
+            if (closed)
+            {
+                chains.RemoveAll(chain =>
+                    Moved(nurbs, kept[chain[chain.Count - 1]].To, -1, normal, distance)
+                        .DistanceTo(Moved(nurbs, kept[chain[0]].From, 1, normal, distance)) > Meeting
+                );
+            }
+
+            // No two chains share a part, so no two have the same last one.
+            return chains
+                .OrderByDescending(chain => !closed && chain.Contains(0) && kept[0].From == nurbs.Start)
+                .ThenByDescending(chain => chain.Max())
+                .SelectMany(chain => chain)
+                .Select(i => kept[i])
+                .ToList();
         }
 
         /// <summary>The direction of a spline at a parameter: its derivative from the side asked for (below nought the one before, above the one after), or near it where it stands still.</summary>
@@ -161,13 +354,24 @@ namespace GeometryHelper.Dxf
             }
 
             double step = Math.Max((nurbs.End - nurbs.Start) * 1E-9, Math.Abs(t) * 1E-12);
-            double near =
-                side < 0 && t - step >= nurbs.Start ? t - step
-                : t + step <= nurbs.End ? t + step
-                : t - step;
-            nurbs.Evaluate(near, out GeoPoint3 a, out _, out _);
             nurbs.Evaluate(t, out GeoPoint3 b, out _, out _);
-            return near > t ? b.GetVectorTo(a) : a.GetVectorTo(b);
+
+            // Where the spline turns back on itself the point a small step on is the same to the last digit: a longer one.
+            while (true)
+            {
+                double near =
+                    side < 0 && t - step >= nurbs.Start ? t - step
+                    : t + step <= nurbs.End ? t + step
+                    : t - step;
+                nurbs.Evaluate(near, out GeoPoint3 a, out _, out _);
+                d = near > t ? b.GetVectorTo(a) : a.GetVectorTo(b);
+                step *= 1000.0;
+
+                if (d.Length > 0.0 || step > (nurbs.End - nurbs.Start) * 1E-2)
+                {
+                    return d;
+                }
+            }
         }
 
         /// <summary>The point of a spline at a parameter moved a distance to the right of its direction there seen from the tip of a normal.</summary>

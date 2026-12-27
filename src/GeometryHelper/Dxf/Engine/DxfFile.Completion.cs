@@ -344,14 +344,25 @@ namespace GeometryHelper.Dxf
                 && int.TryParse(Record(record).Text(70), out int flags)
                 && (flags & 16) != 0;
 
-            if (dependent)
+            // A | of the drawing's own AutoCAD 2021 opens in a DWG, its AUDIT naming it, and in a DXF it refuses the file, its
+            // own too. Measured of a layer, linetype, text style and dimension style; none of the others can be given one.
+            bool kept =
+                dependent
+                || (
+                    forDwg
+                    && bar > 0
+                    && name[name.Length - 1] != '|'
+                    && (table == "LAYER" || table == "LTYPE" || table == "STYLE" || table == "DIMSTYLE")
+                );
+
+            if (kept)
             {
-                name = name.Remove(bar, 1);
+                name = name.Replace("|", string.Empty);
             }
 
             bool refused =
                 DxfVersionConverter.RefusedName(table, forDwg ? name.Replace('^', '_') : name)
-                || (!dependent && name.IndexOf('|') >= 0);
+                || name.IndexOf('|') >= 0;
             return refused ? written : null;
 
             // Most names hold nothing of what the rule speaks of.

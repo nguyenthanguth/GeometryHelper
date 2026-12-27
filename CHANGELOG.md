@@ -14,6 +14,43 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **CHANGED.** `DxfEntity.Transparency` of an entity with no group 440 is answered from what the look was read with, the
   record not read again: a drawing that asks it of 300 000 lines takes a fraction of the time it took.
 
+- **FIXED.** `DxfDatabase.Save(path)` and `Save(path, version)` write a DWG to a path ending in `.dwg`, `.dwt` or `.dws`,
+  of the drawing's own version or the one asked for, as `DwgWriter.Write` does: they wrote the text of a DXF under that
+  name, which AutoCAD 2021 refused (ErrorStatus 434). A version no DWG is written of (R12 to R14) is refused with the DWG
+  writer's message, and no file is touched. Any other path, and `Save(stream)` and `Save(stream, version)`, are given a DXF.
+
+- **CHANGED.** `DxfDatabase.Save` and `DwgWriter.Write` to a path write the file beside the one there and put it in its place
+  when it is whole, so that a disk that fills up half way leaves the old file: it was emptied first. Where it cannot take
+  the old file's place (a network share, a program that holds the file and lets it be written but not deleted), the whole
+  file is copied over it.
+
+- **FIXED.** A DXF saved of a drawing made in code whose layout has viewports and no viewport 1 is given the viewport of
+  the sheet, as `DxfLayout.Initialize` gives it, in the file alone: AutoCAD 2021 audited an error in it.
+
+- **FIXED.** A drawing made in code takes a multileader: at its first it is given the multileader style Standard, where the
+  drawing had no style and refused it.
+
+- **FIXED.** `DetachXref` thaws the reference's layers in the viewports that froze them: their handles were left, at which
+  AutoCAD 2021 audited "Frozen Layer Id Not Valid".
+
+- **CHANGED.** `DxfDatabase.Open` of a DWG says that it is one and to read it with `DwgReader.Open`.
+
+- **FIXED.** A record is one of an external reference by its flag 16, not by a `|` in its name: `IsDependent` of a layer,
+  linetype, text style or dimension style `x|z` of the drawing's own is false, and `DetachXref` and `BindXref` leave it,
+  as AutoCAD 2021 does. Detaching `x` took the layer `x|z` and left its lines on a layer
+  that was missing.
+
+- **CHANGED.** `Name` of a layer, linetype, text style or dimension style of a file takes a `|` between other letters (`p|q`,
+  `a||b`), as AutoCAD 2021's `setpropertyvalue` does. A DWG keeps such a name, which AutoCAD opens, its AUDIT reporting it
+  as it does of its own DWG; a DXF is saved with `p_q`, since AutoCAD cannot open its own DXF of `p|q`.
+
+- **FIXED.** `GetOffsetCurves` of a spline or an ellipse that crosses itself or bends tighter than the distance is trimmed
+  as AutoCAD 2021 trims it, and gives the parts left as splines of their own, in AutoCAD's order: one, several or none,
+  where it gave one spline that folded back on itself. Of 1 200 offsets of 200 random splines 1 168 are AutoCAD's in count,
+  order, length and ends; of 13 others AutoCAD adds an arc at a corner, which the library runs on as a polyline's. A spline
+  with a corner inside its domain is offset as before and may cross itself, where AutoCAD trims it. Code that took the first curve alone now misses
+  the others.
+
 - **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
   moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
   refused. So it does where that point is taken of the side across the distance and a hung line goes on from the corner the

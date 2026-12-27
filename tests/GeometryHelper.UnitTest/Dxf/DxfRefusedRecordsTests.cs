@@ -69,16 +69,25 @@ namespace GeometryHelper.UnitTest.Dxf
         [Theory]
         [InlineData("Qlayer", "A<B", "A_B")]
         [InlineData("Qlayer", " AB ", "AB")]
-        [InlineData("Qlayer", "A|B", "A_B")]
-        public void ALayerOfARefusedName_IsRenamedWithWhatNamesIt(string record, string refused, string name)
+        // A | of the drawing's own: AutoCAD 2021 opens a DWG that keeps it, its AUDIT naming it as it does of AutoCAD's own,
+        // and refuses a DXF with it, its own DXF too.
+        [InlineData("Qlayer", "A|B", "A_B", "A|B")]
+        public void ALayerOfARefusedName_IsRenamedWithWhatNamesIt(
+            string record,
+            string refused,
+            string name,
+            string inDwg = null
+        )
         {
             DxfDatabase db = DxfDatabase.Parse(Renamed(Drawing(), record, refused));
 
-            foreach (DxfDatabase read in new[] { Saved(db), SavedDwg(db) })
-            {
-                Assert.True(read.LayerTable.Has(name));
-                Assert.Equal(name, Line(read).Layer);
-            }
+            DxfDatabase dxf = Saved(db);
+            DxfDatabase dwg = SavedDwg(db);
+
+            Assert.True(dxf.LayerTable.Has(name));
+            Assert.Equal(name, Line(dxf).Layer);
+            Assert.True(dwg.LayerTable.Has(inDwg ?? name));
+            Assert.Equal(inDwg ?? name, Line(dwg).Layer);
         }
 
         [Fact]
