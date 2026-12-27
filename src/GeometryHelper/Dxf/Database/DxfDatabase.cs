@@ -298,10 +298,17 @@ namespace GeometryHelper.Dxf
         /// there. A <c>$HANDSEED</c> at which AutoCAD would find a handle in use is written above every handle. A file AutoCAD
         /// opens is left byte for byte while nothing is changed; changed, it is given what else it lacks.
         /// <see cref="Filename"/> is the path from then on, as AutoCAD's <c>SaveAs</c> makes it.
+        /// <para>
+        /// A path ending in <c>.dwg</c>, <c>.dwt</c> or <c>.dws</c>, letters of either case, is given a DWG, as
+        /// <see cref="Dwg.DwgWriter.Write(DxfDatabase, string, string)"/> writes it, of the drawing's own version: AutoCAD 2021
+        /// refuses a DXF of such a name (ErrorStatus 434). Every other path is given a DXF.
+        /// </para>
         /// </summary>
         /// <param name="path">The path of the file.</param>
         /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
         /// <exception cref="IOException">Thrown when the file cannot be written.</exception>
+        /// <exception cref="NotSupportedException">Thrown for a DWG of a drawing of R12 to R14, which is not written; save it in
+        /// a version by <see cref="Save(string, string)"/>. No file is made.</exception>
         public void Save(string path)
         {
             if (path == null)
@@ -309,9 +316,43 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(path));
             }
 
+            if (IsDwgName(path))
+            {
+                SaveDwg(path, DxfVersions.Name(DxfVersions.Number(File.Version)));
+                return;
+            }
+
             SaveFile(Written(), path, File.HasSkippedHandles);
             _filename = Path.GetFullPath(path);
             WarnOfUnreadEntities();
+        }
+
+        private static bool IsDwgName(string path)
+        {
+            string extension = Path.GetExtension(path);
+            return string.Equals(extension, ".dwg", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".dwt", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".dws", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // The bytes are all made before the file is opened, so that a drawing the writer refuses leaves the file as it was.
+        private IReadOnlyList<string> SaveDwg(string path, string version)
+        {
+            byte[] bytes = Dwg.DwgWriter.ToDwg(this, version, out IDictionary<string, int> left);
+            System.IO.File.WriteAllBytes(path, bytes);
+            _filename = Path.GetFullPath(path);
+
+            if (left.Count == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            string said =
+                "Left out of the DWG: "
+                + Counted(new SortedDictionary<string, int>(left, StringComparer.Ordinal))
+                + ".";
+            GeometryHelperLog.Warn("DxfDatabase: " + said);
+            return new[] { said };
         }
 
         // The file a save in the drawing's own version writes.
@@ -326,7 +367,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Saves the drawing to a stream, where it stands, as <see cref="Save(string)"/> saves it.
+        /// Saves the drawing to a stream, where it stands, as <see cref="Save(string)"/> saves it to a path of a DXF: a stream has
+        /// no name, and is given a DXF. <see cref="Dwg.DwgWriter.Write(DxfDatabase, Stream, string)"/> writes a DWG to one.
         /// </summary>
         /// <param name="stream">The stream; it is written to and left open.</param>
         /// <exception cref="ArgumentNullException">Thrown when the stream is null.</exception>
@@ -778,13 +820,18 @@ namespace GeometryHelper.Dxf
         /// <param name="path">The path of the file.</param>
         /// <param name="version">The version, as <see cref="Version"/> names it, letters of either case.</param>
         /// <returns>What could not be written in the version, a sentence each: the kinds left out and the kinds written another way;
-        /// empty where nothing was.</returns>
+        /// empty where nothing was. Of a DWG, one sentence that counts the objects left out.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the path or the version is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the version is none of those seven.</exception>
         /// <exception cref="NotSupportedException">Thrown when the drawing is of R12 to R14 and the version is not its own: its
-        /// records are not those of R2000 and later, and are saved as they are.</exception>
+        /// records are not those of R2000 and later, and are saved as they are. Thrown too for a DWG of a version
+        /// <see cref="Dwg.DwgWriter"/> does not write (R12 among them), with its message; no file is made.</exception>
         /// <exception cref="IOException">Thrown when the file cannot be written.</exception>
         /// <remarks>
+        /// <para>
+        /// A path ending in <c>.dwg</c>, <c>.dwt</c> or <c>.dws</c> is given a DWG of the version, as <see cref="Save(string)"/>
+        /// says; what follows is said of a DXF.
+        /// </para>
         /// <para>
         /// A drawing saved in its own version is written as <see cref="Save(string)"/> writes it, byte for byte. Saved in another,
         /// every kind of entity and object stays, as AutoCAD keeps them when it saves an older version, with the groups the version
@@ -829,6 +876,11 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(path));
             }
 
+            if (version != null && IsDwgName(path))
+            {
+                return SaveDwg(path, version);
+            }
+
             DxfFile converted = Converted(
                 version,
                 out IReadOnlyList<string> said,
@@ -856,7 +908,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Saves the drawing to a stream, where it stands, in a version of AutoCAD, as <see cref="Save(string, string)"/> saves it.
+        /// Saves the drawing to a stream, where it stands, in a version of AutoCAD, as <see cref="Save(string, string)"/> saves it
+        /// to a path of a DXF: a stream is given a DXF.
         /// </summary>
         /// <param name="stream">The stream; it is written to and left open.</param>
         /// <param name="version">The version, as <see cref="Version"/> names it.</param>

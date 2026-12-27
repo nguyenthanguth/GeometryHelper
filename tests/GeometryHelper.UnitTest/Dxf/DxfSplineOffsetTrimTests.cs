@@ -1,0 +1,209 @@
+using System.Collections.Generic;
+using System.Linq;
+using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
+using Xunit;
+
+namespace GeometryHelper.UnitTest.Dxf
+{
+    /// <summary>
+    /// The offset of a spline that crosses itself or bends tighter than the distance, trimmed as AutoCAD 2021's
+    /// GetOffsetCurves trims it: what comes nearer the spline than the distance goes, and each part left is a spline of its
+    /// own. Every number is AutoCAD's, of splines made in its own console by a .NET probe.
+    /// </summary>
+    public class DxfSplineOffsetTrimTests
+    {
+        [Fact]
+        public void ATightBend_LosesItsLoop_AndGivesTwoSplinesThatMeet()
+        {
+            // The parabola y = 2x - x^2/10, of radius 5 at its top, offset inwards by 7.
+            IReadOnlyList<DxfCurve> offsets = Parabola().GetOffsetCurves(7.0);
+
+            Same(offsets, (6.8688, 6.2610, -3.1305, 10, 2.6), (6.8689, 10, 2.6, 13.7390, -3.1305));
+            Assert.All(offsets.Cast<DxfSpline>(), s => Assert.False(s.Closed));
+        }
+
+        [Fact]
+        public void ABendOfferingNothing_GivesNoCurve() => Assert.Empty(Parabola().GetOffsetCurves(20.0));
+
+        [Fact]
+        public void TheOuterSide_IsOneCurveStill() => Assert.Single(Parabola().GetOffsetCurves(-7.0));
+
+        [Fact]
+        public void ASplineThatCrossesItself_GivesThePartsAutoCadGives_InItsOrder()
+        {
+            DxfSpline loop = Bezier(
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(30, 20, 0),
+                new GeoPoint3(-10, 20, 0),
+                new GeoPoint3(20, 0, 0)
+            );
+
+            // The start, then the end, then the loop between them, whichever side.
+            Same(
+                loop.GetOffsetCurves(1.0),
+                (12.2988, 0.5547, -0.8321, 10, 6.9914),
+                (12.2988, 10, 6.9914, 19.4453, -0.8321),
+                (18.7951, 11.2570, 8.6000, 8.7430, 8.6000)
+            );
+            Same(
+                loop.GetOffsetCurves(-1.0),
+                (12.1537, -0.5547, 0.8321, 8.7430, 8.6000),
+                (12.1537, 11.2570, 8.6000, 20.5547, 0.8321),
+                (8.6645, 10, 10.3370, 10, 10.3370)
+            );
+        }
+
+        [Fact]
+        public void AClosedSmoothSpline_IsCutAtItsSeamToo_AndStartsWithItsLastPart()
+        {
+            DxfSpline closed = Periodic(
+                2,
+                new GeoPoint3(12.51, 0.0, 0),
+                new GeoPoint3(5.37, 16.53, 0),
+                new GeoPoint3(-10.99, 7.99, 0),
+                new GeoPoint3(-13.12, -9.53, 0),
+                new GeoPoint3(6.25, -19.23, 0)
+            );
+
+            IReadOnlyList<DxfCurve> offsets = closed.GetOffsetCurves(-8.0);
+
+            Same(
+                offsets,
+                (13.2410, 1.5245, -7.8146, 1.5958, 5.0927),
+                (0.3742, 1.5958, 5.0927, 1.4403, 5.4328),
+                (18.5570, 1.4403, 5.4328, 1.5245, -7.8146)
+            );
+        }
+
+        [Fact]
+        public void AnEllipseOffsetInsidePastItsBend_GivesTheTwoCurvesAutoCadGives()
+        {
+            var ellipse = new DxfEllipse(
+                new GeoPoint3(0, 0, 0),
+                new GeoVector3(0, 0, 1),
+                new GeoVector3(20, 0, 0),
+                0.25,
+                0.0,
+                2.0 * System.Math.PI
+            );
+
+            IReadOnlyList<DxfCurve> offsets = ellipse.GetOffsetCurves(-3.0);
+
+            Assert.Equal(2, offsets.Count);
+            Assert.All(offsets.Cast<DxfSpline>(), s => Assert.Equal(31.3711, Length(s), 2));
+            Assert.Empty(ellipse.GetOffsetCurves(-6.0));
+        }
+
+        [Fact]
+        public void AClosedSplineWithACornerAtItsSeam_GivesTheRingsAlone_AsAutoCadGivesNoPartLeftOpen()
+        {
+            // Closed by its ends alone, so that its offset has a part about its corner that comes round to nowhere.
+            var closed = new DxfSpline(
+                3,
+                false,
+                true,
+                false,
+                new[]
+                {
+                    new GeoPoint3(30.29, 6.08, 0),
+                    new GeoPoint3(19.56, 1.57, 0),
+                    new GeoPoint3(26.73, 30.58, 0),
+                    new GeoPoint3(22.92, 35.02, 0),
+                    new GeoPoint3(12.55, 27.81, 0),
+                    new GeoPoint3(30.29, 6.08, 0),
+                },
+                new[] { 0.0, 0, 0, 0, 1, 2, 3, 3, 3, 3 },
+                null,
+                0,
+                0
+            );
+
+            Same(
+                closed.GetOffsetCurves(0.5),
+                (10.0665, 23.4106, 14.3285, 29.4713, 6.2942),
+                (13.1991, 29.4713, 6.2942, 23.4106, 14.3285)
+            );
+            Same(closed.GetOffsetCurves(-0.5), (34.7966, 22.7252, 17.1702, 22.7252, 17.1702));
+            Assert.Empty(closed.GetOffsetCurves(5.0));
+        }
+
+        [Fact]
+        public void APartShorterThanThePointsTried_IsFoundBetweenTwoCrossings()
+        {
+            DxfSpline spline = Cubic(
+                new GeoPoint3(20.24, 12.76, 0),
+                new GeoPoint3(1.47, 7.28, 0),
+                new GeoPoint3(6.45, 37.46, 0),
+                new GeoPoint3(27.19, 35.82, 0),
+                new GeoPoint3(6.75, 31.39, 0),
+                new GeoPoint3(4.6, 21.23, 0),
+                new GeoPoint3(25.45, 14.39, 0),
+                new GeoPoint3(34.92, 22.21, 0)
+            );
+
+            Same(
+                spline.GetOffsetCurves(5.0),
+                (14.2662, 25.2387, 12.6470, 38.1037, 18.3546),
+                (6.6515, 4.7368, 32.7703, 1.7949, 26.9538),
+                (0.2803, 12.2625, 25.9150, 12.3981, 26.1603)
+            );
+        }
+
+        private static DxfSpline Cubic(params GeoPoint3[] points)
+        {
+            var knots = new double[points.Length + 4];
+
+            for (int i = 0; i < knots.Length; i++)
+            {
+                knots[i] = System.Math.Min(System.Math.Max(i - 3, 0), points.Length - 3);
+            }
+
+            return new DxfSpline(3, false, false, false, points, knots, null, 0, 0);
+        }
+
+        private static DxfSpline Parabola() =>
+            Bezier(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 20, 0), new GeoPoint3(20, 0, 0));
+
+        private static DxfSpline Bezier(params GeoPoint3[] points)
+        {
+            var knots = Enumerable.Repeat(0.0, points.Length).Concat(Enumerable.Repeat(1.0, points.Length));
+            return new DxfSpline(points.Length - 1, false, false, false, points, knots.ToArray(), null, 0, 0);
+        }
+
+        // The closed spline of a periodic control frame, clamped at its seam as the probe made it for AutoCAD.
+        private static DxfSpline Periodic(int degree, params GeoPoint3[] frame)
+        {
+            int n = frame.Length;
+            var points = Enumerable.Range(0, n + degree).Select(i => frame[i % n]).ToArray();
+            var knots = Enumerable.Range(-degree, n + 2 * degree + 1).Select(k => (double)k).ToArray();
+            var spline = new DxfSpline(degree, false, true, true, points, knots, null, 0, 0);
+            return spline;
+        }
+
+        private static double Length(DxfSpline spline) => spline.GetDistanceAtParameter(spline.EndParam);
+
+        private static void Same(
+            IReadOnlyList<DxfCurve> offsets,
+            params (double Length, double X0, double Y0, double X1, double Y1)[] expected
+        )
+        {
+            Assert.Equal(expected.Length, offsets.Count);
+            var near = new Tolerance(0.002, 1E-5);
+
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var spline = (DxfSpline)offsets[i];
+                Assert.InRange(Length(spline), expected[i].Length - 0.003, expected[i].Length + 0.003);
+                Assert.True(
+                    spline.StartPoint.IsEqualTo(new GeoPoint3(expected[i].X0, expected[i].Y0, 0), near),
+                    i + " starts at " + spline.StartPoint
+                );
+                Assert.True(
+                    spline.EndPoint.IsEqualTo(new GeoPoint3(expected[i].X1, expected[i].Y1, 0), near),
+                    i + " ends at " + spline.EndPoint
+                );
+            }
+        }
+    }
+}

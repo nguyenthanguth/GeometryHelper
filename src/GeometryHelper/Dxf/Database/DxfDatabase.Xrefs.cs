@@ -68,7 +68,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Detaches an external reference, as AutoCAD's <c>DetachXref</c>: every INSERT of it erased, in model space, paper
         /// space and the blocks, then the records it brought, those named after it with a | (the layer <c>COLUMN|steel</c> and
-        /// the like, of the layer, linetype, text style, dimension style and block tables), and last its block.
+        /// the like, of the layer, linetype, text style, dimension style and block tables), and last its block. A record of the
+        /// drawing's own of such a name, its flag 16 not set, stays, as AutoCAD 2021 leaves a layer x|z of the drawing when x is
+        /// detached.
         /// </summary>
         /// <param name="xrefBlock">The block of the external reference, of this drawing.</param>
         /// <exception cref="ArgumentNullException">Thrown when the block is null.</exception>
@@ -117,11 +119,7 @@ namespace GeometryHelper.Dxf
             {
                 foreach (DxfItem item in File.TableItems(table).ToArray())
                 {
-                    if (
-                        DxfReader
-                            .NameOf(File.ValueOf(item, 2) ?? string.Empty)
-                            .StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                    )
+                    if (IsBroughtBy(item, prefix))
                     {
                         string handle = item.Handle;
                         File.RemoveTableRecord(item, table);
@@ -156,6 +154,19 @@ namespace GeometryHelper.Dxf
                     + " records it brought."
             );
         }
+
+        // A record an external reference brought: named after it, and flagged so (16). One of the drawing's own may be named so too.
+        private bool IsBroughtBy(DxfItem item, string prefix) =>
+            DxfReader
+                .NameOf(File.ValueOf(item, 2) ?? string.Empty)
+                .StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(
+                File.ValueOf(item, 70)?.Trim(),
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out int flags
+            )
+            && (flags & 16) != 0;
 
         /// <summary>
         /// Binds an external reference, as AutoCAD's <c>BindXrefs</c> binds one: its block made an ordinary block, its origin
@@ -851,7 +862,7 @@ namespace GeometryHelper.Dxf
                 {
                     string old = DxfReader.NameOf(File.ValueOf(item, 2) ?? string.Empty);
 
-                    if (!old.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || map.ContainsKey(old))
+                    if (!IsBroughtBy(item, prefix) || map.ContainsKey(old))
                     {
                         continue;
                     }

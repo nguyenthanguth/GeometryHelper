@@ -160,6 +160,17 @@ namespace GeometryHelper.Dxf
             CheckName(name.Substring(bar + 1), parameter);
         }
 
+        /// <summary>
+        /// Refuses a new name of a layer, linetype, text style or dimension style of a file that AutoCAD 2021 does not take:
+        /// as <see cref="CheckName"/> refuses one, but for a | between other letters, which its setpropertyvalue takes (p|q and
+        /// a||b, not |a or a|).
+        /// </summary>
+        internal static void CheckRename(string name, string parameter)
+        {
+            bool inside = name.Length > 2 && name[0] != '|' && name[name.Length - 1] != '|';
+            CheckName(inside ? name.Replace('|', '_') : name, parameter);
+        }
+
         internal static void CheckName(string name, string parameter)
         {
             if (name.Length == 0 || name.Trim().Length != name.Length)
@@ -248,10 +259,14 @@ namespace GeometryHelper.Dxf
             );
 
         /// <summary>
-        /// Gets whether the record comes from an external reference (flag 16 of group 70, or a name with a | in it), as
-        /// AutoCAD's <c>IsDependent</c>.
+        /// Gets whether the record comes from an external reference (flag 16 of group 70), as AutoCAD's <c>IsDependent</c>: a
+        /// layer x|z of the drawing's own, its flags 0, is none. A block is one by a | in its name too, which AutoCAD gives no
+        /// block of a drawing's own.
         /// </summary>
-        public bool IsDependent => (Flags & 16) != 0 || (Name ?? string.Empty).IndexOf('|') >= 0;
+        public bool IsDependent => (Flags & 16) != 0 || NameMakesDependent;
+
+        /// <summary>Whether a | in the name alone says the record comes from an external reference: a block's does.</summary>
+        private protected virtual bool NameMakesDependent => false;
 
         /// <summary>Gets whether the external reference the record comes from was resolved (flag 32 of group 70), as AutoCAD's <c>IsResolved</c>.</summary>
         public bool IsResolved => (Flags & 32) != 0;
