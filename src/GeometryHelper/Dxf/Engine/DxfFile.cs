@@ -51,6 +51,7 @@ namespace GeometryHelper.Dxf
         private readonly string[] _types;
         private readonly Section[] _sections;
         private readonly Lazy<Drawing> _drawing;
+        private IReadOnlyDictionary<string, DxfFileBlock> _blocksAhead;
         private readonly Lazy<IReadOnlyDictionary<string, DxfFileBlock>> _blocks;
         private DxfReader.TextDecoding _decoding;
         private Lazy<IReadOnlyList<DxfLayer>> _layers;
@@ -134,7 +135,9 @@ namespace GeometryHelper.Dxf
             FixDefpointsPlotFlag();
 
             _drawing = new Lazy<Drawing>(ReadDrawing);
-            _blocks = new Lazy<IReadOnlyDictionary<string, DxfFileBlock>>(ReadBlocks);
+            _blocks = new Lazy<IReadOnlyDictionary<string, DxfFileBlock>>(() =>
+                _blocksAhead ?? ReadBlocks(CancellationToken.None)
+            );
             _layers = NewLayers();
             _placer = new Lazy<DxfReader.Placer>(NewPlacer);
 
@@ -1776,7 +1779,22 @@ namespace GeometryHelper.Dxf
                 && space == 1;
         }
 
-        private IReadOnlyDictionary<string, DxfFileBlock> ReadBlocks()
+        /// <summary>How often <see cref="ReadBlocksAhead"/> has looked at its token.</summary>
+        internal int BlockLooks { get; private set; }
+
+        /// <summary>
+        /// Reads the blocks before they are first asked for, looking at the token as they are read: 100 000 of them take some
+        /// 0.5 s. Given up, nothing of them is kept.
+        /// </summary>
+        internal void ReadBlocksAhead(CancellationToken stop)
+        {
+            if (_blocksAhead == null && !_blocks.IsValueCreated && stop.CanBeCanceled)
+            {
+                _blocksAhead = ReadBlocks(stop);
+            }
+        }
+
+        private IReadOnlyDictionary<string, DxfFileBlock> ReadBlocks(CancellationToken stop)
         {
             var blocks = new SortedDictionary<string, DxfFileBlock>(StringComparer.OrdinalIgnoreCase);
 
@@ -1808,7 +1826,13 @@ namespace GeometryHelper.Dxf
 
                     if (!blocks.ContainsKey(name))
                     {
-                        List<DxfItem> items = Items(i + 1, end, name);
+                        if (stop.CanBeCanceled && (blocks.Count & 1023) == 0)
+                        {
+                            BlockLooks++;
+                            stop.ThrowIfCancellationRequested();
+                        }
+
+                        List<DxfItem> items = Items(i + 1, end, name, stop);
                         DxfReader.BlockOf(header, out GeoPoint3 basePoint, out int flags);
                         blocks.Add(
                             name,

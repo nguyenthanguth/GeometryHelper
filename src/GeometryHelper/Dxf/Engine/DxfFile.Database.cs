@@ -57,7 +57,7 @@ namespace GeometryHelper.Dxf
             _origin = from._origin ?? from;
 
             _drawing = new Lazy<Drawing>(ReadDrawing);
-            _blocks = new Lazy<IReadOnlyDictionary<string, DxfFileBlock>>(ReadBlocks);
+            _blocks = new Lazy<IReadOnlyDictionary<string, DxfFileBlock>>(() => ReadBlocks(CancellationToken.None));
             _layers = NewLayers();
             _placer = new Lazy<DxfReader.Placer>(NewPlacer);
         }
