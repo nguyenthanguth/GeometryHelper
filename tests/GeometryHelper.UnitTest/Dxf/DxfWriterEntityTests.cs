@@ -27,8 +27,10 @@ namespace GeometryHelper.UnitTest.Dxf
             // linetypes of read entities were added: the digits of a number can differ between the runtimes, so each has its own.
             // The hashes moved once since, when an arc in space came to keep its start angle from nought up to a full turn and
             // the chords of its curved edges moved in their last digits (G1l), and once when DxfWriter's default *Active
-            // VPORT group 72 (circle zoom) aligned with AutoCAD 2021's 1000 via DxfViewportTableRecord.DefaultActiveGroups, and once
-            // when the DIMSTYLE table's head came to list its one style (340), as AutoCAD 2021's templates do.
+            // VPORT group 72 (circle zoom) aligned with AutoCAD 2021's 1000 via DxfViewportTableRecord.DefaultActiveGroups, once
+            // when the DIMSTYLE table's head came to list its one style (340), as AutoCAD 2021's templates do, and once when the
+            // header came to say $MEASUREMENT 1, without which AutoCAD 2021 reads the drawing as one of inches (G26): without
+            // those four lines the old hashes come out, on both runtimes.
             string text = DxfReaderRoundTripTests.OneOfEach().ToString();
             bool framework = RuntimeInformation.FrameworkDescription.StartsWith(
                 ".NET Framework",
@@ -43,11 +45,11 @@ namespace GeometryHelper.UnitTest.Dxf
                 );
                 Assert.Equal(
                     framework
-                        ? "e168758a9c2f1bfe7fd63c038bf228adfa41b92a53a2faf2026f043277eb2c28"
-                        : "a849b63c38f8c46039c097b1c0bf9e8a7be172ac8627c1178b48010d697d9c4f",
+                        ? "b3a902c0a2c7b4bcf3569e1c7d9aa90f3bdf07304a507d83adabebe01cd41659"
+                        : "35da5492b4bf06c8720cc51b0f4d1877805d08dbe31b39e6e25af1a82fec8a1a",
                     hash
                 );
-                Assert.Equal(framework ? 39292 : 39261, text.Length);
+                Assert.Equal(framework ? 39315 : 39284, text.Length);
             }
         }
 

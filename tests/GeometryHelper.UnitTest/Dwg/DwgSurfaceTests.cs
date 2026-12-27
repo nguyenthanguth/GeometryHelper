@@ -49,8 +49,9 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("surfaces_AC1018", "AC1015", "LOFTEDSURFACE 2")]
         [InlineData("surfaces_AC1018", "AC1018", "")]
         [InlineData("surfaces_AC1018", "AC1021", "")]
-        [InlineData("surfaces_AC1018", "AC1024", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, SURFACE 2, SWEPTSURFACE 1")]
-        [InlineData("surfaces_AC1018", "AC1032", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, SURFACE 2, SWEPTSURFACE 1")]
+        // AutoCAD 2021 reads all 19 surfaces of each with the AREA of the source's (G26).
+        [InlineData("surfaces_AC1018", "AC1024", "")]
+        [InlineData("surfaces_AC1018", "AC1032", "")]
         [InlineData("surfaces_AC1024", "AC1015", "")]
         [InlineData("surfaces_AC1024", "AC1018", "")]
         [InlineData("surfaces_AC1024", "AC1021", "")]

@@ -1355,7 +1355,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void DwgWithReactorAndXData1005ToSkippedHandle_SavedAsDxf_DropsReactorOnlyAndAuditsClean()
+        public void DwgWithReactorAndXData1005ToSkippedHandle_SavedAsDxf_DropsReactorAndNoughtsTheData()
         {
             var made = new DxfDatabase("AC1015");
             var lineSolo = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0));
@@ -1454,12 +1454,14 @@ namespace GeometryHelper.UnitTest.Dxf
                     string savedLf = reopened.ToText().Replace("\r\n", "\n");
                     Assert.DoesNotContain("SKIPPED_OBJ", savedLf);
                     Assert.DoesNotContain("330\nEEE1\n", savedLf);
-                    Assert.Contains("1005\nEEE1\n", savedLf);
+                    // AutoCAD 2021's AUDIT calls a handle of extended data that names nothing an error: nought is written.
+                    Assert.DoesNotContain("1005\nEEE1\n", savedLf);
+                    Assert.Contains("1005\n0\n", savedLf);
 
                     List<DxfLine> lines = reopened.ModelSpace.OfType<DxfLine>().ToList();
                     Assert.Equal(2, lines.Count);
                     Assert.Empty(lines[0].GetPersistentReactorIds());
-                    Assert.Contains(lines[0].XData, tv => tv.TypeCode == 1005 && tv.Value == "EEE1");
+                    Assert.Contains(lines[0].XData, tv => tv.TypeCode == 1005 && tv.Value == "0");
 
                     string keptReactor = Assert.Single(lines[1].GetPersistentReactorIds());
                     Assert.Equal(groupHandle, keptReactor, ignoreCase: true);

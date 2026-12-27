@@ -6,6 +6,41 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A drawing saved as R2000 or R2004 keeps the header variables those versions have no place for where AutoCAD
+  2021 keeps them: `HideText`, `DimAssoc`, the sorting, halo, intersection and obscured line variables, the loft, polysolid,
+  camera and location variables and their like in DICTIONARYVARs, and the dimension, material and visual style variables
+  R2007 brought in XRECORDs of `ACAD_2007HEADERVARS_RT`. Saved in a later version again, a DWG too, they are back in the
+  header, and a drawing of R2000 that says nothing of hidden texts or associative dimensions says there what was read of
+  it (0 and 1). A record the header has passed, left in a drawing of R2007 or later, does not stand for the header's value.
+  Before, they were dropped: AutoCAD read a drawing saved down with `$PSOLWIDTH` 7 as one of 0.25.
+
+- **FIXED.** A drawing of `DxfWriter` says `$MEASUREMENT` 1 in its header: AutoCAD 2021 opens a file that gives none as
+  one of inches.
+
+- **FIXED.** A HATCH whose loops run through one another is filled by the even-odd rule, as AutoCAD 2021 fills it: a
+  rectangle and a triangle half out of it, 1 070 square units, give 30 144 and not 31 080, and so does a loop that runs
+  through another at a corner only, a diamond over the side of a rectangle. A circle or an ellipse that only
+  touches a line of a pattern where something else meets it adds no crossing of its own.
+
+- **FIXED.** The triangles of a face with many holes are no longer cut into slivers: a plate 400 by 400 with 400 holes at
+  0.01 gives 73 612 triangles in 1.1 s, where it gave 1 048 012 in 14 s.
+
+- **FIXED.** The spline faces of a solid of R2000 (a closed spline extruded) are read, exploded and cut into triangles; a
+  closed spline surface whose loops are its seam alone (a sphere turned into splines) is cut into triangles; the tolerant
+  and spline bodies of R2004 and R2007 are written when saved as R2018, with AutoCAD's areas and volumes.
+
+- **FIXED.** `Audit` finds a handle of extended data that names nothing in an open drawing, as AutoCAD 2021 does in its own
+  dynamic block samples ("XData Handle Unknown"), and `Audit(true)` sets it to nought.
+
+- **FIXED.** A DXF saved from a DWG with an object the library does not read writes nought for a handle of extended data
+  (1005) that names it, as AutoCAD 2021's AUDIT sets it; the drawing in memory, and a step of its undo list, keep it.
+
+- **FIXED.** A change of font (`\f`) in an MTEXT begins a run of its own, placed after the ink of the letters before it as
+  AutoCAD 2021 places it: seven of 100 MTEXTs with italic or bold runs were up to 1.2 mm narrow.
+
+- **FIXED.** A random edit of a drawing of 30 000 lines kept for undo is as fast on .NET Framework as before the records
+  were joined: the arrays they are joined into are 66 KB, not 256 KB.
+
 **NEW.** `DxfSpline.DisplayCVFrame`, AutoCAD's "Display CV frame" (the flag 512 of group 70), read and written in DXF and in
 DWG of R2013 and later.
 

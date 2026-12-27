@@ -329,6 +329,18 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // A closed spline surface whole, its loops the seam alone, each edge run along both ways.
+            if (
+                surface is AcisSplineSurface closed
+                && (closed.UPeriod > 0.0 || closed.VPeriod > 0.0)
+                && face.Loops.Count > 0
+                && face.Loops.SelectMany(l => l).GroupBy(c => c.Edge).All(g => g.Count() == 2)
+            )
+            {
+                Closed(sheet, closed);
+                return;
+            }
+
             if (surface is AcisSphereSurface ball && face.Loops.Any(l => l.Any(c => c.Edge.Piece != null)))
             {
                 Ball(sheet, ball, face);
@@ -1134,6 +1146,94 @@ namespace GeometryHelper.Dxf
                     Emit(sheet.Sense > 0 ? new[] { a, c, d } : new[] { a, d, c });
                 }
             }
+        }
+
+        // A grid over the whole of a closed spline surface, fine enough both ways for its isocurves to lie within half the chord
+        // of it; where an edge of the domain is one point (a pole of a sphere made of splines) its corners are welded.
+        private void Closed(Sheet sheet, AcisSplineSurface surface)
+        {
+            double x0 = surface.UMin;
+            double y0 = surface.VMin;
+            double width = surface.UMax - x0;
+            double height = surface.VMax - y0;
+            int across = 8;
+            int up = 8;
+
+            for (int i = 0; i <= 4; i++)
+            {
+                double y = y0 + height * i / 4.0;
+                double x = x0 + width * i / 4.0;
+                across = Math.Max(across, Steps(s => surface.Point(x0 + width * s, y)));
+                up = Math.Max(up, Steps(s => surface.Point(x, y0 + height * s)));
+            }
+
+            if ((long)across * up > MostPoints)
+            {
+                throw new NotSupportedException("A face is not cut into triangles within the chord tolerance.");
+            }
+
+            var grid = new int[across + 1, up + 1];
+
+            for (int i = 0; i <= across; i++)
+            {
+                for (int j = 0; j <= up; j++)
+                {
+                    // The last row of a direction the surface is closed in is the first one again.
+                    double x = i == across && surface.UPeriod > 0.0 ? x0 : x0 + width * i / across;
+                    double y = j == up && surface.VPeriod > 0.0 ? y0 : y0 + height * j / up;
+                    grid[i, j] = Point(surface.Point(x, y));
+                }
+            }
+
+            for (int i = 0; i < across; i++)
+            {
+                for (int j = 0; j < up; j++)
+                {
+                    int a = grid[i, j];
+                    int b = grid[i + 1, j];
+                    int c = grid[i + 1, j + 1];
+                    int d = grid[i, j + 1];
+                    Emit(sheet.Sense > 0 ? new[] { a, b, c } : new[] { a, c, b });
+                    Emit(sheet.Sense > 0 ? new[] { a, c, d } : new[] { a, d, c });
+                }
+            }
+        }
+
+        // The steps of a curve, its parameter from nought to one, whose chords lie within half the chord tolerance of it:
+        // doubled from eight until they do, then as few as the last doubling's deviation asks, which falls as their square.
+        private int Steps(Func<double, AcisVec> at)
+        {
+            double Worst(int count)
+            {
+                double worst = 0.0;
+
+                for (int k = 0; k < count && worst <= 0.5 * _chord; k++)
+                {
+                    worst = Math.Max(
+                        worst,
+                        Off(at((k + 0.5) / count), at((double)k / count), at((double)(k + 1) / count))
+                    );
+                }
+
+                return worst;
+            }
+
+            int steps = 8;
+
+            while (steps < 4096 && Worst(steps) > 0.5 * _chord)
+            {
+                steps *= 2;
+            }
+
+            double last = 0.0;
+
+            for (int k = 0; k < steps; k++)
+            {
+                last = Math.Max(last, Off(at((k + 0.5) / steps), at((double)k / steps), at((double)(k + 1) / steps)));
+            }
+
+            int fewer = Math.Max(8, (int)Math.Ceiling(steps * Math.Sqrt(last / (0.5 * _chord))));
+            return fewer < steps && Worst(fewer) <= 0.5 * _chord ? fewer : steps;
         }
 
         private void Emit(int[] triangle)

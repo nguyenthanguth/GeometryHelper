@@ -576,6 +576,9 @@ namespace GeometryHelper.Dxf
 
         private static readonly byte[] AcadReactorsBytes = Encoding.ASCII.GetBytes("{ACAD_REACTORS");
 
+        // The group code of a handle of extended data, as it stands in the line of a record that has one.
+        private static readonly byte[] DataHandleBytes = Encoding.ASCII.GetBytes("1005");
+
         private readonly struct ByteRange
         {
             internal ByteRange(int start, int end, bool zero = false)
@@ -597,7 +600,8 @@ namespace GeometryHelper.Dxf
         /// Saves the file to <paramref name="path"/> while streaming out paired dictionary entries (name 3 + pointer
         /// 350/360 in OBJECTS) and persistent reactor entries (330 in <c>{ACAD_REACTORS</c>, dropping the brace group when
         /// emptied) that point at handles in <paramref name="skipped"/> held by no live record, without copying or
-        /// modifying the in-memory file. XData (including 1005 handles) is left verbatim.
+        /// modifying the in-memory file. A handle of extended data (1005) that names one is written as nought, as AutoCAD
+        /// 2021's AUDIT would set it.
         /// </summary>
         internal void SaveWithoutSkipped(string path, HashSet<ulong> skipped)
         {
@@ -641,14 +645,15 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            EachSliceWithoutSkipped(0, skipped, absent, stream.Write);
+            EachSliceWithoutSkipped(0, skipped, absent, stream.Write, true);
         }
 
         /// <summary>
         /// Gets the decoded text of the file as <see cref="SaveWithoutSkipped(Stream, HashSet{ulong})"/> writes it,
-        /// without modifying the in-memory file.
+        /// without modifying the in-memory file; where <paramref name="zeroData"/> is false the handles of extended data stay,
+        /// as a step of an undo list keeps them.
         /// </summary>
-        internal string ToTextWithoutSkipped(HashSet<ulong> skipped)
+        internal string ToTextWithoutSkipped(HashSet<ulong> skipped, bool zeroData = true)
         {
             Flush();
             HashSet<ulong> absent = AbsentSkippedHandles(skipped);
@@ -660,7 +665,7 @@ namespace GeometryHelper.Dxf
 
             using (var saved = new MemoryStream(_length))
             {
-                EachSliceWithoutSkipped(_decoding.Start, skipped, absent, saved.Write);
+                EachSliceWithoutSkipped(_decoding.Start, skipped, absent, saved.Write, zeroData);
                 return _decoding.GetString(saved.GetBuffer(), 0, (int)saved.Length);
             }
         }
@@ -750,7 +755,7 @@ namespace GeometryHelper.Dxf
                         heldSlots.Add(i);
                     }
 
-                    if (CollectSkippedDrops(record, kind == 2, nonZero, ref drops))
+                    if (CollectSkippedDrops(record, kind == 2, nonZero, true, ref drops))
                     {
                         dropSlots.Add(i);
                     }
@@ -900,7 +905,8 @@ namespace GeometryHelper.Dxf
             int from,
             HashSet<ulong> skipped,
             HashSet<ulong> absent,
-            Action<byte[], int, int> take
+            Action<byte[], int, int> take,
+            bool zeroData
         )
         {
             EndBulkPlace();
@@ -941,7 +947,7 @@ namespace GeometryHelper.Dxf
                     {
                         Rec record = Original(i);
 
-                        if (CollectSkippedDrops(record, sectionKind == 2, absent, ref drops))
+                        if (CollectSkippedDrops(record, sectionKind == 2, absent, zeroData, ref drops))
                         {
                             if (_starts[i] > run)
                             {
@@ -974,7 +980,7 @@ namespace GeometryHelper.Dxf
                             continue;
                         }
 
-                        if (filterPiece && CollectSkippedDrops(record, sectionKind == 2, absent, ref drops))
+                        if (filterPiece && CollectSkippedDrops(record, sectionKind == 2, absent, zeroData, ref drops))
                         {
                             EmitWithoutDrops(record, drops, take);
                         }
@@ -994,14 +1000,15 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private static bool ContainsAcadReactors(byte[] bytes, int start, int end)
+        // Whether the bytes of a record hold a run of others: its first is looked for, then the rest beside it.
+        private static bool ContainsBytes(byte[] bytes, int start, int end, byte[] run)
         {
-            int len = AcadReactorsBytes.Length;
+            int len = run.Length;
             int limit = end - len;
 
             while (start <= limit)
             {
-                int hit = Array.IndexOf(bytes, (byte)'{', start, limit - start + 1);
+                int hit = Array.IndexOf(bytes, run[0], start, limit - start + 1);
 
                 if (hit < 0)
                 {
@@ -1012,7 +1019,7 @@ namespace GeometryHelper.Dxf
 
                 for (int j = 1; j < len; j++)
                 {
-                    if (bytes[hit + j] != AcadReactorsBytes[j])
+                    if (bytes[hit + j] != run[j])
                     {
                         match = false;
                         break;
@@ -1035,17 +1042,25 @@ namespace GeometryHelper.Dxf
         /// (name 3 + pointer 350/360) in OBJECTS and <c>330</c> reactor entries inside <c>{ACAD_REACTORS</c> (plus the
         /// opening and closing 102 lines when emptied) pointing at handles in <paramref name="absent"/>, and the value of the
         /// history pointer (350) of a 3DSOLID that names one, which is written as 0: AutoCAD reads no solid without the group,
-        /// and EXPLODE of a block gave nothing for one that named a history the file lacked. Stops at group
-        /// 1001 so extended data (including 1005 handles) is never altered.
+        /// and EXPLODE of a block gave nothing for one that named a history the file lacked. From group 1001 on, the extended
+        /// data, only the value of a handle (1005) that names one is written as 0, and only where <paramref name="zeroData"/>.
         /// </summary>
-        private bool CollectSkippedDrops(Rec record, bool inObjects, HashSet<ulong> absent, ref List<ByteRange> drops)
+        private bool CollectSkippedDrops(
+            Rec record,
+            bool inObjects,
+            HashSet<ulong> absent,
+            bool zeroData,
+            ref List<ByteRange> drops
+        )
         {
             bool isDict = inObjects && IsDictionaryRecord(record);
             bool isGroup = inObjects && record.Type == "GROUP";
             bool isSolid = record.Type == "3DSOLID";
-            bool hasReactors = ContainsAcadReactors(record.Bytes, record.Start, record.End);
+            bool hasReactors = ContainsBytes(record.Bytes, record.Start, record.End, AcadReactorsBytes);
 
-            if (!isDict && !isGroup && !isSolid && !hasReactors)
+            bool hasData = zeroData && ContainsBytes(record.Bytes, record.Start, record.End, DataHandleBytes);
+
+            if (!isDict && !isGroup && !isSolid && !hasReactors && !hasData)
             {
                 return false;
             }
@@ -1065,6 +1080,7 @@ namespace GeometryHelper.Dxf
             int taken = 0;
             int nameStart = -1;
             int nameEnd = -1;
+            bool data = false;
 
             while (at < end)
             {
@@ -1087,7 +1103,27 @@ namespace GeometryHelper.Dxf
 
                 if (code == 1001)
                 {
-                    break;
+                    if (!hasData)
+                    {
+                        break;
+                    }
+
+                    data = true;
+                }
+
+                if (data)
+                {
+                    if (
+                        code == 1005
+                        && TryHex(bytes, valueStart, valueEnd, out ulong named)
+                        && named != 0
+                        && absent.Contains(named)
+                    )
+                    {
+                        (drops ?? (drops = new List<ByteRange>())).Add(new ByteRange(valueStart, valueEnd, true));
+                    }
+
+                    continue;
                 }
 
                 if (code == 102)
@@ -1565,9 +1601,25 @@ namespace GeometryHelper.Dxf
 
             var b = new Builder(this);
             bool reactors = false;
+            bool data = false;
 
             for (int i = 0; i < pairs.Count; i++)
             {
+                data |= pairs[i].Code == 1001;
+
+                if (
+                    edit.LostData != null
+                    && data
+                    && pairs[i].Code == 1005
+                    && edit.LostData.Contains(Text(record, pairs[i]).Trim())
+                )
+                {
+                    b.Raw(record, pairs[i].Start, pairs[i].ValueStart);
+                    b.Value("0");
+                    b.Raw(record, pairs[i].ValueEnd, pairs[i].End);
+                    continue;
+                }
+
                 if (edit.Pointers != null)
                 {
                     int code = pairs[i].Code;

@@ -221,6 +221,7 @@ namespace GeometryHelper.Dwg
         public static byte[] Write(DwgDrawing drawing, string version, out DwgFileWriter writer, ProgressSteps progress)
         {
             writer = new DwgFileWriter(drawing, version);
+            drawing.BringKeptVariables(version);
             writer.RefuseHandlesWithoutRoom();
             writer.EnsureRequiredTables();
             writer.RegisterApplications();
