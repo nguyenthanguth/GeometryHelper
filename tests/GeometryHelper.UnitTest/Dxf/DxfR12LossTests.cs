@@ -231,8 +231,12 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfTextVerticalMode.TextVerticalMid, text.VerticalMode);
         }
 
-        private static DxfViewport OnlyViewport(DxfDatabase database) =>
-            database.PaperSpace.OfType<DxfViewport>().Single();
+        // A layout made in code with viewports and none of its sheet is given that one, number 1, in the file.
+        private static DxfViewport OnlyViewport(DxfDatabase database)
+        {
+            DxfViewport[] all = database.PaperSpace.OfType<DxfViewport>().ToArray();
+            return all.Length == 1 ? all[0] : all.Single(v => v.Number != 1);
+        }
 
         private static DxfViewport ViewportRead(byte[] dwg) => OnlyViewport(DwgReader.Open(new MemoryStream(dwg)));
 

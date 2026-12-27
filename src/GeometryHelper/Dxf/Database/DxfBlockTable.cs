@@ -238,7 +238,11 @@ namespace GeometryHelper.Dxf
             name != null && name.Length == 2 && name[0] == '*' && "UuDdTt".IndexOf(name[1]) >= 0;
 
         /// <summary>Reads the table as the drawing is opened, so that model space and paper space stand for their records from the first.</summary>
-        internal void Load() => Read();
+        internal void Load(CancellationToken stop = default)
+        {
+            _database.File.ReadBlocksAhead(stop);
+            Read(stop);
+        }
 
         /// <summary>A block the file added itself, as one copied with an entity of another drawing, of the table from then on.</summary>
         internal void Adopted(DxfFileBlock block, DxfItem record)
@@ -384,7 +388,7 @@ namespace GeometryHelper.Dxf
         /// The blocks, read once: the BLOCK_RECORDs in their order, each with its block of the BLOCKS section, then the blocks
         /// no BLOCK_RECORD names; model space and paper space first where neither names them.
         /// </summary>
-        private List<DxfBlockTableRecord> Read()
+        private List<DxfBlockTableRecord> Read(CancellationToken stop = default)
         {
             if (_records != null)
             {
@@ -410,6 +414,11 @@ namespace GeometryHelper.Dxf
                 }
 
                 records.Add(Record(item, block, name, ref model, ref paper));
+
+                if ((records.Count & 1023) == 0)
+                {
+                    stop.ThrowIfCancellationRequested();
+                }
             }
 
             foreach (DxfFileBlock block in blocks)
@@ -4854,6 +4863,37 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gives the block a scale action tied to a polar parameter of it, as
+        /// <see cref="AddScaleAction(DxfBlockLinearParameter, IEnumerable{DxfEntity})"/> does of a linear one: the entities
+        /// are scaled about the parameter's base point by the distance over the block's own, the angle leaving them as they
+        /// are.
+        /// </summary>
+        /// <param name="parameter">The polar parameter of this block the action follows.</param>
+        /// <param name="entities">The entities of the block to scale.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter, the entities or one of them is null.</exception>
+        /// <exception cref="ArgumentException">Thrown as <see cref="AddMoveAction(DxfBlockLinearParameter, IEnumerable{DxfEntity})"/>
+        /// says. Nothing is written then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        /// <exception cref="NotSupportedException">Thrown as <see cref="AddScaleAction(DxfBlockLinearParameter, IEnumerable{DxfEntity})"/>
+        /// says. Nothing is written then.</exception>
+        public void AddScaleAction(DxfBlockPolarParameter parameter, IEnumerable<DxfEntity> entities)
+        {
+            if (parameter == null)
+            {
+                throw new ArgumentNullException(nameof(parameter));
+            }
+
+            List<DxfEntity> acted = Acted(parameter.Block, parameter.DistanceName, parameter.Node, entities, "scale");
+            DxfDynamicBlockWriter.AddScale(
+                parameter.Block,
+                parameter.Node,
+                parameter.DistanceName,
+                parameter.EndPoint,
+                acted
+            );
+        }
+
+        /// <summary>
         /// Gives the block a rotate action tied to a rotation parameter of it, AutoCAD's Rotate action as its Block Editor makes
         /// one: the entities turn about the parameter's base point by the parameter's angle less the block's own.
         /// </summary>
@@ -7240,6 +7280,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The flags of the block's BLOCK (group 70); nought for model and paper space with none.</summary>
         private protected override int Flags => _block?.Head == null || _file == null ? 0 : FlagsOf(_block.Head);
+
+        private protected override bool NameMakesDependent => (Name ?? string.Empty).IndexOf('|') >= 0;
 
         /// <summary>
         /// Flags the block of an external reference resolved or not (32 of its BLOCK's 70), as AutoCAD 2021 writes 36 for a

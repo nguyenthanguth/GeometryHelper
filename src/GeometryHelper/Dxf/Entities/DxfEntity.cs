@@ -365,7 +365,8 @@ namespace GeometryHelper.Dxf
         public DxfTransparency Transparency
         {
             get =>
-                int.TryParse(
+                Item.MayHoldTransparency
+                && int.TryParse(
                     Item.File.CommonValueOf(Item, 440)?.Trim(),
                     NumberStyles.Integer,
                     CultureInfo.InvariantCulture,
@@ -1028,7 +1029,8 @@ namespace GeometryHelper.Dxf
         /// <see cref="DxfBlockReference"/> gives the entities of its block placed where it puts them, a MINSERT those of every cell;
         /// a polyline its lines and arcs; a polyface and a polygon mesh a 3DFACE for each face; an MTEXT a TEXT for each line; a
         /// dimension and a table the entities of the block they are drawn with, placed; a LEADER its lines, or its spline, and its
-        /// arrowhead; a MULTILEADER its words or block, its leader lines and arrows; an MLINE its lines and caps; a HATCH of a
+        /// arrowhead; a MULTILEADER its words or block, its leader lines and arrows; an MLINE its lines and caps; a HELIX its
+        /// spline; a HATCH of a
         /// pattern the dashes of its pattern cut by its loops. Any other entity refuses, as AutoCAD answers <c>eNotApplicable</c>
         /// for one that does not break, a LINE or a CIRCLE; and so do a HATCH filled solid or with a gradient, a MESH, and a
         /// BODY and a surface, which AutoCAD breaks with its solid modeler, each saying why.
@@ -1068,7 +1070,7 @@ namespace GeometryHelper.Dxf
         /// (10, 10) with a bulge of 1 on its second vertex. A <see cref="DxfPolyline3d"/> takes lines, 3D polylines and polylines
         /// of the plane with no arc, in any plane; a curved one is refused, as AutoCAD's JOIN makes a spline of a 3D polyline
         /// joined to a curve, which a POLYLINE does not become in place. A <see cref="DxfSpline"/> takes lines, arcs, elliptical
-        /// arcs, polylines and splines, each as the spline that is exactly it (<see cref="DxfCurve.Spline"/>, a polyline fitted
+        /// arcs, helixes, polylines and splines, each as the spline that is exactly it (<see cref="DxfCurve.Spline"/>, a polyline fitted
         /// with a spline as the one of the vertices it is drawn through), all raised to the
         /// highest degree among them and joined with their knots run on one from the other, the spline's own kept (an arc run on
         /// by its angle, a polyline by 1 a segment and a line by 1, as AutoCAD 2021 ran them on a spline of knots 0 to 56.57); it is

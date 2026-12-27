@@ -782,8 +782,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             try
             {
+                // A name of .dwg is given a DWG, which AutoCAD 2021 asks of that name (434 of a DXF's text).
                 db.Save(path);
-                db = DxfDatabase.Open(path);
+                db = extension == ".dwg" ? GeometryHelper.Dwg.DwgReader.Open(path) : DxfDatabase.Open(path);
             }
             finally
             {

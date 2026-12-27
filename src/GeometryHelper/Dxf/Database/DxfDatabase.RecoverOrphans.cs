@@ -22,7 +22,7 @@ namespace GeometryHelper.Dxf
             || type.StartsWith("ACDB_BLOCK", StringComparison.Ordinal)
             || type.StartsWith("ACDB_DYNAMICBLOCK", StringComparison.Ordinal);
 
-        private void MendOrphans(List<DxfRepair> repairs)
+        private void MendOrphans(List<DxfRepair> repairs, ProgressSteps steps)
         {
             List<DxfRepair> orphans = repairs
                 .Where(r =>
@@ -44,6 +44,15 @@ namespace GeometryHelper.Dxf
 
             var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+            // Looked up and not searched for: 48 000 orphans took half a minute.
+            var orphaned = new HashSet<string>(orphans.Select(o => o.Handle), StringComparer.OrdinalIgnoreCase);
+            var places = new Dictionary<DxfRepair, int>(orphans.Count);
+
+            for (int i = 0; i < repairs.Count; i++)
+            {
+                places[repairs[i]] = i;
+            }
+
             bool IsGone(string handle) => !listers.TryGetValue(handle, out List<string> by) || by.All(gone.Contains);
 
             foreach (DxfRepair orphan in orphans)
@@ -61,9 +70,10 @@ namespace GeometryHelper.Dxf
 
                 foreach (KeyValuePair<string, string> record in owners)
                 {
+                    steps?.Check();
                     bool follows =
                         !gone.Contains(record.Key)
-                        && (gone.Contains(record.Value) || orphans.Any(o => Same(o.Handle, record.Key)))
+                        && (gone.Contains(record.Value) || orphaned.Contains(record.Key))
                         && IsGone(record.Key)
                         && File.ObjectItem(record.Key) != null;
 
@@ -73,6 +83,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfRepair orphan in orphans)
             {
+                steps?.Check();
                 DxfItem item = File.ObjectItem(orphan.Handle);
 
                 if (item == null)
@@ -84,7 +95,7 @@ namespace GeometryHelper.Dxf
 
                 if (gone.Contains(orphan.Handle))
                 {
-                    repairs[repairs.IndexOf(orphan)] = new DxfRepair(
+                    repairs[places[orphan]] = new DxfRepair(
                         DxfRepairKind.BadOwner,
                         said + " is of an owner no record has and no dictionary lists it: it was left out.",
                         0,
@@ -112,7 +123,7 @@ namespace GeometryHelper.Dxf
                     else if (groups[i].TypeCode == 330 && depth <= 0)
                     {
                         File.SetValueAt(item, i, lister);
-                        repairs[repairs.IndexOf(orphan)] = new DxfRepair(
+                        repairs[places[orphan]] = new DxfRepair(
                             DxfRepairKind.BadOwner,
                             said + " is of an owner no record has: it now names " + lister + ", which lists it.",
                             0,
@@ -138,7 +149,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                if (!orphans.Any(o => Same(o.Handle, handle)))
+                if (!orphaned.Contains(handle))
                 {
                     repairs.Add(
                         new DxfRepair(
@@ -160,8 +171,6 @@ namespace GeometryHelper.Dxf
             }
 
             ForgetHandles();
-
-            bool Same(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
         }
 
         // The owner of every record with a handle (its first group 330 outside braces), and the records that list each

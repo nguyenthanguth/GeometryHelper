@@ -259,6 +259,24 @@ namespace GeometryHelper.Dxf
         /// <returns>The item of each, in the order given.</returns>
         internal DxfItem[] Unerase(IReadOnlyList<DxfItem> items)
         {
+            // Putting back orders the list it writes into (Arrange), and a piece held is in no list yet: it would be written by
+            // Arrange and again as the holding ends. Whatever is held goes in first, and nothing is held until it is done.
+            bool holding = _holding;
+            EndBulkPlace();
+            _holding = false;
+
+            try
+            {
+                return PutBackAll(items);
+            }
+            finally
+            {
+                _holding = holding;
+            }
+        }
+
+        private DxfItem[] PutBackAll(IReadOnlyList<DxfItem> items)
+        {
             // What the cleaning has not yet taken out is taken out first, so that every pointer it takes is kept to be put back.
             if (_removed != null && _removed.Count > _cleaned)
             {

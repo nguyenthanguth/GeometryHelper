@@ -59,7 +59,7 @@ namespace GeometryHelper.Dxf
             _model = new DxfBlockTableRecord(file, DxfSpaceKind.Model);
             _paper = new DxfBlockTableRecord(file, DxfSpaceKind.Paper);
             _blockTable = new DxfBlockTable(this, file.TableItem("BLOCK_RECORD"));
-            _blockTable.Load();
+            _blockTable.Load(stop);
 
             if (!asWritten)
             {
@@ -110,8 +110,12 @@ namespace GeometryHelper.Dxf
         public DxfDatabase(string version)
             : this(DxfFile.Parse(Empty(version)))
         {
+            _newDrawing = true;
             SayNewDrawing();
         }
+
+        // Whether the drawing was made new in code, not read: its saves are given what only code leaves out.
+        private readonly bool _newDrawing;
 
         // What the writer's drawing does not say and a drawing of AutoCAD's acadiso.dwt has: written, so that the drawing saved
         // and read again is the one made. AutoCAD 2021 opens a file that gives none of them as one of inches. Before R2004
@@ -248,8 +252,11 @@ namespace GeometryHelper.Dxf
         /// Lets the entities appended to blocks added in code be put into the file's records together, for as long as the
         /// returned scope lives: the pictures of 2 000 dimensions drawn anew, ten entities a block. The blocks added in code
         /// share one list of records, so that each entity put in alone moves all that stand after its block; held, they go in
-        /// in one pass. What the drawing gives and saves is the same, byte for byte, and it may be read, saved and changed
-        /// inside the scope. A scope inside another does nothing.
+        /// in one pass. What the drawing gives and saves is the same, byte for byte, as with no scope, whatever is done inside it:
+        /// entities appended, erased, brought back by <see cref="UneraseObjects"/>, moved, ordered, cloned, inserted or purged,
+        /// blocks added, renamed or erased, the drawing read, audited or saved, so that a caller need not end the scope for
+        /// any of them. A scope inside another does nothing. The drawing is for one thread while the scope lives, as a read
+        /// may then put what is held in place.
         /// </summary>
         /// <returns>The scope; dispose it to end the holding.</returns>
         internal IDisposable PlaceTogether() => new Placing(File.BeginBulkPlace() ? File : null);
@@ -298,10 +305,21 @@ namespace GeometryHelper.Dxf
         /// there. A <c>$HANDSEED</c> at which AutoCAD would find a handle in use is written above every handle. A file AutoCAD
         /// opens is left byte for byte while nothing is changed; changed, it is given what else it lacks.
         /// <see cref="Filename"/> is the path from then on, as AutoCAD's <c>SaveAs</c> makes it.
+        /// <para>
+        /// A path ending in <c>.dwg</c>, <c>.dwt</c> or <c>.dws</c>, letters of either case, is given a DWG, as
+        /// <see cref="Dwg.DwgWriter.Write(DxfDatabase, string, string)"/> writes it, of the drawing's own version: AutoCAD 2021
+        /// refuses a DXF of such a name (ErrorStatus 434). Every other path is given a DXF.
+        /// </para>
+        /// <para>
+        /// The file is written beside the one at the path and put in its place when it is whole, so that a write that fails
+        /// half way leaves the file that was there; one another program holds open without sharing its deletion is refused.
+        /// </para>
         /// </summary>
         /// <param name="path">The path of the file.</param>
         /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
         /// <exception cref="IOException">Thrown when the file cannot be written.</exception>
+        /// <exception cref="NotSupportedException">Thrown for a DWG of a drawing of R12 to R14, which is not written; save it in
+        /// a version by <see cref="Save(string, string)"/>. No file is made.</exception>
         public void Save(string path)
         {
             if (path == null)
@@ -309,9 +327,84 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(path));
             }
 
-            SaveFile(Written(), path, File.HasSkippedHandles);
+            if (IsDwgName(path))
+            {
+                SaveDwg(path, DxfVersions.Name(DxfVersions.Number(File.Version)));
+                return;
+            }
+
+            DxfFile written = Written();
+            WriteWhole(path, stream => SaveFile(written, stream, File.HasSkippedHandles));
             _filename = Path.GetFullPath(path);
             WarnOfUnreadEntities();
+        }
+
+        // Windows takes the dots and spaces off the end of a name: "plan.dwg " is plan.dwg.
+        private static bool IsDwgName(string path)
+        {
+            string extension = Path.GetExtension(path.TrimEnd(' ', '.'));
+            return string.Equals(extension, ".dwg", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".dwt", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".dws", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // The bytes are all made before the file is opened, so that a drawing the writer refuses leaves the file as it was.
+        private IReadOnlyList<string> SaveDwg(string path, string version)
+        {
+            byte[] bytes = Dwg.DwgWriter.ToDwg(this, version, out IDictionary<string, int> left);
+            WriteWhole(path, stream => stream.Write(bytes, 0, bytes.Length));
+            _filename = Path.GetFullPath(path);
+
+            if (left.Count == 0)
+            {
+                return WithUnreadEntities(Array.Empty<string>());
+            }
+
+            string said =
+                "Left out of the DWG: "
+                + Counted(new SortedDictionary<string, int>(left, StringComparer.Ordinal))
+                + ".";
+            GeometryHelperLog.Warn("DxfDatabase: " + said);
+            return WithUnreadEntities(new[] { said });
+        }
+
+        // Writes a file beside the one at the path and puts it in its place once it is whole: a disk that fills up half way
+        // leaves the file that was there. Where the disk or the program that holds the file lets no file take its place (a
+        // network share, a file open without leave to delete it), the whole file is copied over it.
+        internal static void WriteWhole(string path, Action<Stream> write)
+        {
+            string whole = Path.GetFullPath(path);
+            string beside = Path.Combine(Path.GetDirectoryName(whole), Path.GetRandomFileName());
+
+            try
+            {
+                using (var file = new FileStream(beside, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    write(file);
+                }
+
+                if (System.IO.File.Exists(whole))
+                {
+                    try
+                    {
+                        System.IO.File.Replace(beside, whole, null);
+                    }
+                    catch (Exception e)
+                        when (e is IOException || e is UnauthorizedAccessException || e is PlatformNotSupportedException
+                        )
+                    {
+                        System.IO.File.Copy(beside, whole, true);
+                    }
+                }
+                else
+                {
+                    System.IO.File.Move(beside, whole);
+                }
+            }
+            finally
+            {
+                System.IO.File.Delete(beside);
+            }
         }
 
         // The file a save in the drawing's own version writes.
@@ -326,7 +419,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Saves the drawing to a stream, where it stands, as <see cref="Save(string)"/> saves it.
+        /// Saves the drawing to a stream, where it stands, as <see cref="Save(string)"/> saves it to a path of a DXF: a stream has
+        /// no name, and is given a DXF. <see cref="Dwg.DwgWriter.Write(DxfDatabase, Stream, string)"/> writes a DWG to one.
         /// </summary>
         /// <param name="stream">The stream; it is written to and left open.</param>
         /// <exception cref="ArgumentNullException">Thrown when the stream is null.</exception>
@@ -778,13 +872,18 @@ namespace GeometryHelper.Dxf
         /// <param name="path">The path of the file.</param>
         /// <param name="version">The version, as <see cref="Version"/> names it, letters of either case.</param>
         /// <returns>What could not be written in the version, a sentence each: the kinds left out and the kinds written another way;
-        /// empty where nothing was.</returns>
+        /// empty where nothing was. Of a DWG, one sentence that counts the objects left out.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the path or the version is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the version is none of those seven.</exception>
         /// <exception cref="NotSupportedException">Thrown when the drawing is of R12 to R14 and the version is not its own: its
-        /// records are not those of R2000 and later, and are saved as they are.</exception>
+        /// records are not those of R2000 and later, and are saved as they are. Thrown too for a DWG of a version
+        /// <see cref="Dwg.DwgWriter"/> does not write (R12 among them), with its message; no file is made.</exception>
         /// <exception cref="IOException">Thrown when the file cannot be written.</exception>
         /// <remarks>
+        /// <para>
+        /// A path ending in <c>.dwg</c>, <c>.dwt</c> or <c>.dws</c> is given a DWG of the version, as <see cref="Save(string)"/>
+        /// says; what follows is said of a DXF.
+        /// </para>
         /// <para>
         /// A drawing saved in its own version is written as <see cref="Save(string)"/> writes it, byte for byte. Saved in another,
         /// every kind of entity and object stays, as AutoCAD keeps them when it saves an older version, with the groups the version
@@ -829,6 +928,11 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(path));
             }
 
+            if (version != null && IsDwgName(path))
+            {
+                return SaveDwg(path, version);
+            }
+
             DxfFile converted = Converted(
                 version,
                 out IReadOnlyList<string> said,
@@ -839,24 +943,21 @@ namespace GeometryHelper.Dxf
 
             if (raw != null)
             {
-                using (var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    file.Write(raw, 0, length);
-                }
-
-                _filename = Path.GetFullPath(path);
+                WriteWhole(path, stream => stream.Write(raw, 0, length));
             }
             else
             {
-                SaveFile(converted ?? File, path, filterSkipped);
-                _filename = Path.GetFullPath(path);
+                WriteWhole(path, stream => SaveFile(converted ?? File, stream, filterSkipped));
             }
+
+            _filename = Path.GetFullPath(path);
 
             return WithUnreadEntities(said);
         }
 
         /// <summary>
-        /// Saves the drawing to a stream, where it stands, in a version of AutoCAD, as <see cref="Save(string, string)"/> saves it.
+        /// Saves the drawing to a stream, where it stands, in a version of AutoCAD, as <see cref="Save(string, string)"/> saves it
+        /// to a path of a DXF: a stream is given a DXF.
         /// </summary>
         /// <param name="stream">The stream; it is written to and left open.</param>
         /// <param name="version">The version, as <see cref="Version"/> names it.</param>
@@ -889,18 +990,6 @@ namespace GeometryHelper.Dxf
             }
 
             return WithUnreadEntities(said);
-        }
-
-        private void SaveFile(DxfFile file, string path, bool filterSkipped)
-        {
-            if (filterSkipped)
-            {
-                file.SaveWithoutSkipped(path, File.SkippedHandles);
-            }
-            else
-            {
-                file.Save(path);
-            }
         }
 
         private void SaveFile(DxfFile file, Stream stream, bool filterSkipped)

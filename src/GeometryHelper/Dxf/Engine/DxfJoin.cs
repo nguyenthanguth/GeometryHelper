@@ -1329,7 +1329,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The spline of a piece a SPLINE takes, clamped, in homogeneous form; null with why where it takes none: a line, an
-        /// arc, an elliptical arc, a polyline or a spline, open, as AutoCAD's JOIN names them; a line is the spline of degree 1
+        /// arc, an elliptical arc, a helix, a polyline or a spline, open, as AutoCAD's JOIN takes them; a line is the spline of degree 1
         /// over one step of knot.
         /// </summary>
         private static string Piece(DxfEntity entity, out Nurbs piece)
@@ -1377,11 +1377,12 @@ namespace GeometryHelper.Dxf
 
                 case DxfArc _:
                 case DxfEllipse _:
+                case DxfHelix _:
                     closed = curve.Closed;
                     break;
 
                 default:
-                    return "A SPLINE takes lines, arcs, elliptical arcs, polylines and splines, as AutoCAD's JOIN does, and was given a "
+                    return "A SPLINE takes lines, arcs, elliptical arcs, helixes, polylines and splines, as AutoCAD's JOIN does, and was given a "
                         + entity.GetType().Name
                         + ".";
             }

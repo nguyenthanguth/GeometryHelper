@@ -11,6 +11,9 @@ namespace GeometryHelper.Dwg
     /// </content>
     internal sealed partial class DwgDrawing
     {
+        /// <summary>The bodies whose SAB was made here, of a SAT whose records were asked then whether they name what they should.</summary>
+        public readonly HashSet<ulong> CheckedBodies = new HashSet<ulong>();
+
         /// <summary>
         /// Turns the SAT of each REGION, 3DSOLID and BODY that holds text (a DXF of R2000 to R2010: its lines after
         /// <c>AcDbModelerGeometry</c>, no GUID) into the SAB of <paramref name="form"/>, as AutoCAD 2021 does when it saves such
@@ -58,6 +61,8 @@ namespace GeometryHelper.Dwg
                 {
                     continue;
                 }
+
+                CheckedBodies.Add(record.Handle);
 
                 if (!form.Binary)
                 {

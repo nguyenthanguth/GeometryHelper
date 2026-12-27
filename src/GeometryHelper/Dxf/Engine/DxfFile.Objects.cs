@@ -892,58 +892,76 @@ namespace GeometryHelper.Dxf
         /// line and line end kept: for a group the code of which a record has twice, in two of its subclasses, as the name (1)
         /// of a LAYOUT. Nothing is written where the value is the one it has.
         /// </summary>
-        internal void SetValueAt(DxfItem item, int index, string value)
+        internal void SetValueAt(DxfItem item, int index, string value) =>
+            SetValuesAtPlaces(item, new[] { new KeyValuePair<int, string>(index, value) });
+
+        /// <summary>
+        /// Sets the values of several groups of a record, each at its place as <see cref="SetValueAt"/> counts it, the record
+        /// written once: 20 000 numbers of one record set one by one take 40 s. Of two values for one place the last is set.
+        /// </summary>
+        internal void SetValuesAtPlaces(DxfItem item, IReadOnlyList<KeyValuePair<int, string>> values)
         {
             Editable(item);
             List<Rec> records = RecordsOf(item);
             Rec head = records[0];
             List<Pair> pairs = PairsOf(head);
+            var wanted = new Dictionary<int, string>();
+
+            foreach (KeyValuePair<int, string> value in values)
+            {
+                wanted[value.Key] = value.Value;
+            }
+
+            var changes = new Dictionary<int, string>();
             int counted = 0;
+            int past = pairs.Skip(1).Count(p => p.Code != 999);
+            int missing = wanted.Keys.Where(k => k < 0 || k >= past).DefaultIfEmpty(int.MinValue).Max();
+
+            if (missing != int.MinValue)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(values),
+                    missing,
+                    "The record has no group " + Number(missing) + "."
+                );
+            }
 
             for (int i = 1; i < pairs.Count; i++)
             {
-                if (pairs[i].Code == 999)
+                if (
+                    pairs[i].Code != 999
+                    && wanted.TryGetValue(counted++, out string value)
+                    && !string.Equals(Text(head, pairs[i]), value, StringComparison.Ordinal)
+                )
                 {
-                    continue;
+                    changes.Add(i, value);
                 }
+            }
 
-                if (counted++ != index)
-                {
-                    continue;
-                }
-
-                if (string.Equals(Text(head, pairs[i]), value, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                var b = new Builder(this);
-
-                for (int k = 0; k < pairs.Count; k++)
-                {
-                    if (k != i)
-                    {
-                        b.Raw(head, pairs[k]);
-                        continue;
-                    }
-
-                    b.Raw(head, pairs[k].Start, pairs[k].ValueStart);
-                    b.Value(value);
-                    b.Raw(head, pairs[k].ValueEnd, pairs[k].End);
-                }
-
-                records[0] = b.Done(head.Type);
-                SetRecords(item, records);
-                item.Changed(head.Type);
-                EntityEdited(item);
+            if (changes.Count == 0)
+            {
                 return;
             }
 
-            throw new ArgumentOutOfRangeException(
-                nameof(index),
-                index,
-                "The record has no group " + Number(index) + "."
-            );
+            var b = new Builder(this);
+
+            for (int k = 0; k < pairs.Count; k++)
+            {
+                if (!changes.TryGetValue(k, out string value))
+                {
+                    b.Raw(head, pairs[k]);
+                    continue;
+                }
+
+                b.Raw(head, pairs[k].Start, pairs[k].ValueStart);
+                b.Value(value);
+                b.Raw(head, pairs[k].ValueEnd, pairs[k].End);
+            }
+
+            records[0] = b.Done(head.Type);
+            SetRecords(item, records);
+            item.Changed(head.Type);
+            EntityEdited(item);
         }
 
         /// <summary>
@@ -951,43 +969,57 @@ namespace GeometryHelper.Dxf
         /// keeping its bytes: the last active viewport (331) of a LAYOUT whose viewport was erased.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the record has no group of the index.</exception>
-        internal void RemoveGroupAt(DxfItem item, int index)
+        internal void RemoveGroupAt(DxfItem item, int index) => RemoveGroupsAt(item, new[] { index });
+
+        /// <summary>
+        /// Removes the groups at the places given, each counted as <see cref="RemoveGroupAt"/> counts one and all before any is
+        /// taken out, the record written once: 150 000 entries of one dictionary taken out one by one take over 10 s.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the record has no group at one of the places; nothing is removed then.</exception>
+        internal void RemoveGroupsAt(DxfItem item, IReadOnlyCollection<int> indices)
         {
             Editable(item);
             List<Rec> records = RecordsOf(item);
             Rec head = records[0];
             List<Pair> pairs = PairsOf(head);
+            var places = new HashSet<int>(indices);
+            var gone = new bool[pairs.Count];
             int counted = 0;
+            int found = 0;
 
             for (int i = 1; i < pairs.Count; i++)
             {
-                if (pairs[i].Code == 999 || counted++ != index)
+                if (pairs[i].Code != 999 && places.Contains(counted++))
                 {
-                    continue;
+                    gone[i] = true;
+                    found++;
                 }
-
-                var b = new Builder(this);
-
-                for (int k = 0; k < pairs.Count; k++)
-                {
-                    if (k != i)
-                    {
-                        b.Raw(head, pairs[k]);
-                    }
-                }
-
-                records[0] = b.Done(head.Type);
-                SetRecords(item, records);
-                item.Changed(head.Type);
-                EntityEdited(item);
-                return;
             }
 
-            throw new ArgumentOutOfRangeException(
-                nameof(index),
-                index,
-                "The record has no group " + Number(index) + "."
-            );
+            if (found < places.Count)
+            {
+                int missing = places.Where(p => p < 0 || p >= counted).Max();
+                throw new ArgumentOutOfRangeException(
+                    nameof(indices),
+                    missing,
+                    "The record has no group " + Number(missing) + "."
+                );
+            }
+
+            var b = new Builder(this);
+
+            for (int k = 0; k < pairs.Count; k++)
+            {
+                if (!gone[k])
+                {
+                    b.Raw(head, pairs[k]);
+                }
+            }
+
+            records[0] = b.Done(head.Type);
+            SetRecords(item, records);
+            item.Changed(head.Type);
+            EntityEdited(item);
         }
 
         /// <summary>How many changes the records have had, so that what is worked out of them all is kept until the next.</summary>

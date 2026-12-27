@@ -242,7 +242,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 "intcurve-curve $-1 -1 $-1 forward { par_int_cur 22600 full nubs 1 open 2 0 1 1 1 0 0 0 1 0 0 0 "
                 + "spline forward { ref 0 } I I I I null_surface nubs 1 open 2 0 1 1 1 0 0 1 0 nullbs I I 0 0 0 0 surf1 } I I #";
             List<string> lines = Box();
-            lines.Insert(lines.FindIndex(l => l.StartsWith("plane-surface", StringComparison.Ordinal)), par);
+            // After the last record: one set among the others would renumber those a body's pointers name, and such a body
+            // is refused.
+            lines.Add(par);
 
             // The SAT has no such flag: the writer of the SAB gives it a nought (the tag 0x0B between the flag that names the surface, 0x0A,
             // and the closing brace, 0x10), the writer of the SAT leaves it out.

@@ -944,13 +944,14 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the spline at a distance from this one in its plane, as AutoCAD's <c>GetOffsetCurves</c>: to the right of its
+        /// Gets the splines at a distance from this one in its plane, as AutoCAD's <c>GetOffsetCurves</c>: to the right of its
         /// direction seen from the tip of its normal where the distance is above nought, outwards for a spline running
         /// counter-clockwise, as <see cref="GetOffsetCurvesGivenPlaneNormal"/> offsets it about that normal. The normal is the
         /// spline's own (210) where it lies square to it, else that of the plane it lies in.
         /// </summary>
         /// <param name="offsetDist">The distance.</param>
-        /// <returns>The one spline, of the same look, in no file.</returns>
+        /// <returns>The splines, of the same look, in no file: one, or several or none where the offset is trimmed, as
+        /// <see cref="GetOffsetCurvesGivenPlaneNormal"/> says.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the spline does not lie in one plane, or has no data that make a spline.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurves(double offsetDist)
@@ -966,7 +967,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the spline at a distance from this one in the plane of a normal, as AutoCAD's
+        /// Gets the splines at a distance from this one in the plane of a normal, as AutoCAD's
         /// <c>GetOffsetCurvesGivenPlaneNormal</c>: each point moved square to the spline's direction there within the plane, to
         /// the right of that direction seen from the tip of the normal where the distance is above nought, and a cubic fitted to
         /// the points so moved. The spline is cut at its corners, knots standing as many times as its degree where its direction
@@ -978,12 +979,22 @@ namespace GeometryHelper.Dxf
         /// back to where they cross at one they overlap at, so that the L of degree 2 from (0, 0) to (10, 0) to (10, 10) offset
         /// by 1 has its corner at (11, -1). A spline with no corner gives a cubic over its own domain; one with corners, a cubic
         /// over the length along it from the spline's start. A span that does not keep within the tolerance at 512 points is
-        /// given as fitted, and where the spline bends tighter than the distance the offset folds back on itself and is given as
-        /// it folds.
+        /// given as fitted.
+        /// <para>
+        /// The offset of a spline with no corner inside its domain is trimmed as AutoCAD 2021 trims it: what comes nearer the
+        /// spline than the distance goes, the loop of a bend tighter than the distance and what lies across another part of
+        /// the spline, and each part left is a spline of its own over its part of the domain, cubic, open (closed where it
+        /// ends where it starts), in AutoCAD's order. The parabola of degree 2 on (0, 0), (10, 20), (20, 0), of radius 5 at
+        /// its top, offset by 7 gives two splines 6.87 long that meet at (10, 2.6), and by 20 none. Of a closed spline the
+        /// parts that run round in a ring are given, and no part left open; a smooth one is cut at its seam too, and one with a
+        /// corner there runs on round it, outside the corner, as past any corner. The offset of a spline with a corner inside
+        /// its domain is trimmed at its corners alone, and may cross itself elsewhere, where AutoCAD trims it too.
+        /// </para>
         /// </summary>
         /// <param name="planeNormal">The normal of the plane, square to the spline.</param>
         /// <param name="offsetDist">The distance.</param>
-        /// <returns>The one spline, of the same look, in no file; a copy for a distance of nought.</returns>
+        /// <returns>The splines, of the same look, in no file: one, or several or none where it is trimmed; a copy for a
+        /// distance of nought.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
         /// <exception cref="ArgumentException">Thrown when the normal has no length, or the spline does not lie in a plane square to it.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline.</exception>
@@ -1887,33 +1898,30 @@ namespace GeometryHelper.Dxf
             return PointGroups(code, new GeoPoint3(unit.X, unit.Y, unit.Z), new GeoPoint3(0.0, 0.0, 0.0));
         }
 
-        /// <summary>The spline at a distance in the plane of a normal, fitted as <see cref="GetOffsetCurvesGivenPlaneNormal"/> says.</summary>
+        /// <summary>The splines at a distance in the plane of a normal, fitted as <see cref="GetOffsetCurvesGivenPlaneNormal"/> says.</summary>
         private IReadOnlyList<DxfCurve> Offset(GeoVector3 normal, double distance)
         {
             Guard.Finite(distance, nameof(distance), "An offset has to be a finite number.");
             DxfNurbs nurbs = Nurbs();
-            var copy = (DxfSpline)Copy();
-
             if (distance == 0.0)
             {
-                return new DxfCurve[] { copy };
+                return new DxfCurve[] { (DxfSpline)Copy() };
             }
 
             DxfNurbsData data = NurbsData;
             bool closed = Closed && nurbs.PointAt(nurbs.Start).IsEqualTo(nurbs.PointAt(nurbs.End), Tolerance.Default);
-            DxfSplineOffset.Offset(
-                nurbs,
-                data.GetKnots(),
-                data.Degree,
-                closed,
-                normal,
-                distance,
-                out List<GeoPoint3> points,
-                out List<double> knots,
-                out bool closedOut
-            );
-            copy.SetNurbsData(3, false, closedOut, false, points, knots, null);
-            return new DxfCurve[] { copy };
+            var parts = new List<(List<GeoPoint3> Points, List<double> Knots, bool Closed)>();
+            DxfSplineOffset.Offset(nurbs, data.GetKnots(), data.Degree, closed, normal, distance, parts);
+            var result = new List<DxfCurve>(parts.Count);
+
+            foreach ((List<GeoPoint3> points, List<double> knots, bool round) in parts)
+            {
+                var copy = (DxfSpline)Copy();
+                copy.SetNurbsData(3, false, round, false, points, knots, null);
+                result.Add(copy);
+            }
+
+            return result;
         }
 
         /// <summary>Refuses a closed spline, which has no end to be extended.</summary>

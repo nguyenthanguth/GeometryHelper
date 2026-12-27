@@ -1,7 +1,7 @@
 namespace GeometryHelper.Dxf
 {
     /// <summary>
-    /// What <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/> or <see cref="DxfDatabase.Audit"/> did about one
+    /// What <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/> or <see cref="DxfDatabase.Audit(bool)"/> did about one
     /// finding in a <see cref="DxfRepair"/>.
     /// </summary>
     public enum DxfRepairAction

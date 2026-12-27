@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using GeometryHelper.Core;
+using GeometryHelper.Dwg;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -24,16 +25,43 @@ namespace GeometryHelper.Dxf
         internal double Perimeter => Curves.Sum(c => c.Length);
 
         /// <summary>The area the loop encloses, positive, found along <paramref name="normal"/>.</summary>
-        internal double Area(AcisVec normal)
+        internal double Area(AcisVec normal) => Math.Abs(AreaVector(Curves).Dot(normal));
+
+        /// <summary>
+        /// How far from (0, 0, 0) a loop has to start to be measured from its start: nearer, it is measured from (0, 0, 0),
+        /// whose products keep their digits there.
+        /// </summary>
+        internal const double FarFromOrigin = 1E4;
+
+        /// <summary>
+        /// The area vector of the edges of a loop, counter-clockwise positive along the direction it points: what each sweeps,
+        /// with the chord from where it ends to where the next starts, where they do not meet. The ends of the curves a region
+        /// is made of are within the tolerance only, and a sum left open there is wrong by the gap times the distance from the
+        /// point it is taken about: 1 710 for a gap of 0.0009 at 1e7.
+        /// </summary>
+        internal static AcisVec AreaVector(IReadOnlyList<AcisCurve> curves)
         {
+            AcisVec start = curves[0].Start;
+            bool far = Math.Max(Math.Abs(start.X), Math.Max(Math.Abs(start.Y), Math.Abs(start.Z))) > FarFromOrigin;
+            AcisVec from = far ? start : default(AcisVec);
             AcisVec sum = default(AcisVec);
 
-            foreach (AcisCurve curve in Curves)
+            for (int i = 0; i < curves.Count; i++)
             {
-                sum += curve.AreaVector();
+                sum += curves[i].AreaVector(from);
+                AcisVec next = curves[(i + 1) % curves.Count].Start;
+
+                AcisVec gap = next - curves[i].End;
+
+                // Every gap, of rounding too: about (0, 0) one of 0.000000000001 at 10 000 tips the normal of a sliver of
+                // 0.0001 square units past what its arcs may lie off the plane. Ends that meet exactly add nothing.
+                if (gap.Dot(gap) > 0.0)
+                {
+                    sum += (curves[i].End - from).Cross(next - from) * 0.5;
+                }
             }
 
-            return Math.Abs(sum.Dot(normal));
+            return sum;
         }
     }
 
@@ -156,8 +184,12 @@ namespace GeometryHelper.Dxf
             bool checkSimple = true
         )
         {
-            List<AcisCurve> outerChain = Chain(outer, tolerance, "The outer loop");
-            AcisVec turn = Turn(outerChain);
+            // A boolean gives its edges in the order the loop runs. With splines they are taken as they are, since a loop that
+            // touches itself at a point, as one does where what was taken away touched from inside, cannot be put in order by
+            // its ends.
+            List<AcisCurve> outerChain =
+                !checkSimple && Follow(outer, tolerance) ? outer.ToList() : Chain(outer, tolerance, "The outer loop");
+            AcisVec turn = AcisLoop.AreaVector(outerChain);
 
             if (turn.Length < tolerance * tolerance)
             {
@@ -192,8 +224,9 @@ namespace GeometryHelper.Dxf
             for (int i = 0; i < holes.Count; i++)
             {
                 string name = "Hole " + (i + 1).ToString(CultureInfo.InvariantCulture);
-                List<AcisCurve> chain = Chain(holes[i], tolerance, name);
-                AcisVec holeTurn = Turn(chain);
+                List<AcisCurve> chain =
+                    !checkSimple && Follow(holes[i], tolerance) ? holes[i].ToList() : Chain(holes[i], tolerance, name);
+                AcisVec holeTurn = AcisLoop.AreaVector(chain);
 
                 if (holeTurn.Length < tolerance * tolerance)
                 {
@@ -255,7 +288,7 @@ namespace GeometryHelper.Dxf
         {
             foreach (AcisCurve curve in chain)
             {
-                if (!curve.IsLine)
+                if (curve.IsConic)
                 {
                     normal = curve.Normal.Unit;
                     return true;
@@ -290,13 +323,16 @@ namespace GeometryHelper.Dxf
 
             foreach (AcisCurve curve in chain)
             {
-                AcisVec cross = along.Cross(curve.Start - origin);
-                double len = cross.Length;
-
-                if (len > bestLen)
+                foreach (AcisVec point in curve.IsSpline ? PointsOf(curve) : new[] { curve.Start })
                 {
-                    bestLen = len;
-                    best = cross;
+                    AcisVec cross = along.Cross(point - origin);
+                    double len = cross.Length;
+
+                    if (len > bestLen)
+                    {
+                        bestLen = len;
+                        best = cross;
+                    }
                 }
             }
 
@@ -324,6 +360,16 @@ namespace GeometryHelper.Dxf
         )
         {
             int count = chain.Count;
+
+            foreach (AcisCurve curve in chain)
+            {
+                // A spline may cross itself, so a loop of one edge is looked at too.
+                if (curve.IsSpline)
+                {
+                    CheckSimpleChords(chain, normal, tolerance, what, paramName);
+                    return;
+                }
+            }
 
             if (count <= 1)
             {
@@ -640,37 +686,163 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// Refuses a loop with a spline that crosses itself, or comes back to within the tolerance of where it has been, as
+        /// AutoCAD's REGION refuses a self-intersection and a vertex of degree greater than two. The loop is walked as chords
+        /// that stray from it by half the tolerance at most; two chords that cross are a fault, and two that only come near
+        /// are one where the loop turns by more than a quarter turn between them, so that a spline that leaves a line or
+        /// another spline smoothly is not one.
+        /// </summary>
+        private static void CheckSimpleChords(
+            IReadOnlyList<AcisCurve> chain,
+            AcisVec normal,
+            double tolerance,
+            string what,
+            string paramName
+        )
+        {
+            AcisVec origin = chain[0].Start;
+            AcisVec xAxis = ArbitraryX(normal);
+            AcisVec yAxis = normal.Cross(xAxis);
+            double minLength = chain.Min(c => c.Length);
+            double slack = Math.Max(1E-12, Math.Min(tolerance, minLength * 0.25));
+            var points = new List<GeoPoint2>();
+
+            GeoPoint2 To2(AcisVec p)
+            {
+                AcisVec d = p - origin;
+                return new GeoPoint2(d.Dot(xAxis), d.Dot(yAxis));
+            }
+
+            // Very large curves are cut fine only where they come near one another.
+            List<double>[] coarse = AcisFlat.Adaptive(
+                chain,
+                c => AcisFlat.Grid(chain[c], 0.5 * slack),
+                To2,
+                0.5 * slack
+            );
+
+            for (int k = 0; k < chain.Count; k++)
+            {
+                AcisCurve curve = chain[k];
+                List<AcisVec> cut =
+                    coarse == null || curve.IsLine
+                        ? AcisFlat.Points(curve, 0.5 * slack)
+                        : coarse[k].ConvertAll(curve.PointAt);
+
+                for (int i = 0; i + 1 < cut.Count; i++)
+                {
+                    GeoPoint2 at = To2(cut[i]);
+
+                    // A chord far shorter than the tolerance, at two knots close by, says nothing of the shape.
+                    if (i == 0 || points.Count == 0 || points[points.Count - 1].DistanceTo(at) > 0.1 * slack)
+                    {
+                        points.Add(at);
+                    }
+                }
+            }
+
+            int n = points.Count;
+
+            if (n < 3)
+            {
+                throw new ArgumentException(what + " intersects itself.", paramName);
+            }
+
+            // How far the loop has turned at each point, left or right alike, from the first.
+            var turned = new double[n + 1];
+
+            for (int i = 1; i <= n; i++)
+            {
+                GeoVector2 before = points[i - 1].GetVectorTo(points[i % n]);
+                GeoVector2 after = points[i % n].GetVectorTo(points[(i + 1) % n]);
+                double cross = before.X * after.Y - before.Y * after.X;
+                turned[i] = turned[i - 1] + Math.Abs(Math.Atan2(cross, before.X * after.X + before.Y * after.Y));
+            }
+
+            // Sorted along the axis the loop is longer in, so that few pairs overlap.
+            bool alongX = points.Max(p => p.X) - points.Min(p => p.X) >= points.Max(p => p.Y) - points.Min(p => p.Y);
+            double Low(int i) =>
+                alongX ? Math.Min(points[i].X, points[(i + 1) % n].X) : Math.Min(points[i].Y, points[(i + 1) % n].Y);
+            double High(int i) =>
+                alongX ? Math.Max(points[i].X, points[(i + 1) % n].X) : Math.Max(points[i].Y, points[(i + 1) % n].Y);
+            int[] order = Enumerable.Range(0, n).OrderBy(Low).ThenBy(i => i).ToArray();
+
+            for (int a = 0; a < n; a++)
+            {
+                int i = order[a];
+                double reach = High(i) + slack;
+
+                for (int b = a + 1; b < n && Low(order[b]) <= reach; b++)
+                {
+                    int first = Math.Min(i, order[b]);
+                    int second = Math.Max(i, order[b]);
+
+                    if (second - first == 1 || second - first == n - 1)
+                    {
+                        continue;
+                    }
+
+                    var one = new GeoEdge2(points[first], points[(first + 1) % n], 0.0);
+                    var other = new GeoEdge2(points[second], points[(second + 1) % n], 0.0);
+
+                    if (ArcChain2.Gap(one, other, default(Tolerance)) > slack)
+                    {
+                        continue;
+                    }
+
+                    // The turning between the two, the shorter way round the loop.
+                    double between = turned[second] - turned[first];
+                    between = Math.Min(between, turned[n] - between);
+
+                    if (between > 0.5 * Math.PI)
+                    {
+                        throw new ArgumentException(
+                            what + " intersects itself, or turns back on itself at a cusp.",
+                            paramName
+                        );
+                    }
+                }
+            }
+        }
+
+        // The points a curve is known by where its plane is looked for: its ends, and a spline's control points.
+        private static IEnumerable<AcisVec> PointsOf(AcisCurve curve)
+        {
+            yield return curve.Start;
+            yield return curve.End;
+
+            if (curve.IsSpline)
+            {
+                foreach (GeoPoint3 point in curve.Spline.Points)
+                {
+                    yield return new AcisVec(point.X, point.Y, point.Z);
+                }
+            }
+        }
+
         private static void InPlane(AcisCurve curve, AcisVec origin, AcisVec normal, double tolerance)
         {
             bool flat =
                 Math.Abs((curve.Start - origin).Dot(normal)) <= tolerance
                 && Math.Abs((curve.End - origin).Dot(normal)) <= tolerance;
 
-            if (!curve.IsLine)
+            if (curve.IsConic)
             {
                 flat =
                     flat
                     && Math.Abs((curve.Center - origin).Dot(normal)) <= tolerance
                     && curve.Normal.Cross(normal).Length <= 1E-6;
             }
+            else if (curve.IsSpline)
+            {
+                flat = flat && PointsOf(curve).All(p => Math.Abs((p - origin).Dot(normal)) <= tolerance);
+            }
 
             if (!flat)
             {
                 throw new ArgumentException("The loops do not lie in one plane.");
             }
-        }
-
-        /// <summary>The area vector of a closed loop, counter-clockwise positive along the direction it points.</summary>
-        private static AcisVec Turn(IEnumerable<AcisCurve> chain)
-        {
-            AcisVec sum = default(AcisVec);
-
-            foreach (AcisCurve curve in chain)
-            {
-                sum += curve.AreaVector();
-            }
-
-            return sum;
         }
 
         /// <summary>
@@ -701,7 +873,14 @@ namespace GeometryHelper.Dxf
 
             foreach (AcisCurve curve in chain)
             {
-                points.Add(curve.IsFull ? curve.Center : curve.Start);
+                if (curve.IsSpline)
+                {
+                    points.AddRange(PointsOf(curve));
+                }
+                else
+                {
+                    points.Add(curve.IsFull ? curve.Center : curve.Start);
+                }
             }
 
             var mid = new AcisVec(
@@ -716,6 +895,25 @@ namespace GeometryHelper.Dxf
         /// Orders edges into one closed loop: from the first, each next edge is the one that starts (or, turned over, ends) where
         /// the last stopped, until the loop returns to its first point. A whole ellipse is a loop of itself.
         /// </summary>
+        // Whether a loop with a spline has each edge start where the one before it ends, round the loop.
+        private static bool Follow(IReadOnlyList<AcisCurve> curves, double tolerance)
+        {
+            if (!curves.Any(c => c.IsSpline))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < curves.Count; i++)
+            {
+                if (curves[i].End.DistanceTo(curves[(i + 1) % curves.Count].Start) > tolerance)
+                {
+                    return false;
+                }
+            }
+
+            return curves.Count > 0;
+        }
+
         private static List<AcisCurve> Chain(IReadOnlyList<AcisCurve> curves, double tolerance, string what)
         {
             if (curves == null || curves.Count == 0)
@@ -911,12 +1109,18 @@ namespace GeometryHelper.Dxf
                         AcisCurve curve = curves[i];
                         AcisRecord coedge = coedges[i];
                         AcisRecord edge = edgeRecords[i];
+                        // A spline the loop runs against keeps the direction of its edge: the coedge is reversed, the edge and
+                        // its curve run from the next vertex to this one.
+                        bool against = curve.IsSpline && curve.AgainstEdge;
+                        AcisCurve along = against ? curve.Reversed() : curve;
+                        AcisRecord first = vertexRecords[against ? (i + 1) % n : i];
+                        AcisRecord last = vertexRecords[against ? i : (i + 1) % n];
                         coedge
                             .Pointer(coedges[(i + 1) % n])
                             .Pointer(coedges[(i + n - 1) % n])
                             .Pointer(null)
                             .Pointer(edge)
-                            .Flag(false, "forward", "reversed")
+                            .Flag(against, "forward", "reversed")
                             .Pointer(loopRecords[l]);
 
                         if (format.CoedgeNumber)
@@ -925,7 +1129,7 @@ namespace GeometryHelper.Dxf
                         }
 
                         coedge.Pointer(null);
-                        edge.Pointer(vertexRecords[i]);
+                        edge.Pointer(first);
 
                         // AutoCAD runs the line of a hole's edge from minus its length up to nought, its origin at the edge's end.
                         bool backwards = curve.IsLine && face.Loops[l].IsHole;
@@ -938,11 +1142,11 @@ namespace GeometryHelper.Dxf
                                     ? backwards
                                         ? -length
                                         : 0.0
-                                    : curve.T0
+                                    : along.T0
                             );
                         }
 
-                        edge.Pointer(vertexRecords[(i + 1) % n]);
+                        edge.Pointer(last);
 
                         if (format.History)
                         {
@@ -951,11 +1155,16 @@ namespace GeometryHelper.Dxf
                                     ? backwards
                                         ? 0.0
                                         : length
-                                    : curve.T1
+                                    : along.T1
                             );
                         }
 
-                        AcisRecord geometry = Start(curve.IsLine ? "straight-curve" : "ellipse-curve", format);
+                        AcisRecord geometry = Start(
+                            curve.IsLine ? "straight-curve"
+                                : curve.IsSpline ? "intcurve-curve"
+                                : "ellipse-curve",
+                            format
+                        );
                         edge.Pointer(coedge).Pointer(geometry).Flag(false, "forward", "reversed");
 
                         if (format.History)
@@ -963,7 +1172,11 @@ namespace GeometryHelper.Dxf
                             edge.Text("unknown");
                         }
 
-                        if (curve.IsLine)
+                        if (curve.IsSpline)
+                        {
+                            geometry.Flag(false, "forward", "reversed").Raw(SplineText(along)).Bound(null).Bound(null);
+                        }
+                        else if (curve.IsLine)
                         {
                             geometry
                                 .Position(backwards ? curve.End : curve.Start)
@@ -1004,11 +1217,12 @@ namespace GeometryHelper.Dxf
                         AcisRecord point = Start("point", format);
                         vertex.Pointer(point);
                         point.Position(curves[i].Start);
+                        bool against = curves[i].IsSpline && curves[i].AgainstEdge;
                         loopEnds.Add(
                             new EdgeEnds(
                                 edgeRecords[i],
-                                vertexRecords[i],
-                                vertexRecords[(i + 1) % n],
+                                vertexRecords[against ? (i + 1) % n : i],
+                                vertexRecords[against ? i : (i + 1) % n],
                                 face.Loops[l].IsHole
                             )
                         );
@@ -1074,6 +1288,85 @@ namespace GeometryHelper.Dxf
             }
 
             return AcisWriter.Number(roots);
+        }
+
+        /// <summary>
+        /// The data of an intcurve of a spline as AutoCAD 2021 writes it for an exact curve, one line of words: the curve, no
+        /// surfaces and no parameter curves, then where its first, second and third derivatives jump, the knots of the degree's
+        /// multiplicity down to two less.
+        /// </summary>
+        private static string SplineText(AcisCurve curve)
+        {
+            AcisSpline spline = curve.Spline;
+            int degree = spline.Degree;
+            var distinct = new List<double>();
+            var times = new List<int>();
+
+            foreach (double knot in spline.Knots)
+            {
+                if (distinct.Count > 0 && distinct[distinct.Count - 1] == knot)
+                {
+                    times[times.Count - 1]++;
+                }
+                else
+                {
+                    distinct.Add(knot);
+                    times.Add(1);
+                }
+            }
+
+            var words = new List<string> { "{", "exact_int_cur", "22600", "full" };
+            words.Add(spline.Weights == null ? "nubs" : "nurbs");
+            words.Add(Words(degree));
+            words.Add(
+                curve.Closure == 2 ? "periodic"
+                : curve.Closure == 1 ? "closed"
+                : "open"
+            );
+            words.Add(Words(distinct.Count));
+
+            for (int i = 0; i < distinct.Count; i++)
+            {
+                words.Add(DwgSat.Number(distinct[i]));
+
+                // ACIS keeps the knot of an end once less than the spline has it.
+                words.Add(Words(i == 0 || i == distinct.Count - 1 ? times[i] - 1 : times[i]));
+            }
+
+            for (int i = 0; i < spline.Points.Count; i++)
+            {
+                words.Add(DwgSat.Number(spline.Points[i].X));
+                words.Add(DwgSat.Number(spline.Points[i].Y));
+                words.Add(DwgSat.Number(spline.Points[i].Z));
+
+                if (spline.Weights != null)
+                {
+                    words.Add(DwgSat.Number(spline.Weights[i]));
+                }
+            }
+
+            words.Add("0 null_surface null_surface nullbs nullbs I I");
+
+            for (int order = 1; order <= 3; order++)
+            {
+                var jumps = new List<string>();
+
+                for (int i = 1; i + 1 < distinct.Count; i++)
+                {
+                    if (degree + 1 - times[i] == order)
+                    {
+                        jumps.Add(DwgSat.Number(distinct[i]));
+                    }
+                }
+
+                words.Add(Words(jumps.Count));
+                words.AddRange(jumps);
+            }
+
+            words.Add("0 F 1 F 0 UNEXTENDED UNEXTENDED }");
+            return string.Join(" ", words);
+
+            string Words(int value) => value.ToString(CultureInfo.InvariantCulture);
         }
 
         /// <summary>The two vertices of an edge, in the order the loops run, and whether its loop is a hole.</summary>

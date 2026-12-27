@@ -1104,23 +1104,73 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Multiplies the scale and every stretch of every element by a factor, as a multiline and its cuts follow a
-        /// transformation that scales it, its points moved already.
+        /// Moves the record of an MLINE by a transformation that scales alike, as AutoCAD 2021 moves one: its points mapped,
+        /// its directions and miters turned, the parameters of its elements (offsets and cuts) and its scale multiplied by the
+        /// factor, the scale negated by a mirror, and the normal turned. Nothing is worked out anew, so that the cuts, the
+        /// closing segment of a closed multiline and the side the elements stand on come through.
         /// </summary>
-        internal void ScaleBy(double factor)
+        internal void TransformRecord(DxfUnknownEntity mline, GeoTransform3 transform, double factor, bool mirrors)
         {
-            _scale *= factor;
+            var groups = new List<KeyValuePair<int, string>>();
+            IReadOnlyList<DxfTypedValue> own = mline.MlineGroups();
+            bool normal = false;
 
-            foreach (List<List<double>> vertex in Kept())
+            for (int i = 0; i < own.Count; i++)
             {
-                foreach (List<double> tail in vertex)
+                int code = own[i].TypeCode;
+
+                // The marker, and whatever else is not of the multiline, stays where it is.
+                if (code == 100 || !DxfUnknownEntity.IsMlineCode(code))
                 {
-                    for (int i = 0; i < tail.Count; i++)
-                    {
-                        tail[i] *= factor;
-                    }
+                    continue;
                 }
+
+                if (code == 10 || code == 11 || code == 12 || code == 13 || code == 210)
+                {
+                    double x = Number(own[i].Value, 0.0);
+                    double y =
+                        i + 1 < own.Count && own[i + 1].TypeCode == code + 10 ? Number(own[i + 1].Value, 0.0) : 0.0;
+                    double z =
+                        i + 2 < own.Count && own[i + 2].TypeCode == code + 20 ? Number(own[i + 2].Value, 0.0) : 0.0;
+                    normal |= code == 210;
+
+                    if (code == 10 || code == 11)
+                    {
+                        GeoPoint3 point = new GeoPoint3(x, y, z).TransformBy(transform);
+                        AddPoint(groups, code, point.X, point.Y, point.Z);
+                    }
+                    else
+                    {
+                        GeoVector3 turned = transform.Transform(new GeoVector3(x, y, z)).Multiply(1.0 / factor);
+                        AddPoint(groups, code, turned.X, turned.Y, turned.Z);
+                    }
+
+                    i += 2;
+                    continue;
+                }
+
+                if (code == 40 || code == 41 || code == 42)
+                {
+                    double times = code == 40 && mirrors ? -factor : factor;
+                    double value = Number(own[i].Value, code == 40 ? 1.0 : 0.0) * times;
+                    groups.Add(new KeyValuePair<int, string>(code, Numbers.Exact(value + 0.0)));
+                    continue;
+                }
+
+                groups.Add(new KeyValuePair<int, string>(code, own[i].Value));
             }
+
+            // A record that gives no normal lies on (0, 0, 1), which a turn may take elsewhere.
+            if (!normal)
+            {
+                GeoVector3 turned = transform.Transform(new GeoVector3(0.0, 0.0, 1.0)).Multiply(1.0 / factor);
+                int at = groups.FindIndex(g => g.Key == 11);
+                var added = new List<KeyValuePair<int, string>>();
+                AddPoint(added, 210, turned.X, turned.Y, turned.Z);
+                groups.InsertRange(at < 0 ? groups.Count : at, added);
+            }
+
+            mline.ReplaceMline(groups);
         }
 
         /// <summary>The number of elements of the style.</summary>

@@ -356,6 +356,12 @@ them. Of the 46 solids of a drawing saved by AutoCAD 2021 as R2007, R2010, R2013
 their volumes within 5E-5 of AutoCAD's own save. What cannot go is named in `leftOut`: a body that keeps a helix as the
 curve of an edge is left out of R2000, which has no such curve, and so is a body whose data are cut short or broken.
 
+A DWG also leaves out a body whose records do not name one another as a body's do, whether its data are converted or go
+in as they are, and so does a DXF saved in a version that needs its SAB turned: a pointer past the end or at a record of another kind, a face, loop or coedge the chains from
+the body do not reach or that names another owner, a loop whose coedges do not go round through their vertices, an edge
+whose coedge is another edge's, an attribute its record does not hold. AutoCAD 2021 does not open a DWG with such a body,
+or opens it without it. SAT text a DXF holds stays as it is in a DXF, which AutoCAD opens.
+
 The history of a solid keeps a spline (the profile of a revolve, a path, a section of a loft) in the bits of its version,
 which R2013 changed. AutoCAD 2021 does not finish opening a drawing of R2007 or R2010 with one of R2018, and reads one of
 R2010 in a drawing of R2018 as a spline of no points: where a drawing that has one goes from one side of R2013 to the
@@ -570,6 +576,9 @@ and 8 MB more, a page to at most 1 MB; AutoCAD's drawings take 5 times their siz
 `Recover(stream, out report)`, opens it as AutoCAD's RECOVER does: what can be read, repaired, with a
 [`DxfRepairReport`](xref:GeometryHelper.Dxf.DxfRepairReport) of what was found and done. A file `Open` reads whole is
 opened as `Open` opens it and audited, and its report is empty.
+
+Both take an `IProgress<double>` and a `CancellationToken` besides, as `DxfDatabase.Recover` does
+([Damaged files](drawing.md#damaged-files)): a stopped recovery gives no drawing.
 
 | What is damaged | What `Recover` does | Kind of the finding |
 |---|---|---|

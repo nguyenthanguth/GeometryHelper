@@ -5,7 +5,8 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Dxf
 {
     /// <summary>
-    /// One edge of a planar body: a line, or an arc of an ellipse (a circle is the ellipse of ratio 1), as ACIS holds it. The
+    /// One edge of a planar body: a line, an arc of an ellipse (a circle is the ellipse of ratio 1) or a spline, as ACIS holds
+    /// it. A spline runs from <see cref="T0"/> to <see cref="T1"/>, the ends of its own knots. The
     /// ellipse is its <see cref="Center"/>, its <see cref="Normal"/>, its <see cref="Major"/> axis (the vector to the
     /// farthest point, its length the major radius) and its <see cref="Ratio"/> of minor to major; the point at the parameter
     /// t is <c>Center + Major cos t + (Normal x Major) Ratio sin t</c>, so the curve runs counter-clockwise about its normal as
@@ -19,10 +20,23 @@ namespace GeometryHelper.Dxf
         internal bool IsLine { get; private set; }
 
         /// <summary>
-        /// For a line, whether its loop runs against the direction of its edge (the coedge is reversed): AutoCAD's Explode gives the
-        /// line in the direction of its edge, so a box whose loop runs up a side its edge runs down is exploded to a line down it.
+        /// For a line or a spline, whether its loop runs against the direction of its edge (the coedge is reversed): AutoCAD's
+        /// Explode gives the line in the direction of its edge, so a box whose loop runs up a side its edge runs down is exploded
+        /// to a line down it. A spline turned over is turned over in this too, so that the edge keeps its direction.
         /// </summary>
         internal bool AgainstEdge { get; private set; }
+
+        /// <summary>The spline of a spline edge, run as the loop runs; null for a line and an ellipse.</summary>
+        internal AcisSpline Spline { get; private set; }
+
+        /// <summary>Whether the edge is a spline.</summary>
+        internal bool IsSpline => Spline != null;
+
+        /// <summary>Whether the edge is a line or an ellipse's arc, which have a closed form for everything asked of them.</summary>
+        internal bool IsConic => !IsLine && !IsSpline;
+
+        /// <summary>For a spline, how ACIS has it: 0 open, 1 closed, 2 periodic.</summary>
+        internal int Closure { get; private set; }
 
         internal AcisVec Center { get; private set; }
 
@@ -43,7 +57,7 @@ namespace GeometryHelper.Dxf
         internal AcisVec End { get; private set; }
 
         /// <summary>Whether the edge is a whole ellipse, one closed edge of a single vertex.</summary>
-        internal bool IsFull => !IsLine && Math.Abs(T1 - T0 - 2.0 * Math.PI) < 1E-9;
+        internal bool IsFull => IsConic && Math.Abs(T1 - T0 - 2.0 * Math.PI) < 1E-9;
 
         /// <summary>This line marked as run by its loop against its edge (see <see cref="AgainstEdge"/>); any other curve as it is.</summary>
         internal AcisCurve MarkedAgainstEdge() =>
@@ -64,6 +78,19 @@ namespace GeometryHelper.Dxf
                 IsLine = true,
                 Start = start,
                 End = end,
+            };
+
+        /// <summary>A spline edge, run as its spline runs; <paramref name="closure"/> as ACIS has it, 0 open, 1 closed, 2 periodic.</summary>
+        internal static AcisCurve FromSpline(AcisSpline spline, int closure, bool againstEdge = false) =>
+            new AcisCurve
+            {
+                Spline = spline,
+                Closure = closure,
+                AgainstEdge = againstEdge,
+                T0 = spline.Start,
+                T1 = spline.End,
+                Start = spline.At(spline.Start),
+                End = spline.At(spline.End),
             };
 
         /// <summary>
@@ -113,11 +140,16 @@ namespace GeometryHelper.Dxf
         internal AcisVec Minor => Normal.Cross(Major) * Ratio;
 
         /// <summary>The point of an ellipse at a parameter.</summary>
-        internal AcisVec At(double t) => Center + Major * Math.Cos(t) + Minor * Math.Sin(t);
+        internal AcisVec At(double t) => IsSpline ? Spline.At(t) : Center + Major * Math.Cos(t) + Minor * Math.Sin(t);
 
         /// <summary>The same edge run the other way, the first point last.</summary>
         internal AcisCurve Reversed()
         {
+            if (IsSpline)
+            {
+                return FromSpline(Spline.Reversed(), Closure, !AgainstEdge);
+            }
+
             if (IsLine)
             {
                 return Line(End, Start);
@@ -148,6 +180,11 @@ namespace GeometryHelper.Dxf
             {
                 AcisCurve line = Line(Moved(transform, Start), Moved(transform, End));
                 return AgainstEdge ? line.MarkedAgainstEdge() : line;
+            }
+
+            if (IsSpline)
+            {
+                return FromSpline(Spline.Transformed(transform), Closure, AgainstEdge);
             }
 
             AcisVec normal = Turned(transform, Normal);
@@ -181,6 +218,11 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal double ParameterOf(AcisVec point)
         {
+            if (IsSpline)
+            {
+                return Spline.ParameterOf(point);
+            }
+
             if (IsLine)
             {
                 AcisVec along = End - Start;
@@ -198,13 +240,20 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The velocity at a parameter: the vector from the start to the end of a line, the derivative of the point of an ellipse.</summary>
         internal AcisVec VelocityAt(double parameter) =>
-            IsLine ? End - Start : Minor * Math.Cos(parameter) - Major * Math.Sin(parameter);
+            IsLine ? End - Start
+            : IsSpline ? Spline.VelocityAt(parameter)
+            : Minor * Math.Cos(parameter) - Major * Math.Sin(parameter);
 
         /// <summary>The length of the edge; of an ellipse by Gauss-Legendre over pieces of a thirty-second of a turn.</summary>
         internal double Length
         {
             get
             {
+                if (IsSpline)
+                {
+                    return Spline.Length;
+                }
+
                 if (IsLine)
                 {
                     return Start.DistanceTo(End);
@@ -255,22 +304,27 @@ namespace GeometryHelper.Dxf
         };
 
         /// <summary>
-        /// Half the integral of the position crossed with its step along the edge: summed over a closed loop, the area it
+        /// Half the integral of the position, taken from <paramref name="from"/>, crossed with its step along the edge: summed over a closed loop, the area it
         /// encloses as a vector along the loop's normal, counter-clockwise positive. A line is half of start x end; an ellipse
         /// has it in closed form, <c>(c x (a (cos t1 - cos t0) + b (sin t1 - sin t0)) + (a x b)(t1 - t0)) / 2</c> with a and b
         /// its axes.
         /// </summary>
-        internal AcisVec AreaVector()
+        internal AcisVec AreaVector(AcisVec from)
         {
+            if (IsSpline)
+            {
+                return Spline.AreaVector(from);
+            }
+
             if (IsLine)
             {
-                return Start.Cross(End) * 0.5;
+                return (Start - from).Cross(End - from) * 0.5;
             }
 
             AcisVec a = Major;
             AcisVec b = Minor;
             AcisVec around = a * (Math.Cos(T1) - Math.Cos(T0)) + b * (Math.Sin(T1) - Math.Sin(T0));
-            return (Center.Cross(around) + a.Cross(b) * (T1 - T0)) * 0.5;
+            return ((Center - from).Cross(around) + a.Cross(b) * (T1 - T0)) * 0.5;
         }
     }
 }

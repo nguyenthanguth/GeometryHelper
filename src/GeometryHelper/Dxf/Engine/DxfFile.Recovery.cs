@@ -270,10 +270,10 @@ namespace GeometryHelper.Dxf
         internal bool HasSection(string name) => Array.Exists(_sections, s => s.Name == name);
 
         /// <summary>A file read from bytes <see cref="DxfRecovery"/> has repaired, said in the log as from where they came.</summary>
-        internal static DxfFile Recovered(byte[] bytes, int length, string source) =>
-            new DxfFile(bytes, length, source);
+        internal static DxfFile Recovered(byte[] bytes, int length, string source, CancellationToken stop = default) =>
+            new DxfFile(bytes, length, source, null, stop);
 
-        /// <summary>What <see cref="DxfDatabase.Audit"/> reads of an entity: the names its head record gives, and what is wrong with its numbers.</summary>
+        /// <summary>What <see cref="DxfDatabase.Audit(bool)"/> reads of an entity: the names its head record gives, and what is wrong with its numbers.</summary>
         internal sealed class Audited
         {
             internal string Layer { get; set; }
@@ -481,7 +481,7 @@ namespace GeometryHelper.Dxf
         /// null where there is none). In the order of the file, and in each dictionary from its last entry back, so that they
         /// are taken out in that order.
         /// </summary>
-        internal List<Tuple<DxfItem, int, int, string, string>> BrokenEntries()
+        internal List<Tuple<DxfItem, int, int, string, string>> BrokenEntries(ProgressSteps steps = null)
         {
             var broken = new List<Tuple<DxfItem, int, int, string, string>>();
             HashSet<ulong> handles = null;
@@ -493,6 +493,8 @@ namespace GeometryHelper.Dxf
             {
                 foreach (Rec record in section.Name == "OBJECTS" ? Inside(section) : new List<Rec>())
                 {
+                    steps?.Check();
+
                     if (!IsDictionaryRecord(record))
                     {
                         continue;
@@ -500,7 +502,7 @@ namespace GeometryHelper.Dxf
 
                     if (handles == null)
                     {
-                        handles = LiveHandles();
+                        handles = LiveHandles(steps: steps);
                         HandleOf(record, out root);
                     }
 
@@ -1365,7 +1367,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The non-zero handles of every live record across TABLES, BLOCKS, ENTITIES and OBJECTS, optionally including handles of unread DWG object types left out by <see cref="Dwg.DwgReader"/>.</summary>
-        private HashSet<ulong> LiveHandles(bool includeSkipped = true)
+        private HashSet<ulong> LiveHandles(bool includeSkipped = true, ProgressSteps steps = null)
         {
             var handles =
                 includeSkipped && _skippedHandles != null ? new HashSet<ulong>(_skippedHandles) : new HashSet<ulong>();
@@ -1384,6 +1386,8 @@ namespace GeometryHelper.Dxf
 
                 foreach (Rec record in Inside(section))
                 {
+                    steps?.Check();
+
                     if (record.Type != "ENDTAB" && HandleOf(record, out ulong handle) && handle != 0)
                     {
                         handles.Add(handle);

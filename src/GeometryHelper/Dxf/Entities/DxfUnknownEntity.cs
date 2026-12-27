@@ -710,18 +710,9 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            double scale = x.Length;
-            double turns = x.TripleProduct(y, z) < 0.0 ? -1.0 : 1.0;
+            // Refused without a style to draw it by, as the builder refuses it.
             var builder = new DxfMlineBuilder(this);
-
-            for (int i = 0; i < builder.Points.Count; i++)
-            {
-                builder.Points[i] = builder.Points[i].TransformBy(transform);
-            }
-
-            builder.Normal = transform.Transform(builder.Normal).Multiply(turns);
-            builder.ScaleBy(scale);
-            builder.Rebuild(this);
+            builder.TransformRecord(this, transform, x.Length, x.TripleProduct(y, z) < 0.0);
         }
 
         /// <summary>The groups of an MLINE's own part, from its marker AcDbMline, for <see cref="DxfMlineBuilder"/>.</summary>
@@ -740,6 +731,9 @@ namespace GeometryHelper.Dxf
         /// <summary>Writes the groups of an MLINE's own part anew (its head and each vertex), as <see cref="DxfMlineBuilder.Rebuild"/> says.</summary>
         internal void ReplaceMline(IList<KeyValuePair<int, string>> groups) =>
             ReplaceGroups(0, MlineCodes, new List<KeyValuePair<int, string>>(groups).ToArray());
+
+        /// <summary>Whether a group code is one of an MLINE's own part, those <see cref="ReplaceMline"/> writes anew.</summary>
+        internal static bool IsMlineCode(int code) => Array.IndexOf(MlineCodes, code) >= 0;
 
         // The codes of the groups an MLINE's own part is made of: its head, then at each vertex its point, direction, miter and the parameters of its elements.
         private static readonly int[] MlineCodes =
@@ -889,7 +883,7 @@ namespace GeometryHelper.Dxf
                 return start ? along.Multiply(-1.0) : along;
             }
 
-            void Round(GeoPoint3[] at, int from, int to, GeoVector3 outward)
+            void Round(GeoPoint3[] at, int from, int to, GeoVector3 outward, bool atEnd)
             {
                 GeoPoint3 start = at[from];
                 GeoPoint3 end = at[to];
@@ -907,7 +901,9 @@ namespace GeometryHelper.Dxf
 
                 // A negative scale or a mirrored MLINE reverses the elements across the miter, so swap when the CCW
                 // semicircle would bulge inward rather than along the outward end direction.
-                if (normal.CrossProduct(end.GetVectorTo(start)).DotProduct(outward) < 0.0)
+                bool reversed = normal.CrossProduct(end.GetVectorTo(start)).DotProduct(outward) < 0.0;
+
+                if (reversed)
                 {
                     int swap = from;
                     from = to;
@@ -950,6 +946,10 @@ namespace GeometryHelper.Dxf
                 int one = style.Elements[from].Colour;
                 int two = style.Elements[to].Colour;
 
+                // AutoCAD 2021 draws both halves of an arc at the end in the colour of the first, unless the elements stand
+                // the other way round, as by a negative scale: then each half has its element's colour, as at the start.
+                int second = atEnd && !reversed ? one : two;
+
                 foreach (
                     double[] span in one == two
                         ? new[] { new[] { 0.0, Math.PI } }
@@ -958,7 +958,7 @@ namespace GeometryHelper.Dxf
                 {
                     var arc = new DxfArc(center, normal, radius, angle + span[0], angle + span[1]);
                     look.GiveTo(arc);
-                    Colour(arc, span[0] == 0.0 ? one : two);
+                    Colour(arc, span[0] == 0.0 ? one : second);
                     parts.Add(arc);
                 }
             }
@@ -967,7 +967,7 @@ namespace GeometryHelper.Dxf
             {
                 for (int i = 1, j = ordered.Count - 2; i < j; i++, j--)
                 {
-                    Round(at, start ? ordered[j] : ordered[i], start ? ordered[i] : ordered[j], outward);
+                    Round(at, start ? ordered[j] : ordered[i], start ? ordered[i] : ordered[j], outward, !start);
                 }
             }
 
@@ -982,7 +982,7 @@ namespace GeometryHelper.Dxf
 
                 if ((style.Flags & 64) != 0)
                 {
-                    Round(miters[0], top, bottom, startOutward);
+                    Round(miters[0], top, bottom, startOutward, false);
                 }
 
                 if ((style.Flags & 32) != 0)
@@ -1059,7 +1059,7 @@ namespace GeometryHelper.Dxf
 
                 if ((style.Flags & 1024) != 0)
                 {
-                    Round(last, bottom, top, endOutward);
+                    Round(last, bottom, top, endOutward, true);
                 }
 
                 if ((style.Flags & 512) != 0)

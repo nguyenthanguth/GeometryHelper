@@ -322,6 +322,9 @@ with the multileader.
 
 ### Multileader styles
 
+A drawing made in code has no multileader style until its first multileader is appended, which gives it `Standard`, as
+AutoCAD's new drawings have it.
+
 The multileader style a multileader is drawn with is a [`DxfMLeaderStyle`](xref:GeometryHelper.Dxf.DxfMLeaderStyle), as AutoCAD's `MLeaderStyle`: the styles of
 `db.MLeaderStyleDictionary` are read as the file holds them (`TextHeight`, `ArrowSize`, `LandingGap`, `DoglegLength`,
 `LeaderLineType`, `LeaderLineLinetype`, `TextStyle`, `Block` and the rest of its look). A style is made in code and added

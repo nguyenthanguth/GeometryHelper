@@ -388,6 +388,52 @@ namespace GeometryHelper.Dxf
             second = new GeoVector3(sx, sy, sz);
         }
 
+        /// <summary>The degree.</summary>
+        internal int Degree => _p;
+
+        /// <summary>
+        /// The control points, in homogeneous form and less the first control point, of the Bezier curve that is the spline
+        /// from one parameter to another of one knot span: each the blossom of the span at those two, by de Boor's steps.
+        /// </summary>
+        internal double[][] Bezier(double a, double b)
+        {
+            int span = Span(0.5 * (a + b));
+            GeoPoint3 origin = _points[0];
+            var result = new double[_p + 1][];
+            var d = new double[_p + 1][];
+
+            for (int j = 0; j <= _p; j++)
+            {
+                for (int i = 0; i <= _p; i++)
+                {
+                    int at = span - _p + i;
+                    double w = _w[at];
+                    GeoPoint3 c = _points[at];
+                    d[i] = new[] { w * (c.X - origin.X), w * (c.Y - origin.Y), w * (c.Z - origin.Z), w };
+                }
+
+                for (int r = 1; r <= _p; r++)
+                {
+                    double x = r <= _p - j ? a : b;
+
+                    for (int i = _p; i >= r; i--)
+                    {
+                        double low = _u[span - _p + i];
+                        double share = (x - low) / (_u[span + 1 + i - r] - low);
+
+                        for (int k = 0; k < 4; k++)
+                        {
+                            d[i][k] = (1.0 - share) * d[i - 1][k] + share * d[i][k];
+                        }
+                    }
+                }
+
+                result[j] = d[_p];
+            }
+
+            return result;
+        }
+
         /// <summary>The point at a parameter.</summary>
         internal GeoPoint3 PointAt(double t)
         {

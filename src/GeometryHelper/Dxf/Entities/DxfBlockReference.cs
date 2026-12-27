@@ -1025,7 +1025,13 @@ namespace GeometryHelper.Dxf
             DxfDBDictionary extension = ExtensionDictionary;
             bool kept = extension != null && extension.Contains("AcDbBlockRepresentation");
 
-            if (!IsDynamicBlock || (anonymous == null && !kept))
+            // Not IsDynamicBlock, false for an INSERT scaled unlike, whose properties are set all the same.
+            if (
+                this is DxfMInsertBlock
+                || dynamic?.IsDynamicBlock != true
+                || !Represents(anonymous)
+                || (anonymous == null && !kept)
+            )
             {
                 return;
             }

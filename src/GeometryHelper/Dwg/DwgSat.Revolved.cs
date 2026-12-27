@@ -348,9 +348,15 @@ namespace GeometryHelper.Dwg
                     }
                 }
 
-                // One made of the sum of a cylinder is held as ACIS 4.00 has it already.
+                // One made of the sum of a cylinder is held as ACIS 4.00 has it already. A turned surface that holds no spline
+                // is given its bounds and lists alone: the word for none before them and the closures after them go.
                 if (surface < 0)
                 {
+                    if (record[i + 1].Text == "rotsur")
+                    {
+                        DropClosures(record, i, close);
+                    }
+
                     continue;
                 }
 
@@ -380,6 +386,41 @@ namespace GeometryHelper.Dwg
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Takes out of a turned surface with no spline, between <paramref name="open"/> and <paramref name="close"/>, the
+        /// word for none (2) and the four closures after its four bounds, and the flag that ends it, which ACIS 4.00 has not.
+        /// </summary>
+        private static void DropClosures(List<Token> record, int open, int close)
+        {
+            for (int at = open + 2; at + 1 < close; at++)
+            {
+                if (record[at].Kind != 'e' || record[at].Whole != 2 || record[at + 1].Kind != 'b')
+                {
+                    continue;
+                }
+
+                int end = at + 1;
+
+                for (int bound = 0; bound < 4 && end < close && record[end].Kind == 'b'; bound++)
+                {
+                    end += record[end].Whole != 0 ? 2 : 1;
+                }
+
+                if (end + 4 < close && record.GetRange(end, 4).TrueForAll(t => t.Kind == 'e'))
+                {
+                    if (record[close - 1].Kind == 'b')
+                    {
+                        record.RemoveAt(close - 1);
+                    }
+
+                    record.RemoveRange(end, 4);
+                    record.RemoveAt(at);
+                }
+
+                return;
+            }
         }
 
         private static double[] Plus(double[] a, double[] b) => new[] { a[0] + b[0], a[1] + b[1], a[2] + b[2] };

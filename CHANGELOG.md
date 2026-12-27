@@ -6,6 +6,82 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** The area of a REGION loop or a HATCH loop far from (0, 0) is the area it has at the origin, where its
+  curves end a little apart: a box with a half circle, 772, with ends 0.0009 apart at (10 000 000, 7 000 000) gave 2 482,
+  and it gives 772.29 as at the origin; with ends exact it was 0.0025 off. Such curves at a height (z = 5 000, ends
+  0.000001 apart) were refused as not lying in one plane, and make a region. So does a sliver of 0.1 square units,
+  tilted, 10 000 out, with ends 0.0000000008 apart, as a boolean cuts one. AutoCAD 2021 gives the same areas at the
+  origin and at 1e7.
+- **FIXED.** Regions with splines, arcs or ellipses more than about 10 000 across are made and combined as fast as the
+  same ones 40 across: chords are cut within the tolerance only where edges come near one another. Splines a kilometre
+  across took 13 s to make and combine, and take 0.2 s. Splines that run along one another over long stretches are still
+  cut fine there, as before: seconds at a kilometre, and minutes ten kilometres across.
+- **FIXED.** `Audit` and `Recover` take many broken entries out of a dictionary, set many numbers of one record and leave
+  out many ownerless records each in one pass: 20 000 broken entries took 29 s, 20 000 bad numbers of one polyline 22 s
+  and 48 000 records of no owner 15 s, and each takes under a second. The reports and files are as before, byte for byte.
+
+- **FIXED.** A body whose records name the wrong records while their count holds (two swapped, a pointer at another kind,
+  past the end, at itself or at another of its kind) is left out of a DWG and named, whether its data are converted or go
+  in as they are, as the SAT of R2000 does in a DWG of R2000; so is such a SAT that has lost its last records. AutoCAD
+  2021 does not open a DWG with most of these, or opens it without the body.
+
+- **FIXED.** Bodies of a drawing lowered to an older version and saved again as R2018 by AutoCAD 2021 are no longer left
+  out when lowered once more: a curve carried on past its ends, a surface turned about an axis with no spline of its own,
+  and a tolerant coedge's curve that another record names.
+
+- **FIXED.** A mirrored or scaled multiline is kept as AutoCAD 2021 keeps it: a mirror negates its scale, and nothing of
+  its miters and cuts is worked out anew, where a closed one lost its cuts. The arcs at its end are coloured as AutoCAD
+  colours them. Of 298 multilines, cut by MLEDIT or closed, exploded as they are, mirrored and scaled, the pieces were
+  AutoCAD's in 740 of 894 before and in all 894 now.
+
+- **FIXED.** A normal a hair off the Z axis, such as (0, 0, 0.9999999999999998), is the axis: `ToGeoEllipse2` and the other
+  conversions of the plane, and `PlanAs2D`, refused an ellipse AutoCAD 2021 writes so on the floor.
+
+- **NEW.** Regions edged by splines: `DxfRegionShape.Create` takes `DxfSpline`s, `GetRegionShape` reads the spline edges of a
+  REGION, `CreateRegion` writes them for every version from R2000, in DXF and DWG, `Unite`, `Subtract` and `Intersect` cut
+  the splines where they meet and keep the pieces as splines, and `Explode` gives them back. AutoCAD 2021 opens what is
+  written with `AUDIT` finding nothing and `MASSPROP` as for its own. A boolean whose answer cannot be traced back to
+  the splines throws rather than give a wrong shape.
+- **CHANGED.** `DxfEntity.Transparency` of an entity with no group 440 is answered from what the look was read with, the
+  record not read again: a drawing that asks it of 300 000 lines takes a fraction of the time it took.
+
+- **FIXED.** `DxfDatabase.Save(path)` and `Save(path, version)` write a DWG to a path ending in `.dwg`, `.dwt` or `.dws`,
+  of the drawing's own version or the one asked for, as `DwgWriter.Write` does: they wrote the text of a DXF under that
+  name, which AutoCAD 2021 refused (ErrorStatus 434). A version no DWG is written of (R12 to R14) is refused with the DWG
+  writer's message, and no file is touched. Any other path, and `Save(stream)` and `Save(stream, version)`, are given a DXF.
+
+- **CHANGED.** `DxfDatabase.Save` and `DwgWriter.Write` to a path write the file beside the one there and put it in its place
+  when it is whole, so that a disk that fills up half way leaves the old file: it was emptied first. Where it cannot take
+  the old file's place (a network share, a program that holds the file and lets it be written but not deleted), the whole
+  file is copied over it.
+
+- **FIXED.** A DXF saved of a drawing made in code whose layout has viewports and no viewport 1 is given the viewport of
+  the sheet, as `DxfLayout.Initialize` gives it, in the file alone: AutoCAD 2021 audited an error in it.
+
+- **FIXED.** A drawing made in code takes a multileader: at its first it is given the multileader style Standard, where the
+  drawing had no style and refused it.
+
+- **FIXED.** `DetachXref` thaws the reference's layers in the viewports that froze them: their handles were left, at which
+  AutoCAD 2021 audited "Frozen Layer Id Not Valid".
+
+- **CHANGED.** `DxfDatabase.Open` of a DWG says that it is one and to read it with `DwgReader.Open`.
+
+- **FIXED.** A record is one of an external reference by its flag 16, not by a `|` in its name: `IsDependent` of a layer,
+  linetype, text style or dimension style `x|z` of the drawing's own is false, and `DetachXref` and `BindXref` leave it,
+  as AutoCAD 2021 does. Detaching `x` took the layer `x|z` and left its lines on a layer
+  that was missing.
+
+- **CHANGED.** `Name` of a layer, linetype, text style or dimension style of a file takes a `|` between other letters (`p|q`,
+  `a||b`), as AutoCAD 2021's `setpropertyvalue` does. A DWG keeps such a name, which AutoCAD opens, its AUDIT reporting it
+  as it does of its own DWG; a DXF is saved with `p_q`, since AutoCAD cannot open its own DXF of `p|q`.
+
+- **FIXED.** `GetOffsetCurves` of a spline or an ellipse that crosses itself or bends tighter than the distance is trimmed
+  as AutoCAD 2021 trims it, and gives the parts left as splines of their own, in AutoCAD's order: one, several or none,
+  where it gave one spline that folded back on itself. Of 1 200 offsets of 200 random splines 1 168 are AutoCAD's in count,
+  order, length and ends; of 13 others AutoCAD adds an arc at a corner, which the library runs on as a polyline's. A spline
+  with a corner inside its domain is offset as before and may cross itself, where AutoCAD trims it. Code that took the first curve alone now misses
+  the others.
+
 - **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
   moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
   refused. So it does where that point is taken of the side across the distance and a hung line goes on from the corner the
@@ -24,11 +100,37 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **FIXED.** A body whose SAT holds fewer records than its head counts (cut short, or with a record lost) is left out and
   named where it was converted: the DWG written with it was one AutoCAD 2021 did not open.
 
+- **NEW.** `DxfDatabase.Audit`, `DxfDatabase.Recover` and `DwgReader.Recover` say how far they are and can be stopped:
+  each takes an `IProgress<double>` (a share from 0 to 1) and a `CancellationToken` besides. A stopped audit leaves the
+  drawing as it was, byte for byte, also one that fixes: the drawing is searched first, stoppably, and then repaired in
+  one step that is not stopped (0.08 to 0.23 s with 1 001 and 5 159 faults in 1 000 000 entities; many thousands of
+  broken entries in one dictionary take seconds). A stopped recovery gives no drawing. What a callback throws comes out
+  of the call. In stops asked at moments spread over a run, an audit and a recovery of 1 000 000 entities answered
+  within 0.25 s, most of them within 0.02 s. Without a progress and a token the reports and drawings are as before.
+
+- **FIXED.** `DxfDatabase.Audit(false)` of a damaged drawing whose named object dictionary has no handle threw a
+  `NullReferenceException` where another dictionary had a broken entry; it reports the entry.
+
 - **NEW.** A table broken into pieces is one `DxfTable` with all its rows, as AutoCAD 2021 has it, and its breaks are read
   and set as AutoCAD's Properties take them: `BreakEnabled`, `TableBreakHeight`, `GetBreakHeight`/`SetBreakHeight`,
   `GetBreakOffset`/`SetBreakOffset`, `BreakSpacing`, `BreakFlowDirection` (`DxfTableBreakFlowDirection`), `RepeatTopLabels`,
   `RepeatBottomLabels`, `AllowManualPositions` and `AllowManualHeights`. `RecomputeTableBlock` draws every piece, and
   `HitTest`, `GetCellExtents` and `AttachmentPoint` find the cells of a later piece where the piece stands.
+- **NEW.** `DxfTable.GetBreakPieces` gives the pieces a table is drawn in (`DxfTableBreakPiece`: the offset, the first and
+  last row). `GetBreakHeight` of a later piece is nought unless it has a height of its own, a `BreakFlowDirection` of 3 in a
+  file reads and lays out as Down, and a break height below nought puts a row in each piece, as AutoCAD 2021 does each.
+- **NEW.** A LEADER is made annotative (`Annotative`), shown at scales (`AddContext`, `RemoveContext`) and carried with its
+  contexts by `TransformBy` and its vertex methods, as AutoCAD 2021 writes it.
+- **NEW.** `DxfBlockTableRecord.AddScaleAction` takes a polar parameter.
+- **FIXED.** `DxfBlockReference.ResetBlock` puts back an INSERT scaled unlike along its axes, whose properties are set;
+  it left one as it was.
+- **FIXED.** A LEADER in a block copied into another drawing keeps the scales it is shown at.
+- **FIXED.** A dynamic block's entities are scaled on from where the set before left them where two scales of a polar
+  parameter hold one entity, and where a scale stands beside an array; a flipped array of a linear parameter measured
+  from its middle is set again once saved and opened.
+- **FIXED.** An INSERT of a dynamic block is set where its linear parameter measured from its middle has a scale or an
+  array, and where a polar parameter is measured from its middle or has a scale action: of 200 random blocks none is
+  refused, and 798 of their 800 sets draw as AutoCAD 2021 (the two at a bound of an increment set).
 - **CHANGED.** The later pieces of a broken table, `DxfTable`s of their own in a drawing opened before, are no longer
   entities of model space: their rows are the first one's. A save writes them again, and a drawing nobody touched is written
   byte for byte.
@@ -92,6 +194,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   as its STRETCH does, drawn inside blocks, exploded from an unevenly scaled INSERT as AutoCAD explodes it, and written to DXF
   and DWG (AUDIT 0; one with no data is left out of a DWG; R12 has none). Before, a DWG left a HELIX out and a DXF kept it
   unread. **BREAKING:** a `DxfUnknownEntity` named HELIX is a `DxfHelix` now.
+- **NEW.** A `DxfHelix` is cut and turned round, and stays a helix, as AutoCAD 2021's BREAK, TRIM and REVERSE leave it:
+  `GetSplitCurves` gives pieces of the same turn height, each based where its axis is at the height it starts at (30 to 10,
+  40 high, cut in the middle: two of 1.5 turns, the second based at (0, 0, 20)), and `ReverseCurve` one based at the old top
+  along the axis turned over. `Explode` gives its spline, a SPLINE joins it (`JoinEntity`), and `Area` is that of a flat
+  one's spline (4084.07 for 30 to 10 in 3 turns; AutoCAD, measuring its own spline, says 4080.55).
+- **CHANGED.** A helix takes what AutoCAD 2021 takes of one: `Turns`, `Height` and `TurnHeight` of nought (no turns: no
+  shape, the end at the start, written and read as AutoCAD writes it), and a `Height` below nought, which turns the axis over. `AxisVector`, set or
+  given to the constructor, is made of unit length, and set it puts the start into the plane of the base.
 
 - **CHANGED.** The triangles of a cylinder or a cone keep its straight sides in long triangles. A cylinder of radius 5
   sliced aslant gave 5 084 triangles at AutoCAD's chord of FACETRES 2 (AutoCAD writes 392), and gives 302; one with a boss

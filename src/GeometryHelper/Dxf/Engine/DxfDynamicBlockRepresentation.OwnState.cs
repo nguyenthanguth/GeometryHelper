@@ -182,6 +182,12 @@ namespace GeometryHelper.Dxf
             DxfEntity[] matched = arrayed ? null : Matched(sources, drawn, others);
             bool changed = !arrayed && (matched == null || others.Count > 0 || Array.IndexOf(matched, null) >= 0);
 
+            // Beside an array, an entity none arrays is told by its tag, as AutoCAD 2021 scaled such a line on from where
+            // the set before left it; the copies are those of the entities arrayed.
+            DxfEntity[] beside = arrayed ? Matched(sources, drawn, new List<KeyValuePair<int, DxfEntity>>()) : null;
+            bool Arrays(string handle) =>
+                block.Actions.Exists(action => action.Kind == ActionKind.Array && Holds(action, handle));
+
             if (changed)
             {
                 if (!held || !Told())
@@ -242,6 +248,29 @@ namespace GeometryHelper.Dxf
             }
 
             Act(block, before, copyOf);
+
+            // An array of a linear measured from its middle draws its entities, the first copy, back by half of the growth.
+            foreach (BlockAction array in block.Actions)
+            {
+                if (
+                    array.Kind == ActionKind.Array
+                    && block.Parameters.Find(p => p.Id == array.Parameter) is Linear { Middle: true } middle
+                )
+                {
+                    double[] back = middle.BaseMoved(before[middle.Id]);
+
+                    foreach (string handle in array.Entities)
+                    {
+                        if (copyOf.TryGetValue(handle, out DxfEntity first))
+                        {
+                            // Over the line of each flip of the entity, as the array of a flipped one goes.
+                            GeoVector3 by = FlipsOf(block, handle, before)
+                                .Transform(new GeoVector3(back[0], back[1], 0.0));
+                            first.TransformBy(GeoTransform3.Translation(by));
+                        }
+                    }
+                }
+            }
 
             // The anonymous block of a base point moved, or flipped, is drawn about it: told in the definition's own place.
             GeoVector3 anchor = Anchor(block, before);
@@ -306,16 +335,28 @@ namespace GeometryHelper.Dxf
             bool off = changed;
 
             // Where an action takes a parameter along, or a polar parameter is set, what the values give turns and moves in
-            // ways a change of the entity alone does not tell: there only what the drawn block differs by is taken along.
-            bool carries =
-                block.Actions.Exists(action => action.Kind != ActionKind.Flip && action.Carried.Count > 0)
-                || block.Parameters.Exists(parameter =>
-                    parameter is Polar && !before[parameter.Id].SequenceEqual(values[parameter.Id])
+            // ways a change of the entity alone does not tell: there only what the drawn block differs by is taken along. An
+            // entity scales alone hold is told by its changes, which AutoCAD 2021 laid one set after another.
+            bool carried = block.Actions.Exists(action => action.Kind != ActionKind.Flip && action.Carried.Count > 0);
+            bool turned = block.Parameters.Exists(parameter =>
+                parameter is Polar && !before[parameter.Id].SequenceEqual(values[parameter.Id])
+            );
+            bool ScaledAlone(string handle) =>
+                block.Actions.Exists(action => action.Kind == ActionKind.Scale && Holds(action, handle))
+                && !block.Actions.Exists(action =>
+                    action.Kind != ActionKind.Scale
+                    && (Holds(action, handle) || action.Turned.Exists(h => DxfDatabase.SameHandle(h, handle)))
                 );
 
             for (int i = 0; i < sources.Count; i++)
             {
-                if (!arrayed && matched[i] == null)
+                DxfEntity drawnAs = arrayed
+                    ? Arrays(sources[i].Handle)
+                        ? null
+                        : beside?[i]
+                    : matched[i];
+
+                if (!arrayed && drawnAs == null)
                 {
                     found.Add(new OwnOffset { Index = i, Erased = true });
                     continue;
@@ -348,7 +389,7 @@ namespace GeometryHelper.Dxf
 
                 DxfEntity stands = expected[i];
 
-                if (arrayed)
+                if (arrayed && drawnAs == null)
                 {
                     DxfEntity wanted = expected[i];
 
@@ -365,14 +406,14 @@ namespace GeometryHelper.Dxf
                     throw Unworked(insert, "the block has an array, whose copies follow what is drawn");
                 }
 
-                if (held && Differs(matched[i], expected[i], out _))
+                if (held && Differs(drawnAs, expected[i], out _))
                 {
                     if (!Told())
                     {
                         return new List<OwnOffset>();
                     }
 
-                    stands = matched[i];
+                    stands = drawnAs;
                     off = true;
 
                     if (PolarStretched(block, sources[i].Handle, before, values))
@@ -389,7 +430,7 @@ namespace GeometryHelper.Dxf
                 ChangeDrawn(block, sources[i].Handle, before, values, moved);
                 DxfEntity against = anew[i] ?? Copied(sources[i]);
 
-                if (carries)
+                if (carried || (turned && !ScaledAlone(sources[i].Handle)))
                 {
                     against = expected[i].Clone() as DxfEntity;
                     ChangeDrawn(block, sources[i].Handle, before, values, against);
@@ -408,7 +449,7 @@ namespace GeometryHelper.Dxf
 
                 if (by == null)
                 {
-                    throw Unworked(insert, "its " + matched[i].GetType().Name + " is not the shape the values give");
+                    throw Unworked(insert, "its " + expected[i].GetType().Name + " is not the shape the values give");
                 }
 
                 by.Index = i;
@@ -635,26 +676,7 @@ namespace GeometryHelper.Dxf
         {
             var one = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase) { [handle] = entity };
             var stretches = new List<BlockAction>();
-            List<BlockAction> flips = block.Actions.FindAll(a => a.Kind == ActionKind.Flip && Holds(a, handle));
-
-            GeoTransform3 Flips(Dictionary<string, double[]> at)
-            {
-                GeoTransform3 all = GeoTransform3.Identity;
-
-                foreach (BlockAction flip in flips)
-                {
-                    Param line = block.Parameters.Find(p => p.Id == flip.Parameter);
-
-                    if (Transform(block, line, flip, at) is GeoTransform3 mirror)
-                    {
-                        all = mirror.Multiply(all);
-                    }
-                }
-
-                return all;
-            }
-
-            GeoTransform3 over = Flips(before);
+            GeoTransform3 over = FlipsOf(block, handle, before);
 
             if (!over.TryGetInverse(out GeoTransform3 under, Tolerance.Default))
             {
@@ -694,8 +716,17 @@ namespace GeometryHelper.Dxf
                 GeoTransform3 old = Transform(block, parameter, action, was) ?? GeoTransform3.Identity;
                 GeoTransform3 fresh = Transform(block, parameter, action, values) ?? GeoTransform3.Identity;
 
+                // About the base point of a linear measured from its middle, which goes with the value, AutoCAD 2021 scaled what
+                // it had drawn by the change about where the point goes: a line at (50, 28) of a distance 140, set to 60 about
+                // (20, 0), stands at (32.857, 12), where the block's own values give (26, 12).
+                if (MovesPivot(action, parameter))
+                {
+                    double ratio = values[parameter.Id][0] / before[parameter.Id][0];
+                    var about = GeoTransform3.Scaling(PivotNow(block, action, parameter, values, false), ratio);
+                    entity.TransformBy(over.Multiply(about).Multiply(under));
+                }
                 // Scaled to nothing, what is drawn cannot be taken back.
-                if (old.TryGetInverse(out GeoTransform3 back, Tolerance.Default))
+                else if (old.TryGetInverse(out GeoTransform3 back, Tolerance.Default))
                 {
                     entity.TransformBy(over.Multiply(fresh.Multiply(back)).Multiply(under));
                 }
@@ -703,10 +734,39 @@ namespace GeometryHelper.Dxf
 
             Stretch(block, stretches, values, one, before, over);
 
-            if (flips.Exists(flip => values[flip.Parameter][0] != before[flip.Parameter][0]))
+            if (
+                block.Actions.Exists(flip =>
+                    flip.Kind == ActionKind.Flip
+                    && Holds(flip, handle)
+                    && values[flip.Parameter][0] != before[flip.Parameter][0]
+                )
+            )
             {
-                entity.TransformBy(Flips(values).Multiply(under));
+                entity.TransformBy(FlipsOf(block, handle, values).Multiply(under));
             }
+        }
+
+        // What the flips that take an entity make of it, one after another, at the values given.
+        private static GeoTransform3 FlipsOf(Block block, string handle, Dictionary<string, double[]> values)
+        {
+            GeoTransform3 all = GeoTransform3.Identity;
+
+            foreach (BlockAction flip in block.Actions)
+            {
+                if (flip.Kind != ActionKind.Flip || !Holds(flip, handle))
+                {
+                    continue;
+                }
+
+                Param line = block.Parameters.Find(p => p.Id == flip.Parameter);
+
+                if (Transform(block, line, flip, values) is GeoTransform3 mirror)
+                {
+                    all = mirror.Multiply(all);
+                }
+            }
+
+            return all;
         }
 
         /// <summary>Whether every INSERT that places a block keeps the values the one given keeps.</summary>

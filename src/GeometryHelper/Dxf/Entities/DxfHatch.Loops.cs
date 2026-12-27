@@ -1776,6 +1776,9 @@ namespace GeometryHelper.Dxf
                 {
                     int n = Vertices.Count;
 
+                    // Taken about the first vertex where the loop lies far out, as AcisLoop.AreaVector takes one.
+                    GeoPoint2 from = n == 0 ? default(GeoPoint2) : From(Vertices[0][0], Vertices[0][1]);
+
                     for (int i = 0; i < n && n > 1; i++)
                     {
                         if (!Closed && i == n - 1)
@@ -1785,26 +1788,51 @@ namespace GeometryHelper.Dxf
 
                         double[] a = Vertices[i];
                         double[] b = Vertices[(i + 1) % n];
-                        area += 0.5 * (a[0] * b[1] - b[0] * a[1]) + Segment(a, b);
+                        area += 0.5 * Cross(from, a[0], a[1], b[0], b[1]) + Segment(a, b);
                     }
 
                     if (!Closed && n > 1)
                     {
                         double[] a = Vertices[n - 1];
                         double[] b = Vertices[0];
-                        area += 0.5 * (a[0] * b[1] - b[0] * a[1]);
+                        area += 0.5 * Cross(from, a[0], a[1], b[0], b[1]);
                     }
 
                     return area;
                 }
 
-                foreach (Edge edge in Edges)
+                if (Edges.Count == 0)
                 {
-                    area += edge.Green();
+                    return area;
                 }
 
-                return area;
+                Edges[0].Ends(out GeoPoint2 first, out _);
+                GeoPoint2 about = From(first.X, first.Y);
+                GeoPoint2 last = first;
+
+                // With the chord from where an edge ends to where the next starts, where they do not meet, as AutoCAD 2021
+                // closes ends 0.000001 apart.
+                foreach (Edge edge in Edges)
+                {
+                    area += edge.Green(about, out GeoPoint2 start, out GeoPoint2 end);
+                    area += Gap(about, last, start);
+                    last = end;
+                }
+
+                return area + Gap(about, last, first);
             }
+
+            // What the chord across a gap adds to the area: nought where the two points meet.
+            private static double Gap(GeoPoint2 about, GeoPoint2 from, GeoPoint2 to) =>
+                Math.Abs(to.X - from.X) > 1E-9 || Math.Abs(to.Y - from.Y) > 1E-9
+                    ? 0.5 * Cross(about, from.X, from.Y, to.X, to.Y)
+                    : 0.0;
+
+            private static GeoPoint2 From(double x, double y) =>
+                Math.Max(Math.Abs(x), Math.Abs(y)) > AcisLoop.FarFromOrigin ? new GeoPoint2(x, y) : default(GeoPoint2);
+
+            internal static double Cross(GeoPoint2 from, double ax, double ay, double bx, double by) =>
+                (ax - from.X) * (by - from.Y) - (bx - from.X) * (ay - from.Y);
 
             /// <summary>Points the loop is drawn through, in its plane, to tell what lies within it.</summary>
             internal List<GeoPoint2> Outline(bool asFilled = false)

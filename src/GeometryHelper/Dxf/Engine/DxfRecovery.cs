@@ -96,6 +96,8 @@ namespace GeometryHelper.Dxf
         private readonly List<Section> _sections = new List<Section>();
         private readonly Dictionary<Record, ulong> _renamed = new Dictionary<Record, ulong>();
         private readonly Dictionary<Record, RecordEdit> _editsByRecord = new Dictionary<Record, RecordEdit>();
+        private readonly ProgressSteps _steps;
+        private int _step;
         private bool _changed;
         private bool _crlf;
         private bool _padded;
@@ -113,9 +115,11 @@ namespace GeometryHelper.Dxf
             bool values,
             bool inPlace,
             List<DxfRepair> repairs,
-            HashSet<ulong> skippedHandles
+            HashSet<ulong> skippedHandles,
+            ProgressSteps steps
         )
         {
+            _steps = steps;
             _bytes = bytes;
             _length = length;
             _start = length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
@@ -186,14 +190,20 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Reads a file tolerantly and adds what it found to the repairs, each fixed or only found; the bytes written again where
-        /// anything was fixed. The numbers are looked at only where asked, as <see cref="DxfDatabase.Audit"/> looks at those of
+        /// anything was fixed. The numbers are looked at only where asked, as <see cref="DxfDatabase.Audit(bool)"/> looks at those of
         /// the entities itself.
         /// </summary>
-        internal static DxfRecovery Run(byte[] bytes, int length, bool fix, bool values, List<DxfRepair> repairs) =>
-            RunCore(bytes, length, fix, values, false, repairs, null);
+        internal static DxfRecovery Run(
+            byte[] bytes,
+            int length,
+            bool fix,
+            bool values,
+            List<DxfRepair> repairs,
+            ProgressSteps steps = null
+        ) => RunCore(bytes, length, fix, values, false, repairs, null, steps);
 
         /// <summary>
-        /// Checks an already-open drawing's handles, owners and <c>$HANDSEED</c> for <see cref="DxfDatabase.Audit"/>; when
+        /// Checks an already-open drawing's handles, owners and <c>$HANDSEED</c> for <see cref="DxfDatabase.Audit(bool)"/>; when
         /// <paramref name="fix"/> is true, records the in-place edits (<see cref="RecordEdits"/> and <see cref="NewHandseed"/>)
         /// for <see cref="DxfFile.ApplyAuditRepairs"/> to apply directly to the open file. Handles in
         /// <paramref name="skippedHandles"/> (unread DWG object types left out by <see cref="Dwg.DwgReader"/>) are treated as
@@ -204,8 +214,9 @@ namespace GeometryHelper.Dxf
             int length,
             bool fix,
             List<DxfRepair> repairs,
-            HashSet<ulong> skippedHandles = null
-        ) => RunCore(bytes, length, fix, false, true, repairs, skippedHandles);
+            HashSet<ulong> skippedHandles = null,
+            ProgressSteps steps = null
+        ) => RunCore(bytes, length, fix, false, true, repairs, skippedHandles, steps);
 
         private static DxfRecovery RunCore(
             byte[] bytes,
@@ -214,29 +225,40 @@ namespace GeometryHelper.Dxf
             bool values,
             bool inPlace,
             List<DxfRepair> repairs,
-            HashSet<ulong> skippedHandles
+            HashSet<ulong> skippedHandles,
+            ProgressSteps steps
         )
         {
-            var recovery = new DxfRecovery(bytes, length, fix, values, inPlace, repairs, skippedHandles);
+            var recovery = new DxfRecovery(bytes, length, fix, values, inPlace, repairs, skippedHandles, steps);
+            steps?.Stage(0.0, 0.35);
             recovery.ReadPairs();
+            steps?.Check();
             recovery.ReadEncoding();
+            steps?.Stage(0.35, 0.5);
             recovery.ReadSections();
 
             if (values)
             {
+                steps?.Stage(0.5, 0.6);
                 recovery.CheckValues();
             }
 
+            steps?.Stage(0.6, 0.65);
             recovery.CheckParts();
             recovery.IndexSectionRecords();
+            steps?.Stage(0.65, 0.8);
             recovery.CheckHandles();
             recovery.CloseBlocks();
+            steps?.Stage(0.8, 0.9);
             recovery.CheckOwners();
+            steps?.Stage(0.9, 0.95);
             recovery.CheckReferences();
             recovery.CheckSeed();
+            steps?.Check();
 
             if (fix && !inPlace && recovery._changed)
             {
+                steps?.Stage(0.95, 1.0);
                 recovery.Write();
             }
             else
@@ -536,6 +558,7 @@ namespace GeometryHelper.Dxf
             while (NextLine(out int codeStart, out int codeEnd))
             {
                 int codeLine = line;
+                _steps?.At(_step++, at, _length);
 
                 if (!TryCode(codeStart, codeEnd, out int code))
                 {
@@ -671,6 +694,7 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < _tags.Count; i++)
             {
+                _steps?.At(i, _tags.Count);
                 Tag tag = _tags[i];
 
                 for (int b = tag.Start; b < tag.End; b++)
@@ -713,6 +737,8 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < _tags.Count; i++)
             {
+                _steps?.At(i, _tags.Count);
+
                 if (_tags[i].Code == 0)
                 {
                     records.Add(new Record(Text(i).Trim(), _tags[i].Line));
@@ -759,6 +785,7 @@ namespace GeometryHelper.Dxf
             for (int r = 0; r < records.Count && !ended; r++)
             {
                 Record record = records[r];
+                _steps?.At(r, records.Count);
 
                 switch (record.Type)
                 {
@@ -1351,6 +1378,7 @@ namespace GeometryHelper.Dxf
                 for (int r = 0; r < section.Records.Count; r++)
                 {
                     Record record = section.Records[r];
+                    _steps?.At(_step++, r, section.Records.Count);
                     if (!CheckRecord(record, drawing && record.Type != "BLOCK" && record.Type != "ENDBLK"))
                     {
                         continue;
@@ -1399,6 +1427,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (Record record in section.Records)
                 {
+                    _steps?.At(_step++, kept.Count, section.Records.Count);
                     bool part = record.Type == "VERTEX" || record.Type == "ATTRIB" || record.Type == "SEQEND";
                     bool follows =
                         record.Type == "VERTEX" ? head == "POLYLINE"
@@ -1613,6 +1642,7 @@ namespace GeometryHelper.Dxf
             for (int i = 0; i < records.Count; i++)
             {
                 Record record = records[i];
+                _steps?.At(i, i, records.Count * 2L);
                 tags[i] = Find(record, record.Type == "DIMSTYLE" ? 105 : 5, true);
 
                 // A handle beyond what a DWG has room to count past is taken as none.
@@ -1641,6 +1671,7 @@ namespace GeometryHelper.Dxf
             for (int i = 0; i < records.Count; i++)
             {
                 Record record = records[i];
+                _steps?.At(i, records.Count + (long)i, records.Count * 2L);
                 string name = record.Type + " on line " + Number(record.Line);
 
                 if (record.Handle != 0 && Handles.Add(record.Handle))
@@ -1759,6 +1790,7 @@ namespace GeometryHelper.Dxf
                 for (int r = 0; r <= records.Count; r++)
                 {
                     Record record = r < records.Count ? records[r] : null;
+                    _steps?.At(_step++, r, records.Count);
 
                     if (section.Name == "BLOCKS" && (record == null || record.Type == "BLOCK") && block != null)
                     {
@@ -1944,6 +1976,7 @@ namespace GeometryHelper.Dxf
                 foreach (Record record in section.Records)
                 {
                     Record place = null;
+                    _steps?.At(_step++, _step, Handles.Count);
 
                     if (section.Name == "TABLES")
                     {
@@ -2128,6 +2161,7 @@ namespace GeometryHelper.Dxf
             {
                 foreach (Record record in section.Records)
                 {
+                    _steps?.Check();
                     bool dictionary = record.Type == "DICTIONARY" || record.Type == "ACDBDICTIONARYWDFLT";
                     bool extension = false;
 
@@ -2176,6 +2210,7 @@ namespace GeometryHelper.Dxf
                 {
                     foreach (Record record in section.Records)
                     {
+                        _steps?.At(_step++, _step, Handles.Count);
                         CheckExtendedData(record);
                     }
                 }
@@ -2189,6 +2224,8 @@ namespace GeometryHelper.Dxf
             {
                 foreach (Record record in section.Records)
                 {
+                    _steps?.At(_step++, _step, Handles.Count);
+
                     if (
                         record.Type == "HATCH"
                         && (section.Name == "BLOCKS" || section.Name == "ENTITIES")
@@ -2224,7 +2261,11 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            hatches.ForEach(hatch => CheckAssociation(hatch, records));
+            hatches.ForEach(hatch =>
+            {
+                _steps?.Check();
+                CheckAssociation(hatch, records);
+            });
         }
 
         private void CheckExtendedData(Record record)
@@ -2656,6 +2697,8 @@ namespace GeometryHelper.Dxf
 
             void Records(Record record)
             {
+                _steps?.At(_step++, output.Length, _length);
+
                 foreach (int tag in record.Tags)
                 {
                     Pair(_tags[tag].Code, tag, null);

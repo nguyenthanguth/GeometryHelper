@@ -45,7 +45,8 @@ without them and 157 MB with them. A `DxfShape` can also be made in code, of a s
 What each entity is read as, shapes of space unless `PlanAs2D` is set and the entity lies on the floor: one in world
 coordinates (POINT, LINE, RAY, XLINE, SPLINE, 3D POLYLINE) where every height of it is nought, whatever its extrusion; one
 in the coordinates of its extrusion's plane (CIRCLE, ARC, LWPOLYLINE, 2D POLYLINE, SOLID, TRACE) and an ELLIPSE where the
-extrusion is (0, 0, 1) or (0, 0, -1) exactly, or not given, and every height nought:
+extrusion is (0, 0, 1) or (0, 0, -1), or not given, and every height nought. An extrusion within 1E-10 of the Z axis is
+the axis, as AutoCAD 2021 writes (0, 0, 0.9999999999999998) for some ellipses on the floor:
 
 | Entity | Shape | With `PlanAs2D`, on the floor |
 |---|---|---|
