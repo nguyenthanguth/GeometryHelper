@@ -37,6 +37,23 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   out many ownerless records each in one pass: 20 000 broken entries took 29 s, 20 000 bad numbers of one polyline 22 s
   and 48 000 records of no owner 15 s, and each takes under a second. The reports and files are as before, byte for byte.
 
+- **FIXED.** A body whose records name the wrong records while their count holds (two swapped, a pointer at another kind,
+  past the end, at itself or at another of its kind) is left out of a DWG and named, whether its data are converted or go
+  in as they are, as the SAT of R2000 does in a DWG of R2000; so is such a SAT that has lost its last records. AutoCAD
+  2021 does not open a DWG with most of these, or opens it without the body.
+
+- **FIXED.** Bodies of a drawing lowered to an older version and saved again as R2018 by AutoCAD 2021 are no longer left
+  out when lowered once more: a curve carried on past its ends, a surface turned about an axis with no spline of its own,
+  and a tolerant coedge's curve that another record names.
+
+- **FIXED.** A mirrored or scaled multiline is kept as AutoCAD 2021 keeps it: a mirror negates its scale, and nothing of
+  its miters and cuts is worked out anew, where a closed one lost its cuts. The arcs at its end are coloured as AutoCAD
+  colours them. Of 298 multilines, cut by MLEDIT or closed, exploded as they are, mirrored and scaled, the pieces were
+  AutoCAD's in 740 of 894 before and in all 894 now.
+
+- **FIXED.** A normal a hair off the Z axis, such as (0, 0, 0.9999999999999998), is the axis: `ToGeoEllipse2` and the other
+  conversions of the plane, and `PlanAs2D`, refused an ellipse AutoCAD 2021 writes so on the floor.
+
 - **NEW.** Regions edged by splines: `DxfRegionShape.Create` takes `DxfSpline`s, `GetRegionShape` reads the spline edges of a
   REGION, `CreateRegion` writes them for every version from R2000, in DXF and DWG, `Unite`, `Subtract` and `Intersect` cut
   the splines where they meet and keep the pieces as splines, and `Explode` gives them back. AutoCAD 2021 opens what is

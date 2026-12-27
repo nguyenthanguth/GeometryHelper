@@ -69,7 +69,7 @@ namespace GeometryHelper.Dwg
 
         /// <summary>The surface of a cylinder swept along a curve the two names of its subtype share.</summary>
         private const string CylinderSurface =
-            "/ CURVE / V / P / e(2=none) I I I I e(0=OPEN,1=CLOSED,2=PERIODIC) e(0=OPEN) e(0=NON_SINGULAR) e(0=NON_SINGULAR) "
+            "/ CURVE / V / P / e(2=none) I I I I e(0=OPEN,1=CLOSED,2=PERIODIC) e(0=OPEN,1=CLOSED,2=PERIODIC) e(0=NON_SINGULAR) e(0=NON_SINGULAR) "
             + "/ A / A / A / A / A / A / o(F,T)";
 
         /// <summary>The exact spline surface that ends the subtypes of a spline swept, extruded or turned along a curve.</summary>
@@ -89,7 +89,8 @@ namespace GeometryHelper.Dwg
         {
             ["ref"] = "i",
             ["exactcur"] = IntCurve + " I I",
-            ["exact_int_cur"] = "oi " + IntCurve + " / i I I o(0=UNEXTENDED) o(0=UNEXTENDED)",
+            // A curve carried on past its ends says so in AutoCAD's own word, as in a drawing saved again from an older one.
+            ["exact_int_cur"] = "oi " + IntCurve + " / i I I o(0=UNEXTENDED,2=EXTEND_213) o(0=UNEXTENDED,2=EXTEND_213)",
             ["surfintcur"] = IntCurve,
             ["int_int_cur"] = "oi " + IntCurve + " / i",
             // A helix: its range of angles, the point it turns about, the radius vectors at its start, the pitch, its handedness
@@ -106,8 +107,9 @@ namespace GeometryHelper.Dwg
             ["exact_spl_sur"] = "i e(0=full) BS3S d / / A / A / A / A / A / A / ox I I I I o(0=UNEXTENDED)",
             ["sum_spl_sur"] = "i / CURVE / CURVE / P / " + ExactTail,
             ["sumsur"] = "/ CURVE / CURVE / P / " + ExactTail,
-            ["rot_spl_sur"] = "i / CURVE / P V / " + ExactTail,
-            ["rotsur"] = "/ CURVE / P V / " + ExactTail,
+            // A surface turned about an axis ends as an extruded one does: with its exact spline, or with none.
+            ["rot_spl_sur"] = "i / CURVE / P V / CYLTAIL",
+            ["rotsur"] = "/ CURVE / P V / CYLTAIL",
             ["sweep_sur"] =
                 "i b(not_on,on_xy) / i1 CURVE / I I b(!,is_planar) P U P V V V / i b(has_z,no_z) / CURVE / I I d b(no_scale,!) "
                 + "/ RAIL / e(0=full) BS3S d / / A / A / A / A / A / A / b(F,T)",
@@ -370,6 +372,12 @@ namespace GeometryHelper.Dwg
                 || last[3].Kind != 'N'
                 || last[3].Text != "data"
             )
+            {
+                return null;
+            }
+
+            // A body to be written again has to name what it should; one only read is taken as it is.
+            if (form != null && !Sound(records.GetRange(0, records.Count - 1)))
             {
                 return null;
             }
@@ -1019,7 +1027,7 @@ namespace GeometryHelper.Dwg
                         return Rail();
                     case "CYLTAIL":
                     {
-                        // After the curve, the vector and the point of an extruded spline: no surface (none), or its exact one (full).
+                        // After the curve of an extruded or turned spline and where it goes: no surface (none), or its exact one (full).
                         if (Next != 'e')
                         {
                             return false;
