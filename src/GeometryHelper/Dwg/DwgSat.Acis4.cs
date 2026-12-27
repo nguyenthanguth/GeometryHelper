@@ -732,6 +732,27 @@ namespace GeometryHelper.Dwg
             return Near(new[] { nearest.X, nearest.Y, nearest.Z }, point, within);
         }
 
+        // A tolerant coedge, edge or vertex as the plain one AutoCAD 2021's SAVEAS to R2000 writes: what it has after the
+        // values of the plain one (parameters, tolerance) taken off. A coedge ends with its pcurve, an edge with the word of
+        // its convexity (11 values from the attribute on), a vertex with its point.
+        private static bool Untolerant(List<Token> record, string name)
+        {
+            int v = FirstValue(record);
+            int values =
+                name == "tcoedge-coedge" ? 10
+                : name == "tedge-edge" ? 11
+                : 5;
+
+            if (record.Count < v + values)
+            {
+                return false;
+            }
+
+            record.RemoveRange(v + values, record.Count - v - values);
+            record.RemoveAt(0);
+            return true;
+        }
+
         /// <summary>
         /// Turns the records of the form of R2004 into those of ACIS 4.00: the asmheader out, every pointer one lower, the
         /// history out of each record, the parameters and the convexity out of an edge, the fourth enum out of the name
@@ -758,11 +779,19 @@ namespace GeometryHelper.Dwg
                     continue;
                 }
 
+                if (name == "tcoedge-coedge" || name == "tedge-edge" || name == "tvertex-vertex")
+                {
+                    if (!Untolerant(record, name))
+                    {
+                        return false;
+                    }
+
+                    name = NameOf(record);
+                    v = FirstValue(record);
+                }
+
                 if (
-                    name == "tcoedge-coedge"
-                    || name == "tedge-edge"
-                    || name == "tvertex-vertex"
-                    || record.Count <= v + 1
+                    record.Count <= v + 1
                     || record[v + 1].Kind != 'i'
                     || record[v + 1].Whole != -1
                     || (

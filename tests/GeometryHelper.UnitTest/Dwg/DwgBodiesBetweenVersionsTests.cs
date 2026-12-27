@@ -180,6 +180,131 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(expected, edges);
         }
 
+        // lowered: an ellipse extruded with a taper of 3 degrees (a sweep along a law), a loft of two circles along a line
+        // (closed on itself), a line swept along an arc and a loft of two arcs. The R2007 drawing holds the first two and the
+        // last as AutoCAD 2021 saves them there, with tolerant edges and vertices.
+        [Theory]
+        [InlineData("lowered_AC1032", "AC1015")]
+        [InlineData("lowered_AC1032", "AC1018")]
+        [InlineData("lowered_AC1032", "AC1021")]
+        [InlineData("lowered_AC1032", "AC1024")]
+        [InlineData("lowered_AC1021", "AC1015")]
+        [InlineData("lowered_AC1021", "AC1018")]
+        public void ASolidThatGoesDownAsItsSurfaces_IsInTheDwg(string drawing, string version)
+        {
+            DxfDatabase database = Key(drawing);
+
+            Assert.Equal(4, Bodies(database).Length);
+            Assert.Equal(Bodies(database), Bodies(ThroughDwg(database, version)));
+        }
+
+        // R2010 has a sweep, but no words for its law "-(0.05*X)" or the offset curve of its rim: AutoCAD 2021 saves the
+        // surface and the spline it holds.
+        [Fact]
+        public void ASweepAlongALaw_GoesToR2010AsTheSurfaceItHolds()
+        {
+            var written = new MemoryStream();
+
+            Assert.Empty(Key("lowered_AC1032").Save(written, "AC1024"));
+
+            var database = DxfDatabase.Open(new MemoryStream(written.ToArray(), false));
+            List<string[]> solid = Records(database)[0];
+
+            Assert.Equal(4, Bodies(database).Length);
+            Assert.Contains(solid, record => record.Contains("exact_spl_sur"));
+            Assert.Contains(solid, record => record.Contains("exact_int_cur"));
+            Assert.DoesNotContain(solid, record => record.Contains("sweep_sur") || record.Contains("offset_int_cur"));
+        }
+
+        // The rim of the sweep along a law lies on no surface (null_surface twice). One that lies on a surface is laid out
+        // otherwise than the offset curves measured, so the body is refused: here the second surface is a plane.
+        [Fact]
+        public void AnOffsetCurveOnASurface_IsRefused()
+        {
+            byte[] sab = Key("lowered_AC1032").ModelSpace.OfType<DxfUnknownEntity>().First().StoredSab();
+            AcisFormat r2004 = AcisFormat.For("AC1018");
+            byte[] name = Encoding.ASCII.GetBytes("null_surface");
+            int curve = At(sab, Encoding.ASCII.GetBytes("offset_int_cur"), 0);
+            int second = At(sab, name, At(sab, name, curve) + name.Length);
+            var plane = new MemoryStream();
+            var write = new BinaryWriter(plane);
+
+            // The name, the root, the normal and the direction of u, then the sense of v and four bounds that are not set.
+            write.Write(new byte[] { 0x0D, 5 });
+            write.Write(Encoding.ASCII.GetBytes("plane"));
+
+            foreach (double[] triple in new[] { new[] { 0.0, 0, 0 }, new[] { 0.0, 0, 1 }, new[] { 1.0, 0, 0 } })
+            {
+                write.Write((byte)(triple[0] + triple[1] + triple[2] == 0 ? 0x13 : 0x14));
+                Array.ForEach(triple, write.Write);
+            }
+
+            write.Write(new byte[] { 0x0B, 0x0B, 0x0B, 0x0B, 0x0B });
+
+            // The tag and the length stand before the name replaced.
+            byte[] onAPlane = sab.Take(second - 2)
+                .Concat(plane.ToArray())
+                .Concat(sab.Skip(second + name.Length))
+                .ToArray();
+
+            Assert.NotNull(DwgSat.ToSat(sab, r2004, true));
+            Assert.Null(DwgSat.ToSat(onAPlane, r2004, true));
+        }
+
+        private static int At(byte[] data, byte[] word, int from)
+        {
+            int at = from;
+
+            while (!data.Skip(at).Take(word.Length).SequenceEqual(word))
+            {
+                at++;
+                Assert.True(at + word.Length <= data.Length);
+            }
+
+            return at;
+        }
+
+        // R2004 keeps the tolerance of a tolerant vertex, where R2007 has -1 and R2010 two numbers more for it. ACIS 4.00 has
+        // no tolerant records.
+        [Fact]
+        public void ATolerantVertex_HasItsToleranceInR2004_AndNoneInR2000()
+        {
+            DxfDatabase source = ThroughDwg(Key("lowered_AC1021"), "AC1024");
+            string[][] vertices = Records(ThroughDwg(source, "AC1018"))
+                .SelectMany(body => body)
+                .Where(record => record[0] == "tvertex-vertex")
+                .ToArray();
+
+            Assert.NotEmpty(vertices);
+            Assert.All(vertices, vertex =>
+            {
+                Assert.InRange(Value(vertex.Last()), 1E-12, 1E-2);
+                Assert.StartsWith("$", vertex[vertex.Length - 2]);
+            });
+            Assert.DoesNotContain(Records(ThroughDwg(source, "AC1015")).SelectMany(body => body), record =>
+                record[0].StartsWith("t", StringComparison.Ordinal) && record[0].Contains("-")
+            );
+        }
+
+        // vertex: a solid with a tolerant vertex where no tolerant edge ends. Without the two numbers of R2010 on it,
+        // AutoCAD 2021 did not open the DWG (modeling error 75007).
+        [Fact]
+        public void EveryTolerantVertex_HasItsTwoNumbers_GoingUpFromR2007()
+        {
+            string[][] vertices = Records(ThroughDwg(Key("vertex_AC1021"), "AC1024"))
+                .SelectMany(body => body)
+                .Where(record => record[0] == "tvertex-vertex")
+                .ToArray();
+
+            Assert.NotEmpty(vertices);
+            Assert.All(vertices, vertex =>
+            {
+                Assert.InRange(Value(vertex[vertex.Length - 1]), 1E-12, 1E-2);
+                Assert.InRange(Value(vertex[vertex.Length - 2]), 1E-12, 1E-2);
+                Assert.Equal(-1.0, Value(vertex[vertex.Length - 3]));
+            });
+        }
+
         // An edge of ACIS 4.00 holds no parameters. The circle of a spline turned by 359 degrees goes from -6.283 to -0.017, and
         // with its edge from 0 to 6.266, the same arc a turn on, AutoCAD 2021 cut 3 388 off a solid where it cuts 62 846.
         [Fact]
@@ -410,6 +535,30 @@ namespace GeometryHelper.UnitTest.Dwg
             }
 
             Assert.InRange(refused, 100, int.MaxValue);
+        }
+
+        // A body that has lost a record, the sixth or its last third, has fewer than its head counts: its pointers name
+        // other records than they did, and AutoCAD 2021 did not open the DWG such a body was written to.
+        [Fact]
+        public void ABodyThatHasLostARecord_IsRefused()
+        {
+            foreach (List<string> lines in SatLines(Key("lowered_AC1021")))
+            {
+                Assert.NotNull(DwgSat.ToSab(lines, AcisFormat.For("AC1024"), null));
+
+                int sixth = Enumerable
+                    .Range(3, lines.Count - 3)
+                    .Where(i => lines[i].TrimEnd().EndsWith("#"))
+                    .ElementAt(5);
+                var dropped = new List<string>(lines);
+                dropped.RemoveAt(sixth);
+
+                foreach (List<string> broken in new[] { dropped, lines.Take(lines.Count * 2 / 3).ToList() })
+                {
+                    Assert.Null(DwgSat.ToSab(broken, AcisFormat.For("AC1024"), null));
+                    Assert.Null(DwgSat.ToSat(broken, AcisFormat.For("AC1018"), true));
+                }
+            }
         }
 
         // The history of a solid holds its spline as the entity in the bits of its version: AutoCAD 2021 reads one of R2018

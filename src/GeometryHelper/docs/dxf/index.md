@@ -85,8 +85,9 @@ them). ACIS 4.00, the SAT of R2000, is the form of R2004 less what the older mod
 pointer stands one lower; no history on a record (the whole number of -1 and the pointer after the first value, the number alone
 on an attribute and on a transform); no parameters and no convexity on an edge; a text as its length and the word (`13 text`, not
 `@13 text`); no fourth enum on the name attribute of a loft; and no word `full` before the spline of an exact curve or surface.
-Going down they are taken out (a body of ASM that has a tolerant edge, a swept spline surface or a history that is not -1 is
-left as the SAT of R2010, which AutoCAD reads in an R2000 file); going up the parameters of each edge are worked out from its
+Going down they are taken out, and a tolerant edge, coedge or
+vertex is a plain one (a body of ASM that has a swept spline surface or a history that is not -1 is left as the SAT of R2010,
+which AutoCAD reads in an R2000 file); going up the parameters of each edge are worked out from its
 vertices and its curve (a line's from its root along its direction, an ellipse's as the angle of the vertex from the major axis in
 [-pi, pi), a full turn on for a closed edge, a spline's the first and last knot where its ends are the vertices, an edge with no
 curve 1 and 0), the convexity is `unknown`, and a vertex gets the number 2 from R2007 (the end of its edge is not known), as

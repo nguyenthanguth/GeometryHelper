@@ -377,6 +377,12 @@ namespace GeometryHelper.Dxf
         /// Words as a text of a DXF holds them, the inverse of <see cref="Carets"/>, as AutoCAD writes them: a caret as ^ and a
         /// space and a control character in caret form, a tab as ^I.
         /// </summary>
+        /// <summary>A value with its line breaks written as AutoCAD writes them in a file, <c>^J</c> and <c>^M</c>, the rest as it is.</summary>
+        internal static string WithLineBreaks(string value) => value.Replace("\n", "^J").Replace("\r", "^M");
+
+        /// <summary>A value of a file with its <c>^J</c> and <c>^M</c> read as line breaks, the rest as it is.</summary>
+        internal static string LineBreaks(string value) => value.Replace("^J", "\n").Replace("^M", "\r");
+
         internal static string InCaretForm(string words)
         {
             bool plain = true;

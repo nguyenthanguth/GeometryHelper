@@ -412,6 +412,7 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            ForgetDrawOrders();
             var left = new List<string>();
             RemoveTableRecordsGivenAgain(left);
             var held = new Dictionary<ulong, int>();

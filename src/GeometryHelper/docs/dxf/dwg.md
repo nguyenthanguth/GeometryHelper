@@ -326,8 +326,7 @@ named in `UnreadEntityCounts`. A surface of a helix is written to R2007 and to R
 They are written to a DWG, from a DWG or a DXF. The ACIS data are converted as those of a solid are, so a surface the
 version cannot hold is left out and named in `leftOut`, and so is one that keeps a curve or a section as ACIS text, a loft
 from a region among them. Of the 20 surfaces of a drawing of AutoCAD 2010, every version
-takes all; of the drawing of AutoCAD 2018, AutoCAD 2000 to 2010 leave out the tapered extrusion, whose taper they write as
-another surface. A surface of a drawing of AutoCAD 2004 that holds an exact spline surface (a loft, a sweep, an extruded
+takes all; so do AutoCAD 2000 to 2010 of the drawing of AutoCAD 2018, its tapered extrusion as the surface it holds. A surface of a drawing of AutoCAD 2004 that holds an exact spline surface (a loft, a sweep, an extruded
 spline) is not written to 2010 or later: AutoCAD 2021 reads it there as a surface of no area, or not at all. Each drawing
 written opens in AutoCAD 2021, `AUDIT` finds 0 errors, and each surface has the area it has in the drawing read, to two
 hundred thousandths, and its extents, but for a loft in R2004 and R2007, whose tolerant edges (below) make the box wider by
@@ -348,11 +347,14 @@ approximates it; a DXF keeps the SAT of R2010, which AutoCAD 2021 reads there (a
 and R2007 an edge that lies more than 1E-6 off that surface is written as a tolerant one, as AutoCAD writes it, with how
 far it is off (6.5e-4 for the end circles of a pipe of radius 3 along a helix): without that the lower part of a pipe
 along a helix, cut off by a box, was the whole pipe. ACIS 4.00, the version of R2000, has no such edges: a lofted
-surface there is not sliced, in the DWG AutoCAD saves neither. What cannot go is named in `leftOut`: of 20 of a drawing
-of R2018 a DWG of AutoCAD 2000 takes 18 (not the two swept along a helix), and of 20 of a drawing of R2007, whose own
-sweeps and lofts are exact surfaces with tolerant edges, a DWG of R2000, R2004 or R2010 on takes 14, where AutoCAD
-writes all. So a drawing of R2018 saved to R2004 or R2007 and back to R2018 has lost its sweeps and lofts, and one saved
-to R2000 and back keeps most of them. A body whose data are cut short or broken is left out and named too.
+surface there is not sliced, in the DWG AutoCAD saves neither. A loft closed on itself goes as its surface too, and an extrusion with
+a taper, which is a sweep along a law ("-(0.05*X)") and has no words even in R2010, goes there and below as AutoCAD saves
+it, its rim the spline it holds. A tolerant vertex of R2004 has its tolerance, the greatest of its tolerant edges', and
+from R2010 two numbers more of it, of the body's greatest where no tolerant edge ends there: without them AutoCAD 2021
+does not open the DWG of R2010. In a DWG of R2000 tolerant edges, coedges and vertices are plain ones, as AutoCAD writes
+them. Of the 46 solids of a drawing saved by AutoCAD 2021 as R2007, R2010, R2013 and R2018, every version takes all,
+their volumes within 5E-5 of AutoCAD's own save. What cannot go is named in `leftOut`: a body that keeps a helix as the
+curve of an edge is left out of R2000, which has no such curve, and so is a body whose data are cut short or broken.
 
 The history of a solid keeps a spline (the profile of a revolve, a path, a section of a loft) in the bits of its version,
 which R2013 changed. AutoCAD 2021 does not finish opening a drawing of R2007 or R2010 with one of R2018, and reads one of
@@ -1255,8 +1257,9 @@ read and written again to the very bytes of each entity (4 of 4). The box, the s
 from the DXF of R2004, R2010, R2013 and R2018, the box with its region (`solids`) and the plate of 400 holes (`acisbig`, 515 873
 bytes of SAB) written to R2000 open in AutoCAD with `AUDIT` finding 0 errors, and `MASSPROP` gives the
 volume AutoCAD gives the original and its own SaveAs to R2000 (9 087.1384 for the three solids, area 153.9380 and perimeter 43.9823
-for the region; 6 000 and 314.1593; 1 398 938.0702 for the plate). A body whose ACIS the DXF versions cannot place as 4.00 (the
-lofted solid of each of the DXF of R2004, R2007 and R2010) is left out of R2000: R2000 holds that version alone.
+for the region; 6 000 and 314.1593; 1 398 938.0702 for the plate). A body whose ACIS the DXF versions cannot place as 4.00 is left
+out of R2000: R2000 holds that version alone. The lofted solid of the DXF of R2004 and R2010, whose edges are tolerant, goes
+there with plain ones: MASSPROP gives it its volume of 942.4778.
 
 A 2D polyline of R2010 and later puts the id of a vertex (group 91) between its bulge and its tangent direction (group
 50). It was written after the tangent and not read, so a polyline AutoCAD had curve-fitted (a vertex with a tangent of

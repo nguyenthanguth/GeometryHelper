@@ -1092,15 +1092,9 @@ namespace GeometryHelper.Dxf
                         return null;
                     }
 
-                    if (((string)value).IndexOf('\n') >= 0 || ((string)value).IndexOf('\r') >= 0)
-                    {
-                        throw new ArgumentException(
-                            "A variable of the header is one line: " + header.Variable + " cannot hold a line break.",
-                            parameter
-                        );
-                    }
-
-                    text = (string)value;
+                    // AutoCAD 2021 takes a line break in DIMPOST and DIMAPOST, and writes it in caret form: a^Jb, as the value
+                    // is then read.
+                    text = DxfReader.WithLineBreaks((string)value);
                     break;
                 case DxfDimKind.Block:
                 case DxfDimKind.Linetype:

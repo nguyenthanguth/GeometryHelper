@@ -6,6 +6,24 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
+  moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
+  refused. So it does where that point is taken of the side across the distance and a hung line goes on from the corner the
+  same way, with a Fix or a second distance too, where the library moved the other with nothing said. Of 450 small blocks
+  390 values are now set as AutoCAD sets them (324 before) and none otherwise (7 before), of 200 more 154 and one (118 and
+  26), and 9 385 measured cases show none worse.
+
+- **FIXED.** Solids and surfaces that were left out of a drawing saved to an older version are written: those with tolerant
+  edges from R2007 to R2004 and R2000, a loft closed on itself, an extrusion with a taper (a sweep along a law), and
+  surfaces of an R2018 DWG with tolerant coedges, to R2010 and below. Of 46 solids of one drawing saved by AutoCAD 2021 as
+  R2007 to R2018 every older version takes all, AUDIT 0, the volumes within 5E-5 of AutoCAD's own save.
+
+- **FIXED.** A DWG of R2010 or later written from a drawing of R2007 with a tolerant vertex where no tolerant edge ends is
+  one AutoCAD 2021 opens: of R2010 it did not (modeling error 75007).
+
+- **FIXED.** A body whose SAT holds fewer records than its head counts (cut short, or with a record lost) is left out and
+  named where it was converted: the DWG written with it was one AutoCAD 2021 did not open.
+
 - **NEW.** A table broken into pieces is one `DxfTable` with all its rows, as AutoCAD 2021 has it, and its breaks are read
   and set as AutoCAD's Properties take them: `BreakEnabled`, `TableBreakHeight`, `GetBreakHeight`/`SetBreakHeight`,
   `GetBreakOffset`/`SetBreakOffset`, `BreakSpacing`, `BreakFlowDirection` (`DxfTableBreakFlowDirection`), `RepeatTopLabels`,
@@ -40,6 +58,33 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **FIXED.** `Recover` leaves out a draw order table (SORTENTSTABLE) and the objects of dynamic blocks whose owner is lost
   and that nothing lists, as it left out XRECORDs and dictionaries; a node of a dynamic block that its evaluation graph
   holds is the graph's again.
+
+- **CHANGED.** A move in a draw order (`MoveAbove`, `MoveBelow`, `MoveToTop`, `MoveToBottom`) and the reading of the order
+  after it cost what they move: one entity put over another among 100 000 takes 1.5 ms where it took 120 ms (220 ms on .NET
+  Framework). The order is kept from the first time the table is read or moved, so that a drawing opened and read to be drawn
+  pays no more for its first move (under 10 ms); a move in a drawing whose order was not read yet reads the record once, 90
+  to 280 ms. The record is made when next read or saved, byte for byte as before. Several threads may read the order of a
+  drawing at once while it is not being changed.
+
+- **CHANGED.** A dimension's record is parsed once until it is written anew, not at every property read.
+
+- **NEW.** `DxfDBText.SetPlacement` gives a text its normal, turn, lean, flags and both points at once, measured once: 400
+  justified attributes take 3 ms where setting them one by one takes 10.
+
+- **FIXED.** The alternate measurement of a dimension takes `DIMDSEP` only where `DIMLUNIT` is 2, the tolerances and limits
+  of the alternate units 7 and 8 are architectural ones, and under `DIMFRAC` 2 the fractions of the alternate units 4 and 5
+  are stacked across the line, as AutoCAD 2021 writes them: `7.0438E+01 [1789.125]`.
+
+- **NEW.** Setters for `DxfTable.FlowDirection`, `DxfTextStyleTableRecord.IsShapeFile` and
+  `DxfLinetypeTableRecord.IsScaledToFit`; `DxfMLeader.MText` keeps its words' flow direction; a layer's `LineWeight` takes
+  `ByLayer` and `ByBlock`; a text style's `FileName`, a linetype's `Comments`, `DIMPOST` and `DIMAPOST` take a line break.
+  A style made one of shapes is written without its name, as AutoCAD 2021 writes it (AutoCAD cannot open a DXF with a style
+  of shapes under a name), and has its name again when it is made one of letters.
+
+- **FIXED.** A state written with a token stops while the drawing's tables are still being made whole.
+
+- **CHANGED.** A state for an undo list keeps no list of its own for an entity of one record when it joins the records
+  written since the file was read into long runs: the first state of 300 000 lines made in code holds 25 MB less.
 
 - **NEW.** A HELIX is read, of DXF and of DWG, as `DxfHelix`, a `DxfCurve`: its base point, start point, axis, radii, turns,
   turn height, handedness and constraint, set as AutoCAD 2021's Properties set them, its spline made again; moved, turned,

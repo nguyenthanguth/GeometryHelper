@@ -540,8 +540,9 @@ namespace GeometryHelper.Dxf
         /// Gets or sets the lineweight of the layer (group 370); <see cref="DxfLineWeight.ByLineWeightDefault"/> where the
         /// record gives none.
         /// </summary>
-        /// <value>Set, one of AutoCAD's weights or the default; a layer takes no weight by layer or by block.</value>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the weight set is by layer, by block, or not one of AutoCAD's.</exception>
+        /// <value>Set, one of AutoCAD's weights, the default, or by layer or by block, which AutoCAD 2021 takes of a layer
+        /// too and writes as -1 and -2.</value>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the weight set is not one of AutoCAD's.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no lineweights.</exception>
         public DxfLineWeight LineWeight
         {
@@ -555,9 +556,10 @@ namespace GeometryHelper.Dxf
                 }
 
                 if (
-                    value == DxfLineWeight.ByLayer
-                    || value == DxfLineWeight.ByBlock
-                    || (value != DxfLineWeight.ByLineWeightDefault && !DxfShape.IsLineweight((int)value))
+                    value != DxfLineWeight.ByLayer
+                    && value != DxfLineWeight.ByBlock
+                    && value != DxfLineWeight.ByLineWeightDefault
+                    && !DxfShape.IsLineweight((int)value)
                 )
                 {
                     throw new ArgumentOutOfRangeException(

@@ -46,7 +46,8 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Theory]
-        [InlineData("surfaces_AC1018", "AC1015", "LOFTEDSURFACE 2")]
+        // AutoCAD 2021 gives the two lofts of R2004 and the loft of R2018 below the AREA of the source (G31).
+        [InlineData("surfaces_AC1018", "AC1015", "")]
         [InlineData("surfaces_AC1018", "AC1018", "")]
         [InlineData("surfaces_AC1018", "AC1021", "")]
         // AutoCAD 2021 reads all 19 surfaces of each with the AREA of the source's (G26).
@@ -63,7 +64,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("surfaces_AC1032", "AC1024", "EXTRUDEDSURFACE 1")]
         [InlineData("surfaces_AC1032", "AC1027", "")]
         [InlineData("surfaces_AC1032", "AC1032", "")]
-        [InlineData("surfaceoptions_AC1032", "AC1018", "LOFTEDSURFACE 1")]
+        [InlineData("surfaceoptions_AC1032", "AC1018", "")]
         [InlineData("surfaceoptions_AC1032", "AC1024", "")]
         [InlineData("surfaceoptions_AC1032", "AC1032", "")]
         public void ASurfaceOfADxf_IsWrittenOrNamed(string name, string version, string named)
@@ -102,10 +103,11 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Theory]
-        [InlineData("AC1024", "EXTRUDEDSURFACE 1")]
-        // A loft closed on itself is not turned into the records of R2007 or before: AutoCAD 2021 refuses such a drawing.
-        [InlineData("AC1021", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 1")]
-        [InlineData("AC1018", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 1")]
+        // A loft closed on itself and an extrusion along a law go as the surfaces they hold: AutoCAD 2021 gives all eleven
+        // the AREA of the source's within 6 millionths.
+        [InlineData("AC1024", "")]
+        [InlineData("AC1021", "")]
+        [InlineData("AC1018", "")]
         public void SurfacesOfAHelix_ALoftClosedOrToAPoint_AndARevolveOfAnEllipse_AreWrittenAndReadAgain(
             string version,
             string named
