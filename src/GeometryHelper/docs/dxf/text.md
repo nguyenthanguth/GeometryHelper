@@ -115,11 +115,16 @@ measures it (check F2):
   unmeasured: a letter of a scaled entry, of a linked face whose line is higher than its em, a symbol as wide as the linked
   font's em, and Korean. So is a family whose list opens with a scaled entry (Ebrima, Segoe UI Light). Where there is no
   registry, outside Windows, no fonts are linked. An MTEXT takes no linked letter.
-- An MTEXT's `%%c` in a font with such a list and no U+2205 is AutoCAD's own sign, no letter of the font: inked from 10 to 80
-  at a height of 100 and moving the pen 90, so that "%%c" in Tahoma is 70 wide and "%%c%%c" 160; of its bold and italic faces
-  it is not measured.
-- A line of an MTEXT all of Hebrew or Arabic letters in a TrueType font is as wide as its words move the pen, as AutoCAD 2021
-  measures it: two alefs of Arabic in Arial 100 high are 57.844 wide, though inked from 10.027 to 51.978.
+- An MTEXT's `%%c` in a font with such a list and no U+2205 is AutoCAD's own sign, no letter of the font: of a regular face
+  inked from 10 to 80 at a height of 100 and moving the pen 90, so that "%%c" in Tahoma is 70 wide and "%%c%%c" 160; a bold
+  face's is 70.99 wide, an italic face's inked from 25.08 to 95.08. `\T` spreads it by its own width, the same beside every
+  font: `\T2;%%c` is 145.833 wide.
+- An end of a line of an MTEXT that is of Hebrew or Arabic letters in a TrueType font is taken by the pen, not by the ink of
+  the letter there, as AutoCAD 2021 measures it: two alefs of Arabic in Arial 100 high are 57.844 wide, though inked from
+  10.027 to 51.978, and "abc " followed by three letters of Hebrew is 469.1. Spaces after them, of their look, are counted:
+  three letters of Hebrew and a space are 248.909 wide. A wrapped line is not broken after them before Latin or a number, so
+  that three letters of Hebrew and " abc" stand on one line of an MTEXT of any width. A line with braces round its Hebrew and
+  no code in them, or with a right-to-left mark (U+200F), can be a few units off.
 
 ### Big fonts
 

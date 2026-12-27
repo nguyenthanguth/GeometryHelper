@@ -156,7 +156,12 @@ namespace GeometryHelper.Dxf
             bool unnamed = style.FileName.Trim().Length == 0 && style.Font.TypeFace.Length > 0;
             DxfFont font = unnamed ? null : Find(style.FileName);
 
-            if (font == null && (unnamed || IsMissing(style.FileName)))
+            // AutoCAD 2021 draws a TrueType file that Windows has not installed in its replacement, though it lies beside the
+            // drawing: a program that draws a missing font itself has it so too.
+            bool uninstalled = _bareNamesAreShx && font is DxfTrueTypeFont && !IsInstalled(style.FileName);
+            font = uninstalled ? null : font;
+
+            if (font == null && (unnamed || uninstalled || IsMissing(style.FileName)))
             {
                 return style.IsVertical ? null : InPlaceOf(style.FileName, style.Font);
             }
@@ -408,6 +413,21 @@ namespace GeometryHelper.Dxf
 
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Whether a font's file is one Windows has installed, by its name alone, whatever folder it is written with: in its
+        /// Fonts folder or the user's own. True where there is no such folder, outside Windows.
+        /// </summary>
+        private static bool IsInstalled(string fileName)
+        {
+            string machine = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);
+            string user = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string file = Path.GetFileName(fileName.Trim());
+
+            return machine.Length == 0
+                || File.Exists(Path.Combine(machine, file))
+                || File.Exists(Path.Combine(user, "Microsoft", "Windows", "Fonts", file));
         }
 
         /// <summary>Whether no folder has the file a style names: not whether the file is read, and not for a style that names none.</summary>
@@ -1718,16 +1738,35 @@ namespace GeometryHelper.Dxf
                     Letter letter = letters[k];
 
                     // A stack and what follows it are placed by DxfMTextLayout. The looks are compared only where a new run
-                    // could be told: after a letter inked past its pen, or for a tracked letter.
+                    // could be told: after a letter inked past its pen, or for a tracked letter. The diameter sign AutoCAD draws
+                    // itself, and letters of Hebrew or Arabic, are runs apart from the other letters on either side.
                     if (
                         k > from
-                        && (letter.Track != 1.0 || line.PastPen)
                         && letter.Stack == null
                         && letters[k - 1].Stack == null
-                        && !DxfMTextLayout.SameLook(letters[k - 1], letter, false)
+                        && (
+                            (letter.Track != 1.0 || line.PastPen)
+                                && !DxfMTextLayout.SameLook(letters[k - 1], letter, false)
+                            || line.PastPen
+                                && letter.Number != ' '
+                                && KindOf(letter.Number) != KindOf(letters[k - 1].Number)
+                        )
                     )
                     {
                         line.NewRun();
+                    }
+
+                    // A space of another look or font than the letter before it is not of its run.
+                    if (
+                        k > from
+                        && letter.Number == ' '
+                        && (
+                            !ReferenceEquals(letters[k - 1].Font, letter.Font)
+                            || !DxfMTextLayout.SameLook(letters[k - 1], letter, false)
+                        )
+                    )
+                    {
+                        line.EndRun();
                     }
 
                     // A tab is read for a table's cell alone; its stops are every four heights of the MTEXT.
@@ -1739,7 +1778,10 @@ namespace GeometryHelper.Dxf
 
                     if (letter.Font != null && letter.Stack == null)
                     {
-                        DxfFont.Glyph glyph = letter.Font.GlyphOf(letter.Number);
+                        DxfFont.Glyph glyph =
+                            letter.Number == Diameter
+                                ? (letter.Font as DxfTrueTypeFont)?.OwnDiameter()
+                                : letter.Font.GlyphOf(letter.Number);
 
                         if (glyph == null)
                         {
@@ -1794,6 +1836,12 @@ namespace GeometryHelper.Dxf
 
             return Drawn(line, font, big, numbers, drawn, 1.0, height, false) ? line : null;
         }
+
+        // The kinds of letters AutoCAD 2021 draws in runs apart: its own diameter sign, those of Hebrew or Arabic, the others.
+        private static int KindOf(int number) =>
+            number == Diameter ? 1
+            : DxfTextLine.IsRightToLeft(number) ? 2
+            : 0;
 
         // What letter k of a line's letters is spread by. AutoCAD 2021 spreads a letter of a font of shapes that is drawn in
         // under 1 by 1 where the next letter's spread is another: AB{\T0.8;CD}EF in txt.shx 100 high is 546.67 wide, not

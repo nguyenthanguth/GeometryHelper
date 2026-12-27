@@ -118,7 +118,10 @@ namespace GeometryHelper.Dxf
         /// own: with <paramref name="bareNamesAreShx"/> the name of one of AutoCAD's own SHX fonts ("txt", "romans") with no
         /// extension is that font's alone, as one ending .shx, and is not measured in the family of that name, where AutoCAD
         /// has put its txt.ttf into the Fonts folder of Windows. Any other name of no extension ("Tahoma", "arial") is
-        /// measured in the family AutoCAD 2021 draws it in. A typeface a style names is looked for as ever.
+        /// measured in the family AutoCAD 2021 draws it in. A typeface a style names is looked for as ever. A TrueType file of
+        /// a style that Windows has not installed is taken as missing, though a folder has it, as AutoCAD 2021 draws it in its
+        /// replacement: arial.ttf under another name beside the drawing is not measured, where <see cref="BorrowFonts(string)"/>
+        /// measures it in the file supplied.
         /// </summary>
         internal IDisposable BorrowFonts(string path, bool bareNamesAreShx)
         {

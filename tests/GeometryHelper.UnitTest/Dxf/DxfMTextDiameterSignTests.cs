@@ -35,6 +35,23 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("tahoma.ttf", "%%c1", 143.936)]
         [InlineData("tahoma.ttf", "1%%c", 139.906)]
         [InlineData("arial.ttf", "%%c", 97.817)]
+        // A letter inked past its pen sets the sign on from its ink, as a run of another look.
+        [InlineData("tahoma.ttf", "A%%c", 163.143)]
+        [InlineData("tahoma.ttf", "f%%c", 126.676)]
+        // Tracked, the sign is spread by its own average width, not the font's.
+        [InlineData("tahoma.ttf", @"\T2;%%c", 145.833)]
+        [InlineData("segoeui.ttf", @"\T1.25;%%c", 88.939)]
+        [InlineData("tahoma.ttf", @"\T0.75;%%c%%c", 122.121)]
+        // A font the words name, and the sign of its bold and italic faces.
+        [InlineData("tahoma.ttf", @"{\fTahoma|b0|i0;%%c}", 70.0)]
+        [InlineData("tahoma.ttf", @"{\fTahoma|b1|i0;%%c}", 70.990)]
+        [InlineData("tahoma.ttf", @"{\fTahoma|b1|i0;%%cA}", 174.020)]
+        [InlineData("tahoma.ttf", @"{\fTahoma|b1|i0;\T2;%%c%%c}", 310.345)]
+        [InlineData("segoeui.ttf", @"{\fSegoe UI|b0|i1;%%cA}", 152.008)]
+        [InlineData("segoeui.ttf", @"{\fSegoe UI|b0|i1;%%c%%c}", 163.182)]
+        [InlineData("segoeui.ttf", @"{\fSegoe UI|b0|i1;\T2;%%c%%c}", 295.152)]
+        [InlineData("segoeui.ttf", @"{\fSegoe UI|b1|i1;%%c%%c}", 163.268)]
+        [InlineData("segoeui.ttf", @"{\fSegoe UI|b1|i1;\T2;%%c%%c}", 294.003)]
         public void TheDiameterSignOfAnMText_IsAsAutoCadDrawsIt(string font, string words, double width)
         {
             if (!File.Exists(Path.Combine(Folder, font)))

@@ -14,11 +14,13 @@ DWG of R2013 and later.
   about the spline's own middle, and the lengths worked out are kept while the spline stands unchanged, edits elsewhere in
   the drawing included.
 
-- **FIXED.** An MTEXT line all of Hebrew or Arabic letters in a TrueType font is as wide as AutoCAD 2021 measures it, by its
-  pen and not by the ink of its first and last letters (two alefs of Arial 100 high: 57.844, was 41.951).
+- **FIXED.** An MTEXT line of Hebrew or Arabic letters in a TrueType font is as wide as AutoCAD 2021 measures it: an end of
+  the line that is of such letters is taken by the pen and not by the ink of the letter there (two alefs of Arial 100 high:
+  57.844, was 41.951; "abc " and three letters of Hebrew: 469.1), the spaces after them of their look counted, and a line is
+  not broken after them before Latin or a number.
 
 - **FIXED.** `%%c` of an MTEXT in Tahoma, Segoe UI and the other fonts Windows links others to, where they have no U+2205, is
-  measured as AutoCAD 2021 draws it, 70 wide at 100, not as the font's Ø; in their bold and italic faces it is not measured.
+  measured as AutoCAD 2021 draws it, 70 wide at 100 (70.99 bold), not as the font's Ø, tracked (`\T`) by its own width.
 
 - **CHANGED.** The blue of a new gradient (`SetGradient`) is the index colour 5, as AutoCAD 2021 writes it (63 beside 421):
   its colour reads by the index.
