@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -25,15 +26,19 @@ namespace GeometryHelper.Dxf
     /// base of its axis, the point it starts at, the axis, its top radius, turns, turn height, handedness and what stays when
     /// one of them is set. A helix of 3 turns from a radius of 30 to one of 10, 40 high, has a turn height of 13.33.
     /// Setting one of these makes the spline again; a move, turn, mirror or a scale alike along every axis carries the spline
-    /// as it is.
+    /// as it is, but for a scale of a helix that keeps its turn height, which gains turns.
     /// </summary>
     /// <remarks>
     /// The spline made here is a cubic of a piece for every eighth of a turn at most, C1 at its knots, its parameter the angle
-    /// turned in radians, within 5E-6 of the radius of the true helix. AutoCAD 2021's own has other pieces.
+    /// turned in radians, within 5E-6 of the radius of the true helix where the two radii are equal; one that widens lies
+    /// further off, 1.5E-5 of 30 from radii 30 to 10 in 3 turns. AutoCAD 2021's own has other pieces.
     /// </remarks>
     public sealed partial class DxfHelix : DxfCurve
     {
         private const string Marker = "AcDbHelix";
+
+        // A start this near the axis is on it.
+        private const double OnAxis = 1E-9;
 
         // The most eighths of a turn a spline is made of.
         private const int MostPieces = 100000;
@@ -77,6 +82,8 @@ namespace GeometryHelper.Dxf
                     )
                 )
             ) { }
+
+        private Tuple<DxfItem, int, DxfSpline> _plain;
 
         private DxfHelix(DxfItem item)
             : base(item) { }
@@ -275,8 +282,9 @@ namespace GeometryHelper.Dxf
         #region Stretching
 
         /// <summary>
-        /// Gets the points AutoCAD 2021's STRETCH takes a helix by: the point it starts at, and the point of its top radius,
-        /// above the base on the way the start lies. Its centre is none of them: a window round it alone moves nothing.
+        /// Gets the points AutoCAD 2021's STRETCH takes a helix by: the point it starts at, and the point it ends at, at its
+        /// top radius. Its centre is none of them: a window round it alone moves nothing. A helix that starts on its axis has
+        /// the second on the axis, at its height.
         /// </summary>
         public IReadOnlyList<GeoPoint3> GetStretchPoints()
         {
@@ -288,9 +296,10 @@ namespace GeometryHelper.Dxf
         /// Moves points of <see cref="GetStretchPoints"/> as AutoCAD 2021's STRETCH moves them: the start point takes the
         /// base radius with it and scales the top radius alike; the top point sets the top radius to its distance from the
         /// axis. A helix of radii 30 and 10 whose start moved by (5, 7) has a base radius of 35.69 and a top radius of 11.9;
-        /// its top point alone moved so, a top radius of 16.55; both, 19.1.
+        /// its top point alone moved so, a top radius of 16.55; both, 19.1. The start moves in the plane of the base only: by
+        /// what of the offset lies square to the axis.
         /// </summary>
-        /// <param name="indices">Which points, 0 the start and 1 the top.</param>
+        /// <param name="indices">Which points, 0 the start and 1 the end.</param>
         /// <param name="offset">How far they move.</param>
         /// <exception cref="ArgumentNullException">Thrown when the indices are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when an index is neither 0 nor 1.</exception>
@@ -310,23 +319,23 @@ namespace GeometryHelper.Dxf
             }
 
             Shape shape = Read();
-            GeoVector3 way = shape.Out();
+            GeoVector3 axis = shape.Axis.Normalize();
+            GeoVector3 across = offset.Subtract(axis.Multiply(offset.DotProduct(axis)));
+            double was = shape.BaseRadius;
             double top = shape.TopRadius;
 
             if (indices.Contains(0))
             {
-                double was = shape.BaseRadius;
-                shape.Start = shape.Start + offset;
-                top = was > 0.0 ? top * shape.BaseRadius / was : top;
-                way = shape.Out();
+                shape.Start = shape.Start + across;
+                top = was > OnAxis ? top * shape.BaseRadius / was : top;
             }
 
             if (indices.Contains(1))
             {
-                // The top point, at its new top radius where the start moved too, moved and measured from the axis.
-                GeoVector3 axis = shape.Axis.Normalize();
-                GeoVector3 moved = way.Multiply(top).Add(offset);
-                top = moved.Subtract(axis.Multiply(moved.DotProduct(axis))).Length;
+                // The end, at its new top radius where the start moved too, moved and measured from the axis. A helix that
+                // started on its axis has no way out to the end: AutoCAD 2021 takes the point on the axis.
+                GeoVector3 end = was > OnAxis ? shape.EndOut().Multiply(top) : GeoVector3.Zero;
+                top = end.Add(across).Length;
             }
 
             shape.TopRadius = top;
@@ -342,7 +351,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfSpline spline = Plain();
+                DxfSpline spline = ReadPlain();
                 spline.SetPropertiesFrom(this);
                 return spline;
             }
@@ -387,8 +396,32 @@ namespace GeometryHelper.Dxf
 
         private protected override IReadOnlyList<object> OwnGeometry() => Plain().GetGeometry();
 
-        // The spline of the record's AcDbSpline part, in no file.
+        // The spline the questions of the curve are asked of, kept until the records of the helix's file next change, as a
+        // SPLINE keeps what it walks: made again for every question, its lengths were worked out again for every question.
         private DxfSpline Plain()
+        {
+            DxfItem item = Item;
+            int edits = item.File.EditCount;
+            Tuple<DxfItem, int, DxfSpline> kept = Volatile.Read(ref _plain);
+
+            if (kept == null || !ReferenceEquals(kept.Item1, item) || kept.Item2 != edits)
+            {
+                DxfSpline spline = ReadPlain();
+
+                if (spline.NumControlPoints > 0)
+                {
+                    spline.KeepUnchanged();
+                }
+
+                kept = Tuple.Create(item, edits, spline);
+                Volatile.Write(ref _plain, kept);
+            }
+
+            return kept.Item3;
+        }
+
+        // The spline of the record's AcDbSpline part, in no file.
+        private DxfSpline ReadPlain()
         {
             var points = new List<GeoPoint3>();
             var knots = new List<double>();
@@ -436,7 +469,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Carries the helix by a transformation that scales alike in every direction, its spline as it is and what it is made
         /// from with it; a mirror turns it the other way round, and a scale stretches the axis vector and the turn height, as
-        /// AutoCAD 2021 writes them.
+        /// AutoCAD 2021 writes them. A scale of a helix whose turn height stays (<see cref="Constrain"/>) keeps the turn height
+        /// and gives it turns for the new height, its spline made again: 3 turns 40 high scaled by 2.5 are 7.5 turns.
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="NotSupportedException">Thrown when the transformation scales more one way than another, or shears.</exception>
@@ -508,8 +542,20 @@ namespace GeometryHelper.Dxf
             shape.Start = transform.Transform(shape.Start);
             shape.Axis = transform.Transform(shape.Axis);
             shape.TopRadius *= scale;
-            shape.TurnHeight *= scale;
             shape.CounterClockwise ^= mirrors;
+
+            if (
+                shape.Constrain == DxfHelixConstraint.TurnHeight
+                && shape.TurnHeight > 0.0
+                && Math.Abs(scale - 1.0) > 1E-9
+            )
+            {
+                shape.Turns *= scale;
+                Make(shape);
+                return;
+            }
+
+            shape.TurnHeight *= scale;
             Write(groups, shape);
         }
 
@@ -564,7 +610,7 @@ namespace GeometryHelper.Dxf
             {
                 GeoVector3 across = Across();
 
-                if (across.Length > 1E-9)
+                if (across.Length > OnAxis)
                 {
                     return across.Normalize();
                 }
@@ -574,8 +620,20 @@ namespace GeometryHelper.Dxf
                 return x.Subtract(axis.Multiply(x.DotProduct(axis))).Normalize();
             }
 
-            internal GeoPoint3 TopPoint() =>
-                Base + Axis.Normalize().Multiply(TurnHeight * Turns) + Out().Multiply(TopRadius);
+            // The way the end lies from the axis: the way of the start, turned as the helix turns.
+            internal GeoVector3 EndOut()
+            {
+                GeoVector3 u = Out();
+                GeoVector3 v = Axis.Normalize().CrossProduct(u);
+                double angle = 2.0 * Math.PI * (Turns - Math.Floor(Turns)) * (CounterClockwise ? 1.0 : -1.0);
+                return u.Multiply(Math.Cos(angle)).Add(v.Multiply(Math.Sin(angle)));
+            }
+
+            internal GeoPoint3 TopPoint()
+            {
+                GeoPoint3 axisTop = Base + Axis.Normalize().Multiply(TurnHeight * Turns);
+                return BaseRadius > OnAxis ? axisTop + EndOut().Multiply(TopRadius) : axisTop;
+            }
 
             internal void Check()
             {

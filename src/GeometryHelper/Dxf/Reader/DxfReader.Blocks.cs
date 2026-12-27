@@ -1271,6 +1271,7 @@ namespace GeometryHelper.Dxf
                     case "ARC":
                     case "ELLIPSE":
                     case "SPLINE":
+                    case "HELIX":
                     case "SOLID":
                     case "TRACE":
                     case "TEXT":

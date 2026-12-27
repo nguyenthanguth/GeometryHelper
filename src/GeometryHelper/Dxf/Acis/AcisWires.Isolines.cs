@@ -90,6 +90,9 @@ namespace GeometryHelper.Dxf
         private readonly AcisSurface _surface;
         private readonly int _orientation;
         private readonly List<Step> _steps = new List<Step>();
+
+        // The steps that start at a corner of the loops, once asked for.
+        private List<Step> _corners;
         private readonly HashSet<int> _seamSteps = new HashSet<int>();
         private readonly double? _seamU;
         private readonly double? _seamV;
@@ -915,7 +918,8 @@ namespace GeometryHelper.Dxf
         }
 
         // The parts of a line, cut at a corner of the loops they pass through: AutoCAD 2021 draws a meridian through the
-        // corner of a cut sphere in two pieces.
+        // corner of a cut sphere in two pieces. A line that closes on itself is cut between two corners or more only: a
+        // circle through one corner stays one.
         private List<KeyValuePair<double, double>> CutAtCorners(
             bool constantU,
             double value,
@@ -925,34 +929,79 @@ namespace GeometryHelper.Dxf
             double period = constantU ? _surface.UPeriod : _surface.VPeriod;
             double other = constantU ? _surface.VPeriod : _surface.UPeriod;
 
-            for (int i = 0; i < _steps.Count; i++)
+            // A corner is where a step starts that does not carry the one before on along its edge; found once for the face,
+            // as every line asks.
+            if (_corners == null)
             {
-                Step step = _steps[i];
+                _corners = _steps.Where((s, i) => i == 0 || _steps[i - 1].Piece != s.Piece).ToList();
+            }
+
+            List<double> corners = null;
+
+            foreach (Step step in _corners)
+            {
                 double off = (constantU ? step.U0 : step.V0) - value;
                 off = period > 0.0 ? Math.IEEERemainder(off, period) : off;
 
-                // A corner is where a step starts that does not carry the one before on along its edge.
-                if (Math.Abs(off) > 1E-5 || (i > 0 && _steps[i - 1].Piece == step.Piece))
+                if (Math.Abs(off) <= 1E-5)
                 {
-                    continue;
-                }
-
-                for (int k = parts.Count - 1; k >= 0; k--)
-                {
-                    double from = parts[k].Key;
-                    double to = parts[k].Value;
-                    double corner = constantU ? step.V0 : step.U0;
-                    corner = other > 0.0 ? corner - other * Math.Floor((corner - from) / other) : corner;
-
-                    if (corner - from > 1E-3 && to - corner > 1E-3)
-                    {
-                        parts[k] = new KeyValuePair<double, double>(from, corner);
-                        parts.Insert(k + 1, new KeyValuePair<double, double>(corner, to));
-                    }
+                    (corners ?? (corners = new List<double>())).Add(constantU ? step.V0 : step.U0);
                 }
             }
 
-            return parts;
+            if (corners == null)
+            {
+                return parts;
+            }
+
+            var cut = new List<KeyValuePair<double, double>>(parts.Count);
+
+            foreach (KeyValuePair<double, double> part in parts)
+            {
+                double from = part.Key;
+                double to = part.Value;
+                bool closed = other > 0.0 && to - from > other - 1E-3;
+                var at = new List<double>();
+
+                // The corners within the part, along it, each once; of a closed one its start is within it too.
+                foreach (
+                    double corner in corners
+                        .Select(c => other > 0.0 ? c - other * Math.Floor((c - from) / other) : c)
+                        .OrderBy(c => c)
+                )
+                {
+                    if (
+                        (closed || (corner - from > 1E-3 && to - corner > 1E-3))
+                        && (at.Count == 0 || corner - at[at.Count - 1] > 1E-3)
+                    )
+                    {
+                        at.Add(corner);
+                    }
+                }
+
+                if (closed && at.Count > 1 && at[0] + other - at[at.Count - 1] <= 1E-3)
+                {
+                    at.RemoveAt(at.Count - 1);
+                }
+
+                if (at.Count == 0 || (closed && at.Count == 1))
+                {
+                    cut.Add(part);
+                    continue;
+                }
+
+                double last = closed ? at[0] : from;
+
+                for (int k = closed ? 1 : 0; k < at.Count; k++)
+                {
+                    cut.Add(new KeyValuePair<double, double>(last, at[k]));
+                    last = at[k];
+                }
+
+                cut.Add(new KeyValuePair<double, double>(last, closed ? at[0] + other : to));
+            }
+
+            return cut;
         }
 
         // Whether some edge of the face runs along the line.

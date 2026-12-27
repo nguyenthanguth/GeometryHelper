@@ -395,7 +395,7 @@ and of a BREP node the body. A history with something the library cannot move (a
 a curve of a kind it does not read) is taken from the drawing when its solid is moved, and the solid names none. A copy
 into a drawing of R2004 or before has none.
 
-An entity of a class that is not read, such as a MESH, a HELIX, a LIGHT or a section plane, and a surface whose ACIS data
+An entity of a class that is not read, such as a MESH, a CAMERA, a LIGHT or a section plane, and a surface whose ACIS data
 have no form in DXF, is kept the same way: with
 its layer, linetype, colour, material, plot style, proxy graphics and SAB data, in the block that owns it, where it stood
 among the other entities. It is written in the version read, and one of R2013 or R2018 in either. It is no part of the

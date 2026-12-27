@@ -3729,6 +3729,14 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static DxfEntity TransformExploded(DxfEntity entity, GeoTransform3 placing, bool intoSpace)
         {
+            // An INSERT not scaled alike moves a HELIX to where its base point goes and leaves its shape, as AutoCAD 2021
+            // explodes one.
+            if (entity is DxfHelix helix && !DxfOcsTransform.IsUniform3D(placing))
+            {
+                GeoPoint3 at = helix.AxisBasePoint;
+                placing = GeoTransform3.Translation(at.GetVectorTo(placing.Transform(at)));
+            }
+
             DxfEntity copy = entity.TransformedCopy(
                 placing,
                 false,

@@ -155,6 +155,120 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(helix.AxisBasePoint.DistanceTo(new GeoPoint3(0, 0, 0)) < 1E-12);
         }
 
+        [Fact]
+        public void AScaleOfAHelixThatKeepsItsTurnHeight_GivesItMoreTurns()
+        {
+            DxfHelix helix = Fresh();
+            helix.Constrain = DxfHelixConstraint.TurnHeight;
+
+            helix.TransformBy(GeoTransform3.Scaling(new GeoPoint3(0, 0, 0), 2.5));
+
+            Assert.Equal(7.5, helix.Turns, 9);
+            Assert.Equal(40.0 / 3, helix.TurnHeight, 9);
+            Assert.Equal(25.0, helix.TopRadius, 9);
+            Assert.True(helix.EndPoint.DistanceTo(new GeoPoint3(-25, 0, 100)) < 1E-6);
+        }
+
+        // Radii 30 and 10, 3 turns, rising along (20, 30, 40).
+        private static DxfHelix Tilted() =>
+            new DxfHelix(
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(27.625674025, -3.561488962502, -11.14172029062),
+                new GeoVector3(20, 30, 40),
+                10,
+                3,
+                17.95054935712
+            );
+
+        [Fact]
+        public void AStretchOfATiltedHelix_MovesItsStartInThePlaneOfTheBase()
+        {
+            DxfHelix helix = Tilted();
+            helix.MoveStretchPointsAt(new[] { 0 }, new GeoVector3(5, 7, 0));
+
+            Assert.True(helix.StartPoint.DistanceTo(new GeoPoint3(30.48774299, 0.23161449, -15.41758236)) < 1E-6);
+            Assert.Equal(11.38838572, helix.TopRadius, 6);
+
+            DxfHelix top = Tilted();
+            top.MoveStretchPointsAt(new[] { 1 }, new GeoVector3(5, 7, 0));
+            Assert.Equal(14.708071, top.TopRadius, 5);
+        }
+
+        [Fact]
+        public void TheTopStretchPoint_IsTheEndOfTheHelix()
+        {
+            var helix = new DxfHelix(new(0, 0, 0), new(30, 0, 0), new(0, 0, 1), 10, 2.25, 40.0 / 2.25);
+
+            Assert.True(helix.GetStretchPoints()[1].DistanceTo(new GeoPoint3(0, 10, 40)) < 1E-9);
+            helix.MoveStretchPointsAt(new[] { 1 }, new GeoVector3(5, 7, 0));
+
+            Assert.Equal(17.72004515, helix.TopRadius, 6);
+        }
+
+        [Fact]
+        public void AStretchOfAHelixThatStartsOnItsAxis_MeasuresTheTopRadiusFromTheAxis()
+        {
+            var helix = new DxfHelix(new(0, 0, 0), new(0, 0, 0), new(0, 0, 1), 20, 3, 40.0 / 3);
+
+            helix.MoveStretchPointsAt(new[] { 0, 1 }, new GeoVector3(5, 7, 0));
+
+            Assert.True(helix.StartPoint.DistanceTo(new GeoPoint3(5, 7, 0)) < 1E-9);
+            Assert.Equal(Math.Sqrt(74.0), helix.TopRadius, 9);
+        }
+
+        // A block of one helix at (100, 20, 5), and an INSERT of it at (7, 11, 13).
+        private static DxfBlockReference Placed(GeoVector3 scale, out DxfDatabase database)
+        {
+            database = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            database.BlockTable.Add(block);
+            block.AppendEntity(new DxfHelix(new(100, 20, 5), new(130, 20, 5), new(0, 0, 1), 10, 3, 40.0 / 3));
+            var insert = new DxfBlockReference(new GeoPoint3(7, 11, 13), block) { ScaleFactors = scale };
+            database.ModelSpace.AppendEntity(insert);
+            return insert;
+        }
+
+        [Fact]
+        public void AHelixOfABlock_IsOfTheShapeOfItsInsert()
+        {
+            DxfBlockReference insert = Placed(new GeoVector3(1, 1, 1), out DxfDatabase database);
+
+            Assert.Single(insert.GetGeometry());
+            Assert.Equal(137.0, insert.GeometricExtents.Max.X, 3);
+            Assert.Equal(58.0, insert.GeometricExtents.Max.Z, 3);
+
+            var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(database.ToText()));
+            Assert.Single(DxfReader.Read(stream).Shapes);
+        }
+
+        [Fact]
+        public void AnUnevenExplode_MovesAHelixAsItIs_AsAutoCadDoes()
+        {
+            DxfBlockReference insert = Placed(new GeoVector3(2, 3, 2), out _);
+
+            DxfHelix helix = Assert.IsType<DxfHelix>(Assert.Single(insert.Explode()));
+
+            Assert.True(helix.AxisBasePoint.DistanceTo(new GeoPoint3(207, 71, 23)) < 1E-9);
+            Assert.True(helix.StartPoint.DistanceTo(new GeoPoint3(237, 71, 23)) < 1E-9);
+            Assert.Equal(10.0, helix.TopRadius, 9);
+            Assert.Empty(insert.LostByExplode());
+        }
+
+        [Fact]
+        public void AHelixWithNoData_IsLeftOutOfADwg()
+        {
+            DxfDatabase database = DxfDatabase.Parse(
+                "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1032\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nHELIX\n5\nA1\n"
+                    + "100\nAcDbEntity\n8\n0\n0\nENDSEC\n0\nEOF\n"
+            );
+            var stream = new MemoryStream();
+
+            DwgWriter.Write(database, stream, "AC1032");
+            stream.Position = 0;
+
+            Assert.Empty(DwgReader.Open(stream).ModelSpace.OfType<DxfHelix>());
+        }
+
         [Theory]
         [InlineData("AC1024")]
         [InlineData("AC1032")]
