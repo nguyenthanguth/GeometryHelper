@@ -8,14 +8,17 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 - **NEW.** A HELIX is read, of DXF and of DWG, as `DxfHelix`, a `DxfCurve`: its base point, start point, axis, radii, turns,
   turn height, handedness and constraint, set as AutoCAD 2021's Properties set them, its spline made again; moved, turned,
-  mirrored and scaled alike as AutoCAD moves one, stretched as its STRETCH does, and written to DXF and DWG (AUDIT 0). Before,
-  a DWG left a HELIX out and a DXF kept it unread. **BREAKING:** a `DxfUnknownEntity` named HELIX is a `DxfHelix` now.
+  mirrored and scaled alike as AutoCAD moves one (one that keeps its turn height gains turns), stretched by its start and end
+  as its STRETCH does, drawn inside blocks, exploded from an unevenly scaled INSERT as AutoCAD explodes it, and written to DXF
+  and DWG (AUDIT 0; one with no data is left out of a DWG; R12 has none). Before, a DWG left a HELIX out and a DXF kept it
+  unread. **BREAKING:** a `DxfUnknownEntity` named HELIX is a `DxfHelix` now.
 
 - **CHANGED.** The triangles of a cylinder or a cone keep its straight sides in long triangles. A cylinder of radius 5
   sliced aslant gave 5 084 triangles at AutoCAD's chord of FACETRES 2 (AutoCAD writes 392), and gives 302; one with a boss
   gave 7 460 (280) and gives 280. A cone sliced along its axis, refused before at the finest chord, is cut.
 
-- **FIXED.** A meridian of a sphere that runs through a corner of its face is drawn in two pieces, as AutoCAD 2021 draws it.
+- **FIXED.** A meridian of a sphere that runs through a corner of its face is drawn in two pieces, as AutoCAD 2021 draws it;
+  a circle through one corner stays one.
 
 - **FIXED.** A dynamic block whose move action follows the X or the Y distance alone of an XY parameter is worked out, as
   AutoCAD 2021 moves it; it was refused.

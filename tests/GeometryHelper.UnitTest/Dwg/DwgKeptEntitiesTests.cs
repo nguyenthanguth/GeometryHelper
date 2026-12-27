@@ -47,6 +47,17 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
+        public void TheEntitiesNotRead_AreCountedByClass()
+        {
+            DxfDatabase read = Reopened(WithKeptEntity(), "AC1032", out _);
+
+            KeyValuePair<string, int> counted = Assert.Single(read.UnreadEntityCounts);
+
+            Assert.Equal(Name, counted.Key);
+            Assert.Equal(1, counted.Value);
+        }
+
+        [Fact]
         public void TheDataStoreRecordOfAnEntity_IsWrittenAgain()
         {
             DxfDatabase database = WithKeptEntity();

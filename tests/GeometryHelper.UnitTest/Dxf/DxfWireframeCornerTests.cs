@@ -131,6 +131,37 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        [Fact]
+        public void ACircleThroughOneCornerOfTheFace_StaysOneLine_AsAutoCadDrawsIt()
+        {
+            // A sphere of radius 9 at (600, 0, 0) with a box added at its side: at ISOLINES 4 the circle of latitude 6.364
+            // up runs through a corner of the face, and AutoCAD draws it whole.
+            var assembly = typeof(DxfWireframeCornerTests).Assembly;
+            string found = assembly
+                .GetManifestResourceNames()
+                .Single(n => n.EndsWith(".Dxf.Data.Faces.closed_2018.dxf.gz", StringComparison.Ordinal));
+            DxfUnknownEntity solid;
+
+            using (Stream packed = assembly.GetManifestResourceStream(found))
+            using (var unpack = new GZipStream(packed, CompressionMode.Decompress))
+            {
+                var copy = new MemoryStream();
+                unpack.CopyTo(copy);
+                copy.Position = 0;
+                solid = DxfDatabase
+                    .Open(copy)
+                    .ModelSpace.OfType<DxfUnknownEntity>()
+                    .Single(e => e.DxfName == "3DSOLID");
+            }
+
+            List<DxfCurve> ours = solid.GetWireframe(4, Tolerance.Default).Isolines.ToList();
+
+            Assert.Equal(8, ours.Count);
+            var corner = new GeoPoint3(604.5, 4.5, 6.364);
+            DxfCurve through = Assert.Single(ours, c => c.GetClosestPointTo(corner, false).DistanceTo(corner) < 1E-2);
+            Assert.True(through.GetPointAtDist(0.0).DistanceTo(through.GetPointAtParameter(through.EndParam)) < 1E-9);
+        }
+
         private static bool Joins(DxfCurve curve, GeoPoint3 from, GeoPoint3 to) =>
             curve.GetPointAtParameter(curve.StartParam).DistanceTo(from) < 1E-2
             && curve.GetPointAtParameter(curve.EndParam).DistanceTo(to) < 1E-2;

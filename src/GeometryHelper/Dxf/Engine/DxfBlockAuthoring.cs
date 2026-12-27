@@ -1024,8 +1024,9 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Whether an alignment parameter turns an INSERT square to what it aligns to (280 of 1), not along it. No console or
-        /// .NET call of AutoCAD 2021 shows it; the group's meaning is LibreDWG's name of it.
+        /// Whether an alignment parameter's alignment type (280) is 1, taken for BPARAMETER's Perpendicular and 0 for its
+        /// Tangent. Not measured: no console or .NET call of AutoCAD 2021 shows the type, and every alignment parameter of its
+        /// sample blocks holds 1, as that of its Door, whose line runs along the wall it is laid in.
         /// </summary>
         /// <exception cref="NotSupportedException">Thrown when the element is not an alignment parameter.</exception>
         internal static bool AlignmentIsPerpendicular(DxfBlockElement element)
