@@ -747,7 +747,11 @@ A file holds a broken table as several ACAD_TABLEs, the first with the rows of t
 drawing is opened and split as it is saved, so that a move, a copy, an erase or a row put in concerns the whole table.
 `HitTest`, `GetCellExtents` and `AttachmentPoint` answer for a cell where its piece stands, a repeated title or header as
 the table's own row. `GetBreakOffset` and `SetBreakOffset` read and set where a piece stands from the table's point;
-`AllowManualHeights` with `SetBreakHeight` gives a piece a height of its own. A drawing before R2007 (AC1021)
+`AllowManualHeights` with `SetBreakHeight` gives a piece a height of its own, and `GetBreakHeight` gives nought for a
+later piece that has none. `GetBreakPieces` gives each piece's place and rows. A direction of 3 in a file, which AutoCAD
+2021 takes and lays out as Down, reads as Down; a break height below nought, which it draws as a piece a row, is read and
+drawn so and is not set. A table whose rows grow past the break height, with more words in a cell, breaks there, as
+AutoCAD's does. A drawing before R2007 (AC1021)
 cannot be given breaks. A table of
 AutoCAD's Standard style has no footer rows, so `RepeatBottomLabels` is kept for AutoCAD and repeats nothing here.
 

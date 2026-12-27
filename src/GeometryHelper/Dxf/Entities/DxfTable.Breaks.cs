@@ -58,11 +58,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the height one piece holds, as AutoCAD's <c>BreakHeight</c>: with <see cref="AllowManualHeights"/> its own
-        /// where it has one, else that of the first piece, <see cref="TableBreakHeight"/>.
+        /// Gets the height one piece was given, as AutoCAD's <c>BreakHeight</c>: that of the first piece is
+        /// <see cref="TableBreakHeight"/>; a later piece has its own only with <see cref="AllowManualHeights"/>, else nought,
+        /// and is then laid out at the first one's height. Of a table broken at 40 whose second piece was set to 20 with
+        /// manual heights, the pieces give 40, 20, 0.
         /// </summary>
         /// <param name="index">The piece, from nought.</param>
-        /// <returns>The height.</returns>
+        /// <returns>The height; nought for a later piece with none of its own.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is below nought.</exception>
         public double GetBreakHeight(int index)
         {
@@ -72,7 +74,13 @@ namespace GeometryHelper.Dxf
             }
 
             TableBreaks breaks = ReadBreaks();
-            return breaks == null || breaks.Entries.Count == 0 ? Height : breaks.HeightOf(index);
+
+            if (breaks == null || breaks.Entries.Count == 0)
+            {
+                return index == 0 ? Height : 0.0;
+            }
+
+            return index == 0 || breaks.HasOwnHeight(index) ? breaks.HeightOf(index) : 0.0;
         }
 
         /// <summary>
@@ -80,7 +88,9 @@ namespace GeometryHelper.Dxf
         /// with <see cref="AllowManualHeights"/>.
         /// </summary>
         /// <param name="index">The piece, from nought.</param>
-        /// <param name="height">The height, nought or more; nought is no limit.</param>
+        /// <param name="height">The height, nought or more; nought is no limit. AutoCAD 2021 also takes -1 and then puts one
+        /// row into each piece, a table of 8 rows coming out as 8 tables side by side: a file that holds it is read and drawn
+        /// so, and it is not set here.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index or the height is below nought, or the height is not finite.</exception>
         /// <exception cref="InvalidOperationException">As <see cref="BreakEnabled"/>.</exception>
         public void SetBreakHeight(int index, double height)
@@ -92,7 +102,11 @@ namespace GeometryHelper.Dxf
 
             if (!(height >= 0.0) || double.IsInfinity(height))
             {
-                throw new ArgumentOutOfRangeException(nameof(height), height, "A break height is nought or more.");
+                throw new ArgumentOutOfRangeException(
+                    nameof(height),
+                    height,
+                    "A break height is nought or more, nought being no limit; a height below nought only cuts the table into pieces of one row."
+                );
             }
 
             TableBreaks breaks = BreaksToWrite();
@@ -176,14 +190,18 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets or sets where each piece stands from the one before it, as AutoCAD's Properties row Direction of the breaks.</summary>
+        /// <summary>
+        /// Gets or sets where each piece stands from the one before it, as AutoCAD's Properties row Direction of the breaks.
+        /// A file may hold 3, which AutoCAD 2021 takes from a program, lays out as <see cref="DxfTableBreakFlowDirection.Down"/>
+        /// and cannot give back: it reads as Down here, and stays in the file as it was until a direction is set.
+        /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when set to a value that is none of the three.</exception>
         /// <exception cref="InvalidOperationException">As <see cref="BreakEnabled"/>.</exception>
         public DxfTableBreakFlowDirection BreakFlowDirection
         {
             get =>
                 ReadBreaks() is TableBreaks breaks && breaks.Kind == 1
-                    ? (DxfTableBreakFlowDirection)breaks.Flow
+                    ? (DxfTableBreakFlowDirection)breaks.Direction
                     : DxfTableBreakFlowDirection.Right;
             set
             {
@@ -294,16 +312,23 @@ namespace GeometryHelper.Dxf
                 return copy;
             }
 
+            // The direction the pieces run: 3, both of Right and Down, AutoCAD 2021 lays out as Down.
+            internal int Direction =>
+                Flow == ((int)DxfTableBreakFlowDirection.Right | (int)DxfTableBreakFlowDirection.Down)
+                    ? (int)DxfTableBreakFlowDirection.Down
+                    : Flow;
+
+            // Whether a piece has a height of its own: manual heights on, and the flag of a height.
+            internal bool HasOwnHeight(int piece) =>
+                (Options & BreaksManualHeights) != 0
+                && piece < Entries.Count
+                && (Entries[piece].Flags & BreakHigh) != 0;
+
             // A height counts with its flag alone: AutoCAD 2021 laid a table whose first break held 40 and the flag of a
             // point only as one piece.
             internal double HeightOf(int piece)
             {
-                int of =
-                    (Options & BreaksManualHeights) != 0
-                    && piece < Entries.Count
-                    && (Entries[piece].Flags & BreakHigh) != 0
-                        ? piece
-                        : 0;
+                int of = HasOwnHeight(piece) ? piece : 0;
                 return of < Entries.Count && (Entries[of].Flags & BreakHigh) != 0 ? Entries[of].Height : 0.0;
             }
         }
@@ -708,6 +733,25 @@ namespace GeometryHelper.Dxf
             return false;
         }
 
+        /// <summary>
+        /// Gets the pieces the table is drawn in as its rows stand now: one of every row where it is not broken. Of a table of
+        /// 8 rows 9 high, the title 11, broken at 40, two pieces: rows 0 to 3 at the table's point and rows 4 to 7 one spacing
+        /// to their right. The list is a copy; a change of the table after it is taken is not in it.
+        /// </summary>
+        /// <returns>The pieces in their order, the first at the table's point.</returns>
+        public IReadOnlyList<DxfTableBreakPiece> GetBreakPieces()
+        {
+            List<BreakPiece> pieces = BreakPieces();
+            var found = new DxfTableBreakPiece[pieces.Count];
+
+            for (int k = 0; k < found.Length; k++)
+            {
+                found[k] = new DxfTableBreakPiece(pieces[k].Offset, pieces[k].First, pieces[k].Last);
+            }
+
+            return Array.AsReadOnly(found);
+        }
+
         /// <summary>The pieces the table is broken into as its rows stand; one of every row where it is not broken.</summary>
         internal List<BreakPiece> BreakPieces()
         {
@@ -790,7 +834,8 @@ namespace GeometryHelper.Dxf
                         more += high[r];
                     }
 
-                    if (next > first && limit > 0.0 && sum + more > limit + Tolerance.Default.EqualPoint)
+                    // Nought is no limit; a height below nought, which AutoCAD 2021 takes, leaves each piece one row.
+                    if (next > first && limit != 0.0 && sum + more > limit + Tolerance.Default.EqualPoint)
                     {
                         break;
                     }
@@ -810,14 +855,14 @@ namespace GeometryHelper.Dxf
                         x = breaks.Entries[index].Point.DotProduct(across);
                         y = breaks.Entries[index].Point.DotProduct(up);
                     }
-                    else if (breaks.Flow == (int)DxfTableBreakFlowDirection.Down)
+                    else if (breaks.Direction == (int)DxfTableBreakFlowDirection.Down)
                     {
                         y += onward * (before + breaks.Spacing);
                     }
                     else
                     {
                         x +=
-                            (breaks.Flow == (int)DxfTableBreakFlowDirection.Left ? -1.0 : 1.0)
+                            (breaks.Direction == (int)DxfTableBreakFlowDirection.Left ? -1.0 : 1.0)
                             * (width + breaks.Spacing);
                     }
                 }
@@ -851,7 +896,8 @@ namespace GeometryHelper.Dxf
                     ? Math.Abs(scale - 1.0) > 1E-9
                     : !linear.Transform(x).IsEqualTo(x, Tolerance.Default)
                         || !linear.Transform(y).IsEqualTo(y, Tolerance.Default);
-            TableBreaks breaks = turned ? ReadBreaks() : null;
+            // The bytes of the XRECORD say first whether there is a table broken to read: one that never was has its own too.
+            TableBreaks breaks = turned && !(IsResident && !MayBeBroken()) ? ReadBreaks() : null;
 
             if (breaks == null || breaks.Kind != 1)
             {

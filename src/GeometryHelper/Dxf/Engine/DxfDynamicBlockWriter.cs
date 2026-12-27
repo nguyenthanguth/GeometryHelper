@@ -780,16 +780,25 @@ namespace GeometryHelper.Dxf
             DxfBlockLinearParameter parameter,
             List<DxfEntity> entities,
             List<Taken> carried = null
+        ) => AddScale(parameter.Block, parameter.Node, parameter.Name, parameter.EndPoint, entities, carried);
+
+        /// <summary>The same of a parameter of two points given: a linear one, or a polar one by its distance.</summary>
+        internal static void AddScale(
+            DxfBlockTableRecord block,
+            int p,
+            string name,
+            GeoPoint3 end,
+            List<DxfEntity> entities,
+            List<Taken> carried = null
         )
         {
-            Graph graph = Graph.Of(parameter.Block);
-            Known(graph, parameter.Block, parameter.Node, parameter.Name);
+            Graph graph = Graph.Of(block);
+            Known(graph, block, p, name);
             int s = graph.NextId;
             string element = graph.FreeName("Scale");
-            int p = parameter.Node;
             DxfItem action = graph.File.AddObject("BLOCKSCALEACTION", null, b =>
             {
-                ActionHead(b, graph, s, element, entities, parameter.EndPoint);
+                ActionHead(b, graph, s, element, entities, end);
                 WithBase(b, p);
                 b.Group(100, "AcDbBlockScaleAction");
                 b.Group(94, Int(p));
@@ -801,7 +810,7 @@ namespace GeometryHelper.Dxf
             });
 
             graph.Add(s, action.Handle);
-            graph.Take(action, parameter.Block, carried);
+            graph.Take(action, block, carried);
             graph.Link(p, s, 5);
             graph.Write();
             graph.File.AddClass("BLOCKSCALEACTION", "AcDbBlockScaleAction", 1153);

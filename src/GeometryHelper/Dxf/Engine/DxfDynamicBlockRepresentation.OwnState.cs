@@ -243,6 +243,26 @@ namespace GeometryHelper.Dxf
 
             Act(block, before, copyOf);
 
+            // An array of a linear measured from its middle draws its entities, the first copy, back by half of the growth.
+            foreach (BlockAction array in block.Actions)
+            {
+                if (
+                    array.Kind == ActionKind.Array
+                    && block.Parameters.Find(p => p.Id == array.Parameter) is Linear { Middle: true } middle
+                )
+                {
+                    double[] back = middle.BaseMoved(before[middle.Id]);
+
+                    foreach (string handle in array.Entities)
+                    {
+                        if (copyOf.TryGetValue(handle, out DxfEntity first))
+                        {
+                            first.TransformBy(GeoTransform3.Translation(new GeoVector3(back[0], back[1], 0.0)));
+                        }
+                    }
+                }
+            }
+
             // The anonymous block of a base point moved, or flipped, is drawn about it: told in the definition's own place.
             GeoVector3 anchor = Anchor(block, before);
             bool shifted =
@@ -694,8 +714,17 @@ namespace GeometryHelper.Dxf
                 GeoTransform3 old = Transform(block, parameter, action, was) ?? GeoTransform3.Identity;
                 GeoTransform3 fresh = Transform(block, parameter, action, values) ?? GeoTransform3.Identity;
 
+                // About the base point of a linear measured from its middle, which goes with the value, AutoCAD 2021 scaled what
+                // it had drawn by the change about where the point goes: a line at (50, 28) of a distance 140, set to 60 about
+                // (20, 0), stands at (32.857, 12), where the block's own values give (26, 12).
+                if (MovesPivot(action, parameter))
+                {
+                    double ratio = values[parameter.Id][0] / before[parameter.Id][0];
+                    var about = GeoTransform3.Scaling(PivotNow(block, action, parameter, values, false), ratio);
+                    entity.TransformBy(over.Multiply(about).Multiply(under));
+                }
                 // Scaled to nothing, what is drawn cannot be taken back.
-                if (old.TryGetInverse(out GeoTransform3 back, Tolerance.Default))
+                else if (old.TryGetInverse(out GeoTransform3 back, Tolerance.Default))
                 {
                     entity.TransformBy(over.Multiply(fresh.Multiply(back)).Multiply(under));
                 }

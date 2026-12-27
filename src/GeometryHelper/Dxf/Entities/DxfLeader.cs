@@ -179,6 +179,7 @@ namespace GeometryHelper.Dxf
             GeoVector3 laid = InPlane(GetPoint(211, hook).ToVector(), normal, new DxfOcsTransform.Axes(normal).X);
             head.AddRange(PointGroups(211, new GeoPoint3(laid.X, laid.Y, laid.Z), hook));
             WriteVertices(vertices, -1, head.ToArray());
+            RefreshLeaderContext();
         }
 
         /// <summary>
@@ -710,6 +711,7 @@ namespace GeometryHelper.Dxf
             List<GeoPoint3> vertices = Vertices();
             vertices.Add(pointToAdd);
             WriteVertices(vertices, -1);
+            RefreshLeaderContext();
             return true;
         }
 
@@ -730,6 +732,7 @@ namespace GeometryHelper.Dxf
             {
                 vertices[index] = pointValue;
                 WriteVertices(vertices, index);
+                RefreshLeaderContext();
             }
 
             return true;
@@ -755,6 +758,7 @@ namespace GeometryHelper.Dxf
 
             vertices.RemoveAt(vertices.Count - 1);
             WriteVertices(vertices, -1);
+            RefreshLeaderContext();
         }
 
         #endregion
@@ -1519,6 +1523,11 @@ namespace GeometryHelper.Dxf
             }
 
             WriteVertices(vertices, -1, head.ToArray());
+
+            if (Item.CopiedContexts != null || Item.File.OpensWithExtensionDictionary(Item))
+            {
+                TransformLeaderContexts(transform);
+            }
         }
 
         #endregion
