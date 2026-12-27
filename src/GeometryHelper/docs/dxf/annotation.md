@@ -388,7 +388,9 @@ elsewhere), rounded by `Dimrnd` (half to even, so 2.5 to a step of 5 is 0 and 7.
 in `Dimlunit`: scientific `1.55E+01`, decimal `15.50`, engineering `1'-3.50"`, architectural `1'-3 1/2"`, fractional `15 1/2`
 (15.5 to two places, or to a sixteenth, fractions not stacked), or as the Windows desktop writes it under the culture of the
 thread; `Dimzin` leaves zeros out (8 makes 12.50 12.5; 4 on nought with decimals keeps the decimal part, giving `.0000` at four places and `1'-.00"` on a whole foot in engineering units with 5 or 7; the low two bits keep or leave nought feet and nought inches),
-`Dimdsep` is the decimal separator, `Dimpost` (`<> mm`, or `mm` alone as a suffix) goes about it, tolerances (`Dimtol`) or
+`Dimdsep` is the decimal separator (in the alternate units only where `Dimlunit` is 2, decimal, else a point, as AutoCAD
+2021 writes them; the tolerances and limits of the alternate units 7 and 8 (`Dimaltu`) are architectural, and under
+`Dimfrac` 2 the fractions of the alternate units 4 and 5 are stacked across the line), `Dimpost` (`<> mm`, or `mm` alone as a suffix) goes about it, tolerances (`Dimtol`) or
 limits (`Dimlim`) write symmetrical `±`, stacked deviation `\S+0.2000^-0.1000;` or limits `\S10.2000^9.9000;` with
 `Dimtdec`, `Dimtzin`, `Dimtolj` (a leading `\A1;` or `\A2;` is written only with tolerances or limits; plain measurements
 have no `\A` code) and `Dimtfac` (as absolute MTEXT height `{\H...;}`, scaled from the text style's fixed `TextSize` when

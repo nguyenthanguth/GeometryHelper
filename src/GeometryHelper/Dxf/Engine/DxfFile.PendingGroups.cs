@@ -482,7 +482,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The first record of an entity for its handle and look: that of an object whose lists are kept apart without them.</summary>
         private Rec ObjectHead(DxfItem item) =>
-            item.Parent == null && item.Piece?.Pending is PendingGroups lists ? lists.Base : HeadOf(item);
+            item.Parent == null
+            && item.Piece?.Pending is PendingRecord pending
+            && (pending is PendingGroups || pending is PendingSortents)
+                ? pending.Base
+                : HeadOf(item);
 
         /// <summary>Adds a handle at the end of a list of a network, as a group 330.</summary>
         internal void AddHandle(PendingList list, string handle) => list.Add(handle, GroupBytes(330, handle));

@@ -122,7 +122,7 @@ namespace GeometryHelper.Dwg
 
             if (
                 !WholeOf(sat, ref at, out read.Version)
-                || !WholeOf(sat, ref at, out int _)
+                || !WholeOf(sat, ref at, out int records)
                 || !WholeOf(sat, ref at, out read.Roots)
                 || !WholeOf(sat, ref at, out int _)
                 || !(IsKnownVersion(read.Version) || read.Version == Acis4Version)
@@ -202,7 +202,15 @@ namespace GeometryHelper.Dwg
                 read.Records.Add(reader.Result);
             }
 
-            if (read.Records.Count == 0 || (read.Version == Acis4Version && !Finish(read, cut)))
+            // The head counts the records, or says 0. Fewer, and a pointer beyond the last of them: a body cut short or one
+            // that has lost a record, whose pointers name others than they did. AutoCAD 2021 did not open a DWG with one.
+            int count = read.Records.Count;
+
+            if (
+                count == 0
+                || (count < records && read.Records.Exists(r => r.Exists(t => t.Kind == 'r' && t.Whole >= count)))
+                || (read.Version == Acis4Version && !Finish(read, cut))
+            )
             {
                 return null;
             }
@@ -1043,7 +1051,8 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// Takes off each tolerant coedge of ASM 218 and later the curve that may stand after its values: a 1, the word
-        /// intcurve and the curve itself, which AutoCAD's SAVEAS to R2010 leaves out. The subtypes after one taken out are
+        /// intcurve and the curve itself, or a 0 and the word null_curve where it has none, which AutoCAD's SAVEAS to R2010
+        /// leaves out. The subtypes after one taken out are
         /// numbered anew; false where another record names a subtype taken out.
         /// </summary>
         private static bool DropCoedgeCurves(List<List<Token>> records)
@@ -1060,7 +1069,11 @@ namespace GeometryHelper.Dwg
                     // r i r r r r r b r i r d d r, then the tail: i, N intcurve and the curve.
                     int at = FirstValue(record) + 14;
 
-                    if (at + 1 < record.Count && record[at].Kind == 'i' && record[at + 1].Text == "intcurve")
+                    if (
+                        at + 1 < record.Count
+                        && record[at].Kind == 'i'
+                        && (record[at + 1].Text == "intcurve" || record[at + 1].Text == "null_curve")
+                    )
                     {
                         tail = at;
                     }
@@ -1142,11 +1155,11 @@ namespace GeometryHelper.Dwg
         /// known, and where the records are not laid out as those of the version are (a file cut short or broken): the body is
         /// then left out and named, and the drawing is written.
         /// </summary>
-        private static bool Adjust(List<List<Token>> records, int from, AcisFormat to, bool cached)
+        private static bool Adjust(List<List<Token>> records, int from, AcisFormat to, bool cached, bool laws = false)
         {
             try
             {
-                return Turn(records, from, to, cached);
+                return Turn(records, from, to, cached, laws);
             }
             catch (Exception e)
                 when (e is FormatException
@@ -1160,7 +1173,7 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        private static bool Turn(List<List<Token>> records, int from, AcisFormat to, bool cached)
+        private static bool Turn(List<List<Token>> records, int from, AcisFormat to, bool cached, bool laws)
         {
             if (!IsKnownVersion(from) && from != Acis4Version)
             {
@@ -1189,6 +1202,18 @@ namespace GeometryHelper.Dwg
                 return false;
             }
 
+            // A sweep along a law (a twist written as a formula, "-(0.052*X)") has no words in the text of R2010: AutoCAD 2021
+            // saves such a solid with the surface it holds, to R2010 too. ToSat asks for that where the records do not print.
+            if (laws)
+            {
+                if (!Cached(records, to))
+                {
+                    return false;
+                }
+
+                TolerantTails(records);
+            }
+
             // A tolerant coedge of R2013 and later may end with the curve it runs along, which the SAT before them has not.
             if (hadCoedge && !to.CoedgeNumber && !DropCoedgeCurves(records))
             {
@@ -1199,6 +1224,12 @@ namespace GeometryHelper.Dwg
             {
                 TolerantTails(records);
             }
+            else if (fromForm == 2 && toForm < 2)
+            {
+                DropTolerantTails(records);
+            }
+
+            Dictionary<long, double> reach = fromForm != 0 && toForm == 0 ? Reach(records) : null;
 
             for (int i = 0; i < records.Count; i++)
             {
@@ -1230,15 +1261,26 @@ namespace GeometryHelper.Dwg
                 // The tolerance of a tolerant vertex of R2004 is -1 from R2007 on, where AutoCAD leaves it to be worked out again.
                 if (name == "tvertex-vertex" && (fromForm == 0) != (toForm == 0))
                 {
-                    if (record[record.Count - 1].Kind != 'd' || (toForm == 0 && !(record[record.Count - 1].Real > 0.0)))
+                    if (record[record.Count - 1].Kind != 'd')
                     {
                         return false;
                     }
 
-                    if (toForm != 0)
+                    double tolerance = record[record.Count - 1].Real;
+
+                    // R2004 keeps the tolerance itself: how far the vertex's tolerant edges may be off, or those of the
+                    // body where none ends at it.
+                    if (toForm == 0 && !(tolerance > 0.0))
                     {
-                        record[record.Count - 1] = new Token { Kind = 'd', Real = -1.0 };
+                        if (reach.Count == 0)
+                        {
+                            return false;
+                        }
+
+                        tolerance = (reach.TryGetValue(i, out double near) ? near : reach.Values.Max()) + 1E-10;
                     }
+
+                    record[record.Count - 1] = new Token { Kind = 'd', Real = toForm == 0 ? tolerance : -1.0 };
                 }
 
                 // A tolerant coedge of R2007 and later ends with a pointer more than that of R2004.
@@ -1377,6 +1419,47 @@ namespace GeometryHelper.Dwg
         // and 1E-10. Without them AutoCAD 2021 reads a surface of R2007 in a drawing of R2018 with no area.
         private static void TolerantTails(List<List<Token>> records)
         {
+            Dictionary<long, double> reach = Reach(records);
+
+            foreach (List<Token> record in records)
+            {
+                if (NameOf(record) == "tedge-edge" && record.Count > 0 && record[record.Count - 1].Kind == 'd')
+                {
+                    record.Add(new Token { Kind = 'i', Whole = 21301 });
+                }
+            }
+
+            // A tolerant vertex where no tolerant edge ends (its own edges exact) has the two as well, of the greatest of the
+            // body's: left without them, the DWG of R2010 is one AutoCAD 2021 does not open (modeling error 75007).
+            double most = reach.Count > 0 ? reach.Values.Max() : 1E-6;
+
+            for (int i = 0; i < records.Count; i++)
+            {
+                List<Token> vertex = records[i];
+
+                // A vertex that has its two already ends in three reals.
+                if (
+                    NameOf(vertex) != "tvertex-vertex"
+                    || (
+                        vertex.Count > 2 && vertex[vertex.Count - 2].Kind == 'd' && vertex[vertex.Count - 3].Kind == 'd'
+                    )
+                )
+                {
+                    continue;
+                }
+
+                double tolerance = (reach.TryGetValue(i, out double near) ? near : most) + 1E-10;
+
+                for (int k = 0; k < 2; k++)
+                {
+                    vertex.Add(new Token { Kind = 'd', Real = tolerance });
+                }
+            }
+        }
+
+        // The greatest tolerance of the tolerant edges that begin or end at each vertex, by the number of its record.
+        private static Dictionary<long, double> Reach(List<List<Token>> records)
+        {
             var reach = new Dictionary<long, double>();
 
             foreach (List<Token> record in records)
@@ -1396,26 +1479,39 @@ namespace GeometryHelper.Dwg
                         ? Math.Max(was, tolerance)
                         : tolerance;
                 }
-
-                record.Add(new Token { Kind = 'i', Whole = 21301 });
             }
 
-            foreach (KeyValuePair<long, double> one in reach)
-            {
-                if (one.Key < 0 || one.Key >= records.Count || NameOf(records[(int)one.Key]) != "tvertex-vertex")
-                {
-                    continue;
-                }
+            return reach;
+        }
 
-                for (int k = 0; k < 2; k++)
+        // Takes off what TolerantTails adds, going below R2010, as AutoCAD 2021's SAVEAS to R2007 and R2004 does.
+        private static void DropTolerantTails(List<List<Token>> records)
+        {
+            foreach (List<Token> record in records)
+            {
+                string name = NameOf(record);
+                int n = record.Count;
+
+                if (name == "tedge-edge" && n > 1 && record[n - 1].Kind == 'i' && record[n - 2].Kind == 'd')
                 {
-                    records[(int)one.Key].Add(new Token { Kind = 'd', Real = one.Value + 1E-10 });
+                    record.RemoveAt(n - 1);
+                }
+                else if (
+                    name == "tvertex-vertex"
+                    && n > 2
+                    && record[n - 1].Kind == 'd'
+                    && record[n - 2].Kind == 'd'
+                    && record[n - 3].Kind == 'd'
+                )
+                {
+                    record.RemoveRange(n - 2, 2);
                 }
             }
         }
 
         private static bool IsSweepOrLoft(Token token) =>
-            token.Kind == 'N' && (token.Text == "sweep_sur" || token.Text == "loft_spl_sur");
+            token.Kind == 'N'
+            && (token.Text == "sweep_sur" || token.Text == "loft_spl_sur" || token.Text == "cl_loft_spl_sur");
 
         /// <summary>
         /// Writes each sweep and loft of the records going below R2010 as the exact spline surface it holds. A record names a
@@ -1448,7 +1544,9 @@ namespace GeometryHelper.Dwg
             var gone = new Dictionary<long, List<Token>>();
             double fit = 0.0;
 
-            if (!records.TrueForAll(record => Cached(record, gone, ref fit)))
+            bool flagged = to.Version >= 21500;
+
+            if (!records.TrueForAll(record => Cached(record, flagged, gone, ref fit)))
             {
                 return false;
             }
@@ -1504,15 +1602,16 @@ namespace GeometryHelper.Dwg
         /// bounds. False where one holds no surface. The subtypes that go with it are put in <paramref name="gone"/> by number, and
         /// <paramref name="fit"/> is raised to how far the surface may be from the sweep or loft.
         /// </summary>
-        private static bool Cached(List<Token> record, Dictionary<long, List<Token>> gone, ref double fit)
+        private static bool Cached(List<Token> record, bool flagged, Dictionary<long, List<Token>> gone, ref double fit)
         {
+            if (!CachedOffsetCurves(record, flagged))
+            {
+                return false;
+            }
+
             for (int i = 0; i + 1 < record.Count; i++)
             {
-                if (
-                    record[i].Kind != '{'
-                    || record[i + 1].Kind != 'N'
-                    || (record[i + 1].Text != "sweep_sur" && record[i + 1].Text != "loft_spl_sur")
-                )
+                if (record[i].Kind != '{' || record[i + 1].Kind != 'N' || !IsSweepOrLoft(record[i + 1]))
                 {
                     continue;
                 }
@@ -1560,6 +1659,13 @@ namespace GeometryHelper.Dwg
                 // The number of the surface, the spline with its lists, four bounds that are set and the closing word.
                 var exact = record.GetRange(surface - 1, end - surface + 1);
                 exact.Insert(0, new Token { Kind = 'i', Whole = 22600 });
+
+                // The exact surface of R2010 holds a flag more, before its bounds.
+                if (flagged)
+                {
+                    exact.Add(new Token { Kind = 'b', Whole = 0 });
+                }
+
                 foreach (double none in new[] { 1.0, 0.0, 1.0, 0.0 })
                 {
                     exact.Add(new Token { Kind = 'b', Whole = 1 });
@@ -1579,6 +1685,62 @@ namespace GeometryHelper.Dwg
                 record.RemoveRange(i + 2, close - i - 2);
                 record.InsertRange(i + 2, exact);
                 record[i + 1] = new Token { Kind = 'N', Text = "exact_spl_sur" };
+            }
+
+            return true;
+        }
+
+        // An edge that is an offset curve (the rim of a sweep along a law) has no words of its own either: it goes as the exact
+        // spline curve it holds, what says how it was offset taken off. False where it is not laid out as one of no surfaces.
+        private static bool CachedOffsetCurves(List<Token> record, bool flagged)
+        {
+            for (int i = 0; i + 1 < record.Count; i++)
+            {
+                if (record[i].Kind != '{' || record[i + 1].Kind != 'N' || record[i + 1].Text != "offset_int_cur")
+                {
+                    continue;
+                }
+
+                int close = Close(record, i);
+                int nulls = record.FindIndex(i, close - i, t => t.Kind == 'N' && t.Text == "nullbs");
+
+                // null_surface null_surface nullbs nullbs, the two bounds, three counts of discontinuities and one whole number
+                // more.
+                if (
+                    nulls < 2
+                    || nulls + 7 >= close
+                    || record[nulls - 1].Text != "null_surface"
+                    || record[nulls - 2].Text != "null_surface"
+                    || record[nulls + 1].Text != "nullbs"
+                    || record.GetRange(nulls + 2, 2).Exists(t => t.Kind != 'b')
+                    || record.GetRange(nulls + 4, 4).Exists(t => t.Kind != 'i' || t.Whole != 0)
+                    || record.GetRange(nulls + 8, close - nulls - 8).Exists(t => t.Kind == '{')
+                )
+                {
+                    return false;
+                }
+
+                record.RemoveRange(nulls + 8, close - nulls - 8);
+                var bounds = new List<Token>
+                {
+                    new Token { Kind = 'b' },
+                    new Token { Kind = 'b' },
+                };
+
+                // The exact curve of R2010 says after its bounds that it is extended at neither end.
+                if (flagged)
+                {
+                    bounds.AddRange(
+                        new[]
+                        {
+                            new Token { Kind = 'e' },
+                            new Token { Kind = 'e' },
+                        }
+                    );
+                }
+
+                record.InsertRange(nulls + 8, bounds);
+                record[i + 1] = new Token { Kind = 'N', Text = "exact_int_cur" };
             }
 
             return true;

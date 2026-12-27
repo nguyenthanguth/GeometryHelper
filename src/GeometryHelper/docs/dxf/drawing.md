@@ -292,7 +292,12 @@ A block's draw order is its [`DxfDrawOrderTable`](xref:GeometryHelper.Dxf.DxfDra
 (null where the block has none) or made by `CreateDrawOrderTable()` under ACAD_SORTENTS in the block's extension dictionary,
 as AutoCAD's `DrawOrderTable` is: `GetFullDrawOrder()` gives the entities back to front, and `MoveToTop`, `MoveToBottom`,
 `MoveAbove` and `MoveBelow` reorder them, giving the sort handles out again in the new order and writing only the entries
-that differ from an entity's own handle.
+that differ from an entity's own handle. From the first time a table is read or moved the drawing keeps its order, so that a
+move among 100 000 entities takes about 2 ms (120 to 220 ms read and written whole), and the record is made when it is next
+read or saved. A style made one of shapes (`IsShapeFile`) is written without its name, as AutoCAD writes it, and has it
+again when it is made one of letters. A table's `FlowDirection`, a text style's `IsShapeFile`, a linetype's `IsScaledToFit` and a multileader's flow
+direction are set as AutoCAD sets them, a layer's `LineWeight` takes `ByLayer` and `ByBlock`, and a style's `FileName`, a
+linetype's `Comments` and `Dimpost` take a line break, written `^J`.
 
 ### Layers
 
