@@ -6,6 +6,22 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A body whose records name the wrong records while their count holds (two swapped, a pointer at another kind,
+  past the end, at itself or at another of its kind) is left out of a DWG and named, whether its data are converted or go
+  in as they are. Of 300 bodies damaged so AutoCAD 2021 did not open 140 of the DWGs written before.
+
+- **FIXED.** Bodies of a drawing lowered to an older version and saved again as R2018 by AutoCAD 2021 are no longer left
+  out when lowered once more: a curve carried on past its ends, a surface turned about an axis with no spline of its own,
+  and a tolerant coedge's curve that another record names.
+
+- **FIXED.** A mirrored or scaled multiline is kept as AutoCAD 2021 keeps it: a mirror negates its scale, and nothing of
+  its miters and cuts is worked out anew, where a closed one lost its cuts. The arcs at its end are coloured as AutoCAD
+  colours them. Of 298 multilines, cut by MLEDIT or closed, exploded as they are, mirrored and scaled, the pieces were
+  AutoCAD's in 740 of 894 before and in all 894 now.
+
+- **FIXED.** A normal a hair off the Z axis, such as (0, 0, 0.9999999999999998), is the axis: `ToGeoEllipse2` and the other
+  conversions of the plane, and `PlanAs2D`, refused an ellipse AutoCAD 2021 writes so on the floor.
+
 - **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
   moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
   refused. So it does where that point is taken of the side across the distance and a hung line goes on from the corner the

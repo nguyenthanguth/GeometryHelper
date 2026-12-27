@@ -517,7 +517,7 @@ Each class gives its shape as the library's, typed, by the names CadConvert give
 `GetGeCurve()` gives an `object` to be cast. A conversion of space (`...3`) is the shape `GetGeometry()` gives, to the bit;
 one of the plane (`...2`) is what `DxfReader` reads with `PlanAs2D`, to the bit, within the default tolerance or the one
 given (`ToGeoLine2(tolerance)`). An entity that does not lie on the floor, its heights not all nought or, in the system of
-its extrusion, its extrusion not (0, 0, 1) or (0, 0, -1), is refused with an `InvalidOperationException` rather than
+its extrusion, its extrusion more than 1E-10 off (0, 0, 1) and (0, 0, -1), is refused with an `InvalidOperationException` rather than
 flattened: the line from (0, 0, 0) to (100, 50, 0) is the [`GeoLine2`](xref:GeometryHelper.Geometry.GeoLine2) from (0, 0) to (100, 50), and with a z of 5 at one end
 `ToGeoLine2` refuses it, where CadConvert's drops z. On (0, 0, -1), as AutoCAD writes a mirrored entity, x is turned over,
 an arc runs clockwise and a bulge is negated, as the reader reads them. So is an entity with no shape, with the reader's

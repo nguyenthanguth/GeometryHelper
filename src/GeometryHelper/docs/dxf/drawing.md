@@ -622,7 +622,9 @@ giving the MLINE (a `DxfUnknownEntity`) and `Rebuild(mline)` writing the record 
 is AutoCAD's own: for STANDARD at scale 1 through (0, 0), (100, 0), (100, 100) the corner's miter is (-0.7071, 0.7071) and its
 second element at -1.4142 (the offset from the top, -1, over the cosine of the half angle); at scale 20 and justified at the
 middle the first parameters are 10 and -10. The cuts MLEDIT makes stay with the points when a record is read and written
-back, and a multiline is moved by `TransformBy` (a transformation that scales alike; the style and handle of a copy kept).
+back, and a multiline is moved by `TransformBy` (a transformation that scales alike; the style and handle of a copy kept)
+as AutoCAD 2021 moves one: points, directions and miters moved, offsets and cuts scaled, and a mirror negates the scale and
+leaves the normal of a multiline on the floor as it was.
 Setting `Scale` or `Justification` keeps the cuts where they stand, as AutoCAD does: the numbers after the first of an
 element's list shift by the way the element's start moved along the segment, so the third element of (0, 0), (100, 0),
 (100, 100), elements 1, 0 and -0.5 at scale 2, its second segment cut from 30 to 60, holds 0, 37.5 and 67.5 at scale 5

@@ -659,10 +659,27 @@ namespace GeometryHelper.Dxf
                     return new GeoVector3(0.0, 0.0, 1.0);
                 }
 
+                // Along the Z axis a length a hair off one is one, so that the entity is on the axis itself: AutoCAD 2021
+                // writes (0, 0, 0.9999999999999998) for some ellipses on the floor.
+                if (x == 0.0 && y == 0.0)
+                {
+                    return new GeoVector3(0.0, 0.0, z > 0.0 ? 1.0 : -1.0);
+                }
+
                 return Math.Abs(length - 1.0) <= 1E-12
                     ? new GeoVector3(x, y, z)
                     : new GeoVector3(x / length, y / length, z / length);
             }
+
+            /// <summary>
+            /// How far off the Z axis a unit normal may lie for what it holds to be read in the plane: AutoCAD's own
+            /// tolerance of vectors. A point a kilometre from nought is then within 1E-4 of the height the axis gives it.
+            /// </summary>
+            private const double AxisHair = 1E-10;
+
+            /// <summary>Whether a unit normal is the Z axis, up or down, within <see cref="AxisHair"/>.</summary>
+            private static bool IsAxis(GeoVector3 normal) =>
+                Math.Abs(normal.X) <= AxisHair && Math.Abs(normal.Y) <= AxisHair && normal.Z != 0.0;
 
             private static bool IsUp(GeoVector3 normal) => normal.X == 0.0 && normal.Y == 0.0 && normal.Z == 1.0;
 
@@ -766,7 +783,7 @@ namespace GeometryHelper.Dxf
             /// AutoCAD writes a mirrored entity.
             /// </summary>
             private bool FlatInPlane(GeoVector3 normal, IReadOnlyList<GeoPoint3> points) =>
-                (IsUp(normal) || IsDown(normal)) && FlatInWorld(points);
+                IsAxis(normal) && FlatInWorld(points);
 
             /// <summary>
             /// Whether an entity in world coordinates is read as a shape of the plane: asked for, and every height within the point
@@ -978,7 +995,7 @@ namespace GeometryHelper.Dxf
                 {
                     Add(
                         r,
-                        IsUp(ocs.Normal)
+                        ocs.Normal.Z > 0.0
                             ? new GeoArc2(Plan(centre), radius, start, end)
                             : new GeoArc2(Plan(ocs.World(centre)), radius, Math.PI - start, Math.PI - end, true)
                     );
@@ -1061,7 +1078,9 @@ namespace GeometryHelper.Dxf
                 bool whole = span <= 1E-12 || span >= Math.PI * 2.0 - 1E-9;
                 GeoVector3 normal = Extrusion(r);
                 // The end of the major axis is a direction from the centre, kept exact as a RAY's is: only the height of the centre is read within the tolerance.
-                bool flat = FlatInPlane(normal, new[] { centre }) && end.Z == 0.0;
+                bool flat =
+                    FlatInPlane(normal, new[] { centre })
+                    && (normal.X == 0.0 && normal.Y == 0.0 ? end.Z == 0.0 : Math.Abs(end.Z) <= AxisHair * major);
 
                 try
                 {
@@ -1736,7 +1755,7 @@ namespace GeometryHelper.Dxf
                         points[i] = ocs.World(points[i]);
                     }
 
-                    if (flat)
+                    if (flat && ocs.Normal.Z < 0.0)
                     {
                         for (int i = 0; i < bulges.Count; i++)
                         {
