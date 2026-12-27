@@ -531,6 +531,16 @@ namespace GeometryHelper.UnitTest.Dxf
             Near(new GeoPoint3(11, 2, 0), helix.EndPoint);
         }
 
+        [Fact]
+        public void AHelixOfNoTurns_EndsWhereItStarts_AsAutoCadsDoes()
+        {
+            DxfHelix helix = Fresh();
+
+            helix.Turns = 0;
+
+            Assert.Equal(new GeoPoint3(30, 0, 0), helix.EndPoint);
+        }
+
         [Theory]
         [InlineData(DxfHelixConstraint.TurnHeight)]
         [InlineData(DxfHelixConstraint.Turns)]

@@ -417,8 +417,21 @@ namespace GeometryHelper.Dxf
         /// <inheritdoc />
         public override double EndParam => Plain().EndParam;
 
-        /// <inheritdoc />
-        public override GeoPoint3 EndPoint => Plain().EndPoint;
+        /// <summary>
+        /// Gets the point the helix ends at; its start point for one of no turns, which has no shape, as AutoCAD 2021 gives
+        /// it: a helix from (30, 0, 0) set to no turns ends at (30, 0, 0).
+        /// </summary>
+        public override GeoPoint3 EndPoint
+        {
+            get
+            {
+                DxfSpline plain = Plain();
+                // A record with no data of a helix, or a broken one with turns, has no end to give.
+                return plain.NumControlPoints == 0 && GroupText(41) != null && Turns == 0.0
+                    ? StartPoint
+                    : plain.EndPoint;
+            }
+        }
 
         /// <inheritdoc />
         public override bool Closed => Plain().Closed;

@@ -98,7 +98,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   along the axis turned over. `Explode` gives its spline, a SPLINE joins it (`JoinEntity`), and `Area` is that of a flat
   one's spline (4084.07 for 30 to 10 in 3 turns; AutoCAD, measuring its own spline, says 4080.55).
 - **CHANGED.** A helix takes what AutoCAD 2021 takes of one: `Turns`, `Height` and `TurnHeight` of nought (no turns: no
-  shape, written and read as AutoCAD writes it), and a `Height` below nought, which turns the axis over. `AxisVector`, set or
+  shape, the end at the start, written and read as AutoCAD writes it), and a `Height` below nought, which turns the axis over. `AxisVector`, set or
   given to the constructor, is made of unit length, and set it puts the start into the plane of the base.
 
 - **CHANGED.** The triangles of a cylinder or a cone keep its straight sides in long triangles. A cylinder of radius 5
