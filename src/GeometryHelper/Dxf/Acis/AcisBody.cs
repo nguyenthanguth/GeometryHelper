@@ -1097,7 +1097,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>A record with the fields every record opens with: its attribute pointer, and from R2004 its history number and pointer.</summary>
-        private static AcisRecord Start(string name, AcisFormat format)
+        internal static AcisRecord Start(string name, AcisFormat format)
         {
             var record = new AcisRecord(name);
             record.Pointer(null);

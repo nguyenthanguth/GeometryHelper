@@ -105,7 +105,8 @@ It is empty for a drawing read whole.
 An XRECORD or a dictionary whose owner is in no record belongs to the dictionary that still lists it, and where nothing lists it `Recover` leaves it out with what it owns, as AutoCAD drops it (`Audit` reports it and leaves it).
 
 So is a draw order table (SORTENTSTABLE) and an object of a dynamic block (its evaluation graph, parameters, actions and
-grips) of a lost owner that nothing lists.
+grips) of a lost owner that nothing lists. A parameter, action or grip that its evaluation graph still holds is made the
+graph's again.
 
 An INSERT of a block not defined, a type unknown, any other orphan object with no known owner, and a missing TABLES, BLOCKS or OBJECTS section are reported and left. `Audit(fix)` checks an open drawing the same way and, with `true`, fixes handles, owners, `$HANDSEED`, entity numbers/counts, missing table names, non-finite entities (erased and counted in `DxfRepairReport.ErasedCount`), broken or dangling dictionary entries and handles of extended data that name nothing in place (a record given a new handle is found by it afterwards, by `GetObject`, on the drawing audited), exposing each finding's `DxfRepairAction`, `IsFixable`, `ObjectType`, `EntryName` and `TargetHandle`. In the presenter, RECOVER and AUDIT are commands, and a file that cannot be read as it is opens as `<name> (recovered)`, unsaved.
 

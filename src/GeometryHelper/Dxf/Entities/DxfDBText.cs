@@ -909,17 +909,14 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            // Held anew by another point of its words, the attribute of several lines has its first point where the baseline
-            // of its first line starts from that: AutoCAD 2021 writes it a third of the height above the point for one held
-            // at its bottom, a height below for one held at its top.
+            if (upsideDown || upright.HasValue)
+            {
+                TurnFirstPoint(upright);
+            }
+
             if (upsideDown)
             {
                 IsMirroredInY = !IsMirroredInY;
-            }
-
-            if (upsideDown || upright.HasValue)
-            {
-                Realign(true, true);
             }
 
             if (_exploding && turned != null && !several && TextContexts() == null)
@@ -1822,6 +1819,61 @@ namespace GeometryHelper.Dxf
             List<DxfTypedValue> own = new List<DxfTypedValue>(GetOwnGroups(0));
             int at = own.FindIndex(g => g.TypeCode == 101);
             return at < 0 ? null : own.GetRange(at + 1, own.Count - at - 1);
+        }
+
+        // The first point (10) of an attribute of several lines turned over. AutoCAD 2021's EXPLODE mirrors it with the words:
+        // the record has been turned and moved, so the image is its offset from the second point (11) with the turned axis
+        // taken back. Words turned readable then cover the place of the image: they start back by the box of their ink where
+        // left is turned for right (however they are held, the centre too), and down by it where top is turned for bottom,
+        // their height where no font measures them; written upside down (upright null) they stay on the image.
+        private void TurnFirstPoint(bool? upright)
+        {
+            GeoPoint3 first = TextPoint(10) ?? Origin;
+            GeoPoint3 second = TextPoint(11) ?? Origin;
+            double turn = TextDouble(50, 0.0) * Math.PI / 180.0;
+            double cos = Math.Cos(turn);
+            double sin = Math.Sin(turn);
+            double along = (first.X - second.X) * cos + (first.Y - second.Y) * sin;
+            double up = (first.Y - second.Y) * cos - (first.X - second.X) * sin;
+            DxfTextLine words = Words(
+                Height,
+                WidthFactor,
+                out _,
+                out _,
+                out bool vertical,
+                FittedWords,
+                turned: true,
+                ofSeveral: true
+            );
+            double left = 0.0;
+            double right = 0.0;
+            double bottom = 0.0;
+            double top = TextDouble(40, 2.5);
+
+            if (
+                words != null
+                && !vertical
+                && words.AlignmentBox(out double l, out double r, out double d, out double t)
+            )
+            {
+                (left, right, bottom, top) = (l, r, d, t);
+            }
+
+            if (upright == true)
+            {
+                along = -along - (left + right) * (IsMirroredInX ? -1.0 : 1.0);
+            }
+            else
+            {
+                up = -up - (upright == false ? (bottom + top) * (IsMirroredInY ? -1.0 : 1.0) : 0.0);
+            }
+
+            SetText(
+                TextPointGroups(
+                    10,
+                    new GeoPoint3(second.X + along * cos - up * sin, second.Y + along * sin + up * cos, first.Z)
+                )
+            );
         }
 
         // The point the MTEXT of an attribute of several lines is held by (10 of the embedded object), in world coordinates.

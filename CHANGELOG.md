@@ -24,16 +24,22 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **NEW.** The primitive a 3DSOLID still is, a box, wedge, cylinder, cone, sphere, torus or pyramid, is read from its history
   (`DxfUnknownEntity.GetSolidPrimitive`, a `DxfSolidPrimitive`: the sizes, `SolidPosition`, `ShowHistory`, `RecordHistory`)
   and set (`SetSolidPrimitive`): the body is made again on the same base, as AutoCAD 2021's Properties make it, in DXF and
-  DWG. 51 primitives of AutoCAD's made again by the library have its MASSPROP and AUDIT 0.
+  DWG from R2007, its faces, edges and vertices numbered as AutoCAD numbers them, so that AutoCAD goes on filleting it. Of
+  13 447 sizes set on 204 primitives the library takes and refuses what AutoCAD's `setpropertyvalue` does (a size above
+  0.000001, a pyramid of 3 to 64 sides, a wedge of a negative length or width, a torus of a radius below nought by less
+  than its tube), but a cylinder 0.000001 high and the top radius of a pointed pyramid set to 0 again.
 
 - **FIXED.** An attribute of several lines of a nested INSERT exploded mirrored is turned over about the point its words are
-  held by, not about the start of its baseline, which stood it two heights off; its first point is worked out again with
-  its words' width; one scaled unevenly besides is written upside down, as AutoCAD 2021 writes it. An annotative
-  attribute exploded keeps its elevation in its second point, and an INSERT of an annotative block that cannot hold the
-  placing is left out. Of 150 nests compared with AutoCAD's EXPLODE, 41 differed and none does.
+  held by, not about the start of its baseline, which stood it two heights off; its first point is mirrored with the words
+  and moved on by the box of their ink, as AutoCAD 2021 places it; one scaled unevenly besides is written upside down. An
+  annotative attribute exploded keeps its elevation in its second point. Every one of 302 attributes of nests made to try each justification and turn is
+  AutoCAD's EXPLODE's; of 274 of random nests three deep 35 still differ: words of a font that is not found, TrueType
+  widths 1 % off, some attributes of one line (as before), and four of a sheared INSERT, which AutoCAD keeps in a block of its
+  own and the library explodes one level more.
 
 - **FIXED.** `Recover` leaves out a draw order table (SORTENTSTABLE) and the objects of dynamic blocks whose owner is lost
-  and that nothing lists, as it left out XRECORDs and dictionaries.
+  and that nothing lists, as it left out XRECORDs and dictionaries; a node of a dynamic block that its evaluation graph
+  holds is the graph's again.
 
 - **NEW.** A HELIX is read, of DXF and of DWG, as `DxfHelix`, a `DxfCurve`: its base point, start point, axis, radii, turns,
   turn height, handedness and constraint, set as AutoCAD 2021's Properties set them, its spline made again; moved, turned,

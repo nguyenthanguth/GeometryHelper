@@ -106,5 +106,27 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.DoesNotContain("EEE2", saved.Split('\n').Select(l => l.Trim()));
             Assert.Contains(report.Repairs, r => r.Handle == "EEE2" && r.IsFixed);
         }
+
+        // An evaluation graph owns the nodes of a dynamic block by group 360: one it still names is not lost.
+        [Fact]
+        public void ANodeOfAWrongOwnerThatItsGraphHolds_IsTheGraphsAgain()
+        {
+            var database = new DxfDatabase("AC1032");
+            string root = database.NamedObjectsDictionary.Handle;
+            string text = database.ToText().Replace("\r\n", "\n");
+            int end = text.LastIndexOf("  0\nENDSEC\n", System.StringComparison.Ordinal);
+            text = text.Insert(
+                end,
+                "  0\nACAD_EVAL_GRAPH\n  5\nEEE1\n330\n"
+                    + root
+                    + "\n100\nAcDbEvalGraph\n360\nEEE2\n"
+                    + "  0\nBLOCKVISIBILITYPARAMETER\n  5\nEEE2\n330\nDEAD\n100\nAcDbEvalExpr\n 96\n0\n"
+            );
+
+            string saved = Recovered(text, out DxfRepairReport report).ToText().Replace("\r\n", "\n");
+
+            Assert.Contains("BLOCKVISIBILITYPARAMETER\n  5\nEEE2\n330\nEEE1\n", saved);
+            Assert.Contains(report.Repairs, r => r.Handle == "EEE2" && r.Action == DxfRepairAction.Fixed);
+        }
     }
 }
