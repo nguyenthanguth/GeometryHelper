@@ -1,11 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
+    /// <summary>Which of the two distances of an XY parameter a move action follows, as BACTION's Distance type (280).</summary>
+    internal enum DxfMoveDistanceType
+    {
+        /// <summary>Both, the default.</summary>
+        XY,
+
+        /// <summary>The one along x alone.</summary>
+        X,
+
+        /// <summary>The one along y alone.</summary>
+        Y,
+    }
+
     /// <summary>The kinds of parameter and action a dynamic block's evaluation graph holds, as AutoCAD's Block Editor shows them.</summary>
     internal enum DxfBlockElementKind
     {
@@ -956,19 +970,180 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Sets where a linear parameter's distance is measured from, as BPARAMETER's Base option does (177): its start point,
-        /// the default, or the midpoint between its two points, so that a value set on an INSERT moves both ends, each by
-        /// half: a distance of 100 set to 140 moves the base point 20 back and the end point 20 on.
+        /// Whether a linear or polar parameter's distance is measured from the middle between its two points (177 of 1),
+        /// not from its start point.
         /// </summary>
-        /// <exception cref="NotSupportedException">Thrown when the element is not a linear parameter.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the element is neither a linear nor a polar parameter.</exception>
+        internal static bool BaseLocationIsMidpoint(DxfBlockElement element)
+        {
+            Takes(element, "base location", DxfBlockElementKind.Linear, DxfBlockElementKind.Polar);
+            return Get(element.Item, "AcDbBlock2PtParameter", 177) == "1";
+        }
+
+        /// <summary>
+        /// Sets where a linear or polar parameter's distance is measured from, as BPARAMETER's Base option does (177): its
+        /// start point, the default, or the midpoint between its two points, so that a value set on an INSERT moves both
+        /// ends, each by half: a distance of 100 set to 140 moves the base point 20 back and the end point 20 on. The library
+        /// works out the INSERTs of a linear one only.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the element is neither a linear nor a polar parameter.</exception>
         internal static void SetBaseLocation(DxfBlockElement element, bool midpoint)
         {
-            if (element.Kind != DxfBlockElementKind.Linear)
+            Takes(element, "base location", DxfBlockElementKind.Linear, DxfBlockElementKind.Polar);
+            Set(element.Item, "AcDbBlock2PtParameter", 177, midpoint ? "1" : "0");
+        }
+
+        /// <summary>
+        /// The base angle of a rotation parameter, in radians: the direction from its base point to its base angle point, from
+        /// which its Angle is counted. AutoCAD 2021 reads an Angle of -90 degrees on a parameter drawn at nought whose base
+        /// angle is 90.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the element is not a rotation parameter.</exception>
+        internal static double BaseAngle(DxfBlockElement element)
+        {
+            Takes(element, "base angle", DxfBlockElementKind.Rotation);
+            double x = Number(Get(element.Item, "AcDbBlockRotationParameter", 1011));
+            double y = Number(Get(element.Item, "AcDbBlockRotationParameter", 1021));
+            GeoPoint3 centre = element.Base.GetValueOrDefault();
+            double angle = Math.Atan2(y - centre.Y, x - centre.X);
+            return angle < 0.0 ? angle + 2.0 * Math.PI : angle;
+        }
+
+        /// <summary>Sets the base angle of a rotation parameter, as BPARAMETER's Base angle option does: its point, as far from the base point as the end point is.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number is not finite.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the element is not a rotation parameter.</exception>
+        internal static void SetBaseAngle(DxfBlockElement element, double angle)
+        {
+            Takes(element, "base angle", DxfBlockElementKind.Rotation);
+            Guard.Finite(angle, nameof(angle), "A base angle is a finite number.");
+            GeoPoint3 centre = element.Base.GetValueOrDefault();
+            double radius = centre.DistanceTo(element.End.GetValueOrDefault());
+            Set(element.Item, "AcDbBlockRotationParameter", 1011, Real(centre.X + radius * Math.Cos(angle)));
+            Set(element.Item, "AcDbBlockRotationParameter", 1021, Real(centre.Y + radius * Math.Sin(angle)));
+            Set(element.Item, "AcDbBlockRotationParameter", 1031, Real(centre.Z));
+        }
+
+        /// <summary>
+        /// Whether an alignment parameter turns an INSERT square to what it aligns to (280 of 1), not along it. No console or
+        /// .NET call of AutoCAD 2021 shows it; the group's meaning is LibreDWG's name of it.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the element is not an alignment parameter.</exception>
+        internal static bool AlignmentIsPerpendicular(DxfBlockElement element)
+        {
+            Takes(element, "alignment type", DxfBlockElementKind.Alignment);
+            return Get(element.Item, "AcDbBlockAlignmentParameter", 280) == "1";
+        }
+
+        /// <summary>Sets an alignment parameter's type, as BPARAMETER's Type option does (280).</summary>
+        /// <exception cref="NotSupportedException">Thrown when the element is not an alignment parameter.</exception>
+        internal static void SetAlignmentPerpendicular(DxfBlockElement element, bool perpendicular)
+        {
+            Takes(element, "alignment type", DxfBlockElementKind.Alignment);
+            Set(element.Item, "AcDbBlockAlignmentParameter", 280, perpendicular ? "1" : "0");
+        }
+
+        /// <summary>
+        /// The base point of a scale or rotate action whose base point type is Independent (280 of 0, its point 1011 and 1012
+        /// together), in the block's coordinates; null where it is Dependent, its base the parameter's.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the element is neither a scale nor a rotate action.</exception>
+        internal static GeoPoint3? IndependentBasePoint(DxfBlockElement element)
+        {
+            Takes(element, "base point type", DxfBlockElementKind.Scale, DxfBlockElementKind.Rotate);
+            DxfItem item = element.Item;
+            const string Marker = "AcDbBlockActionWithBasePt";
+
+            if (Get(item, Marker, 280) != "0")
             {
-                throw new NotSupportedException("Only a linear parameter takes a base location here.");
+                return null;
             }
 
-            Set(element.Item, "AcDbBlock2PtParameter", 177, midpoint ? "1" : "0");
+            return new GeoPoint3(
+                Number(Get(item, Marker, 1011)) + Number(Get(item, Marker, 1012)),
+                Number(Get(item, Marker, 1021)) + Number(Get(item, Marker, 1022)),
+                Number(Get(item, Marker, 1031)) + Number(Get(item, Marker, 1032))
+            );
+        }
+
+        /// <summary>
+        /// Sets a scale or rotate action's base point type, as BACTION's Base option does: Independent about a point of the
+        /// block (AutoCAD 2021 scaled a line from (30, 20) by 2 about (5, 0) to (55, 40), and turned one from (30, 0) by a
+        /// quarter about it to (5, 25)), or Dependent on the parameter for null.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when the point is not finite.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the element is neither a scale nor a rotate action.</exception>
+        internal static void SetIndependentBasePoint(DxfBlockElement element, GeoPoint3? point)
+        {
+            Takes(element, "base point type", DxfBlockElementKind.Scale, DxfBlockElementKind.Rotate);
+            DxfItem item = element.Item;
+            const string Marker = "AcDbBlockActionWithBasePt";
+
+            if (point.HasValue && !point.Value.IsValid)
+            {
+                throw new ArgumentException("A base point is of finite numbers.", nameof(point));
+            }
+
+            GeoPoint3 at = point.GetValueOrDefault();
+
+            for (int i = 0; i < 3; i++)
+            {
+                double value =
+                    i == 0 ? at.X
+                    : i == 1 ? at.Y
+                    : at.Z;
+                double added = point.HasValue ? Number(Get(item, Marker, 1012 + 10 * i)) : 0.0;
+                Set(item, Marker, 1011 + 10 * i, Real(point.HasValue ? value - added : 0.0));
+            }
+
+            Set(item, Marker, 280, point.HasValue ? "0" : "1");
+        }
+
+        /// <summary>Which distance of an XY parameter a move action follows, as BACTION's Distance type (280).</summary>
+        /// <exception cref="NotSupportedException">Thrown when the element is not a move action.</exception>
+        internal static DxfMoveDistanceType DistanceType(DxfBlockElement element)
+        {
+            Takes(element, "distance type", DxfBlockElementKind.Move);
+            string text = Get(element.Item, "AcDbBlockMoveAction", 280);
+            return text == "1" ? DxfMoveDistanceType.X
+                : text == "2" ? DxfMoveDistanceType.Y
+                : DxfMoveDistanceType.XY;
+        }
+
+        /// <summary>
+        /// Sets which distance of an XY parameter a move action follows: AutoCAD 2021 moved a line at (100, 50), Wide set from
+        /// 100 to 150 and Deep from 50 to 80, to (150, 80) of XY, (150, 50) of X and (100, 80) of Y.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the element is not a move action of an XY parameter.</exception>
+        internal static void SetDistanceType(DxfBlockElement element, DxfMoveDistanceType type)
+        {
+            Takes(element, "distance type", DxfBlockElementKind.Move);
+            Guard.Argument(
+                Enum.IsDefined(typeof(DxfMoveDistanceType), type),
+                nameof(type),
+                "A distance type is XY, X or Y."
+            );
+
+            if (!Elements(element.Block).Any(e => e.Node == element.ParameterNode && e.Kind == DxfBlockElementKind.XY))
+            {
+                throw new NotSupportedException("Only the move action of an XY parameter has a distance type.");
+            }
+
+            Set(element.Item, "AcDbBlockMoveAction", 280, ((int)type).ToString(CultureInfo.InvariantCulture));
+        }
+
+        private static void Takes(DxfBlockElement element, string what, params DxfBlockElementKind[] kinds)
+        {
+            if (Array.IndexOf(kinds, element.Kind) < 0)
+            {
+                throw new NotSupportedException("A " + element.Kind + " element takes no " + what + " here.");
+            }
+        }
+
+        // The text of a group of a subclass of an object; null where it has none.
+        private static string Get(DxfItem item, string marker, int code)
+        {
+            int at = IndexOf(item, marker, code, 0);
+            return at < 0 ? null : item.Groups.ElementAt(at).Value?.Trim();
         }
 
         /// <summary>Sets whether the parameter's property shows in the Properties palette of an INSERT (280).</summary>

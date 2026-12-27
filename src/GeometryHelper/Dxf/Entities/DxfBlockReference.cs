@@ -2554,7 +2554,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// What exploding would leave out, counted by DXF name, in the block and in the blocks of it that are exploded in their
-        /// turn: what the library cannot place as the INSERT places its block, an entity it does not read, such as a HELIX, a
+        /// turn: what the library cannot place as the INSERT places its block, an entity it does not read, such as a
         /// MESH or a 3DSOLID of a DXF, an MLINE with no style, a REGION or an OLE2FRAME turned or scaled so that it cannot be
         /// moved, a MULTILEADER or an ACAD_TABLE under a placing it does not hold; and the entities of a DWG kept as it held
         /// them. An INSERT that stays one keeps what its block has. An entity that makes nothing for having nothing to show, as
@@ -2588,7 +2588,11 @@ namespace GeometryHelper.Dxf
         // What an explode can leave out where it cannot place it: what the library does not read, and what it reads but cannot
         // move under every placing.
         private static bool CanBeLost(DxfEntity entity) =>
-            entity is DxfUnknownEntity || entity is DxfOle2Frame || entity is DxfMLeader || entity is DxfTable;
+            entity is DxfUnknownEntity
+            || entity is DxfOle2Frame
+            || entity is DxfMLeader
+            || entity is DxfTable
+            || entity is DxfHelix;
 
         // Whether the block, or one it places, holds what an explode can leave out.
         private static bool MayLose(DxfBlockTableRecord block, HashSet<string> seen)

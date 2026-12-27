@@ -2811,10 +2811,12 @@ namespace GeometryHelper.Dxf
                 double[] end = action.ByBaseX && action.ByBaseY ? null : parameter.Moved(now);
                 double x = action.ByBaseX ? back[0] + (delta == null ? 0.0 : delta[0]) : end[0];
                 double y = action.ByBaseY ? back[1] + (delta == null ? 0.0 : delta[1]) : end[1];
-                return x == 0.0 && y == 0.0 ? new double[2] : action.Factored(new[] { x, y });
+                return x == 0.0 && y == 0.0
+                    ? new double[2]
+                    : action.Factored(action.Followed(parameter, new[] { x, y }));
             }
 
-            return action.Factored(parameter.Moved(now));
+            return action.Factored(action.Followed(parameter, parameter.Moved(now)));
         }
 
         /// <summary>
@@ -9118,6 +9120,13 @@ namespace GeometryHelper.Dxf
             private string _yBy;
             private int _xyType;
 
+            // The part of a move of an XY parameter's point the action follows: its distance type (280), 1 along x alone, 2
+            // along y alone, as AutoCAD 2021 moved by each.
+            internal double[] Followed(Param parameter, double[] move) =>
+                !(parameter is Planar) || (_xyType != 1 && _xyType != 2) ? move
+                : _xyType == 1 ? new[] { move[0], 0.0 }
+                : new[] { 0.0, move[1] };
+
             internal static BlockAction Stretched(IReadOnlyList<DxfTypedValue> groups, string id, string block)
             {
                 var stretch = new BlockAction { Id = id, Kind = ActionKind.Stretch };
@@ -9377,7 +9386,7 @@ namespace GeometryHelper.Dxf
                         break;
                     case ActionKind.Move:
                         fits =
-                            _xyType == 0
+                            (_xyType == 0 || parameter is Planar)
                             && (
                                 (
                                     end

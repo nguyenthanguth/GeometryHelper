@@ -902,7 +902,7 @@ namespace GeometryHelper.Dxf
 
             if (!RunsAlong(constantU, value))
             {
-                return one;
+                return CutAtCorners(constantU, value, one);
             }
 
             // Farther to the other side: the hair the line is cut at is added again where the loops are asked.
@@ -911,6 +911,47 @@ namespace GeometryHelper.Dxf
             var parts = Apart(one, onlyOne, constantU).ToList();
             parts.AddRange(onlyOne);
             parts.AddRange(Apart(other, one, constantU));
+            return parts;
+        }
+
+        // The parts of a line, cut at a corner of the loops they pass through: AutoCAD 2021 draws a meridian through the
+        // corner of a cut sphere in two pieces.
+        private List<KeyValuePair<double, double>> CutAtCorners(
+            bool constantU,
+            double value,
+            List<KeyValuePair<double, double>> parts
+        )
+        {
+            double period = constantU ? _surface.UPeriod : _surface.VPeriod;
+            double other = constantU ? _surface.VPeriod : _surface.UPeriod;
+
+            for (int i = 0; i < _steps.Count; i++)
+            {
+                Step step = _steps[i];
+                double off = (constantU ? step.U0 : step.V0) - value;
+                off = period > 0.0 ? Math.IEEERemainder(off, period) : off;
+
+                // A corner is where a step starts that does not carry the one before on along its edge.
+                if (Math.Abs(off) > 1E-5 || (i > 0 && _steps[i - 1].Piece == step.Piece))
+                {
+                    continue;
+                }
+
+                for (int k = parts.Count - 1; k >= 0; k--)
+                {
+                    double from = parts[k].Key;
+                    double to = parts[k].Value;
+                    double corner = constantU ? step.V0 : step.U0;
+                    corner = other > 0.0 ? corner - other * Math.Floor((corner - from) / other) : corner;
+
+                    if (corner - from > 1E-3 && to - corner > 1E-3)
+                    {
+                        parts[k] = new KeyValuePair<double, double>(from, corner);
+                        parts.Insert(k + 1, new KeyValuePair<double, double>(corner, to));
+                    }
+                }
+            }
+
             return parts;
         }
 

@@ -549,7 +549,7 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Theory]
-        [InlineData("HELIX", 1.0, 0.0)]
+        [InlineData("CAMERA", 1.0, 0.0)]
         [InlineData("MESH", 2.0, 0.0)]
         [InlineData("LIGHT", 1.0, 30.0)]
         [InlineData("SECTIONOBJECT", 2.0, 0.0)]

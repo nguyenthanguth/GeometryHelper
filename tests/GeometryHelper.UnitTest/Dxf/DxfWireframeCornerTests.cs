@@ -94,6 +94,43 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        [Fact]
+        public void AMeridianThroughACornerOfTheFace_IsDrawnInTwoPieces_AsAutoCadDrawsIt()
+        {
+            // A sphere of radius 9 on the edge of a box added to it, turned: at ISOLINES 12 two meridians run through the
+            // corners where its two rims meet, and AutoCAD ends a piece at each.
+            var assembly = typeof(DxfWireframeCornerTests).Assembly;
+            string found = assembly
+                .GetManifestResourceNames()
+                .Single(n => n.EndsWith(".Dxf.Data.Faces.touched_2018.dxf.gz", StringComparison.Ordinal));
+            DxfUnknownEntity solid;
+
+            using (Stream packed = assembly.GetManifestResourceStream(found))
+            using (var unpack = new GZipStream(packed, CompressionMode.Decompress))
+            {
+                var copy = new MemoryStream();
+                unpack.CopyTo(copy);
+                copy.Position = 0;
+                solid = DxfDatabase
+                    .Open(copy)
+                    .ModelSpace.OfType<DxfUnknownEntity>()
+                    .Single(e => e.DxfName == "3DSOLID");
+            }
+
+            List<DxfCurve> ours = solid.GetWireframe(12, Tolerance.Default).Isolines.ToList();
+
+            Assert.Equal(28, ours.Count);
+
+            foreach (GeoPoint3 corner in new[] { Point("325.246,186.115,7.174"), Point("334.704,170.835,8.208") })
+            {
+                int ends = ours.Count(c =>
+                    c.GetPointAtParameter(c.StartParam).DistanceTo(corner) < 1E-2
+                    || c.GetPointAtParameter(c.EndParam).DistanceTo(corner) < 1E-2
+                );
+                Assert.Equal(2, ends);
+            }
+        }
+
         private static bool Joins(DxfCurve curve, GeoPoint3 from, GeoPoint3 to) =>
             curve.GetPointAtParameter(curve.StartParam).DistanceTo(from) < 1E-2
             && curve.GetPointAtParameter(curve.EndParam).DistanceTo(to) < 1E-2;

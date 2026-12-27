@@ -574,6 +574,8 @@ namespace GeometryHelper.Dwg
                 case "DATATABLE":
                 case "ACDBDATATABLE":
                     return R2007Plus ? (Action)null : WriteDataTable;
+                case "HELIX":
+                    return WriteHelix;
                 case "MULTILEADER":
                     return WriteMultiLeader;
                 case "MLEADERSTYLE":

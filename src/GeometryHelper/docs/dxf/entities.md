@@ -182,6 +182,24 @@ a straight spline (flag 16) is offset in the plane through it nearest the floor,
 A zigzag whose points sum to no area, in a wall or a tilted plane, used to throw in `GetOffsetCurves` and now offsets in its
 plane. A spline read from a DWG is flagged by the same rule.
 
+### Helixes
+
+A HELIX is read, of DXF and of DWG, as a `DxfHelix`: what AutoCAD's Properties show (`AxisBasePoint`, `StartPoint`,
+`AxisVector`, `BaseRadius`, `TopRadius`, `Turns`, `TurnHeight`, `Height`, `CounterClockwise`, `Constrain`) and its spline,
+`Spline`, which `GetGeometry`, the walking members and the closest point use. Setting one makes the spline again, keeping
+what AutoCAD 2021 keeps: with `Constrain` at the turns, its default, 3 turns 40 high made 5 turns stay 40 high; at the turn
+height they grow to 66.67. A move, a turn, a mirror or a scale alike along every axis carries the spline as it is (a scale
+stretches `AxisVector`, as AutoCAD writes it); a scale unlike along the axes is refused. For STRETCH,
+`GetStretchPoints` gives the start point and the point of the top radius, and `MoveStretchPointsAt` moves them: a helix of
+radii 30 and 10 whose start moved by (5, 7) has radii 35.69 and 11.9. The spline made here lies within 5E-6 of the radius of
+the true helix. A HELIX is not yet written to R12.
+
+```csharp
+var helix = new DxfHelix(new GeoPoint3(0, 0, 0), new GeoPoint3(30, 0, 0), new GeoVector3(0, 0, 1), 10, 3, 40.0 / 3);
+database.ModelSpace.AppendEntity(helix);
+helix.Turns = 5;
+```
+
 ### Fit data
 
 Fit data set (`FitData`) keep a closed spline closed and give it the flags 32 and 1024 of fit data, as AutoCAD 2021 saved
@@ -400,8 +418,8 @@ isolines are those AutoCAD keeps in its DWG of R2018, with these exceptions:
   cylinder and a hole half a turn on, a sphere cut by a plane a quarter turn on (which shows at 2 and at 30 too). The
   meridians of a sphere cut aslant start elsewhere at any ISOLINES.
 - An isoline that runs along an edge is drawn there too, a line of its own, as AutoCAD draws it: a sphere of radius 8
-  with a box added at its corner has 10 isolines at ISOLINES 4. One that touches a hole or an edge at a point is one line
-  here and two in AutoCAD.
+  with a box added at its corner has 10 isolines at ISOLINES 4. A meridian that runs through a corner of its face is cut
+  there into two pieces, as AutoCAD cuts it.
 - The lines each way across a spline face cut aslant lie up to 0.07 from AutoCAD's, which bounds the face a little wide.
 - The box of a face on a spline is that of the control points of what its cut leaves of its surface, as AutoCAD's is to within
   0.04 in the data of R2018 and 0.17 in that of R2007, whose splines are approximated. AutoCAD bounds a torus cut in two by
@@ -431,7 +449,9 @@ the chord tolerance, the edges between two faces sampled once, so that a solid's
 AutoCAD made for the tests close and fill the volume of its MASSPROP within the area times 0.006. A 3DSOLID whose triangles
 do not close is refused rather than given open, and so is a face that cannot be cut within the chord tolerance, as some
 spline surfaces cannot. A closed spline surface whose loops are its seam alone (a sphere turned into splines) is
-cut whole. `StlWriter` writes them as an STL
+cut whole. A cylinder or a cone keeps long
+triangles along its straight way, however it is cut: a cylinder sliced aslant at a chord of 0.005 is 302 triangles, where
+AutoCAD's STLOUT writes 392. `StlWriter` writes them as an STL
 file, binary or text:
 
 ```csharp
