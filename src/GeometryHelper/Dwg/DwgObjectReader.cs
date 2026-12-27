@@ -1310,6 +1310,9 @@ namespace GeometryHelper.Dwg
                 case "HATCH":
                     ReadHatch();
                     return true;
+                case "HELIX":
+                    ReadHelix();
+                    return true;
                 case "MULTILEADER":
                     ReadMultiLeader();
                     return true;

@@ -122,12 +122,13 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void TheEntitiesNotRead_AreCountedByClass()
+        public void AutoCadsHelices_AreRead()
         {
-            // Two helices AutoCAD 2021 drew, a class the library does not read.
             DxfDatabase db = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("helices_AC1024")));
 
-            Assert.Equal("HELIX 2", Named(db.UnreadEntityCounts));
+            Assert.Empty(db.UnreadEntityCounts);
+            Assert.Equal(2, db.ModelSpace.OfType<DxfHelix>().Count());
+            Assert.All(db.ModelSpace.OfType<DxfHelix>(), h => Assert.Single(h.GetGeometry()));
         }
 
         private static string Named(IReadOnlyDictionary<string, int> counts) =>

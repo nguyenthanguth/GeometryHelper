@@ -82,6 +82,7 @@ namespace GeometryHelper.Dxf
                 case "ARC":
                 case "ELLIPSE":
                 case "SPLINE":
+                case "HELIX":
                 case "LWPOLYLINE":
                 case "POLYLINE":
                 case "3DFACE":

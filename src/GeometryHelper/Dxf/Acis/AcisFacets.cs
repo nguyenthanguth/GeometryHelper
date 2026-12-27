@@ -19,6 +19,9 @@ namespace GeometryHelper.Dxf
         // The most points one face is cut into; broken data stops here.
         private const int MostPoints = 200000;
 
+        // How much a length along a straight line of a surface counts when its triangles are chosen.
+        private const double Straight = 1E-3;
+
         private readonly double _chord;
         private readonly VertexWelder _welder;
         private readonly List<AcisVec> _points = new List<AcisVec>();
@@ -28,6 +31,10 @@ namespace GeometryHelper.Dxf
         // The ends of the edges that do not close on themselves: where one meets a closed edge, the loop goes over to it.
         private readonly List<AcisVec> _ends = new List<AcisVec>();
         private readonly double _near;
+
+        // The faces each corner of the edges stands on, by their places in the frame; found when a cylinder or a cone asks.
+        private Dictionary<int, List<int>> _on;
+        private AcisFrame _frame;
 
         private AcisFacets(double chord, Tolerance tolerance)
         {
@@ -45,7 +52,7 @@ namespace GeometryHelper.Dxf
             out List<int[]> triangles
         )
         {
-            var facets = new AcisFacets(chord, tolerance);
+            var facets = new AcisFacets(chord, tolerance) { _frame = frame };
 
             foreach (AcisFrameEdge edge in frame.Edges)
             {
@@ -261,7 +268,11 @@ namespace GeometryHelper.Dxf
                 LoopOf.TryGetValue(a, out int one)
                 && LoopOf.TryGetValue(b, out int other)
                 && one == other
-                && !Steps.Contains(a < b ? (a, b) : (b, a));
+                && !Steps.Contains(a < b ? (a, b) : (b, a))
+                && (Beside == null || Beside(a, b));
+
+            // Where set, whether another face has both corners too: only there is a chord across one it may draw as well.
+            internal Func<int, int, bool> Beside;
 
             // The way from a chart of the surface laid flat with no seam, where one is used instead of (u, v).
             internal Func<double, double, AcisVec> Chart;
@@ -310,11 +321,63 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        private Dictionary<int, List<int>> On()
+        {
+            if (_on != null)
+            {
+                return _on;
+            }
+
+            _on = new Dictionary<int, List<int>>();
+
+            for (int f = 0; f < _frame.Faces.Count; f++)
+            {
+                foreach (List<AcisCoedge> loop in _frame.Faces[f].Loops)
+                {
+                    foreach (AcisCoedge coedge in loop.Where(c => c.Edge.Piece != null))
+                    {
+                        foreach (int id in Samples(coedge.Edge))
+                        {
+                            if (!_on.TryGetValue(id, out List<int> faces))
+                            {
+                                _on.Add(id, faces = new List<int>(2));
+                            }
+
+                            if (!faces.Contains(f))
+                            {
+                                faces.Add(f);
+                            }
+                        }
+                    }
+                }
+            }
+
+            return _on;
+        }
+
         private void Face(AcisFrameFace face)
         {
             AcisSurface surface = face.Surface;
             var sheet = new Sheet { Surface = surface, Sense = surface.Inward != face.Reversed ? -1 : 1 };
             var loops = new List<Loop>();
+
+            // Round a cylinder or a cone the long chords from rim to rim lie on it: only one a neighbour has too is held
+            // closer.
+            if (surface is AcisConeSurface)
+            {
+                Dictionary<int, List<int>> on = On();
+                int own = 0;
+
+                while (!ReferenceEquals(_frame.Faces[own], face))
+                {
+                    own++;
+                }
+
+                sheet.Beside = (a, b) =>
+                    on.TryGetValue(a, out List<int> one)
+                    && on.TryGetValue(b, out List<int> other)
+                    && one.Exists(f => f != own && other.Contains(f));
+            }
 
             for (int l = 0; l < face.Loops.Count; l++)
             {
@@ -408,12 +471,6 @@ namespace GeometryHelper.Dxf
                 if (below == null && above == null)
                 {
                     throw new NotSupportedException("A face whose loops do not bound it is not cut into triangles.");
-                }
-
-                if (surface is AcisConeSurface cone && (below == null || above == null) && !sheet.Swapped)
-                {
-                    Tip(sheet, cone, face, below != null);
-                    return;
                 }
 
                 // On a surface closed this way too (the tube of a torus), the loop above is the one met going up from the loop
@@ -560,9 +617,6 @@ namespace GeometryHelper.Dxf
             return 0.5 * twice;
         }
 
-        private static double AreaOf(Sheet sheet, List<int> ring) =>
-            AreaOf(ring.Select(i => new[] { sheet.X[i], sheet.Y[i] }).ToArray());
-
         // The directions from the centre to points of the sphere to see the face from: those the face has not by its loops
         // first, the farthest from them first.
         private IEnumerable<AcisVec> Outside(AcisSphereSurface sphere, AcisFrameFace face)
@@ -590,60 +644,6 @@ namespace GeometryHelper.Dxf
 
             // Equal ones stay in the order of the grid, as OrderBy keeps them.
             return found.OrderBy(f => f.Has).ThenByDescending(f => f.Near).Select(f => f.Way);
-        }
-
-        // A face of a cone that runs to its apex, laid flat about the apex: the distance along the side from it, at the
-        // angle about the axis.
-        private void Tip(Sheet sheet, AcisConeSurface cone, AcisFrameFace face, bool apexAbove)
-        {
-            double apex = apexAbove == (sheet.Sense > 0) ? cone.VMax : cone.VMin;
-
-            if (double.IsInfinity(apex))
-            {
-                apex = double.IsInfinity(cone.VMax) ? cone.VMin : cone.VMax;
-            }
-
-            if (double.IsInfinity(apex))
-            {
-                throw new NotSupportedException(
-                    "A face with one loop round its surface and no pole is not cut into triangles."
-                );
-            }
-
-            double slope = cone.Point(0.0, apex - 1.0).DistanceTo(cone.Point(0.0, apex));
-            double below = double.IsInfinity(cone.VMax) ? -1.0 : 1.0;
-            double side = sheet.Sense * below;
-
-            sheet.Chart = (x, y) =>
-            {
-                double r = Math.Sqrt(x * x + y * y);
-                return cone.Point(Math.Atan2(y * side, x), apex - below * r / slope);
-            };
-
-            var rings = new List<List<int>>();
-
-            foreach (List<AcisCoedge> coedges in face.Loops)
-            {
-                var ring = new List<int>();
-                double u = 0.0;
-                double v = 0.0;
-
-                foreach (KeyValuePair<AcisVec, int> place in Places(coedges))
-                {
-                    cone.TryParam(place.Key, ref u, ref v);
-                    double r = (apex - v) * below * slope;
-                    ring.Add(sheet.Add(r * Math.Cos(u), side * r * Math.Sin(u), place.Value));
-                }
-
-                if (ring.Count > 0)
-                {
-                    rings.Add(ring);
-                }
-            }
-
-            List<int> outer = rings.OrderByDescending(r => AreaOf(sheet, r)).First();
-            rings.Remove(outer);
-            Cut(sheet, outer, rings, sheet.Add(0.0, 0.0, Point(cone.Point(0.0, apex))));
         }
 
         // The corners of a loop as it runs, each edge's last left to the next.
@@ -1246,7 +1246,7 @@ namespace GeometryHelper.Dxf
 
         // The domain cut into triangles: the holes bridged to the outer ring, ears clipped, then the edges within turned as
         // Delaunay turns them and split until they lie within the chord tolerance of the surface.
-        private void Cut(Sheet sheet, List<int> outer, List<List<int>> holes, int inner = -1)
+        private void Cut(Sheet sheet, List<int> outer, List<List<int>> holes)
         {
             double midX = outer.Average(i => sheet.X[i]);
             double midY = outer.Average(i => sheet.Y[i]);
@@ -1255,17 +1255,19 @@ namespace GeometryHelper.Dxf
             double sx = flat || mapped ? 1.0 : Scale(sheet, true, midX, midY);
             double sy = flat || mapped ? 1.0 : Scale(sheet, false, midX, midY);
 
+            // A cylinder or a cone is straight the way of y: seen squashed that way, Delaunay joins the corners nearest each
+            // other round the surface, whose chords lie as near it as the rims', and a long face stays in long triangles.
+            if (sheet.Surface is AcisConeSurface)
+            {
+                sy *= Straight;
+            }
+
             var mesh = new AcisMesh2(
                 i => sheet.X[i] * sx,
                 i => sheet.Y[i] * sy,
                 AcisEarClipping.Triangulate(outer, holes, i => sheet.X[i] * sx, i => sheet.Y[i] * sy)
             );
             mesh.Delaunay();
-
-            if (inner >= 0)
-            {
-                mesh.Insert(inner);
-            }
 
             if (!flat)
             {
