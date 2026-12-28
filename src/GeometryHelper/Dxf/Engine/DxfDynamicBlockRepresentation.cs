@@ -403,19 +403,26 @@ namespace GeometryHelper.Dxf
             else if (asked is Dimensional dimensional)
             {
                 double wanted = Number(value);
-                double distance = dimensional.Take(wanted, scale);
 
-                // AutoCAD 2021 leaves the parameter as it was at a distance below nought, whatever its value set lists.
-                if (wanted < 0.0 || !(distance / scale > Tolerance.Default.EqualPoint))
+                // AutoCAD 2021 takes a distance below nought without a word and leaves the parameter as it was, whatever its
+                // value set lists.
+                if (wanted >= 0.0)
                 {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(value),
-                        value,
-                        "A distance of a constraint parameter is above nought, and above the point tolerance once taken to its value set."
-                    );
-                }
+                    double distance = dimensional.Take(wanted, scale);
+                    bool nought = distance >= 0.0 && distance / scale <= Tolerance.Default.EqualPoint;
 
-                values[node][0] = distance / scale;
+                    // It takes nought too; a circle of no radius is no circle, and is refused.
+                    if (nought ? dimensional.Round : !(distance / scale > Tolerance.Default.EqualPoint))
+                    {
+                        throw new ArgumentOutOfRangeException(
+                            nameof(value),
+                            value,
+                            "A distance of a constraint parameter is above the point tolerance once taken to its value set; a radius or a diameter is above nought."
+                        );
+                    }
+
+                    values[node][0] = nought ? 0.0 : distance / scale;
+                }
             }
             else if (asked is Spot)
             {
@@ -7993,6 +8000,9 @@ namespace GeometryHelper.Dxf
             /// <summary>Whether it is an angular parameter, its value an angle in radians from its base point round its vertex to its end point, the way its arc goes.</summary>
             internal bool Angular => _key == AngularKey;
 
+            /// <summary>Whether it is a radial or a diameter parameter, its distance that of a circle or an arc.</summary>
+            internal bool Round => _key == RadialKey || _key == DiametricKey;
+
             /// <summary>Whether it is an angular parameter the library sets: of no value set.</summary>
             internal bool Turns => Angular && _set.AllTurn;
 
@@ -8074,7 +8084,7 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>A value, in the INSERT's units (the block's scaled), taken to the value set, as <see cref="Allowed.Distance"/> says.</summary>
-            internal double Take(double value, double scale) => _set.Distance(value, scale, Own[0] * scale, true);
+            internal double Take(double value, double scale) => _set.Distance(value, scale, Own[0] * scale);
 
             /// <summary>
             /// An angle in radians, taken into a turn and to the value set, as <see cref="Allowed.AngleOfConstraint"/> says:
@@ -8184,11 +8194,11 @@ namespace GeometryHelper.Dxf
             /// one of the list where the list was written without it, as AutoCAD 2021 took 120, 125 and 75 to the own 100 of the
             /// list 50, 150, 200, and 250 to 300 of the list written 300, 200, 50 (plugin D26b); else to the nearest step of
             /// the increment (flags 4) from the block's own distance, a tie to the step below, 95 to 90 for an own 100 as
-            /// AutoCAD took all 100 such ties, within the minimum (flags 1) and the maximum (flags 2) as the body says; a
-            /// constraint parameter's from the minimum, then into the two. Ties within the point tolerance of
-            /// <see cref="Tolerance.Default"/>.
+            /// AutoCAD took all 100 such ties, within the minimum (flags 1) and the maximum (flags 2) as the body says, a
+            /// constraint parameter's as the others' (check C47: 1 800 values of 300 blocks at random). Ties within the point
+            /// tolerance of <see cref="Tolerance.Default"/>.
             /// </summary>
-            internal double Distance(double value, double scale, double own, bool constraint = false)
+            internal double Distance(double value, double scale, double own)
             {
                 double slack = Tolerance.Default.EqualPoint;
 
@@ -8216,7 +8226,7 @@ namespace GeometryHelper.Dxf
                 double step = _increment * scale;
                 double minimum = _minimum * scale;
 
-                if (!constraint && (_flags & 4) != 0 && step > 0.0)
+                if ((_flags & 4) != 0 && step > 0.0)
                 {
                     // AutoCAD 2021 counts the steps of these from the block's own distance (plugin G40OPS), a tie to the step
                     // below, as it took 85 to 80, 65 to 60 and 75 to 70 (plugin v19).
@@ -8230,7 +8240,7 @@ namespace GeometryHelper.Dxf
                     {
                         count = Math.Ceiling((minimum - slack - own) / step);
                     }
-                    else if ((_flags & 2) != 0 && value > _maximum * scale + slack)
+                    else if ((_flags & 2) != 0 && value > _maximum * scale)
                     {
                         count = Math.Floor((_maximum * scale + slack - own) / step);
                     }
@@ -8242,17 +8252,6 @@ namespace GeometryHelper.Dxf
                     }
 
                     return own + count * step;
-                }
-
-                if (constraint && (_flags & 4) != 0 && step > 0.0)
-                {
-                    double steps = (value - minimum) / step;
-                    double below = Math.Floor(steps);
-                    double gap = (steps - below) * step;
-
-                    // Nearer the step below, nearer the one above, or between them within the tolerance: then the one below.
-                    double chosen = gap <= step - gap + slack ? below : below + 1.0;
-                    taken = minimum + chosen * step;
                 }
 
                 if ((_flags & 1) != 0 && taken < minimum)

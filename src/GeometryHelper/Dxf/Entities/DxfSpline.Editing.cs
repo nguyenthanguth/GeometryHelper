@@ -1042,7 +1042,8 @@ namespace GeometryHelper.Dxf
         /// <param name="tolerance">The tolerance: two places no further apart than its point tolerance are one.</param>
         /// <returns>The points, in the order the spline first passes them; empty where it meets itself nowhere. Points no further
         /// apart than twice the point tolerance are given once.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline, or comes beside
+        /// itself too often to be searched to the end, as 300 turns of a circle 0.0011 apart do.</exception>
         public GeoPoint3[] GetSelfIntersections(Tolerance tolerance) =>
             DxfSplineSelf.Find(Nurbs(), NurbsData.GetKnots(), tolerance.EqualPoint).Select(place => place.At).ToArray();
 

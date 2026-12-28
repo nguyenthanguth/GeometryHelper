@@ -153,6 +153,39 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(expected, vertices);
         }
 
+        // AutoCAD 2021 writes no 75 in its DXF of a leader without a hook line, and reads one without it as a leader without:
+        // LIST said "Hook Line: Off" of a hooked leader whose 75 was taken out too (check C47).
+        [Fact]
+        public void ALeaderOfNoGroup75_HasNoHookLine()
+        {
+            string text = Hooked(out _).ToText().Replace("\r", string.Empty);
+            int flag = text.IndexOf(
+                "\n 75\n1\n",
+                text.IndexOf("\nAcDbLeader\n", StringComparison.Ordinal),
+                StringComparison.Ordinal
+            );
+            Assert.True(flag > 0);
+
+            DxfDatabase read = DxfDatabase.Parse(text.Remove(flag, "\n 75\n1".Length));
+
+            Assert.False(read.ModelSpace.OfType<DxfLeader>().Single().HasHookLine);
+        }
+
+        [Fact]
+        public void ADwgLeaderWithoutAHook_HasNoHookLine()
+        {
+            var database = new DxfDatabase("AC1032");
+            var leader = new DxfLeader();
+            leader.AppendVertex(P(0, 0));
+            leader.AppendVertex(P(8, 20));
+            leader.AppendVertex(P(20, 20));
+            database.ModelSpace.AppendEntity(leader);
+
+            DxfDatabase read = ThroughDwg(database);
+
+            Assert.False(read.ModelSpace.OfType<DxfLeader>().Single().HasHookLine);
+        }
+
         private static DxfDatabase ThroughDwg(DxfDatabase database)
         {
             var dwg = new MemoryStream();
