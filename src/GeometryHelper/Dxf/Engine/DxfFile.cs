@@ -317,13 +317,16 @@ namespace GeometryHelper.Dxf
 
             FlushToWrite();
 
-            if (_slots == null)
+            using (LeavingOutUnused())
             {
-                stream.Write(_bytes, 0, _length);
-                return;
-            }
+                if (_slots == null)
+                {
+                    stream.Write(_bytes, 0, _length);
+                    return;
+                }
 
-            WriteEdited(stream);
+                WriteEdited(stream);
+            }
         }
 
         /// <summary>A file of its own of what <see cref="Save(Stream)"/> writes; the bytes read are shared where nothing was changed.</summary>
@@ -331,15 +334,18 @@ namespace GeometryHelper.Dxf
         {
             FlushToWrite();
 
-            if (_slots == null)
+            using (LeavingOutUnused())
             {
-                return Open(_bytes, _length);
-            }
+                if (_slots == null)
+                {
+                    return Open(_bytes, _length);
+                }
 
-            using (var saved = new MemoryStream(_length + _length / 16))
-            {
-                WriteEdited(saved);
-                return Open(saved.GetBuffer(), (int)saved.Length);
+                using (var saved = new MemoryStream(_length + _length / 16))
+                {
+                    WriteEdited(saved);
+                    return Open(saved.GetBuffer(), (int)saved.Length);
+                }
             }
         }
 
@@ -353,15 +359,18 @@ namespace GeometryHelper.Dxf
         {
             FlushToWrite();
 
-            if (_slots == null)
+            using (LeavingOutUnused())
             {
-                return _decoding.GetString(_bytes, _decoding.Start, _length - _decoding.Start);
-            }
+                if (_slots == null)
+                {
+                    return _decoding.GetString(_bytes, _decoding.Start, _length - _decoding.Start);
+                }
 
-            using (var saved = new MemoryStream(_length))
-            {
-                WriteEdited(saved);
-                return _decoding.GetString(saved.GetBuffer(), _decoding.Start, (int)saved.Length - _decoding.Start);
+                using (var saved = new MemoryStream(_length))
+                {
+                    WriteEdited(saved);
+                    return _decoding.GetString(saved.GetBuffer(), _decoding.Start, (int)saved.Length - _decoding.Start);
+                }
             }
         }
 

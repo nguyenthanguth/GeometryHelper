@@ -710,9 +710,10 @@ namespace GeometryHelper.Dxf
         {
             string name = written == null ? string.Empty : DxfReader.NameOf(written);
 
+            // An entity takes a style of a reference, as AutoCAD 2021's entmake does.
             if (
                 name.IndexOf('|') >= 0
-                && !HasRecordNamed(table, name, true)
+                && !HasRecordNamed(table, name, table != "STYLE")
                 && !(source.Origin is DxfFile from && from != Template && from.HasRecordNamed(table, name, false))
                 && !(origin != null && origin.HasRecordNamed(table, name, false))
             )

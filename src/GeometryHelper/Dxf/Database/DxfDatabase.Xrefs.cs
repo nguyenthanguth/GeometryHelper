@@ -68,7 +68,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Detaches an external reference, as AutoCAD's <c>DetachXref</c>: every INSERT of it erased, in model space, paper
         /// space and the blocks, then the records it brought, those named after it with a | (the layer <c>COLUMN|steel</c> and
-        /// the like, of the layer, linetype, text style, dimension style and block tables), and last its block. A record of the
+        /// the like, of the layer, linetype, text style, dimension style and block tables), and last its block. A text or a
+        /// dimension of the drawing left written in a text style or dimension style of the reference is put in Standard. A record of the
         /// drawing's own of such a name, its flag 16 not set, stays, as AutoCAD 2021 leaves a layer x|z of the drawing when x is
         /// detached.
         /// </summary>
@@ -127,6 +128,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            LetGoOfStyles(prefix);
             int dependents = 0;
 
             foreach (string table in DependentTables)
@@ -998,6 +1000,11 @@ namespace GeometryHelper.Dxf
 
                 RenameRecords(File, table, kept);
                 RenameDependentReferences(table, map, kept.Values);
+
+                if (table == "DIMSTYLE")
+                {
+                    ListBound(kept.Values);
+                }
             }
 
             foreach (DxfBlockTableRecord block in BlockTable)
@@ -1054,6 +1061,11 @@ namespace GeometryHelper.Dxf
 
             RenameRecords(File, table, map);
             RenameDependentReferences(table, map, map.Values);
+
+            if (string.Equals(table, "DIMSTYLE", StringComparison.OrdinalIgnoreCase))
+            {
+                ListBound(map.Values);
+            }
 
             return map.Count;
         }

@@ -13,6 +13,26 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   the hundred, a little more than the tolerance apart, throw and say so, where the search gave up past 4 000 000 pairs of
   pieces and gave back what it had: of 1 000 turns 0.0011 apart, nothing, and of 300 turns 299 places of 897.
   `GetSelfIntersections` throws `InvalidOperationException`, `Create` an `ArgumentException`.
+
+- **FIXED.** A DWG writes a text style flagged 16 with the block of the external reference it is named after. Without it
+  AutoCAD 2021, opening a drawing whose reference was unloaded, took the style out of the texts written in it.
+- **FIXED.** A name with a | put on an object is looked up once: 50 000 sets of a layer `x|z` of the drawing's own, among
+  500 layers, took 15 s. The record found is asked again each time, so that a rename, an erasure or a flag is seen.
+- **CHANGED.** `TextStyleName` and `entmake` of an entity take a text style of an external reference (`grid|TXT`) the
+  drawing has a record of, as AutoCAD 2021's `setpropertyvalue` and `entmake` do.
+- **CHANGED.** `DetachXref` puts what was written in a text style or dimension style of the reference into Standard,
+  and what points at one of its text styles by handle (a dimension style's text style, a multileader style's) at Standard.
+- **FIXED.** `TextStyleName` of an entity asks `MissingNameResolver` for a name with a | too, as `Linetype` does.
+
+- **FIXED.** A constraint parameter of a dynamic block takes its value set as AutoCAD 2021 does, as a linear one: the steps
+  of an increment count from the block's own distance and not from the minimum, above the maximum the greatest step within it
+  is taken, where the maximum itself was, nought is taken (a radius and a diameter refuse it) and a distance below nought
+  leaves the parameter as it was, where it threw. A rectangle takes both its distances at nought and comes back. Of 1 800 values of 300 blocks at random, 21 differ from AutoCAD's, all of
+  them half a step exactly.
+- **FIXED.** A distance of a dynamic block a hair above the maximum of its increments (177.9405 of 177.94) goes to the
+  greatest step within it, as AutoCAD 2021 takes it, and no longer on past the maximum.
+- **CHANGED.** `DxfLeader.HasHookLine` is false where the record gives no group 75, as AutoCAD 2021 writes and reads a
+  leader without a hook line; it was true. So it is false for a DWG leader with no hook.
 - **FIXED.** A boolean of regions no longer loses in silence what two of them share where that is thinner than a few
   tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where
   the intersection was nothing, and circles of radius 5 000 000, which mostly threw "does not close", are combined. Of 600

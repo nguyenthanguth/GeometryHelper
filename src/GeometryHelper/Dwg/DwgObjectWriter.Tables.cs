@@ -371,7 +371,31 @@ namespace GeometryHelper.Dwg
             _data.BitDouble(style.Double(42));
             T(DxfReader.LineBreaks(style.Text(3)));
             T(style.Text(4));
-            H(5, 0);
+            H(5, XrefBlockOf(style.Text(2), flags));
+        }
+
+        // The block record of the external reference a style flagged 16 is named after: without it AutoCAD 2021, opening a
+        // drawing whose reference is unloaded, takes the style out of the text written in it.
+        private ulong XrefBlockOf(string name, int flags)
+        {
+            int bar = name.IndexOf('|');
+
+            if ((flags & 16) == 0 || bar <= 0)
+            {
+                return 0;
+            }
+
+            string block = DxfReader.NameOf(name.Substring(0, bar));
+
+            foreach (DwgRecord header in _drawing.Table("BLOCK_RECORD")?.Records ?? new List<DwgRecord>())
+            {
+                if (string.Equals(DxfReader.NameOf(header.Of(null).Text(2)), block, StringComparison.OrdinalIgnoreCase))
+                {
+                    return header.Handle;
+                }
+            }
+
+            return 0;
         }
 
         private void WriteLinetype()

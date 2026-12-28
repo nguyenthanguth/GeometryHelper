@@ -822,9 +822,10 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets whether a short line runs on from the last vertex to the annotation (group 75), as AutoCAD's <c>HasHookLine</c>;
-        /// true where the record gives none, as ezdxf reads one, which leaves the group out when it is 1.
+        /// false where the record gives none: AutoCAD 2021 writes no 75 in its DXF of a leader without a hook line, through
+        /// (0, 0), (8, 20) and (20, 20) say, and reads a record without one so.
         /// </summary>
-        public bool HasHookLine => GetInt(75, 1) != 0;
+        public bool HasHookLine => GetInt(75, 0) != 0;
 
         /// <summary>Gets or sets whether the leader is drawn as a spline through its vertices (group 72 of 1), as AutoCAD's <c>IsSplined</c>, rather than straight.</summary>
         /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
