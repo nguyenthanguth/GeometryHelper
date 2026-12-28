@@ -6540,10 +6540,12 @@ namespace GeometryHelper.Dxf
         }
 
         // A line of no length, one a constraint parameter of nought leaves, lies every way: it is level, upright and alongside.
+        // The solver leaves such a line 1E-13 or so long, whichever way; the steps it takes to feel its way are 1E-5 and more.
         private static double Sine(double[] u, double[] v)
         {
-            double length = Norm(u) * Norm(v);
-            return length > 0.0 ? (u[0] * v[1] - u[1] * v[0]) / length : 0.0;
+            double one = Norm(u);
+            double other = Norm(v);
+            return one > 1E-7 && other > 1E-7 ? (u[0] * v[1] - u[1] * v[0]) / (one * other) : 0.0;
         }
 
         private static double Cosine(double[] u, double[] v) => Dot(u, v) / (Norm(u) * Norm(v));

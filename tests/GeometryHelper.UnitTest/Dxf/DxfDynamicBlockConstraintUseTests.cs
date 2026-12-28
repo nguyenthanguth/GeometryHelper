@@ -616,6 +616,30 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(own < 0 ? "L 0,0 -40,0" : "L 0,0 40,0", Shown(reference));
         }
 
+        // A rectangle whose sides are no round numbers: with the solver's noise of 1E-13 a side of no length lay no one way, and
+        // the second distance of nought was refused (C47 review: 4 of 300 rectangles at random, and every one of this size).
+        [Theory]
+        [InlineData("Width", "Height")]
+        [InlineData("Height", "Width")]
+        public void BothDistancesOfARectangleAtNought_AreTaken_AndTheBlockComesBack(string first, string second)
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db, "Odd");
+            DxfPolyline outline = Square(block, -15.96, 22.36, 110.25, 22.36, 110.25, 84.14, -15.96, 84.14);
+            block.AddHorizontalConstraintParameter("Width", string.Empty, At(outline, 0), At(outline, 1), -20);
+            block.AddVerticalConstraintParameter("Height", string.Empty, At(outline, 1), At(outline, 2), -20);
+            DxfBlockReference reference = Insert(db, "Odd");
+            string own = Shown(reference);
+
+            Set(reference, first, 0);
+            Set(reference, second, 0);
+            Assert.Equal("P -15.96,22.36 -15.96,22.36 -15.96,22.36 -15.96,22.36", Shown(reference));
+            Set(reference, "Width", 126.21);
+            Set(reference, "Height", 61.78);
+
+            Assert.Equal(own, Shown(reference));
+        }
+
         [Fact]
         public void ARadiusOfNought_IsStillRefused()
         {

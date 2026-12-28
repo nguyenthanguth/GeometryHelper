@@ -9,7 +9,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **FIXED.** A constraint parameter of a dynamic block takes its value set as AutoCAD 2021 does, as a linear one: the steps
   of an increment count from the block's own distance and not from the minimum, above the maximum the greatest step within it
   is taken, where the maximum itself was, nought is taken (a radius and a diameter refuse it) and a distance below nought
-  leaves the parameter as it was, where it threw. Of 1 800 values of 300 blocks at random, 21 differ from AutoCAD's, all of
+  leaves the parameter as it was, where it threw. A rectangle takes both its distances at nought and comes back. Of 1 800 values of 300 blocks at random, 21 differ from AutoCAD's, all of
   them half a step exactly.
 - **FIXED.** A distance of a dynamic block a hair above the maximum of its increments (177.9405 of 177.94) goes to the
   greatest step within it, as AutoCAD 2021 takes it, and no longer on past the maximum.
