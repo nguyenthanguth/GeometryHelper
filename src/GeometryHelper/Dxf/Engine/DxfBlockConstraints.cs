@@ -1527,7 +1527,7 @@ namespace GeometryHelper.Dxf
 
             at = Off(rule.Links[0]) <= Off(rule.Links[1]) ? rule.Ends[0] : rule.Ends[1];
 
-            if (at == rule.Ends[0] && Gives(rule, own))
+            if (at == rule.Ends[0] && !_placed && Gives(rule, own))
             {
                 at = rule.Ends[1];
             }
@@ -1536,8 +1536,8 @@ namespace GeometryHelper.Dxf
         }
 
         // Whether a distance between two points level or one above the other has AutoCAD 2021 move the first of them and keep
-        // the other. On an INSERT it keeps the parameter's base point, save for the last case below of a hung LINE; where the
-        // block itself is edited (-PARAMETERS) it does so in three cases, at a corner a hung line is at.
+        // the other. Asked only where the block itself is edited (-PARAMETERS): on an INSERT it keeps the parameter's base
+        // point. There it does so in three cases, at a corner a hung line is at.
         // Where the point is of the side that runs across the distance and the hung line goes on from the corner the same way,
         // the first point right of the other or above it: of 450 and 200 boxes it did whatever else held them, a Fix of the
         // bottom or a second distance too.
@@ -1593,8 +1593,7 @@ namespace GeometryHelper.Dxf
             );
 
             if (
-                !_placed
-                && alone
+                alone
                 && IsSegment(hung)
                 && Across(hung)
                 && Side(taken.Owner)
@@ -1615,11 +1614,6 @@ namespace GeometryHelper.Dxf
 
             if (!loose.Contains(taken.Owner))
             {
-                if (_placed)
-                {
-                    return false;
-                }
-
                 // Of an upright distance, a polyline that goes on level from the corner does it whichever side the point is
                 // of: of a box 100 by 50, its height measured down from the top right corner a level polyline goes on from,
                 // set 30, AutoCAD 2021 took the top down to 30.
@@ -1644,7 +1638,7 @@ namespace GeometryHelper.Dxf
             // the block, AutoCAD 2021 kept it (a case of 500 more), but where each of them hangs from one of the two points
             // measured, and from nothing else: 42 boxes of polylines hung so, AutoCAD moved the point taken first.
             return alone
-                && !(IsSegment(taken.Owner) && (_placed || loose.Count > 1 && !HungFromMeasured()))
+                && !(IsSegment(taken.Owner) && loose.Count > 1 && !HungFromMeasured())
                 && here.Count(line => !loose.Contains(line)) >= 2;
 
             bool Ends(Node line, double[] point) =>

@@ -6986,11 +6986,14 @@ namespace GeometryHelper.Dxf
                     // Each flip set ran the actions of a chaining parameter it holds again (check df1), by how far the flip took
                     // the parameter's points. Geometry the flip mirrors keeps that move on top of the mirror, and every flip
                     // adds to it: a panel 0 to 100 flipped and flipped back ran from 0 to 420. What the flip leaves alone goes
-                    // with the parameter's value either way, as the two entities of the Position parameter of AutoCAD's Weld
-                    // Symbols sample, and is worked out as any other.
-                    bool Mirrored(BlockAction a) =>
+                    // with a point parameter's value either way, as the two lines of the Position parameter of AutoCAD's Weld
+                    // Symbols sample, and is worked out as any other. Not so where the flip holds the move action too and
+                    // the move has an angle offset, which AutoCAD 2021 then mirrored; nor was a rule found for a linear, XY
+                    // or polar parameter.
+                    bool Unknown(BlockAction a) =>
                         a.Carried.Count > 0
                         || a.Points.Count > 0
+                        || a.Offset != 0.0 && flip.Carried.Contains(a.Id)
                         || a.Entities.Concat(a.Turned).Concat(a.Held.Select(h => h.Key)).Any(flipped.Contains);
 
                     if (
@@ -6998,7 +7001,7 @@ namespace GeometryHelper.Dxf
                             p.Chains
                             && !(p is Mirror)
                             && flip.Carried.Contains(p.Id)
-                            && block.Actions.Exists(a => a.Parameter == p.Id && Mirrored(a))
+                            && (!(p is Spot) || block.Actions.Exists(a => a.Parameter == p.Id && Unknown(a)))
                         )
                     )
                     {
