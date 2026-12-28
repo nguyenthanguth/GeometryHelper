@@ -24,6 +24,10 @@ namespace GeometryHelper.Dxf
         // The share of a spline's size its unclamped seam may be off by rounding alone, beyond SeamGap.
         private const double SeamShare = 1E-14;
 
+        // The share of a quartic or a quintic, or a spline of a higher degree: each degree more unclamps the seam once more
+        // from each end, and periodic quintics AutoCAD 2021 reads as periodic from its DWG unclamp to 2.7E-12 of their size.
+        private const double HighSeamShare = 1E-11;
+
         /// <summary>The control points in homogeneous form: each point times its weight, then the weight.</summary>
         internal static List<double[]> Homogeneous(IReadOnlyList<GeoPoint3> points, IReadOnlyList<double> weights)
         {
@@ -125,6 +129,96 @@ namespace GeometryHelper.Dxf
             Reverse(u, pw);
             ClampStart(p, u, pw);
             Reverse(u, pw);
+        }
+
+        /// <summary>
+        /// Whether a record is in the periodic form: a knot for each control point of one period and one for its end, three
+        /// points or more, the knots rising from the first to the last, and weights for every point or none.
+        /// </summary>
+        internal static bool IsPeriodicFormRecord(int p, List<double> knots, int points, int weights)
+        {
+            if (p < 1 || points < 3 || knots.Count != points + 1 || weights != 0 && weights != points)
+            {
+                return false;
+            }
+
+            for (int i = 1; i < knots.Count; i++)
+            {
+                if (!(knots[i] >= knots[i - 1]))
+                {
+                    return false;
+                }
+            }
+
+            return knots[points] > knots[0];
+        }
+
+        /// <summary>
+        /// The periodic form clamped at its seam: the knots and points of the curve a degree before and after one period,
+        /// clamped at the period's ends. The point k of them is the point (k - degree) of the period, as AutoCAD 2021 clamped
+        /// its periodic splines.
+        /// </summary>
+        internal static void ClampPeriodic(
+            int p,
+            List<double> period,
+            List<double[]> polygon,
+            out List<double> u,
+            out List<double[]> pw
+        )
+        {
+            int m = polygon.Count;
+            double length = period[m] - period[0];
+            u = new List<double>(m + 2 * p + 1);
+
+            for (int i = -p; i <= m + p; i++)
+            {
+                int turns = (i < 0 ? i - m + 1 : i) / m;
+                int at = i - turns * m;
+
+                // The end of the period is its own knot, not the start a period on, which rounds otherwise.
+                u.Add(i == m ? period[m] : period[at] + turns * length);
+            }
+
+            pw = new List<double[]>(m + p);
+
+            for (int k = 0; k < m + p; k++)
+            {
+                pw.Add((double[])polygon[((k - p) % m + m) % m].Clone());
+            }
+
+            Clamp(p, u, pw);
+        }
+
+        /// <summary>
+        /// The periodic form of a curve clamped at both ends that has one (<see cref="IsPeriodicForm(int, List{double}, List{double[]})"/>):
+        /// the knots of one period and its control points, those <see cref="ClampPeriodic"/> gives the curve back from.
+        /// </summary>
+        internal static bool TryPeriodicForm(
+            int p,
+            List<double> u,
+            List<double[]> pw,
+            out List<double> period,
+            out List<double[]> polygon
+        )
+        {
+            period = null;
+            polygon = null;
+
+            if (!IsPeriodicForm(p, u, pw, out List<double[]> left))
+            {
+                return false;
+            }
+
+            int m = pw.Count - p;
+            period = u.GetRange(p, m + 1);
+            polygon = new List<double[]>(m);
+
+            for (int j = 0; j < m; j++)
+            {
+                polygon.Add(left[(j + p) % m]);
+            }
+
+            return true;
         }
 
         private static void ClampStart(int p, List<double> u, List<double[]> pw)
@@ -1096,8 +1190,13 @@ namespace GeometryHelper.Dxf
         /// through three points, of 6 control points clamped, it read as periodic too (D32 ring3-periodic). False where the
         /// spline has fewer points than the degree and three (3 for a degree of 1), or knots the unclamping cannot divide by.
         /// </summary>
-        internal static bool IsPeriodicForm(int p, List<double> u, List<double[]> pw)
+        internal static bool IsPeriodicForm(int p, List<double> u, List<double[]> pw) =>
+            IsPeriodicForm(p, u, pw, out _);
+
+        // As above, with the control points unclamped at the start: the first of them a period of the curve's.
+        private static bool IsPeriodicForm(int p, List<double> u, List<double[]> pw, out List<double[]> left)
         {
+            left = null;
             int count = pw.Count;
             int m = count - p;
 
@@ -1107,7 +1206,7 @@ namespace GeometryHelper.Dxf
             }
 
             int n = count - 1;
-            List<double[]> left = pw.ConvertAll(q => (double[])q.Clone());
+            left = pw.ConvertAll(q => (double[])q.Clone());
             List<double[]> right = pw.ConvertAll(q => (double[])q.Clone());
             var ul = new List<double>(u);
             var ur = new List<double>(u);
@@ -1160,7 +1259,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            var tolerance = new Tolerance(SeamGap + SeamShare * (1.0 + size), SeamGap);
+            var tolerance = new Tolerance(SeamGap + (p > 3 ? HighSeamShare : SeamShare) * (1.0 + size), SeamGap);
 
             for (int i = 0; i < p; i++)
             {

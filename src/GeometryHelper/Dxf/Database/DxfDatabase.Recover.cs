@@ -441,7 +441,9 @@ namespace GeometryHelper.Dxf
                 return new DxfDatabase(
                     DxfFile.Recovered(recovery.Bytes, recovery.Length, source, stop),
                     ofDwg: ofDwg,
-                    stop: stop
+                    stop: stop,
+                    ofDxf: !ofDwg,
+                    asFile: !ofDwg
                 );
             }
             catch (Exception e) when (!(e is OutOfMemoryException) && !(e is OperationCanceledException))
@@ -456,7 +458,9 @@ namespace GeometryHelper.Dxf
                     var database = new DxfDatabase(
                         DxfFile.Recovered(recovery.Bytes, recovery.Length, source, stop),
                         ofDwg: ofDwg,
-                        stop: stop
+                        stop: stop,
+                        ofDxf: !ofDwg,
+                        asFile: !ofDwg
                     );
                     repairs.Add(
                         new DxfRepair(
@@ -482,7 +486,9 @@ namespace GeometryHelper.Dxf
                 var database = new DxfDatabase(
                     DxfFile.Recovered(entities, length, source, stop),
                     ofDwg: ofDwg,
-                    stop: stop
+                    stop: stop,
+                    ofDxf: !ofDwg,
+                    asFile: !ofDwg
                 );
                 repairs.Add(
                     new DxfRepair(

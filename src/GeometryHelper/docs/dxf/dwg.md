@@ -536,8 +536,9 @@ call.
 - The normal (210) of a planar SPLINE that is not drawn in the XY plane is worked out from its points, its sign by the
   rule that its largest part is positive. AutoCAD agrees on 8 of the 10 splines of the test drawing in five tilted
   planes; for a plane facing (−1, −1, −2) AutoCAD keeps the normal facing down. The curve is the same either way.
-- From AutoCAD 2013 the file keeps a periodic spline clamped and marked closed alone; a closed spline of these versions
-  is given as periodic too (group 70 bit 2), as AutoCAD writes it.
+- A periodic spline is kept by the control points and knots of one period. `DxfDatabase` gives it clamped at its seam
+  with the flag 2048, and a DWG written has it in the periodic form again, marked periodic. From AutoCAD 2013 a closed
+  spline is given with the flag 2 of group 70 too, as AutoCAD writes it.
 
 A drawing read with associative surfaces keeps its network unread, and a constraint added to it is listed by a second
 network of the same name. The DWG written joins the two under the handle of the first, which the surfaces point at from

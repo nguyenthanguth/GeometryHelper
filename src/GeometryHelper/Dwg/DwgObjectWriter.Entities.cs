@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GeometryHelper.Dxf;
+using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dwg
@@ -244,6 +245,15 @@ namespace GeometryHelper.Dwg
 
             int scenario = fits.Count > 0 ? 2 : 1;
 
+            // A periodic spline AutoCAD keeps by the points and knots of one period, marked periodic: its clamped form it
+            // reads as not periodic, and the periodic form not marked so it refuses the drawing over.
+            bool periodic = false;
+
+            if (scenario == 1 && (flags & (2 | 2048)) != 0)
+            {
+                periodic = TryPeriodicForm(degree, flags, ref knots, ref controls, ref weights);
+            }
+
             if (R2013Plus)
             {
                 // From R2013 AutoCAD writes the kind 1 and says by the flags and the knot parameterisation which it is:
@@ -278,7 +288,7 @@ namespace GeometryHelper.Dwg
             bool weighted = weights.Count > 0;
             _data.Bit((flags & 4) != 0);
             _data.Bit((flags & 1) != 0);
-            _data.Bit((flags & 2) != 0 && !(R2013Plus && (flags & 1) != 0));
+            _data.Bit(periodic || (flags & 2) != 0 && !(R2013Plus && (flags & 1) != 0));
             _data.BitDouble(spline.Double(42, 1E-9));
             _data.BitDouble(spline.Double(43, 1E-10));
             _data.BitLong(knots.Count);
@@ -299,6 +309,62 @@ namespace GeometryHelper.Dwg
                     _data.BitDouble(i < weights.Count ? DwgRecord.Double(weights[i]) : 1.0);
                 }
             }
+        }
+
+        /// <summary>
+        /// Puts a spline that is periodic into the periodic form, the knots and control points of one period; true for one
+        /// that stands in it already. False, nothing changed, for a spline that is not periodic.
+        /// </summary>
+        private static bool TryPeriodicForm(
+            int degree,
+            int flags,
+            ref List<string> knots,
+            ref List<double[]> controls,
+            ref List<string> weights
+        )
+        {
+            var u = knots.ConvertAll(k => DwgRecord.Double(k));
+            var points = controls.ConvertAll(c => new GeoPoint3(c[0], c[1], c[2]));
+            var w = weights.ConvertAll(k => DwgRecord.Double(k));
+
+            if ((flags & 2) != 0 && DxfNurbsEdit.IsPeriodicFormRecord(degree, u, points.Count, w.Count))
+            {
+                return true;
+            }
+
+            // The flag 2048 of a periodic spline, on a curve that runs on round its seam.
+            if ((flags & 2048) == 0 || u.Count != points.Count + degree + 1 || w.Count != 0 && w.Count != points.Count)
+            {
+                return false;
+            }
+
+            List<double> period;
+            List<GeoPoint3> turn;
+            List<double> turnWeights;
+
+            try
+            {
+                if (
+                    !new DxfNurbs(degree, u, points, w.Count > 0 ? w : null).TryPeriodicForm(
+                        out period,
+                        out turn,
+                        out turnWeights
+                    )
+                )
+                {
+                    return false;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // Data that make no spline are written as they stand.
+                return false;
+            }
+
+            knots = period.ConvertAll(Numbers.Exact);
+            controls = turn.ConvertAll(q => new[] { q.X, q.Y, q.Z });
+            weights = w.Count > 0 ? turnWeights.ConvertAll(Numbers.Exact) : new List<string>();
+            return true;
         }
 
         /// <summary>

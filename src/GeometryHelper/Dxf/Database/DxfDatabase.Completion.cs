@@ -670,7 +670,7 @@ namespace GeometryHelper.Dxf
 
             // The copy is opened from the bytes the file saves as, where they are its text; the text is the way where they are not.
             DxfFile bytes = File.CopyFromBytes();
-            DxfDatabase copy = bytes != null ? new DxfDatabase(bytes) : Parse(File.ToText());
+            DxfDatabase copy = new DxfDatabase(bytes ?? DxfFile.Parse(File.ToText()));
 
             // The tables written are found in the copy's records, not among its every entity.
             Dictionary<string, DxfItem> tables = copy.File.TableEntitiesByHandle(written);

@@ -463,9 +463,10 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void AKnotInsertedInASplineOfFlatPointsSaved0_SettlesItsFlagAndNormal()
         {
-            // The points are flat and the record says 70 0, as a spline of another program may: its new control points are
-            // settled as AutoCAD settles them at write time, so the knot makes it 70 8 with the normal (0, 0, 1).
-            DxfDatabase db = DxfDatabase.Parse(ControlFileWith(0));
+            // The points are flat and the record says 70 0: its new control points are settled as AutoCAD settles them at
+            // write time, so the knot makes it 70 8 with the normal (0, 0, 1). Opened as a DXF it is 70 8 already, as
+            // AutoCAD reads it (G48), so the record is taken as it stands.
+            DxfDatabase db = DxfDatabase.AsWritten(DxfFile.Parse(ControlFileWith(0)));
             DxfSpline spline = ByHandle<DxfSpline>(db, "F00");
 
             Assert.Equal(0, Flags(spline));

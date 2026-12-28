@@ -18,6 +18,22 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **CHANGED.** `DxfRegionShape.Create` of a spline too long to be checked says what to do: "The outer loop could not be
   checked for intersecting itself: a spline of it runs beside itself too often. Break the spline into shorter ones."
 
+- **FIXED.** A DWG AutoCAD 2021 saved with a periodic spline gave a `DxfSpline` of data that make no spline (4 control
+  points and 5 knots), and the DWG written from it AutoCAD refused to open. It is read clamped at its seam, and written in
+  the periodic form, marked periodic; a periodic spline made by the library stays periodic through a DWG.
+- **CHANGED.** A SPLINE of a DXF is read as AutoCAD 2021 reads it. The periodic form (a knot for each control point of one
+  period and one for its end, the flag 2) is a periodic spline, clamped at its seam and flagged 2048; a clamped record
+  loses the flag 2048, AutoCAD's own periodic splines saved to a DXF among them; with no fit points the flags of fit data
+  become those AutoCAD gives (1064 and 3115 read 1291); and the flags 8 and 16 are worked out anew for a flat spline
+  not flagged 8 and for one flagged 8 whose points are not in one height. A
+  periodic spline is saved to a DXF, and given by `ToText`, in the periodic form, which AutoCAD reads as periodic.
+  `Open(path)`, `Open(Stream)` and `Parse` read so.
+- **FIXED.** A periodic spline of degree 4 or 5 far from the origin or of uneven knots said it was not periodic, and was
+  saved so: of 48 AutoCAD 2021 made, 6 read from its DWG did.
+- **FIXED.** A pattern HATCH with a loop that does not close and is not flagged so is cut at the ends of its edges as one
+  flagged `NotClosed` is, as AutoCAD 2021 draws it: a line through the point of a V no longer counts twice there. Of 1 684
+  hatches of loose, gapped and crossing loops 20 differed from AutoCAD's EXPLODE, 11 do now.
+
 - **FIXED.** The columns of an annotative MTEXT are read from the context of its scale, where AutoCAD 2021 keeps them: of
   a DXF or a DWG of AutoCAD's an annotative MTEXT in three columns came as one of none. `ColumnType` and the other column
   members set them in the context shown, a move or a scale carries those of every scale, `AddContext` gives a new scale

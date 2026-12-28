@@ -12,7 +12,10 @@ each running the way the loop runs, a part of an ellipse as the [`GeoSpline3`](x
 is written back as it was read. The corners of a loop of a polyline are those of the file: two 0.0005 apart are both
 given (only those within 1E-9 are one, which rounding alone sets apart), and a `GeoPolygonArc3` made of them with a tolerance joins them where that is wanted. The edges of a loop have to run end to end and back to the first, unless the loop is flagged
 `DxfHatchLoopTypes.NotClosed`: such a loop, as AutoCAD keeps an open shape drawn beside a closed one, ends where its last edge
-does (the lines (60, 0) to (80, 0) and (80, 0) to (70, 20) with `External | NotClosed` are written as flag 33 and two edges). A change to the loops of an associative hatch takes its association away with the handles of its boundary objects,
+does (the lines (60, 0) to (80, 0) and (80, 0) to (70, 20) with `External | NotClosed` are written as flag 33 and two edges).
+A pattern is cut by a loop that does not close, flagged so or not, as AutoCAD 2021 cuts it: a line through the end of an
+edge counts once, one through the point of a V not at all, and a line with an odd count of crossings leaves the middle one
+out. A change to the loops of an associative hatch takes its association away with the handles of its boundary objects,
 and takes the hatch out of their reactors, as AutoCAD's does. A loop is spliced into the bytes of the record, so that three
 thousand islands appended one at a time take half a second. `Area` is exact on arcs, ellipses and splines, the islands taken
 off as `HatchStyle` says: a square 30 by 20 round a circle of radius 5 fills 521.46, and a loop given twice counts as the
