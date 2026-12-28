@@ -1054,7 +1054,9 @@ namespace GeometryHelper.Dwg
 
                     for (int i = 0; i < heights; i++)
                     {
-                        _object.Add(46, _data.BitDouble());
+                        // A column of no height of its own AutoCAD 2021 keeps as less than nought here, -280 for one whose words
+                        // are 280 high, and writes 0 in its DXF.
+                        _object.Add(46, Math.Max(0.0, _data.BitDouble()));
                     }
                 }
             }

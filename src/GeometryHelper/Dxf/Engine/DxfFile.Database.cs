@@ -204,6 +204,12 @@ namespace GeometryHelper.Dxf
 
             DxfItem copy = file.Hold(records, records[0].Type);
 
+            // A table's copy keeps the title it shows over its style, which no group of its record says.
+            if (copy.Type == "ACAD_TABLE" && item.File.ShowsTitle(item))
+            {
+                copy.ShowsTitle = true;
+            }
+
             // A copy of an INSERT keeps to the block it places, as AutoCAD's keeps its id: renamed in this drawing, it is still it.
             if (copy.Type == "INSERT")
             {
@@ -211,6 +217,35 @@ namespace GeometryHelper.Dxf
             }
 
             return copy;
+        }
+
+        /// <summary>
+        /// Whether a table shows its title over a table style that leaves titles out: one of a DWG of AutoCAD 2000 to 2007 whose
+        /// record says so (<see cref="Dwg.DwgMTextSize.ShownTitle"/>), or a copy of one. No DXF holds it.
+        /// </summary>
+        internal bool ShowsTitle(DxfItem table) =>
+            table.ShowsTitle
+            || (
+                MTextSizes != null
+                && ulong.TryParse(table.Handle, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong handle)
+                && MTextSizes.TryGetValue(handle, out Dwg.DwgMTextSize kept)
+                && kept.TitleShown
+            );
+
+        // Notes a copy written here as one, by its own handle; in a list of its own, the one read being shared with the
+        // drawing's copies.
+        private void KeepShownTitle(DxfItem table)
+        {
+            table.ShowsTitle = true;
+
+            if (ulong.TryParse(table.Handle, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong handle))
+            {
+                MTextSizes =
+                    MTextSizes == null
+                        ? new Dictionary<ulong, Dwg.DwgMTextSize>()
+                        : new Dictionary<ulong, Dwg.DwgMTextSize>(MTextSizes);
+                MTextSizes[handle] = Dwg.DwgMTextSize.ShownTitle();
+            }
         }
 
         /// <summary>
@@ -382,6 +417,11 @@ namespace GeometryHelper.Dxf
                 }
 
                 DxfItem written = Write(space, from, source, records, foreign ? origin : null, marking, unmarking);
+
+                if (type == "ACAD_TABLE" && source.ShowsTitle(from))
+                {
+                    KeepShownTitle(written);
+                }
 
                 // AutoCAD 2021 reads an IMAGE or a WIPEOUT, and an IMAGEDEF, only where the drawing lists a class of their enabler
                 // of some objects; one counted 0 it passes over. Listed as its WblockCloneObjects lists them, one of each counted.

@@ -582,6 +582,19 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Of a copy of a table that shows its title over its style (<see cref="DxfFile.ShowsTitle"/>).</summary>
+        internal bool ShowsTitle
+        {
+            get => _extras != null && _extras.ShowsTitle;
+            set
+            {
+                if (value || _extras != null)
+                {
+                    Extra().ShowsTitle = value;
+                }
+            }
+        }
+
         /// <summary>
         /// The contexts of the scales a copy in no file carries of its original, each the name of its entry and a copy of its
         /// record held in no file, in the order of the original's dictionary, until the copy is added to a drawing; null for an
@@ -853,6 +866,7 @@ namespace GeometryHelper.Dxf
             internal DxfFileBlock OriginBlock;
             internal List<KeyValuePair<string, DxfItem>> CopiedContexts;
             internal DxfSolidHistory CopiedHistory;
+            internal bool ShowsTitle;
             internal DxfBlockReference.HeldEntry CopiedRepresentation;
             internal string KeptImageDef;
             internal bool? PlacedInSpace;

@@ -226,6 +226,9 @@ namespace GeometryHelper.Dxf
         /// out (<see cref="DxfTableStyle.IsTitleSuppressed"/>), as AutoCAD 2021 reads a table: one of no flag of its own in a
         /// style that leaves the title out was read with its first row the header (<c>_HEADER</c>) and the rest data, and one
         /// of its own <c>280 0</c> the same. False where neither leaves it out.
+        /// But a table of a DWG of AutoCAD 2000 to 2007 whose record says its title is shown shows it over such a style, as
+        /// AutoCAD 2021 shows it, and a copy of the table does; no DXF holds that, so the drawing read from a DXF of it leaves
+        /// it out again, as AutoCAD's own DXF of it does.
         /// </summary>
         public bool IsTitleSuppressed => LeftOut(280);
 
@@ -1828,10 +1831,14 @@ namespace GeometryHelper.Dxf
         /// AutoCAD 2021 read a table of its own <c>93 1</c>, <c>280 0</c> in a style that leaves the title out without its
         /// title all the same.
         /// </summary>
-        private bool LeftOut(int code) => TableWhole(code, 0) != 0 || StyleLeavesOut(code);
+        private bool LeftOut(int code) => TableWhole(code, 0) != 0 || (StyleLeavesOut(code) && !ShownOverStyle(code));
 
         /// <summary>Whether the table leaves its title (280) or its header (281) out, its own read of a layout of its record.</summary>
-        private bool LeftOut(Layout layout, int code) => TableWhole(layout, code, 0) != 0 || StyleLeavesOut(code);
+        private bool LeftOut(Layout layout, int code) =>
+            TableWhole(layout, code, 0) != 0 || (StyleLeavesOut(code) && !ShownOverStyle(code));
+
+        // The title a table of a DWG of R2000 to R2007 shows over a style that leaves titles out (DxfFile.ShowsTitle).
+        private bool ShownOverStyle(int code) => code == 280 && IsResident && Item.File.ShowsTitle(Item);
 
         /// <summary>
         /// Whether the table's style leaves the title (280) or the header (281) out; false for a table of no style. Read once

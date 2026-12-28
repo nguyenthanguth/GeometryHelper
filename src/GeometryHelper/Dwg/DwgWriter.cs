@@ -411,7 +411,8 @@ namespace GeometryHelper.Dwg
         {
             // A dynamic block of a drawing before R2010 is anonymous in it, as AutoCAD saves one.
             int target = DxfVersions.Number(named);
-            DxfFile held = file.Database?.WithRoundTripData(file, target, true) ?? file;
+            DxfFile held = file.Database?.WithColumnsInRecords(file, target) ?? file;
+            held = held.Database?.WithRoundTripData(held, target, true) ?? held;
             held = held.Database?.WithTableStyles(held) ?? held;
             // Asked of the drawing itself, whose tables are read already, and done in a copy of the file as it stands now.
             held = file.Database?.WithTableLines(held) ?? held;

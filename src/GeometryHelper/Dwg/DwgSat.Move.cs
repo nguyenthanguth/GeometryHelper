@@ -533,16 +533,39 @@ namespace GeometryHelper.Dwg
         {
             public readonly double[] Values = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 };
 
+            // With a scale, a turn by quarters or a mirror in a plane of the axes (their 45 degree planes among them) is said to
+            // be no rotation: said to be one, AutoCAD 2021 gave a sweep along a closed ellipse or a fit spline no box at all, and
+            // others a wrong one. A turn by any other angle with a scale it boxes wrongly either way (it writes both into the
+            // geometry itself).
             public bool Rotates =>
-                Values[0] != 1.0
-                || Values[1] != 0.0
-                || Values[2] != 0.0
-                || Values[3] != 0.0
-                || Values[4] != 1.0
-                || Values[5] != 0.0
-                || Values[6] != 0.0
-                || Values[7] != 0.0
-                || Values[8] != 1.0;
+                (
+                    Values[0] != 1.0
+                    || Values[1] != 0.0
+                    || Values[2] != 0.0
+                    || Values[3] != 0.0
+                    || Values[4] != 1.0
+                    || Values[5] != 0.0
+                    || Values[6] != 0.0
+                    || Values[7] != 0.0
+                    || Values[8] != 1.0
+                ) && !(Values[12] != 1.0 && SwapsAxes);
+
+            // Whether each part of the rows is nought or one, either way round.
+            private bool SwapsAxes
+            {
+                get
+                {
+                    for (int i = 0; i < 9; i++)
+                    {
+                        if (Values[i] != 0.0 && Math.Abs(Values[i]) != 1.0)
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                }
+            }
 
             public bool Reflects => Axis(0).TripleProduct(Axis(3), Axis(6)) < 0.0;
 
