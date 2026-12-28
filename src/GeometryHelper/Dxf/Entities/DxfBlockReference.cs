@@ -742,6 +742,18 @@ namespace GeometryHelper.Dxf
             }
 
             string layer = attribute.Layer;
+
+            // Set again below, once the ATTRIB is among the INSERT's records: a name the setter would refuse there, a | of no
+            // record of the drawing's own, is refused before anything is written.
+            if (
+                IsResident
+                && !string.Equals(layer, Layer, StringComparison.Ordinal)
+                && !Item.File.TakesBarName("LAYER", layer)
+            )
+            {
+                DxfSymbolTable.CheckName(layer, nameof(attribute));
+            }
+
             int count = RecordCount;
             bool ended = count > 1 && RecordType(count - 1) == "SEQEND";
 

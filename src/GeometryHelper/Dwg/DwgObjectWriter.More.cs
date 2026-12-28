@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dwg
 {
@@ -15,6 +16,26 @@ namespace GeometryHelper.Dwg
             int annotation = leader.Int(73, 3);
             int path = leader.Int(72);
             double[] horizontal = leader.Point(211, 1);
+
+            // A DXF lists the end of the hook line among the vertices and a DWG does not, as AutoCAD 2021 keeps one: the reader
+            // of a DWG tells the hook by the segment left.
+            if (
+                leader.Int(75, 0) == 1
+                && DxfLeader.EndsInHook(
+                    points.ConvertAll(p => new GeoPoint3(p[0], p[1], p[2])),
+                    new GeoVector3(horizontal[0], horizontal[1], horizontal[2])
+                )
+            )
+            {
+                var bare = new List<double[]>(points);
+                bare.RemoveAt(bare.Count - 2);
+
+                if (DwgObjectReader.LeaderHasHookLine(annotation, path, bare, horizontal))
+                {
+                    points = bare;
+                }
+            }
+
             _data.Bit(false);
             _data.BitShort(annotation);
             _data.BitShort(path);

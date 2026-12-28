@@ -582,7 +582,11 @@ undefined (a bound block is brought in unscaled, as AutoCAD 2021 leaves it), hol
 copy of that drawing's model space, and the records its entities draw by come with them, each under the reference's
 name, `$0$` and its own, as AutoCAD 2021's -XREF Bind names them: a line on WALL of a drawing bound as GRID is on
 `GRID$0$WALL`, or `GRID$1$WALL` where the drawing has `GRID$0$WALL` already. Layer 0, Defpoints, ByBlock, ByLayer and
-Continuous are the drawing's own. The records the reference brought, `GRID|WALL` and the like, take the new names in their
+Continuous are the drawing's own, whatever it has under the reference's name. Any other layer, linetype or text style of the reference that the drawing has a record of its own
+of under the reference's name, its layer `GRID|WALL` with flag 16 not set, is that record, bound or inserted, as AutoCAD 2021
+keeps the reference's objects on it: no `GRID$0$WALL` is made. A name with a | the drawing has a record of its own of is
+also taken by every setter that takes a name: `line.Layer = "x|z"`, `db.Clayer`, `TextStyleName`, `DimensionStyleName`,
+`db.Dimstyle`. One with no record is refused. The records the reference brought, `GRID|WALL` and the like, take the new names in their
 places, with what the drawing set on them: `GRID|WALL` made red here becomes the red `GRID$0$WALL`. Given true, the
 records keep their own names and are merged by name, the drawing's own kept, as `Insert` merges them: `GRID|WALL` becomes
 `WALL`, or is taken out where the drawing has a WALL. An external reference the drawing places comes as one, to be bound in

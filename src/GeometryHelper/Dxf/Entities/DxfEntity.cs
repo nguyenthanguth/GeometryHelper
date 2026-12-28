@@ -87,7 +87,9 @@ namespace GeometryHelper.Dxf
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name set is empty, has a space at either end, or has a control
-        /// character or one of &lt; &gt; / " : ; ? * | = ` in it, which AutoCAD does not take in a name.</exception>
+        /// character or one of &lt; &gt; / " : ; ? * | = ` in it, which AutoCAD does not take in a name. A name with a | between
+        /// other letters is taken where the drawing has a layer of its own of it, its flag 16 not set, as AutoCAD 2021 takes
+        /// x|z; for an entity in no drawing it is taken, and the drawing it is added to has to have the record.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the entity is erased.</exception>
         public string Layer
         {
@@ -485,7 +487,7 @@ namespace GeometryHelper.Dxf
             DxfFile file = Item.File;
             bool bookChanges = !string.Equals(book, file.CommonValueOf(Item, 430), StringComparison.Ordinal);
 
-            if (!string.Equals(layer, Layer, StringComparison.Ordinal))
+            if (!string.Equals(layer, Layer, StringComparison.Ordinal) && !file.TakesBarName("LAYER", layer))
             {
                 DxfSymbolTable.CheckName(layer, nameof(entity));
             }
@@ -2679,7 +2681,10 @@ namespace GeometryHelper.Dxf
         /// text style of it.</exception>
         private protected string TextStyleToWrite(string name, string parameter)
         {
-            DxfSymbolTable.CheckName(name, parameter);
+            if (!Item.File.TakesBarName("STYLE", name))
+            {
+                DxfSymbolTable.CheckName(name, parameter);
+            }
 
             if (!IsResident)
             {

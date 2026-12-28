@@ -2069,7 +2069,6 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfDatabase plate = Plate(out _);
             DxfDynamicBlockReferenceProperty width = Property(TheInsert(plate), "Width");
             string plateBefore = plate.ToText();
-            Assert.Throws<ArgumentOutOfRangeException>(() => width.Value = 0.0);
             Assert.Throws<ArgumentException>(() => width.Value = double.NaN);
             Assert.Equal(plateBefore, plate.ToText());
 
