@@ -299,15 +299,23 @@ namespace GeometryHelper.Dxf
             else if (asked is Linear linear)
             {
                 double distance = Number(value);
+
+                // AutoCAD 2021 refused a distance below nought (eInvalidInput), whatever the value set.
+                if (distance < 0.0)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        value,
+                        "A distance of a linear parameter is not below nought."
+                    );
+                }
+
                 double taken = linear.Take(distance, scale);
 
-                // AutoCAD 2021 takes nought where the minimum is nought; what a scale then draws hangs on the values before,
-                // which is not worked out.
+                // AutoCAD 2021 takes nought; what a scale then draws hangs on the values before, which is not worked out.
                 bool nought =
-                    distance >= 0.0
-                    && taken >= 0.0
+                    taken >= 0.0
                     && taken / scale <= Tolerance.Default.EqualPoint
-                    && linear.TakesNought
                     && !block.Actions.Exists(a => a.Kind == ActionKind.Scale && a.Parameter == node);
 
                 if (nought)
@@ -324,39 +332,64 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
+                // At nought the way a flip had turned what the actions work on is lost: AutoCAD 2021 then grew a flipped array
+                // and its stretched line the other way.
+                if (
+                    !nought
+                    && values[node][0] <= Tolerance.Default.EqualPoint
+                    && block.Actions.Exists(a => a.Parameter == node && Mirrors(block, values, a.Id) != null)
+                )
+                {
+                    throw new NotSupportedException(
+                        "The parameter of the block "
+                            + dynamic.Name
+                            + " stands at nought with what its actions work on flipped: AutoCAD 2021 grows it the other way from there, which the library does not work out; flip it back first."
+                    );
+                }
+
                 values[node][0] = taken / scale;
             }
             else if (asked is Planar planar)
             {
-                double distance = planar.Take(part, Number(value), scale);
+                // AutoCAD 2021 left an XY distance as it was at a value below nought; one that was nought it set by a value
+                // below nought alone, taken without its sign.
+                double wanted = values[node][part] > Tolerance.Default.EqualPoint ? Number(value) : -Number(value);
 
-                if (!(distance / scale > Tolerance.Default.EqualPoint))
+                if (wanted >= 0.0)
                 {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(value),
-                        value,
-                        "A distance of an XY parameter is above the point tolerance once taken to its value set."
-                    );
+                    double distance = planar.Take(part, wanted, scale);
+                    bool nought = distance >= 0.0 && distance / scale <= Tolerance.Default.EqualPoint;
+                    values[node][part] = nought ? 0.0 : distance / scale;
                 }
-
-                values[node][part] = distance / scale;
             }
             else if (asked is Polar polar)
             {
                 if (part == 0)
                 {
-                    double distance = polar.Take(0, Number(value), scale);
+                    double wanted = Number(value);
 
-                    if (!(distance / scale > Tolerance.Default.EqualPoint))
+                    // AutoCAD 2021 left a polar parameter as it was at a distance of nought, and turned it by half a turn at one
+                    // below nought, taking the distance without its sign.
+                    if (Math.Abs(wanted) / scale > Tolerance.Default.EqualPoint)
                     {
-                        throw new ArgumentOutOfRangeException(
-                            nameof(value),
-                            value,
-                            "A distance of a polar parameter is above the point tolerance once taken to its value set."
-                        );
-                    }
+                        double distance = polar.Take(0, Math.Abs(wanted), scale);
 
-                    values[node][0] = distance / scale;
+                        if (!(distance / scale > Tolerance.Default.EqualPoint))
+                        {
+                            throw new ArgumentOutOfRangeException(
+                                nameof(value),
+                                value,
+                                "A distance of a polar parameter is above the point tolerance once taken to its value set."
+                            );
+                        }
+
+                        values[node][0] = distance / scale;
+
+                        if (wanted < 0.0)
+                        {
+                            values[node][1] = polar.Take(1, Normal(values[node][1] + Math.PI), scale);
+                        }
+                    }
                 }
                 else
                 {
@@ -7799,9 +7832,6 @@ namespace GeometryHelper.Dxf
         {
             private Allowed _set;
 
-            /// <summary>Whether the value set is one of increments from a minimum of nought, so that nought is one of them.</summary>
-            internal bool TakesNought => _set.FromNought;
-
             internal double Distance { get; private set; }
 
             internal double UnitX { get; private set; }
@@ -8138,9 +8168,6 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>Whether the set bounds no angle of a turn: no list, no increment, no minimum above nought, and no maximum below a turn, as AutoCAD 2021 keeps the angular parameters it makes, from 0 to 6.283185.</summary>
-            /// <summary>Whether the set is one of increments with a minimum of nought.</summary>
-            internal bool FromNought => (_flags & 13) == 5 && _increment > 0.0 && _minimum == 0.0;
-
             internal bool AllTurn =>
                 (_flags & ~3) == 0
                 && ((_flags & 1) == 0 || _minimum <= 0.0)

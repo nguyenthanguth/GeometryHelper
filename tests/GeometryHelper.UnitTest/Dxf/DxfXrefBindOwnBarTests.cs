@@ -74,5 +74,54 @@ namespace GeometryHelper.UnitTest.Dxf
             string placed = insert ? "B" : "x$0$B";
             Assert.Equal("x|WALL", db.BlockTable[placed].Cast<DxfEntity>().Single().Layer);
         }
+
+        /// <summary>
+        /// AutoCAD 2021 attached and bound a reference into a drawing with its own layers x|0 and x|Defpoints and linetype
+        /// x|Continuous: the reference's lines stayed on 0 and Defpoints, Continuous.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TheRecordsEveryDrawingHas_StayTheDrawings(bool insert)
+        {
+            var referenced = new DxfDatabase("AC1032");
+            referenced.LayerTable.Add(new DxfLayerTableRecord { Name = "Defpoints" });
+            referenced.ModelSpace.AppendEntity(
+                new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0)) { Layer = "0", Linetype = "Continuous" }
+            );
+            referenced.ModelSpace.AppendEntity(
+                new DxfLine(new GeoPoint3(0, 1, 0), new GeoPoint3(1, 1, 0))
+                {
+                    Layer = "Defpoints",
+                    Linetype = "ByBlock",
+                }
+            );
+
+            var db = new DxfDatabase("AC1032");
+
+            foreach (string name in new[] { "0", "Defpoints" })
+            {
+                var layer = new DxfLayerTableRecord { Name = "l" };
+                db.LayerTable.Add(layer);
+                layer.Name = "x|" + name;
+            }
+
+            foreach (string name in new[] { "Continuous", "ByBlock" })
+            {
+                var linetype = new DxfLinetypeTableRecord { Name = "t" };
+                db.LinetypeTable.Add(linetype);
+                linetype.Name = "x|" + name;
+            }
+
+            DxfBlockTableRecord x = db.AttachXref("x.dxf", "x");
+            db.ModelSpace.AppendEntity(new DxfBlockReference(GeoPoint3.Origin, x));
+
+            db.BindXref(x, referenced, insert);
+
+            Assert.Equal(
+                new[] { ("0", "Continuous"), ("Defpoints", "ByBlock") },
+                x.Cast<DxfEntity>().Select(e => (e.Layer, e.Linetype)).ToArray()
+            );
+        }
     }
 }

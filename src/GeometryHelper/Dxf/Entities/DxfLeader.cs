@@ -705,7 +705,9 @@ namespace GeometryHelper.Dxf
         /// Adds a vertex after the last, as AutoCAD's <c>AppendVertex</c>: written as <see cref="DxfWriter"/> writes a number,
         /// with the count of the vertices (76). Of an annotative leader the context of the scale <c>CANNOSCALE</c> names
         /// (1:1 in paper space), else the default one, is given the vertex too, and the others are left, as AutoCAD 2021's
-        /// vertex methods changed the scale shown alone.
+        /// vertex methods changed the scale shown alone. A leader that lists no vertex for its hook line, one read from a DWG,
+        /// loses its hook (75) where the vertex added makes the last segment lie along its horizontal direction, as AutoCAD
+        /// 2021 answered <c>HasHookLine</c> false then; so do <see cref="SetVertexAt"/> and <see cref="RemoveLastVertex"/>.
         /// </summary>
         /// <param name="pointToAdd">The vertex, in the world.</param>
         /// <returns>True, as AutoCAD answers for a vertex added.</returns>
@@ -717,6 +719,7 @@ namespace GeometryHelper.Dxf
             List<GeoPoint3> vertices = Vertices();
             vertices.Add(pointToAdd);
             WriteVertices(vertices, -1);
+            DropHookWithoutVertex(vertices);
             ChangeLeaderContext(points => points.Add(pointToAdd));
             return true;
         }
@@ -741,10 +744,16 @@ namespace GeometryHelper.Dxf
             if (!SamePoint(vertices[index], pointValue))
             {
                 // A context has no vertex for the end of the hook line: the record's last is its last.
-                bool hooked = HasContexts && HasHookVertex(vertices);
+                bool hooked = HasHookVertex(vertices);
                 int count = vertices.Count;
                 vertices[index] = pointValue;
                 WriteVertices(vertices, index);
+
+                if (!hooked)
+                {
+                    DropHookWithoutVertex(vertices);
+                }
+
                 ChangeLeaderContext(points =>
                 {
                     bool without = hooked && points.Count == count - 1;
@@ -784,6 +793,7 @@ namespace GeometryHelper.Dxf
 
             vertices.RemoveAt(vertices.Count - 1);
             WriteVertices(vertices, -1);
+            DropHookWithoutVertex(vertices);
             GeoPoint3 end = vertices[vertices.Count - 1];
             ChangeLeaderContext(points =>
             {
@@ -1588,6 +1598,17 @@ namespace GeometryHelper.Dxf
             GeoVector3 last = vertices[vertices.Count - 2].GetVectorTo(vertices[vertices.Count - 1]);
             double lengths = last.Length * horizontal.Length;
             return lengths > 0.0 && Math.Abs(last.DotProduct(horizontal)) >= 0.9659258262890683 * lengths;
+        }
+
+        // A leader that lists no vertex for a hook line (one read from a DWG), its last segment made to lie as one, has no
+        // hook, as AutoCAD 2021 answered HasHookLine false then: kept, the vertex before would be taken for the hook's and left
+        // out of a context and a DWG.
+        private void DropHookWithoutVertex(IReadOnlyList<GeoPoint3> vertices)
+        {
+            if (HasHookVertex(vertices))
+            {
+                SetInt(75, 0, -1);
+            }
         }
 
         // Whether the record lists the end of its hook line among the vertices, as a DXF does.

@@ -114,15 +114,20 @@ namespace GeometryHelper.Dxf
         /// <para>
         /// A distance or a position is a number (a <see cref="double"/>, or a whole number taken as one); a linear distance is
         /// taken, as AutoCAD 2021 took it (plugins v17 to v20), to the nearest step of an increment set, a tie between two steps
-        /// to the step below (85 to 80 and 95 to 90 of 50 to 300 by 10 for an own 100), and then into the minimum and the
-        /// maximum (400 to 300); to the nearest of a list, a tie to the block's own value where it is one of the two, else to
+        /// to the step below (85 to 80 and 95 to 90 of 50 to 300 by 10 for an own 100), the steps counted from the block's own
+        /// distance (check G40), within the minimum and the maximum (400 to 300), though a value up to the maximum goes to the
+        /// nearest step past it too; to the nearest of a list, a tie to the block's own value where it is one of the two, else to
         /// the one written first, the lesser of a list written from the least up, whatever the value the property had: of 50,
         /// 100 ... 300, 75 and 125 go to 100 and 175 to 150 for an own 100, 125 to 100 and 225 to 250 for an own 250, as
         /// AutoCAD 2021 took all 358 ties of lists of 3 to 6 values of a linear, an XY and a polar parameter, from every value
         /// before and in two sessions alike (plugin D25b); and is kept as given where the parameter has no set. A distance of
         /// an XY or a polar parameter is taken so too. A distance or a position of an INSERT
-        /// scaled by 2 is twice the block's, as it is read. A distance of an XY or a polar parameter is above the point
-        /// tolerance. An angle is a number of radians, taken into a turn, from nought up to 2 pi, and to the value set of a
+        /// scaled by 2 is twice the block's, as it is read. A linear distance below nought is refused, and nought is taken
+        /// unless a scale action follows the parameter; a flipped one standing at nought is not set again until flipped back.
+        /// An XY distance below nought leaves the parameter as it was; one of its distances that is nought is set by a value
+        /// below nought alone, taken without its sign, and left by one above. A polar distance of nought leaves it too, and one below nought turns it by half a turn and is taken
+        /// without its sign: -30 set on a Reach of 90 at no angle reads 30 at pi. All as AutoCAD 2021 did (check G40). An
+        /// angle is a number of radians, taken into a turn, from nought up to 2 pi, and to the value set of a
         /// rotation or a polar parameter round the circle, as AutoCAD 2021 took it (plugin D25): to the nearest of a list, 338
         /// degrees to 0 of 0, 90, 180 and 270; outside a minimum and a maximum to the one nearer round the circle, 300 degrees to
         /// 0 of 0 to 90; within them to the nearest step of an increment, 40 to 45 of steps of 15. A tie goes to the value
@@ -204,12 +209,14 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the value set is not a finite number for a distance, a position or an
         /// angle, not a point for an Origin, not a whole number for a flip state or a block properties table, not the name of a state of a visibility
         /// parameter, not the label of a row of a lookup's table, or not a string for a user parameter of text.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when a distance, taken to the value set, is not above the point
-        /// tolerance of <see cref="Tolerance.Default"/>, a flip state is neither 0 nor 1, or a row is not one of the block
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when a linear distance is below nought, a linear distance a scale
+        /// action follows or a polar distance, taken to the value set, is not above the point tolerance of
+        /// <see cref="Tolerance.Default"/>, a constraint distance is not above it, a flip state is neither 0 nor 1, or a row is not one of the block
         /// properties table's, as AutoCAD 2021 refused -1 and the row after the last (eInvalidInput).</exception>
         /// <exception cref="InvalidOperationException">Thrown when the property is read only, or its INSERT is erased, in no
         /// drawing, or scaled unlike along its axes, which AutoCAD does not take as a dynamic block's.</exception>
-        /// <exception cref="NotSupportedException">Thrown when the block holds a parameter or an action of a kind the library does
+        /// <exception cref="NotSupportedException">Thrown when a linear parameter at nought with what its actions work on flipped
+        /// is set above it, as AutoCAD 2021 grew it the other way; when the block holds a parameter or an action of a kind the library does
         /// not work out (an aligned constraint parameter), constraints it does not solve (a constraint of a kind other than a
         /// coincidence, a point on a curve, parallel, perpendicular, horizontal, colinear, tangent, a middle, a centre, fixed,
         /// equal lengths or radii, a distance along x or y, an angle of two lines or of three points and a radius; geometry

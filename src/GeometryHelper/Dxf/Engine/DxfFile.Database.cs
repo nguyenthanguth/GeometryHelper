@@ -669,6 +669,17 @@ namespace GeometryHelper.Dxf
                 {
                     CheckBarName(source, "STYLE", textStyle, origin);
                 }
+
+                // The ATTRIBs of an INSERT are on layers of their own.
+                foreach (Rec record in records)
+                {
+                    if (record.Type == "ATTRIB")
+                    {
+                        List<Pair> own = PairsOf(record);
+                        int at = own.FindIndex(p => p.Code == 8);
+                        CheckBarName(source, "LAYER", at < 0 ? null : source.Text(record, own[at]), origin);
+                    }
+                }
             }
 
             // A copy of another drawing takes a linetype this one has not with it, where that one has it.

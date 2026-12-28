@@ -172,6 +172,63 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(("x|z", "x|zs"), (line.Layer, text.TextStyleName));
         }
 
+        [Theory]
+        [InlineData("q|q", "Standard")]
+        [InlineData("0", "q|q")]
+        public void AnAttributeOfANameTheDrawingHasNoRecordOf_IsRefusedBeforeAnythingIsAdded(
+            string layer,
+            string textStyle
+        )
+        {
+            DxfDatabase db = WithOwnBars();
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            var held = new DxfBlockReference(P(0, 0), block);
+            db.ModelSpace.AppendEntity(held);
+            var made = new DxfBlockReference(P(5, 0), block);
+            made.AttributeCollection.AppendAttribute(Attribute(layer, textStyle));
+            string before = db.ToText();
+
+            Assert.Throws<ArgumentException>(() =>
+                held.AttributeCollection.AppendAttribute(Attribute(layer, textStyle))
+            );
+            Assert.Throws<ArgumentException>(() => db.ModelSpace.AppendEntity(made));
+
+            Assert.Equal(before, db.ToText());
+            Assert.Empty(held.AttributeCollection);
+        }
+
+        [Fact]
+        public void AnAttributeOfTheDrawingsOwnNames_IsAppended()
+        {
+            DxfDatabase db = WithOwnBars();
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            var held = new DxfBlockReference(P(0, 0), block);
+            db.ModelSpace.AppendEntity(held);
+            var made = new DxfBlockReference(P(5, 0), block);
+            made.AttributeCollection.AppendAttribute(Attribute("x|z", "x|zs"));
+
+            held.AttributeCollection.AppendAttribute(Attribute("x|z", "x|zs"));
+            db.ModelSpace.AppendEntity(made);
+
+            foreach (DxfBlockReference reference in new[] { held, made })
+            {
+                DxfAttributeReference attribute = Assert.Single(reference.AttributeCollection);
+                Assert.Equal(("x|z", "x|zs"), (attribute.Layer, attribute.TextStyleName));
+            }
+        }
+
+        private static DxfAttributeReference Attribute(string layer, string textStyle) =>
+            new DxfAttributeReference
+            {
+                Tag = "T",
+                TextString = "v",
+                Height = 2.5,
+                Layer = layer,
+                TextStyleName = textStyle,
+            };
+
         // A drawing with its own layer x|z, linetype x|zl, text style x|zs and dimension style x|zd.
         private static DxfDatabase WithOwnBars()
         {

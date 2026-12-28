@@ -607,7 +607,7 @@ namespace GeometryHelper.Dxf
                 {
                     string record = DxfReader.NameOf(source.File.ValueOf(item, 2) ?? string.Empty);
 
-                    if (mine.TryGetValue(record, out string kept))
+                    if (!IsInEveryDrawing(table, record) && mine.TryGetValue(record, out string kept))
                     {
                         theirs[record] = kept;
                     }
@@ -616,6 +616,19 @@ namespace GeometryHelper.Dxf
 
             return found;
         }
+
+        // Layer 0, Defpoints, ByBlock, ByLayer and Continuous are this drawing's, whatever it has under the reference's name:
+        // AutoCAD 2021 kept a reference's lines on 0 and Defpoints, Continuous, in a drawing with x|0, x|Defpoints and
+        // x|Continuous of its own.
+        private static bool IsInEveryDrawing(string table, string record) =>
+            table == "LAYER"
+                ? record == "0" || string.Equals(record, "Defpoints", StringComparison.OrdinalIgnoreCase)
+                : table == "LTYPE"
+                    && (
+                        string.Equals(record, "ByBlock", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(record, "ByLayer", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(record, "Continuous", StringComparison.OrdinalIgnoreCase)
+                    );
 
         /// <summary>Renames the layers, linetypes and text styles of a copy of a drawing, with what draws by each.</summary>
         private static void RenameTables(DxfFile file, Dictionary<string, Dictionary<string, string>> renamed)

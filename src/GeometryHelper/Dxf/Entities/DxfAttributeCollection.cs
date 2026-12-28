@@ -39,7 +39,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="attribute">The attribute, made in code, as <see cref="DxfAttributeReference.SetAttributeFromBlock(DxfAttributeDefinition, Geometry.GeoTransform3)"/> fills one.</param>
         /// <exception cref="ArgumentNullException">Thrown when the attribute is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the attribute has no tag, or a look the file's version cannot hold.</exception>
+        /// <exception cref="ArgumentException">Thrown when the attribute has no tag, a look the file's version cannot hold, or
+        /// a layer of a name with a | the drawing has no record of its own of, not the INSERT's own layer.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the attribute is in a file or of an INSERT already, or the INSERT is erased.</exception>
         public void AppendAttribute(DxfAttributeReference attribute) => _owner.AppendAttribute(attribute);
 

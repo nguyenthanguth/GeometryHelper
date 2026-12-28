@@ -109,6 +109,57 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(new[] { "0,0 300,500 769.375,800" }, Points(read, again));
         }
 
+        // AutoCAD 2021 answered HasHookLine false once AppendVertex or SetVertexAt made the last segment of a hooked leader
+        // lie along its horizontal direction: kept, the vertex before would be taken for the hook's and left out of a DWG.
+        [Theory]
+        [InlineData("append", "0,0 769.375,800 900,800")]
+        [InlineData("set", "0,0 300,800 900,800")]
+        [InlineData("remove", "0,0 300,500 500,500")]
+        public void ADwgLeaderWhoseLastSegmentIsMadeLevel_KeepsEveryVertexInItsDwg(string edit, string expected)
+        {
+            DxfDatabase database = Hooked(out _);
+            DxfDatabase read = ThroughDwg(database);
+            DxfLeader leader = read.ModelSpace.OfType<DxfLeader>().Single();
+            Assert.True(leader.HasHookLine);
+
+            if (edit == "append")
+            {
+                leader.AppendVertex(P(900, 800));
+            }
+            else if (edit == "set")
+            {
+                leader.AppendVertex(P(900, 1000));
+                leader.SetVertexAt(1, P(300, 800));
+                leader.SetVertexAt(2, P(900, 800));
+            }
+            else
+            {
+                leader.AppendVertex(P(900, 1000));
+                leader.SetVertexAt(1, P(300, 500));
+                leader.SetVertexAt(2, P(500, 500));
+                leader.AppendVertex(P(600, 900));
+                leader.RemoveLastVertex();
+            }
+
+            Assert.False(leader.HasHookLine);
+            DxfLeader again = ThroughDwg(read).ModelSpace.OfType<DxfLeader>().Single();
+            string vertices = string.Join(
+                " ",
+                Enumerable
+                    .Range(0, again.NumVertices)
+                    .Select(i => again.VertexAt(i))
+                    .Select(v => string.Format(CultureInfo.InvariantCulture, "{0},{1}", v.X, v.Y))
+            );
+            Assert.Equal(expected, vertices);
+        }
+
+        private static DxfDatabase ThroughDwg(DxfDatabase database)
+        {
+            var dwg = new MemoryStream();
+            DwgWriter.Write(database, dwg, "AC1032");
+            return DwgReader.Open(new MemoryStream(dwg.ToArray()));
+        }
+
         private static (DxfDatabase Database, DxfLeader Leader) Made(string cannoscale)
         {
             var database = new DxfDatabase("AC1032");
