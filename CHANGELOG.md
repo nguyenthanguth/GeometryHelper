@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 15.1.0 (2026-12-29)
+
 - **FIXED.** A hole that touches its outline at the middle of a side, a corner on the side to within rounding (4E-8 for
   shapes up to a kilometre across), is a hole in the answer of a boolean, `MakeValid` or an offset, where it came back
   folded into the boundary: the face had no `Holes` and `IsSimple` was false. Of 293 000 operations on shapes made to

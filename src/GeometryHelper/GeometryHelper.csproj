@@ -13,34 +13,32 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 15.0.0
+      NEW IN 15.1.0
 
-      A major release for one change that breaks: see BREAKING. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert
-      do not change; they are released with it.
+      Nothing public of 15.0.0 is gone. Take it if you use booleans of polygons or regions: 15.0.0 could give a wrong result there
+      without a word. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released with it.
 
-      BREAKING
-      - Renaming a dimension style (DxfDimStyleTableRecord.Name) no longer renames the styles AutoCAD keeps for its kinds
-        of dimension (GH$0, GH$2), as AutoCAD 2021's RENAME leaves them.
+      FIXED, wrong without a word in 15.0.0
+      - Booleans of polygons and regions: a notch or a hole that touches the outline was filled, a union could cover more than the two,
+        an island in a hole could take the hole for its own, and what two regions share could be lost where it is thinner than a few
+        tolerances.
+      - DxfDatabase.Save to a path ending in .dwg wrote a DXF; it writes a DWG.
+      - Dynamic blocks and constraints: a value AutoCAD 2021 works otherwise is set as AutoCAD sets it, or refused by name
+        (NotSupportedException) with nothing written.
 
       NEW
-      - Dynamic blocks: the actions made in code carry parameters with their entities (AddMoveAction, AddStretchAction,
-        AddRotateAction, AddScaleAction and AddFlipAction take IDxfBlockParameter); an attribute definition is moved and
-        mirrored by one block; constraint parameters, lookup tables and block properties tables are read, written and
-        set; many more of the blocks AutoCAD ships are set on an INSERT as AutoCAD 2021 sets them.
-      - 2D constraints of a drawing or a block are listed, added, changed, solved and copied (SolveConstraints,
-        SetDimensionalConstraint, CloneWithConstraints).
-      - Associative arrays stay associative through Insert, WblockCloneObjects, BindXref and TransformAssociativeArrays.
-      - 3DSOLID, BODY, REGION and the seven surfaces: moved, turned, mirrored and scaled, their box (GeometricExtents) and
-        their wires (GetWireframe); surfaces are read from a DWG and written to one.
-      - DxfDatabase.ConvertR12 brings a drawing of R12 to R2000 or later; CopyWarnings, BrokenObjects and
-        UnreadEntityCounts say what a copy or a file left out.
-      - DxfTable.RecomputeTableBlock raises the rows whose words do not fit; true colours of table cells;
-        DxfHatch.PatternDefinitionsScale; sub-units of a dimension and DIMTALN.
+      - DwgReader.Recover opens a damaged DWG as AutoCAD's RECOVER does; DxfDatabase.Audit, DxfDatabase.Recover and
+        DwgReader.Recover say how far they are and can be stopped; DxfDatabase.Unread lists what a reading left out.
+      - Solids and surfaces: their faces (GetBodyFaces), a closed triangle mesh (GetTriangles), Explode into regions and surfaces,
+        and the history of a primitive or a sweep, kept through a DWG and through a copy.
+      - DxfHelix; DxfSpline.GetSelfIntersections; regions edged by splines.
+      - A table broken into pieces is one DxfTable (GetBreakPieces). LEADERs shown at annotation scales. DWF and DGN underlays in a DWG.
 
-      CHANGED and FIXED
-      - Explode of hatches, tables, multileaders, leaders and mirrored or unevenly scaled INSERTs gives what AutoCAD 2021's
-        EXPLODE gives; true colours, fields and centre marks are kept in every version of DXF and DWG that holds them.
-      - Setting constraint parameters, moving solids, reading surfaces and looking handles up after an erase are faster.
+      CHANGED
+      - Splines of a DXF are read as AutoCAD 2021 reads them, the periodic ones too; hatches with loops that do not close, or that run
+        through one another, are filled as AutoCAD fills them.
+      - Header variables a drawing does not hold read as AutoCAD shows them, and a drawing made in code says that it is metric.
+      - Undo states, draw orders, booleans of many circles, and setting properties on thousands of inserts are faster.
 
       The full list is in CHANGELOG.md of the repository.
 
