@@ -524,6 +524,19 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>Of an ACAD_TABLE before R2010: whether its record says its title is shown.</summary>
+        public bool ShowsTitle
+        {
+            get => _extra?.ShowsTitle ?? false;
+            set
+            {
+                if (value || _extra != null)
+                {
+                    Extra.ShowsTitle = value;
+                }
+            }
+        }
+
         /// <summary>Of a LEADER: the handle of its annotation; 0 for none.</summary>
         public ulong Annotation
         {
@@ -641,6 +654,7 @@ namespace GeometryHelper.Dwg
         public DwgColour BookColour;
         public byte[] ProxyGraphics;
         public double[] TextExtents;
+        public bool ShowsTitle;
         public ulong Annotation;
         public List<ulong> Viewports;
         public bool? MTextNotAnnotative;

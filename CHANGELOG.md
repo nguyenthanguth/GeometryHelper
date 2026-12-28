@@ -6,6 +6,15 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** The columns of an annotative MTEXT are read from the context of its scale, where AutoCAD 2021 keeps them: of
+  a DXF or a DWG of AutoCAD's an annotative MTEXT in three columns came as one of none. `ColumnType` and the other column
+  members set them in the context shown, a move or a scale carries those of every scale, `AddContext` gives a new scale
+  its columns as much wider as the scale is, and an MTEXT taken out of annotation keeps them.
+- **FIXED.** A sweep along a closed ellipse or spline that is scaled and also turned by quarters, or mirrored in a plane
+  of the axes or of 45 degrees, has its box in AutoCAD 2021, where it was empty; a sweep along an open spline had a wrong
+  one. Turned by any other angle and scaled it still has none.
+- **FIXED.** A table of a DWG of AutoCAD 2000 to 2007 that shows its title over a table style that leaves titles out keeps
+  it through `DwgWriter`, where AutoCAD 2021 showed none in the DWG written.
 - **FIXED.** A DWG writes a text style flagged 16 with the block of the external reference it is named after. Without it
   AutoCAD 2021, opening a drawing whose reference was unloaded, took the style out of the texts written in it.
 - **FIXED.** A name with a | put on an object is looked up once: 50 000 sets of a layer `x|z` of the drawing's own, among

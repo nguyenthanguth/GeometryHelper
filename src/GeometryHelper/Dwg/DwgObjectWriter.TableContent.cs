@@ -74,6 +74,12 @@ namespace GeometryHelper.Dwg
             _data.BitLong(Math.Max(0, content.Rows.Count - 1));
         }
 
+        /// <summary>Whether the table of the record is one of a DWG that showed its title (<see cref="DwgMTextSize.ShownTitle"/>).</summary>
+        private bool ShowsTitle =>
+            _drawing.MTextSizes != null
+            && _drawing.MTextSizes.TryGetValue(_record.Handle, out DwgMTextSize kept)
+            && kept.TitleShown;
+
         /// <summary>Whether a table style leaves the title (its second 280) and the header (281) out.</summary>
         private (bool Title, bool Header) LeftOutByStyle(ulong style)
         {
@@ -114,6 +120,9 @@ namespace GeometryHelper.Dwg
             }
 
             (bool noTitle, bool noHeader) = LeftOutByStyle(style);
+
+            // A title a DWG before R2010 shows over its style stays one.
+            noTitle &= !(ShowsTitle && own.Exists(group => group.Key == 280 && DwgRecord.Int(group.Value) == 0));
 
             // A row is left out where the table style or the table's own says so, an own 0 not bringing it back, as
             // AutoCAD 2021 reads both; the rows' cell styles are where DWG says it.
