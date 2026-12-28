@@ -6,6 +6,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A union, intersection, difference or exclusive or of regions no longer fills in silence a hole that touches
+  the boundary round it: a square 30 000 across closing a notch in another from 0.001 inside it gave a union of
+  1 574 999 985 with no hole, where the two add up to 1 350 000 030, the notch of 225 000 000 filled.
+- **CHANGED.** `DxfSpline.GetSelfIntersections` and `DxfRegionShape.Create` of a spline whose turns stand side by side by
+  the hundred, a little more than the tolerance apart, throw and say so, where the search gave up past 4 000 000 pairs of
+  pieces and gave back what it had: of 1 000 turns 0.0011 apart, nothing, and of 300 turns 299 places of 897.
+  `GetSelfIntersections` throws `InvalidOperationException`, `Create` an `ArgumentException`.
 - **FIXED.** A boolean of regions no longer loses in silence what two of them share where that is thinner than a few
   tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where
   the intersection was nothing, and circles of radius 5 000 000, which mostly threw "does not close", are combined. Of 600
