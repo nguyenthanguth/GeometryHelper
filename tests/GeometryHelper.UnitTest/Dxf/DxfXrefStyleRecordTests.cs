@@ -169,6 +169,83 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void Detaching_LeavesNoPointerAtAStyleItTook()
+        {
+            DxfDatabase host = Host();
+            DxfTextStyleTableRecord xs = host.TextStyleTable["x|XS"];
+            var own = new DxfDimStyleTableRecord { Name = "OWN" };
+            host.DimStyleTable.Add(own);
+            own.Dimtxsty = xs;
+
+            host.DetachXref(host.BlockTable["x"]);
+
+            Assert.Equal("Standard", own.Dimtxsty?.Name);
+        }
+
+        [Fact]
+        public void ATextStyleWithABar_TheResolverAdds_IsTaken()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfDBText text = Text(db);
+            db.MissingNameResolver = (table, name) =>
+            {
+                var style = new DxfTextStyleTableRecord { Name = "x_zs" };
+                table.Add(style);
+                style.Name = name;
+                return true;
+            };
+
+            text.TextStyleName = "x|zs";
+
+            Assert.Equal("x|zs", text.TextStyleName);
+        }
+
+        [Fact]
+        public void NamesLookedForByManyThreadsAtOnce_AreAllFound()
+        {
+            var db = new DxfDatabase("AC1032");
+            var names = new List<string>();
+
+            for (int i = 0; i < 400; i++)
+            {
+                var layer = new DxfLayerTableRecord { Name = "x_z" + i };
+                db.LayerTable.Add(layer);
+                layer.Name = "x|z" + i;
+                names.Add(layer.Name);
+            }
+
+            // Each round on a copy, whose memory of the names found is empty; a copy is read by several threads at once as the
+            // drawing of a reference is when entities are copied out of it.
+            for (int round = 0; round < 20; round++)
+            {
+                var stream = new MemoryStream();
+                db.SaveState(stream);
+                stream.Position = 0;
+                DxfDatabase read = DxfDatabase.Open(stream);
+                Assert.True(read.File.HasRecordNamed("LAYER", names[0], false));
+                int missed = 0;
+
+                System.Threading.Tasks.Parallel.For(
+                    0,
+                    8,
+                    new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 8 },
+                    worker =>
+                    {
+                        for (int i = 0; i < names.Count; i++)
+                        {
+                            if (!read.File.HasRecordNamed("LAYER", names[(i + worker * 7) % names.Count], false))
+                            {
+                                System.Threading.Interlocked.Increment(ref missed);
+                            }
+                        }
+                    }
+                );
+
+                Assert.Equal(0, missed);
+            }
+        }
+
+        [Fact]
         public void ARememberedName_IsAskedAnew_AfterARenameAnEraseAndAFlag()
         {
             var db = new DxfDatabase("AC1032");

@@ -98,12 +98,55 @@ namespace GeometryHelper.Dxf
             if (styles.Count > 0)
             {
                 File.Rename(new[] { "ENTITIES", "BLOCKS", "OBJECTS" }, DxfTextStyleTableRecord.NamesStyle, -1, styles);
+                PointAtStandard(styles.Keys);
             }
 
             if (dimensions.Count > 0)
             {
                 File.Rename(new[] { "ENTITIES", "BLOCKS" }, DxfDimStyleTableRecord.NamesDimStyle, -1, dimensions);
             }
+        }
+
+        // What points at a text style taken out by handle (a dimension style's 340, a multileader style's 342, a multileader,
+        // the override of a dimension) is pointed at Standard, or it would point at nothing once the records are gone.
+        private void PointAtStandard(ICollection<string> names)
+        {
+            string standard = null;
+            var handles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var gone = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfItem item in File.TableItems("STYLE"))
+            {
+                string name = DxfReader.NameOf(File.ValueOf(item, 2) ?? string.Empty);
+
+                if (string.Equals(name, "Standard", StringComparison.OrdinalIgnoreCase))
+                {
+                    standard = File.HandleOf(item);
+                }
+            }
+
+            if (standard == null)
+            {
+                return;
+            }
+
+            foreach (DxfItem item in File.TableItems("STYLE"))
+            {
+                if (
+                    gone.Contains(DxfReader.NameOf(File.ValueOf(item, 2) ?? string.Empty))
+                    && File.HandleOf(item) is string handle
+                )
+                {
+                    handles[handle] = standard;
+                }
+            }
+
+            File.Rename(
+                new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" },
+                (type, code) => code >= 340 && code <= 349,
+                1005,
+                handles
+            );
         }
 
         // A dimension style made of a reference's is not in the list at the head of its table; renamed into the drawing's own, it

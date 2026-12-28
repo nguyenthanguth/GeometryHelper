@@ -12,7 +12,9 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   500 layers, took 15 s. The record found is asked again each time, so that a rename, an erasure or a flag is seen.
 - **CHANGED.** `TextStyleName` and `entmake` of an entity take a text style of an external reference (`grid|TXT`) the
   drawing has a record of, as AutoCAD 2021's `setpropertyvalue` and `entmake` do.
-- **CHANGED.** `DetachXref` puts what was written in a text style or dimension style of the reference into Standard.
+- **CHANGED.** `DetachXref` puts what was written in a text style or dimension style of the reference into Standard,
+  and what points at one of its text styles by handle (a dimension style's text style, a multileader style's) at Standard.
+- **FIXED.** `TextStyleName` of an entity asks `MissingNameResolver` for a name with a | too, as `Linetype` does.
 
 - **FIXED.** A boolean of regions no longer loses in silence what two of them share where that is thinner than a few
   tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where

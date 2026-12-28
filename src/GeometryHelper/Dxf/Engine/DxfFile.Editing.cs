@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -1871,9 +1872,8 @@ namespace GeometryHelper.Dxf
             {
                 if (IsRecordNamed(record, plain, own))
                 {
-                    (
-                        _foundByName
-                        ?? (_foundByName = new Dictionary<string, DxfItem>(StringComparer.OrdinalIgnoreCase))
+                    LazyInitializer.EnsureInitialized(ref _foundByName, () =>
+                        new ConcurrentDictionary<string, DxfItem>(StringComparer.OrdinalIgnoreCase)
                     )[key] = record;
                     return true;
                 }
@@ -1883,7 +1883,8 @@ namespace GeometryHelper.Dxf
         }
 
         // The records HasRecordNamed found, each by its table and name: a hint checked each time, never taken on its word.
-        private Dictionary<string, DxfItem> _foundByName;
+        // Concurrent, for the drawing of a reference is asked by whatever thread copies entities out of it.
+        private ConcurrentDictionary<string, DxfItem> _foundByName;
 
         private bool IsRecordNamed(DxfItem record, string plain, bool own) =>
             string.Equals(
