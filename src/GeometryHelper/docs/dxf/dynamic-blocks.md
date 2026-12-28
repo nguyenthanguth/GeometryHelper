@@ -81,12 +81,22 @@ corner taken from (100, 50) to (150, 50) leaves a level line to (140, 50) runnin
 turns the arm that does not stand, about the vertex, the arm keeping its length. Where a level, upright or point to line
 distance moves its first point and a Fix of a line holds its second, the points of hung lines on the sides that move go
 with them, those on a side the distance does not measure too: of a box 100 by 60 with its right side fixed, a line hung
-at (30, 0) goes to (-20, 0) as the width, measured from the left, is set to 150. Where the only distance, nothing fixed, between two
+at (30, 0) goes to (-20, 0) as the width, measured from the left, is set to 150. On an INSERT a constraint parameter keeps
+its base point, also where a hung line's own point is taken first: where that leaves the hung line with no rule, the value
+is refused. What follows of which point of a distance moves is of the block itself, edited by `SetDimensionalConstraint`
+as by AutoCAD's -PARAMETERS. Where the only distance, nothing fixed, between two
 points level or one above the other, takes first the point of a hung line at a corner, the right or upper of the two,
 that point moves with its line and the other is kept. The same where the point is taken of the side that runs across the
 distance and a hung line goes on from the corner the same way, whatever else holds the block: of a box 100 by 50 with a
 line hung straight down from its lower right corner, the width taken first of the right side there and set to 150 keeps
-the left side. A line the constraints leave free to
+the left side. A polyline hung there does it too: from a
+side LINE across the distance, whichever of the two points was picked first, with one distance and nothing fixed; and
+down from a top corner, an upright distance measured from it, whichever side the point is of (where a line hung at the
+other point runs on along the distance the value is refused). Polylines that each hang from one of the two points and
+from nothing else go with them, the point taken first moving. A rectangle whose Height and Width were set to 0 takes new
+ones, each reading 0 while it is 0. Once a distance has been 0 AutoCAD 2021 keeps it at 0, or draws the next value
+towards positive x or y, where this library draws the block as it was made: of 200 rectangles set to 0 by 0 and then 40
+by 30, AutoCAD placed 88 elsewhere. A line the constraints leave free to
 turn, to stretch or to stay is otherwise refused by name, as AutoCAD 2021 follows no rule found there. So are blocks of the kinds
 AutoCAD 2021 was measured to draw otherwise than these rules and for which no rule is known: among them `Equal` on what
 hangs on the geometry beside a `Fix` or a stretched side, two distances with a hung line in one with a side that moves,
