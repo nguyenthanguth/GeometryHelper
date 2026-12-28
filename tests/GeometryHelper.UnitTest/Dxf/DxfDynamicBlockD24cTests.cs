@@ -630,12 +630,11 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentException>(() => width.Value = double.NaN);
             Assert.Equal(before, db.ToText());
 
-            // No value set: a distance of nought or less is none.
+            // No value set: a distance below nought is none; nought AutoCAD 2021 takes.
             DxfDatabase free = Stretched(null);
             DxfDynamicBlockReferenceProperty any = Property(TheInsert(free), "Width");
             string freeBefore = free.ToText();
             Assert.Throws<ArgumentOutOfRangeException>(() => any.Value = -5.0);
-            Assert.Throws<ArgumentOutOfRangeException>(() => any.Value = 0.0);
             Assert.Equal(freeBefore, free.ToText());
 
             // Scaled unlike along its axes, the INSERT is no dynamic block's to AutoCAD, and is set all the same: a distance

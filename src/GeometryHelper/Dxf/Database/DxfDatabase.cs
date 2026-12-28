@@ -1310,7 +1310,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, the name of a layer: one the layer table does not list is added to it, as <see cref="DxfEntity.Layer"/> adds one.</value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the name set is one AutoCAD does not take.</exception>
+        /// <exception cref="ArgumentException">Thrown when the name set is one AutoCAD does not take: with a | in it, one the
+        /// drawing has no layer of its own of.</exception>
         public string Clayer
         {
             get
@@ -1327,7 +1328,11 @@ namespace GeometryHelper.Dxf
 
                 if (!string.Equals(value, Clayer, StringComparison.Ordinal))
                 {
-                    DxfSymbolTable.CheckName(value, nameof(value));
+                    if (!File.TakesBarName("LAYER", value))
+                    {
+                        DxfSymbolTable.CheckName(value, nameof(value));
+                    }
+
                     File.LayerNeeded(value);
                     File.SetHeader("$CLAYER", new[] { new DxfTypedValue(8, value) });
                 }

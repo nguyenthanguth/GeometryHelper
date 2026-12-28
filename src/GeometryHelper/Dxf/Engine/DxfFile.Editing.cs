@@ -1329,7 +1329,11 @@ namespace GeometryHelper.Dxf
 
             if (value != null)
             {
-                CheckName(value, nameof(value));
+                if (!TakesBarName("LAYER", value))
+                {
+                    CheckName(value, nameof(value));
+                }
+
                 EnsureLayer(value);
             }
 
@@ -1828,6 +1832,51 @@ namespace GeometryHelper.Dxf
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Whether a name with a | between other letters is one a setter takes: one the table has a record of the drawing's own
+        /// of (its flag 16 not set), letters of either case the same, as AutoCAD 2021 took CLAYER x|z and a TextStyleId of
+        /// x|zs; for an entity in no file, any such name, which the drawing it is added to checks.
+        /// </summary>
+        /// <param name="table">The table: LAYER, STYLE or DIMSTYLE.</param>
+        /// <param name="name">The name set.</param>
+        internal bool TakesBarName(string table, string name) =>
+            name.IndexOf('|') > 0
+            && name[name.Length - 1] != '|'
+            && IsLayerName(name.Replace('|', '_'))
+            && (_detached || HasRecordNamed(table, name, true));
+
+        /// <summary>Whether a table lists a record of a name, letters of either case the same; of the drawing's own alone where asked.</summary>
+        internal bool HasRecordNamed(string table, string name, bool own)
+        {
+            string plain = DxfReader.NameOf(name);
+
+            foreach (DxfItem record in TableItems(table))
+            {
+                if (
+                    string.Equals(
+                        DxfReader.NameOf(ValueOf(record, 2) ?? string.Empty),
+                        plain,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                    && (
+                        !own
+                        || !int.TryParse(
+                            ValueOf(record, 70)?.Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int flags
+                        )
+                        || (flags & 16) == 0
+                    )
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // The characters AutoCAD takes in no name of a layer, past the control characters.

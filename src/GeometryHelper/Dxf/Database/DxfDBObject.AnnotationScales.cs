@@ -274,7 +274,7 @@ namespace GeometryHelper.Dxf
                     HatchContextGroups(groups, 1.0 / ratio);
                     break;
                 case "LEADER":
-                    LeaderContext(groups, false);
+                    LeaderContext(groups);
                     break;
                 default:
                     MLeaderContextGroups(groups);
@@ -397,26 +397,151 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Whether the object may hold annotation contexts: it opens with an extension dictionary, or was copied with them.</summary>
+        internal bool HasContexts =>
+            _item != null && (_item.CopiedContexts != null || _item.File.OpensWithExtensionDictionary(_item));
+
         /// <summary>
-        /// Writes the context of the default scale of a LEADER anew from its record, after its vertices were changed: AutoCAD
-        /// draws an annotative leader by its context. The contexts of other scales are left as they are.
+        /// Changes the points of the context of a LEADER that AutoCAD 2021's vertex methods change: that of the scale
+        /// CANNOSCALE names (1:1 in paper space), else the default one; the contexts of other scales are left as they are.
+        /// AutoCAD draws an annotative leader by its context, which holds no end of its hook line.
         /// </summary>
-        internal void RefreshLeaderContext()
+        internal void ChangeLeaderContext(Action<List<GeoPoint3>> change)
         {
-            if (_item == null || (_item.CopiedContexts == null && !_item.File.OpensWithExtensionDictionary(_item)))
+            if (!HasContexts)
             {
                 return;
             }
 
-            ScaleContext first = ScaleContexts().Find(c => c.IsDefault);
-            DxfItem context = string.IsNullOrEmpty(first.Key) ? null : FindContext(first.Key);
+            DxfDatabase database = _item.File.Database;
+            bool paper =
+                (this as DxfEntity)?.BlockName?.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase) == true;
+            string shown =
+                database == null
+                    ? null
+                    : DxfObjectContextCollection.Find(database, paper ? "1:1" : database.Cannoscale)?.Handle;
+            List<ScaleContext> held = ScaleContexts();
+            int at = held.FindIndex(c => shown != null && DxfDatabase.SameHandle(c.Scale, shown));
+            at = at >= 0 ? at : held.FindIndex(c => c.IsDefault);
+            DxfItem context = at < 0 ? null : FindContext(held[at].Key);
 
             if (context != null)
             {
-                var groups = new List<KeyValuePair<int, string>>();
-                LeaderContext(groups, false);
-                ReplaceContextData(context, groups);
+                WriteLeaderPoints(context, change, null);
             }
+        }
+
+        /// <summary>Lays the points and the direction of every context of a LEADER as its record's were laid in a plane set.</summary>
+        internal void LayLeaderContexts(Func<GeoPoint3, GeoPoint3> point, Func<GeoVector3, GeoVector3> direction)
+        {
+            if (!HasContexts)
+            {
+                return;
+            }
+
+            foreach (ScaleContext held in ScaleContexts())
+            {
+                DxfItem context = FindContext(held.Key);
+
+                if (context != null)
+                {
+                    WriteLeaderPoints(
+                        context,
+                        points =>
+                        {
+                            for (int i = 0; i < points.Count; i++)
+                            {
+                                points[i] = point(points[i]);
+                            }
+                        },
+                        direction
+                    );
+                }
+            }
+        }
+
+        // The data of a LEADER's context written with its points changed: the count (70), the points (10), the direction (11),
+        // the side of the hook line (290) and the offsets (12, 13).
+        private void WriteLeaderPoints(
+            DxfItem context,
+            Action<List<GeoPoint3>> change,
+            Func<GeoVector3, GeoVector3> direction
+        )
+        {
+            var points = new List<double[]>();
+            var way = new[] { 1.0, 0.0, 0.0 };
+            var after = new List<KeyValuePair<int, string>>();
+            bool placed = false;
+
+            foreach (DxfTypedValue group in context.File.TailOf(context, 0))
+            {
+                if (group.TypeCode == 100)
+                {
+                    placed = group.Value.Trim() == ScaleContextMarker;
+                    continue;
+                }
+
+                if (!placed)
+                {
+                    continue;
+                }
+
+                switch (group.TypeCode)
+                {
+                    case 340:
+                    case 70:
+                        break;
+                    case 10:
+                        points.Add(new[] { NumberOf(group), 0.0, 0.0 });
+                        break;
+                    case 20 when points.Count > 0:
+                        points[points.Count - 1][1] = NumberOf(group);
+                        break;
+                    case 30 when points.Count > 0:
+                        points[points.Count - 1][2] = NumberOf(group);
+                        break;
+                    case 11:
+                        way[0] = NumberOf(group);
+                        break;
+                    case 21:
+                        way[1] = NumberOf(group);
+                        break;
+                    case 31:
+                        way[2] = NumberOf(group);
+                        break;
+                    default:
+                        after.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
+                        break;
+                }
+            }
+
+            var changed = points.ConvertAll(p => new GeoPoint3(p[0], p[1], p[2]));
+            change(changed);
+            var along = new GeoVector3(way[0], way[1], way[2]);
+            along = direction == null ? along : direction(along);
+            var groups = new List<KeyValuePair<int, string>> { Pair(70, changed.Count) };
+
+            foreach (GeoPoint3 vertex in changed)
+            {
+                AddPoint(groups, 10, vertex.X, vertex.Y, vertex.Z);
+            }
+
+            AddPoint(groups, 11, along.X, along.Y, along.Z);
+
+            // The side of the hook line, as a context is made (see LeaderContext).
+            if (_item.File.ValueOf(_item, 340) != null && changed.Count >= 2)
+            {
+                double side = changed[changed.Count - 2].GetVectorTo(changed[changed.Count - 1]).DotProduct(along);
+                int at = after.FindIndex(g => g.Key == 290);
+
+                if (at >= 0)
+                {
+                    after[at] = Pair(290, (int)Rec(74, side < 0.0 ? 1 : 0));
+                }
+            }
+
+            groups.AddRange(after);
+            ReplaceContextData(context, groups);
         }
 
         // The sizes of a LEADER made annotative are those on the sheet, its DIMSCALE nought: each the size it was drawn with

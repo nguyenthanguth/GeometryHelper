@@ -116,6 +116,16 @@ and moves each vertex straight onto the plane, the direction of its hook laid in
 (10, 10, 5) and (20, 10, 8) put in the floor runs through (0, 0, 0), (10, 10, 0) and (20, 10, 0), and a leader put in its own
 plane changes nothing.
 
+An annotative leader is drawn at each of its scales by the context of that scale. `AppendVertex`, `SetVertexAt` and
+`RemoveLastVertex` change the context of the scale `CANNOSCALE` names (1:1 in paper space), else the default one, and leave
+the others, as AutoCAD 2021's vertex methods do; `SetPlane` lays every context in the plane. Where a leader lists no vertex
+for its hook line (one read from a DWG) and one of the three makes the last segment lie along the horizontal direction, the
+hook is taken away (`HasHookLine` false), as AutoCAD answers then. A DXF lists the start of the
+hook line among the vertices, before the last, and a DWG does not: `DwgWriter` leaves it out, so that a leader of
+(0, 0), (644.375, 800), (769.375, 800) with a hook is a leader of two vertices with a hook in a DWG, as AutoCAD 2021 writes
+it. A leader whose annotation is moved does not follow it: AutoCAD draws it to its annotation again, and the library leaves
+its vertices as they are.
+
 ### Feature control frames
 
 A TOLERANCE is a [`DxfTolerance`](xref:GeometryHelper.Dxf.DxfTolerance), as AutoCAD's `FeatureControlFrame`: its `Text` (group 1),
