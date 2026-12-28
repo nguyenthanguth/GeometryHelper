@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -149,6 +150,23 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(a.Area + b.Area, union.Area + common.Area, 1E-3 * common.Perimeter);
             Assert.Equal(79.452426708197891, common.Area, 3);
+        }
+
+        [Fact]
+        public void APieceOfASplineEndingAHairBeforeItsLastKnot_EndsThereAndNotOnTheKnot()
+        {
+            // The last span runs 1 000 in a ten thousandth of the parameter, so 5E-9 of the parameter, less than a billionth of
+            // the whole, is 0.05 along the curve.
+            var spline = new AcisSpline(
+                1,
+                new List<double> { 0.0, 0.0, 10.0, 10.0001, 10.0001 },
+                new List<GeoPoint3> { new GeoPoint3(0, 0, 0), new GeoPoint3(1000, 0, 0), new GeoPoint3(2000, 0, 0) },
+                null
+            );
+
+            AcisSpline piece = spline.Piece(5.0, spline.End - 5E-9);
+
+            Assert.Equal(1999.95, piece.At(piece.End).X, 3);
         }
     }
 }

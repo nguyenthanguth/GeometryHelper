@@ -125,7 +125,8 @@ namespace GeometryHelper.Dxf
         /// <see cref="DxfEllipse"/>, <see cref="DxfSpline"/> (one of fit points alone is the cubic through them),
         /// <see cref="DxfPolyline"/> or <see cref="DxfPolyline2d"/>, the polylines with their bulges.</param>
         /// <param name="holes">The curves of each hole, or null for none. A hole lies inside the outer loop and apart from the
-        /// other holes: it may touch them, but not go more than the tolerance over.</param>
+        /// other holes: it may touch them, but not go more than the tolerance over. Circles of some thousands of
+        /// kilometres are compared by chords that stray up to 0.005 from them: of those, going over by 0.01 may pass.</param>
         /// <param name="tolerance">The tolerance: two ends within its point tolerance meet, and a point within it of the plane lies in it.</param>
         /// <returns>The shape.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the outer curves or a curve is null.</exception>

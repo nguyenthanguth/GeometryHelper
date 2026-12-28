@@ -194,6 +194,11 @@ namespace GeometryHelper.Dxf
             GeoVector3 up = normal.Normalize();
             double radius = Math.Abs(distance);
 
+            // Of a closed spline, the part that AutoCAD starts the ring with: the one after the last place, short of where the
+            // spline starts, at which the offset was cut off.
+            int before = result.Count;
+            int lead = before;
+
             for (int c = 0; c + 1 < corners.Count; c++)
             {
                 foreach ((double from, double to) in trim.Piece(spans, corners[c], corners[c + 1]))
@@ -202,6 +207,12 @@ namespace GeometryHelper.Dxf
                     within.AddRange(spans.FindAll(t => t > from && t < to));
                     within.Add(to);
                     GeoSpline3 fit = Fitted(nurbs, within, normal, distance).Fit;
+
+                    if (closed && from > corners[c] && result.Count > before)
+                    {
+                        lead = result.Count;
+                    }
+
                     result.Add(Over(fit, from, to, fit.StartPoint.IsEqualTo(fit.EndPoint, Tolerance.Default)));
                 }
 
@@ -235,8 +246,20 @@ namespace GeometryHelper.Dxf
                 {
                     GeoPoint3 a = At(angle > 0.0 ? from : to);
                     GeoPoint3 b = At(angle > 0.0 ? to : from);
+                    if (closed && from > 0.0 && result.Count > before)
+                    {
+                        lead = result.Count;
+                    }
+
                     result.Add((new List<GeoPoint3> { center, a, b }, null, false));
                 }
+            }
+
+            if (lead > before && lead < result.Count)
+            {
+                var head = result.GetRange(before, lead - before);
+                result.RemoveRange(before, lead - before);
+                result.AddRange(head);
             }
         }
 

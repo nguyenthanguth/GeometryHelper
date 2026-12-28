@@ -124,8 +124,8 @@ nearer the spline than the distance goes, and each part left is a spline of its 
 splines 6.87 long that meet at (10, 2.6), and by 20 none; of a closed spline only the parts that run round in a ring are
 given. A spline with a corner inside its domain is trimmed the same way, its arcs too: the one of degree 2 on (0, 0),
 (10, 20), (20, 0), (30, 0), (40, 0), with its corner at (20, 0), offset by 7 gives two splines that meet at (10, 2.6), an arc
-about the corner and a spline, and by -7 two splines. The parts come in the order of the spline; of a closed one AutoCAD can
-begin its ring at another part. `GetSelfIntersections(tolerance)` gives the points where a spline meets itself, worked out on
+about the corner and a spline, and by -7 two splines. The parts come in the order of the spline; a closed one
+begins its ring, as AutoCAD's, after the last place before its start where the offset was cut off. `GetSelfIntersections(tolerance)` gives the points where a spline meets itself, worked out on
 the curve: where it crosses itself, where an end stops on it and where it comes back to within the tolerance of where it has
 been. The cubic on (0, 0), (30, 20), (-20, 20), (10, 0) gives the one point of its loop, on x = 5.
 A spline is run on past an end as AutoCAD 2021 extends it: every old control point is kept (a curved quadratic is raised to cubic first), the seam knot's multiplicity is lowered to the degree p, a cubic transition span with E''(t) = A(1 - t/|A|) runs over [0, |A|], and beyond |A| (or from the end when A = 0) a straight tangent span follows; for example, the CV cubic (0, 0), (5, 10), (15, 10), (20, 0) on [0, 1] run on to x = 22 has 7 control points, end knot 1.158406063268 and end (22, -5.504363796068). Every curve gives the `Spline` that is exactly it (a circle of
@@ -436,11 +436,9 @@ within 0.002 of the integral along the library's curves. The pieces of a second 
 intersection keeps can come out of AutoCAD's `Explode` the other way round than the library's. A spline of degree one is
 straight between its knots and is combined as the lines it is. An intersection thinner than the point tolerance is nothing,
 where AutoCAD can keep a sliver of it; one thicker is kept, as AutoCAD keeps it: two circles of radius 1 000 that overlap by
-0.002 have a lens of area 0.00377, two of radius 5 000 000 one of 0.267. Regions 5 000 000
-across whose overlap is under twice the tolerance can still lose it (4 of 200 random pairs of that size). Where the answer cannot be traced back to the splines, its area then not that of the
-chords it was found with, the booleans are run once more on outlines cut at every meeting of their curves, and throw an
-`ArgumentException` rather than give a wrong shape where that fails too: a spline 30 000 across and its copy turned by
-0.000005 rad still does.
+0.002 have a lens of area 0.00377, two of radius 5 000 000 one of 0.267. Where the answer cannot be traced back to the
+splines, its area then not that of the chords it was found with, the booleans are run once more on outlines cut at every
+meeting of their curves, and throw an `ArgumentException` rather than give a wrong shape where that fails too.
 
 A drawing saved in another version (`DxfDatabase.Save(path, version)`) has the data of each region written for the
 version: a region of SAT text goes to the data store at R2013 and back, R2013 to R2018 and the texts of R2000, R2004, R2007

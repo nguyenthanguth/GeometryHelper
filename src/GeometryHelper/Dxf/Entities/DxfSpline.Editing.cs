@@ -994,8 +994,10 @@ namespace GeometryHelper.Dxf
         /// Of a spline of degree 2 or more with a corner inside its domain, each smooth piece is offset on its own, an arc of the
         /// distance joins them outside a corner, and what comes nearer the spline than the distance goes, as AutoCAD 2021 gives
         /// it: the L above offset by 1 is a spline, a quarter arc about (10, 0) and a spline, and by -1 two splines that end at
-        /// (9, 1); the parts come in the order of the spline. A spline of degree one, which AutoCAD does not offset, is one cubic
-        /// that runs round or cuts back at each corner, and is refused where that would cross itself.
+        /// (9, 1); the parts come in the order of the spline, those of a closed one, as AutoCAD's, from after the last place
+        /// before its start at which the offset was cut off: of a square of side 20 offset inwards by 4 the fourth side comes
+        /// first. A spline of degree one, which AutoCAD does not offset, is one cubic that runs round or cuts back at each
+        /// corner, and is refused where that would cross itself.
         /// </para>
         /// </summary>
         /// <param name="planeNormal">The normal of the plane, square to the spline.</param>
@@ -1004,7 +1006,8 @@ namespace GeometryHelper.Dxf
         /// distance of nought.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
         /// <exception cref="ArgumentException">Thrown when the normal has no length, or the spline does not lie in a plane square to it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline, runs along the
+        /// normal or stands still somewhere, or is of degree one and its offset would cross itself.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist
@@ -1031,7 +1034,9 @@ namespace GeometryHelper.Dxf
         /// and where it comes back to within the tolerance of where it has been. Worked out on the curve, not on chords: the
         /// cubic on (0, 0), (30, 20), (-20, 20), (10, 0) gives the one point of its loop, on x = 5, and a spline of 2 000 spans
         /// that crosses itself nowhere is asked in some milliseconds. The two sides of a corner or a cusp, which come together
-        /// there alone, are no such point, and a closed spline does not meet itself where its end comes to its start.
+        /// there alone, are no such point, and a closed spline does not meet itself where its end comes to its start. Where
+        /// the spline runs along itself, some points of that stretch are given, not the whole of it, and the more often it runs
+        /// over one stretch the longer the question takes: three turns of a circle drawn as one spline take half a second.
         /// </summary>
         /// <param name="tolerance">The tolerance: two places no further apart than its point tolerance are one.</param>
         /// <returns>The points, in the order the spline first passes them; empty where it meets itself nowhere. Points no further

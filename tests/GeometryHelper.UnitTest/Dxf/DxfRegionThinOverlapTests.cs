@@ -109,6 +109,103 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Theory]
+        [InlineData(0.0, 0.0015)]
+        [InlineData(0.3, 0.0015)]
+        [InlineData(2.0, 0.002)]
+        public void ACornerThatDipsIntoACubic10000KmAcross_LeavesTheTriangleThere(double turn, double dip)
+        {
+            // The sides of what they share are some 0.005 long on a spline 10 000 km long: a few ten billionths of it.
+            double c = Math.Cos(turn);
+            double s = Math.Sin(turn);
+            GeoPoint3 At(double x, double y) => new GeoPoint3(c * x - s * y, s * x + c * y, 0);
+            var cubic = new DxfSpline(
+                3,
+                false,
+                false,
+                false,
+                new[] { At(-5E6, 2E6), At(-2E6, -2E6 / 3), At(2E6, -2E6 / 3), At(5E6, 2E6) },
+                new[] { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 },
+                null,
+                1E-10,
+                1E-9
+            );
+            DxfRegionShape bowl = DxfRegionShape.Create(
+                new DxfCurve[]
+                {
+                    cubic,
+                    new DxfLine(cubic.EndPoint, At(5E6, 5E6)),
+                    new DxfLine(At(5E6, 5E6), At(-5E6, 5E6)),
+                    new DxfLine(At(-5E6, 5E6), cubic.StartPoint),
+                },
+                null,
+                Tol
+            );
+            DxfRegionShape wedge = DxfRegionShape.Create(
+                new DxfCurve[]
+                {
+                    new DxfLine(At(0, dip), At(-4E6, dip - 3.6E6)),
+                    new DxfLine(At(-4E6, dip - 3.6E6), At(4E6, dip - 3.6E6)),
+                    new DxfLine(At(4E6, dip - 3.6E6), At(0, dip)),
+                },
+                null,
+                Tol
+            );
+
+            DxfRegionShape common = DxfRegionShape.Intersect(new[] { bowl, wedge }, Tol);
+
+            // Below the corner the sides fall 9 in 10: the two meet the cubic, level there, dip / 0.9 each way.
+            Assert.NotNull(common);
+            Assert.Equal(dip * dip / 0.9, common.Area, 0.05 * dip * dip);
+        }
+
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(0.3)]
+        public void ACornerThatDipsIntoAHugeCubicAtOneOfItsKnots_LeavesTheTriangleThere(double turn)
+        {
+            double c = Math.Cos(turn);
+            double s = Math.Sin(turn);
+            GeoPoint3 At(double x, double y) => new GeoPoint3(c * x - s * y, s * x + c * y, 0);
+            var cubic = new DxfSpline(
+                3,
+                false,
+                false,
+                false,
+                new[] { At(-5E6, 2.5E6), At(-2.5E6, 0), At(0, 0), At(2.5E6, 0), At(5E6, 2.5E6) },
+                new[] { 0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 1.0 },
+                null,
+                1E-10,
+                1E-9
+            );
+            DxfRegionShape bowl = DxfRegionShape.Create(
+                new DxfCurve[]
+                {
+                    cubic,
+                    new DxfLine(cubic.EndPoint, At(5E6, 5E6)),
+                    new DxfLine(At(5E6, 5E6), At(-5E6, 5E6)),
+                    new DxfLine(At(-5E6, 5E6), cubic.StartPoint),
+                },
+                null,
+                Tol
+            );
+            DxfRegionShape wedge = DxfRegionShape.Create(
+                new DxfCurve[]
+                {
+                    new DxfLine(At(0, 0.0015), At(-4E6, -3.6E6)),
+                    new DxfLine(At(-4E6, -3.6E6), At(4E6, -3.6E6)),
+                    new DxfLine(At(4E6, -3.6E6), At(0, 0.0015)),
+                },
+                null,
+                Tol
+            );
+
+            DxfRegionShape common = DxfRegionShape.Intersect(new[] { bowl, wedge }, Tol);
+
+            Assert.NotNull(common);
+            Assert.Equal(0.0015 * 0.0015 / 0.9, common.Area, 0.05 * 0.0015 * 0.0015);
+        }
+
+        [Theory]
         [InlineData(40.0, 15.0)]
         [InlineData(60.0, 15.0)]
         public void AHoleThatIsNotInsideTheOuterLoop_IsRefused(double x, double y)

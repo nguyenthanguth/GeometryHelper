@@ -10,7 +10,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where
   the intersection was nothing, and circles of radius 5 000 000, which mostly threw "does not close", are combined. Of 600
   random pairs that overlap by 0.0015 to 0.01 at sizes 1, 1 000 and 5 000 000, 137 lost their common part and 75 threw; now
-  4 lose it and 4 throw, all 5 000 000 across.
+  none loses it and 4 throw, all 5 000 000 across.
 - **CHANGED.** `DxfRegionShape.Create` refuses a hole that does not lie inside the outer loop and two holes that cover some
   of the same: it took them, and the area was that of no shape. Holes that touch are taken as before.
 - **FIXED.** A boolean that leaves a sliver far from the origin no longer throws "do not lie in one plane", and a spline of
@@ -22,6 +22,9 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   it: the smooth pieces as splines of their own, a `DxfArc` about each outer corner, all of it trimmed to the distance, where
   one cubic mitred at its corners came, which could cross itself. Code that takes a single curve from such a spline now misses
   the others. A spline of degree one is offset as before, and throws where the result would cross itself.
+  The offset of a closed spline with corners begins its ring where AutoCAD 2021 does.
+- **FIXED.** A boolean of regions with splines thousands of kilometres long no longer loses a side a few thousandths long,
+  nor moves an end onto a knot near it.
 
 - **FIXED.** The area of a REGION loop or a HATCH loop far from (0, 0) is the area it has at the origin, where its
   curves end a little apart: a box with a half circle, 772, with ends 0.0009 apart at (10 000 000, 7 000 000) gave 2 482,

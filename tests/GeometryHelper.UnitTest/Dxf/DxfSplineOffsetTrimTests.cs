@@ -253,6 +253,49 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void AClosedSplineWithCornersInside_StartsAfterTheLastPlaceItWasCut_AsAutoCadDoes()
+        {
+            // A square of side 20 as a spline of degree 2, offset inwards by 4: AutoCAD starts with the left side, the last
+            // one, and not with the bottom the spline starts on.
+            GeoPoint3[] points = new[]
+            {
+                (0, 0),
+                (10, 0),
+                (20, 0),
+                (20, 10),
+                (20, 20),
+                (10, 20),
+                (0, 20),
+                (0, 10),
+                (0, 0),
+            }
+                .Select(p => new GeoPoint3(p.Item1, p.Item2, 0))
+                .ToArray();
+            var square = new DxfSpline(
+                2,
+                false,
+                true,
+                false,
+                points,
+                new double[] { 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4 },
+                null,
+                1E-10,
+                1E-9
+            );
+
+            var offsets = square.GetOffsetCurves(-4.0).Cast<DxfSpline>().ToList();
+
+            var starts = new[] { (4, 16), (4, 4), (16, 4), (16, 16) };
+            Assert.Equal(starts.Length, offsets.Count);
+
+            for (int i = 0; i < starts.Length; i++)
+            {
+                Assert.Equal(starts[i].Item1, offsets[i].StartPoint.X, 3);
+                Assert.Equal(starts[i].Item2, offsets[i].StartPoint.Y, 3);
+            }
+        }
+
+        [Fact]
         public void ASplineOfDegreeOneWhoseOffsetWouldCrossItself_IsRefused()
         {
             // A slit 1 wide and 10 high in a line: offset by 1 to its right its two walls change places and cross; to its left

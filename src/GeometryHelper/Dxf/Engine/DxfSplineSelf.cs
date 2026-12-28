@@ -449,7 +449,7 @@ namespace GeometryHelper.Dxf
 
             if ((offA <= flat && offB <= flat) || depth >= Deepest)
             {
-                Chords(a0, a1, b0, b1, out double s, out double t);
+                Chords(a0, a1, b0, b1, a.T1 == b.T0, out double s, out double t);
 
                 GeoPoint3 near = Along(a0, a1, s);
 
@@ -481,8 +481,17 @@ namespace GeometryHelper.Dxf
         }
 
         // The shares of two segments where they are nearest: an end of one and its foot on the other, or where their lines
-        // pass each other, inside both.
-        private static void Chords(GeoPoint3 a0, GeoPoint3 a1, GeoPoint3 b0, GeoPoint3 b1, out double s, out double t)
+        // pass each other, inside both. Of two that follow one another the point they share is left out: it is no meeting, and
+        // where one runs straight back along the other it would be taken before the places they do share.
+        private static void Chords(
+            GeoPoint3 a0,
+            GeoPoint3 a1,
+            GeoPoint3 b0,
+            GeoPoint3 b1,
+            bool joined,
+            out double s,
+            out double t
+        )
         {
             double best = double.MaxValue;
             double bestS = 0.0;
@@ -492,7 +501,7 @@ namespace GeometryHelper.Dxf
             {
                 double apart = Along(a0, a1, u).DistanceTo(Along(b0, b1, v));
 
-                if (apart < best)
+                if (apart < best && !(joined && u >= 1.0 && v <= 0.0))
                 {
                     best = apart;
                     bestS = u;

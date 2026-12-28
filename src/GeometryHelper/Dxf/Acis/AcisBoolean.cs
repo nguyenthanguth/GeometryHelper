@@ -1025,7 +1025,8 @@ namespace GeometryHelper.Dxf
                         from,
                         to,
                         along < 0.5 * of.Length,
-                        sources
+                        sources,
+                        point
                     );
                 }
                 else
@@ -1212,14 +1213,19 @@ namespace GeometryHelper.Dxf
             AcisVec from,
             AcisVec to,
             bool shortRun,
-            Sources sources
+            Sources sources,
+            double point
         )
         {
             double a = Near(curve, from, sources.Chords[first.Chord]);
             double b = Near(curve, to, sources.Chords[last.Chord]);
 
             // At the seam of a closed spline the point is both its ends: the run starts at one and stops at the other.
+            // Never longer on the curve than half the point tolerance: of a spline 10,000 km long a ten millionth is a
+            // millimetre, and the side of a lens 0.006 long was dropped as nothing.
+            double speed = curve.Spline.VelocityAt(0.5 * (a + b)).Length;
             double tiny = 1E-7 * (curve.T1 - curve.T0);
+            tiny = speed > 0.0 ? Math.Min(tiny, 0.5 * point / speed) : tiny;
             bool closed = curve.Start.DistanceTo(curve.End) <= 1E-6;
 
             if (closed && shortRun)

@@ -82,6 +82,17 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void ASplineThatTurnsStraightBackOnItself_MeetsItselfThere()
+        {
+            // Out to 100 along a line and back to 40: the last 60 are run twice.
+            GeoPoint3[] at = Nurbs(1, 0, 0, 100, 0, 40, 0).GetSelfIntersections(Tol);
+
+            GeoPoint3 place = Assert.Single(at);
+            Assert.InRange(place.X, 40.0 - Tol.EqualPoint, 100.0 - 2.0 * Tol.EqualPoint);
+            Assert.Equal(0.0, place.Y, 9);
+        }
+
+        [Fact]
         public void ASplineOfTwoThousandSpans_IsAskedInFiftyMilliseconds()
         {
             var xy = new List<double>();
