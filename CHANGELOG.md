@@ -6,6 +6,18 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A hole that touches its outline at the middle of a side is a hole in the answer of a boolean, `MakeValid` or
+  an offset, where it came back folded into the boundary: the face had no `Holes` and `IsSimple` was false. A loop is
+  split where a vertex of it stands within the point tolerance of a side or of another vertex of it, and two vertices in a
+  row within the tolerance are one. Of 293 000 operations on shapes made to touch, 68 173 loops were not simple (counted a
+  thousandth under the tolerance), 3 are now. A side moves by no more than the tolerance to meet the vertex, so the area of
+  such an answer differs by no more than the tolerance times the side over two: 15 square units of 1 530 000 000 for a side
+  of 30 000.
+- **FIXED.** A part of a boolean's answer joined to a sliver is no longer left out with it: a tab of 0.4 by 0.4 left on a
+  square of 100 by a difference, in one loop with strips 0.0001 wide, was nothing, the loop as a whole being narrower than
+  the tolerance. A loop is split before it is judged.
+- **CHANGED.** `DxfRegionShape.Create` of a spline too long to be checked says what to do: "The outer loop could not be
+  checked for intersecting itself: a spline of it runs beside itself too often. Break the spline into shorter ones."
 - **FIXED.** A union, intersection, difference or exclusive or of regions no longer fills in silence a hole that touches
   the boundary round it: a square 30 000 across closing a notch in another from 0.001 inside it gave a union of
   1 574 999 985 with no hole, where the two add up to 1 350 000 030, the notch of 225 000 000 filled.

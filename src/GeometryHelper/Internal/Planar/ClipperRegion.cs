@@ -68,9 +68,65 @@ namespace GeometryHelper.Core
         }
 
         /// <summary>
-        /// Combines two regions, each given by loops, and groups the result.
+        /// Resolves a region as <see cref="Resolve"/> does, but leaves a loop that comes back to itself within the point
+        /// tolerance whole: for a region that is only the next step's input, as an operand of a boolean or the material of
+        /// an offset is, so that the step gets the very loops it always got.
+        /// </summary>
+        public static List<LoopGroup> ResolveAsGiven(
+            IEnumerable<IReadOnlyList<GeoPoint2>> loops,
+            Clipper.FillRule rule,
+            int precision,
+            Tolerance tolerance
+        )
+        {
+            List<List<GeoPoint2>> traced = Trace(ClipType.Union, loops, null, rule, precision, tolerance);
+            double straight = GetStraightness(tolerance, precision);
+            List<List<GeoPoint2>> kept = new List<List<GeoPoint2>>(traced.Count);
+
+            foreach (List<GeoPoint2> loop in traced)
+            {
+                if (!IsThin(loop, tolerance))
+                {
+                    kept.Add(loop);
+                }
+                else
+                {
+                    SplitAtTouches(loop, tolerance, straight, kept, MostSplits);
+                }
+            }
+
+            return LoopTools.Group(kept);
+        }
+
+        /// <summary>
+        /// Combines two regions, each given by loops, and groups the result. A loop of the answer that runs through itself
+        /// within the point tolerance is split there: a hole touching the outline at the middle of a side comes back as a
+        /// hole, not folded into the boundary.
         /// </summary>
         public static List<LoopGroup> Execute(
+            ClipType clipType,
+            IEnumerable<IReadOnlyList<GeoPoint2>> subject,
+            IEnumerable<IReadOnlyList<GeoPoint2>> clip,
+            Clipper.FillRule rule,
+            int precision,
+            Tolerance tolerance
+        )
+        {
+            List<List<GeoPoint2>> loops = Trace(clipType, subject, clip, rule, precision, tolerance);
+            double straight = GetStraightness(tolerance, precision);
+            List<List<GeoPoint2>> simple = new List<List<GeoPoint2>>(loops.Count);
+
+            foreach (List<GeoPoint2> loop in loops)
+            {
+                SplitAtTouches(loop, tolerance, straight, simple, MostSplits);
+            }
+
+            return LoopTools.Group(simple);
+        }
+
+        // The cleaned loops of the combined region, as Clipper2 runs them, the thin ones still among them: a sliver can be all
+        // that joins a part with area to it, and is left out only once the loop is split.
+        private static List<List<GeoPoint2>> Trace(
             ClipType clipType,
             IEnumerable<IReadOnlyList<GeoPoint2>> subject,
             IEnumerable<IReadOnlyList<GeoPoint2>> clip,
@@ -98,9 +154,9 @@ namespace GeometryHelper.Core
 
             foreach (PathD path in solution)
             {
-                foreach (List<GeoPoint2> piece in SplitAtRepeats(path))
+                foreach (List<GeoPoint2> piece in SplitAtRepeats(Points(path)))
                 {
-                    List<GeoPoint2> cleaned = Clean(exact.Restore(piece), tolerance, straight);
+                    List<GeoPoint2> cleaned = LoopTools.Clean(exact.Restore(piece), tolerance.EqualPoint, straight);
 
                     if (cleaned != null)
                     {
@@ -109,7 +165,7 @@ namespace GeometryHelper.Core
                 }
             }
 
-            return LoopTools.Group(loops);
+            return loops;
         }
 
         /// <summary>
@@ -146,7 +202,7 @@ namespace GeometryHelper.Core
 
             foreach (PathD path in solution)
             {
-                foreach (List<GeoPoint2> piece in SplitAtRepeats(path))
+                foreach (List<GeoPoint2> piece in SplitAtRepeats(Points(path)))
                 {
                     List<GeoPoint2> restored = exact.Restore(piece);
                     List<GeoPoint2> kept = new List<GeoPoint2>(restored.Count);
@@ -244,14 +300,7 @@ namespace GeometryHelper.Core
 
             foreach (PathD path in solution)
             {
-                List<GeoPoint2> loop = new List<GeoPoint2>(path.Count);
-
-                foreach (PointD point in path)
-                {
-                    loop.Add(new GeoPoint2(point.x, point.y));
-                }
-
-                result.Add(exact.Restore(loop));
+                result.Add(exact.Restore(Points(path)));
             }
 
             return result;
@@ -290,7 +339,12 @@ namespace GeometryHelper.Core
         )
         {
             return Flatten(
-                Resolve(new[] { ToLocal(polygon.Vertices, origin) }, Clipper.FillRule.EvenOdd, precision, tolerance)
+                ResolveAsGiven(
+                    new[] { ToLocal(polygon.Vertices, origin) },
+                    Clipper.FillRule.EvenOdd,
+                    precision,
+                    tolerance
+                )
             );
         }
 
@@ -449,21 +503,443 @@ namespace GeometryHelper.Core
 
         #region Clean-up
 
+        private static List<GeoPoint2> Points(PathD path)
+        {
+            List<GeoPoint2> points = new List<GeoPoint2>(path.Count);
+
+            foreach (PointD point in path)
+            {
+                points.Add(new GeoPoint2(point.x, point.y));
+            }
+
+            return points;
+        }
+
+        // How many times over a piece of a split loop is looked at again.
+        private const int MostSplits = 8;
+
+        /// <summary>
+        /// Adds a cleaned loop to the answer, or its simple pieces where it runs through itself within the point
+        /// tolerance: a vertex standing on a side of its own loop, or on another of its vertices that is not beside it.
+        /// </summary>
+        /// <remarks>
+        /// Clipper2 splits no edge where a vertex only comes near it, so a hole touching its outline at the middle of a side
+        /// came back as one loop going round both, a corner of the hole 0.00016 off the side it touches. That vertex is put
+        /// into the side, and the loop is split at the vertex it then has twice. A side moves by no more than the tolerance.
+        /// </remarks>
+        private static void SplitAtTouches(
+            List<GeoPoint2> loop,
+            Tolerance tolerance,
+            double straight,
+            List<List<GeoPoint2>> into,
+            int left
+        )
+        {
+            List<GeoPoint2> joined = Joined(loop, tolerance.EqualPoint);
+
+            if (joined == null)
+            {
+                if (!IsThin(loop, tolerance))
+                {
+                    into.Add(loop);
+                }
+
+                return;
+            }
+
+            foreach (List<GeoPoint2> piece in SplitAtRepeats(joined))
+            {
+                List<GeoPoint2> cleaned = LoopTools.Clean(piece, tolerance.EqualPoint, straight);
+
+                if (cleaned == null)
+                {
+                    continue;
+                }
+
+                // A piece cleaned again can come near itself where it did not before.
+                if (left > 0)
+                {
+                    SplitAtTouches(cleaned, tolerance, straight, into, left - 1);
+                }
+                else if (!IsThin(cleaned, tolerance))
+                {
+                    into.Add(cleaned);
+                }
+            }
+        }
+
+        // Loops of no more vertices than this are tried side against vertex without sorting them first.
+        private const int FewVertices = 24;
+
+        /// <summary>
+        /// The loop with every place it touches itself written into it as a vertex it runs through twice, or null where it
+        /// touches itself nowhere.
+        /// </summary>
+        private static List<GeoPoint2> Joined(List<GeoPoint2> loop, double within)
+        {
+            int count = loop.Count;
+
+            // A triangle that comes back to itself is thinner than the tolerance, and is gone already.
+            if (count < 4)
+            {
+                return HasShortSide(loop, within) ? loop : null;
+            }
+
+            List<(int Side, double Share, int Vertex)> on = null;
+            List<(int First, int Second)> same = null;
+
+            if (count <= FewVertices)
+            {
+                // A vertex outside the box of a side is left before anything else is asked: every loop of every boolean comes
+                // through here, and next to none touches itself.
+                GeoPoint2[] corners = loop.ToArray();
+
+                for (int side = 0; side < count; side++)
+                {
+                    int end = side + 1 == count ? 0 : side + 1;
+                    double fromX = corners[side].X,
+                        toX = corners[end].X;
+                    double fromY = corners[side].Y,
+                        toY = corners[end].Y;
+                    double lowX = (fromX < toX ? fromX : toX) - within;
+                    double highX = (fromX < toX ? toX : fromX) + within;
+                    double lowY = (fromY < toY ? fromY : toY) - within;
+                    double highY = (fromY < toY ? toY : fromY) + within;
+
+                    for (int vertex = 0; vertex < count; vertex++)
+                    {
+                        double x = corners[vertex].X;
+
+                        if (x < lowX || x > highX || vertex == side || vertex == end)
+                        {
+                            continue;
+                        }
+
+                        double y = corners[vertex].Y;
+
+                        if (y >= lowY && y <= highY)
+                        {
+                            Touch(loop, side, vertex, within, ref on, ref same);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                Sweep(loop, within, ref on, ref same);
+            }
+
+            if (on == null && same == null && !HasShortSide(loop, within))
+            {
+                return null;
+            }
+
+            GeoPoint2[] points = loop.ToArray();
+
+            if (same != null)
+            {
+                same.Sort();
+
+                foreach ((int first, int second) in same)
+                {
+                    points[second] = points[first];
+                }
+            }
+
+            on?.Sort();
+            List<GeoPoint2> joined = new List<GeoPoint2>(count + (on?.Count ?? 0));
+            int next = 0;
+
+            for (int side = 0; side < count; side++)
+            {
+                joined.Add(points[side]);
+
+                for (; on != null && next < on.Count && on[next].Side == side; next++)
+                {
+                    joined.Add(points[on[next].Vertex]);
+                }
+            }
+
+            return joined;
+        }
+
+        // Whether two vertices that follow one another lie within the point tolerance. Cleaning merges such a pair where it
+        // comes in, and not where leaving out a point on a straight run has only then brought the two together.
+        private static bool HasShortSide(List<GeoPoint2> loop, double within)
+        {
+            for (int i = 0; i < loop.Count; i++)
+            {
+                if (loop[i].DistanceSquaredTo(loop[i + 1 == loop.Count ? 0 : i + 1]) <= within * within)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Tries the vertices against the sides that reach them along the axis on which the fewest are to be tried.
+        private static void Sweep(
+            List<GeoPoint2> loop,
+            double within,
+            ref List<(int Side, double Share, int Vertex)> on,
+            ref List<(int First, int Second)> same
+        )
+        {
+            int count = loop.Count;
+            Reach reach = Filed(loop, 0, within);
+
+            // Along the other axis only where this one has more than a few to try at each side.
+            if (reach.Tried > 8L * count)
+            {
+                reach = Fewer(reach, Filed(loop, 1, within));
+            }
+
+            // Vertices crowded into a few of the slots along both axes, a small detail and a point far off, are sorted after all.
+            if (reach.Tried > 32L * count)
+            {
+                reach = Fewer(Sorted(loop, 0, within), Sorted(loop, 1, within));
+            }
+
+            for (int side = 0; side < count; side++)
+            {
+                for (int k = reach.From[side]; k < reach.Past[side]; k++)
+                {
+                    Touch(loop, side, reach.Order[k], within, ref on, ref same);
+                }
+            }
+        }
+
+        // The vertices in an order along an axis, and for each side the stretch of that order holding every vertex it reaches.
+        private sealed class Reach
+        {
+            public Reach(int count)
+            {
+                Order = new int[count];
+                From = new int[count];
+                Past = new int[count];
+            }
+
+            public int[] Order { get; }
+
+            public int[] From { get; }
+
+            public int[] Past { get; }
+
+            public long Tried { get; set; }
+        }
+
+        private static Reach Fewer(Reach first, Reach second) => second.Tried < first.Tried ? second : first;
+
+        // The vertices filed into as many slots along the axis as there are of them, which orders them well enough without a
+        // sort, at a cost that grows with their number alone.
+        private static Reach Filed(List<GeoPoint2> loop, int axis, double within)
+        {
+            int count = loop.Count;
+            double[] keys = new double[count];
+            double low = double.MaxValue,
+                high = double.MinValue;
+
+            for (int i = 0; i < count; i++)
+            {
+                double key = axis == 0 ? loop[i].X : loop[i].Y;
+                keys[i] = key;
+                low = key < low ? key : low;
+                high = key > high ? key : high;
+            }
+
+            double scale = high > low ? count / (high - low) : 0.0;
+            int[] starts = new int[count + 1];
+            int[] slots = new int[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                slots[i] = Slot(keys[i], low, scale, count);
+                starts[slots[i]]++;
+            }
+
+            for (int slot = 0, sum = 0; slot <= count; slot++)
+            {
+                sum += starts[slot];
+                starts[slot] = sum;
+            }
+
+            Reach reach = new Reach(count);
+
+            for (int i = count - 1; i >= 0; i--)
+            {
+                reach.Order[--starts[slots[i]]] = i;
+            }
+
+            for (int side = 0; side < count; side++)
+            {
+                double from = keys[side];
+                double to = keys[side + 1 == count ? 0 : side + 1];
+                reach.From[side] = starts[Slot((from < to ? from : to) - within, low, scale, count)];
+                reach.Past[side] = starts[Slot((from < to ? to : from) + within, low, scale, count) + 1];
+                reach.Tried += reach.Past[side] - reach.From[side];
+            }
+
+            return reach;
+        }
+
+        private static int Slot(double key, double low, double scale, int count)
+        {
+            double slot = (key - low) * scale;
+            return slot >= count - 1 ? count - 1
+                : slot > 0.0 ? (int)slot
+                : 0;
+        }
+
+        // The vertices sorted along the axis.
+        private static Reach Sorted(List<GeoPoint2> loop, int axis, double within)
+        {
+            int count = loop.Count;
+            double[] keys = new double[count];
+            Reach reach = new Reach(count);
+
+            for (int i = 0; i < count; i++)
+            {
+                keys[i] = axis == 0 ? loop[i].X : loop[i].Y;
+                reach.Order[i] = i;
+            }
+
+            Array.Sort(keys, reach.Order);
+
+            for (int side = 0; side < count; side++)
+            {
+                double from = axis == 0 ? loop[side].X : loop[side].Y;
+                double to = axis == 0 ? loop[(side + 1) % count].X : loop[(side + 1) % count].Y;
+                reach.From[side] = FirstFrom(keys, Math.Min(from, to) - within);
+                reach.Past[side] = FirstPast(keys, Math.Max(from, to) + within);
+                reach.Tried += reach.Past[side] - reach.From[side];
+            }
+
+            return reach;
+        }
+
+        // The first of the sorted keys no lower than a value, or their number.
+        private static int FirstFrom(double[] keys, double value)
+        {
+            int below = 0,
+                above = keys.Length;
+
+            while (below < above)
+            {
+                int middle = (below + above) >> 1;
+
+                if (keys[middle] < value)
+                {
+                    below = middle + 1;
+                }
+                else
+                {
+                    above = middle;
+                }
+            }
+
+            return below;
+        }
+
+        // The first of the sorted keys higher than a value, or their number.
+        private static int FirstPast(double[] keys, double value)
+        {
+            int below = 0,
+                above = keys.Length;
+
+            while (below < above)
+            {
+                int middle = (below + above) >> 1;
+
+                if (keys[middle] <= value)
+                {
+                    below = middle + 1;
+                }
+                else
+                {
+                    above = middle;
+                }
+            }
+
+            return below;
+        }
+
+        // Notes where a vertex stands on a side it does not end, or on the start of one that is not beside it.
+        private static void Touch(
+            List<GeoPoint2> loop,
+            int side,
+            int vertex,
+            double within,
+            ref List<(int Side, double Share, int Vertex)> on,
+            ref List<(int First, int Second)> same
+        )
+        {
+            int count = loop.Count;
+            int end = side + 1 == count ? 0 : side + 1;
+
+            if (vertex == side || vertex == end)
+            {
+                return;
+            }
+
+            GeoPoint2 a = loop[side];
+            GeoPoint2 b = loop[end];
+            GeoPoint2 p = loop[vertex];
+
+            if (
+                p.X < Math.Min(a.X, b.X) - within
+                || p.X > Math.Max(a.X, b.X) + within
+                || p.Y < Math.Min(a.Y, b.Y) - within
+                || p.Y > Math.Max(a.Y, b.Y) + within
+            )
+            {
+                return;
+            }
+
+            double reach = within * within;
+
+            if (p.DistanceSquaredTo(a) <= reach)
+            {
+                if ((vertex + 1) % count != side)
+                {
+                    (same ??= new List<(int, int)>()).Add((Math.Min(side, vertex), Math.Max(side, vertex)));
+                }
+
+                return;
+            }
+
+            if (p.DistanceSquaredTo(b) <= reach)
+            {
+                return;
+            }
+
+            double dx = b.X - a.X;
+            double dy = b.Y - a.Y;
+            double wx = p.X - a.X;
+            double wy = p.Y - a.Y;
+            double length = dx * dx + dy * dy;
+            double along = wx * dx + wy * dy;
+            double off = wx * dy - wy * dx;
+
+            if (along > 0.0 && along < length && off * off <= reach * length)
+            {
+                (on ??= new List<(int, double, int)>()).Add((side, along / length, vertex));
+            }
+        }
+
         /// <summary>
         /// Splits a loop that runs through the same vertex more than once into simple loops, one per lobe. Two
         /// pieces touching at a point come back from Clipper2 as one such loop.
         /// </summary>
-        private static List<List<GeoPoint2>> SplitAtRepeats(PathD path)
+        private static List<List<GeoPoint2>> SplitAtRepeats(List<GeoPoint2> path)
         {
             List<List<GeoPoint2>> pieces = new List<List<GeoPoint2>>();
             List<GeoPoint2> stack = new List<GeoPoint2>(path.Count);
             Dictionary<(double, double), int> seen = new Dictionary<(double, double), int>();
 
-            foreach (PointD point in path)
+            foreach (GeoPoint2 current in path)
             {
-                GeoPoint2 current = new GeoPoint2(point.x, point.y);
-
-                if (seen.TryGetValue((point.x, point.y), out int at))
+                if (seen.TryGetValue((current.X, current.Y), out int at))
                 {
                     // Everything since the first visit closes a lobe here.
                     pieces.Add(stack.GetRange(at, stack.Count - at));
@@ -477,7 +953,7 @@ namespace GeometryHelper.Core
                 }
                 else
                 {
-                    seen.Add((point.x, point.y), stack.Count);
+                    seen.Add((current.X, current.Y), stack.Count);
                     stack.Add(current);
                 }
             }
@@ -488,27 +964,11 @@ namespace GeometryHelper.Core
         }
 
         /// <summary>
-        /// Cleans a loop against the tolerance. Returns null for a loop with nothing left, or one thinner than
-        /// the point tolerance.
+        /// Whether a cleaned loop is narrower than the point tolerance: area over perimeter is half the width of a thin loop,
+        /// and one narrower than that is a seam left where two edges almost met, not a shape.
         /// </summary>
-        private static List<GeoPoint2> Clean(List<GeoPoint2> loop, Tolerance tolerance, double straight)
-        {
-            List<GeoPoint2> cleaned = LoopTools.Clean(loop, tolerance.EqualPoint, straight);
-
-            if (cleaned == null)
-            {
-                return null;
-            }
-
-            // Area over perimeter is half the width of a thin loop: one narrower than the point tolerance is a
-            // seam left where two edges almost met, not a shape.
-            if (Math.Abs(LoopTools.SignedArea(cleaned)) <= 0.5 * tolerance.EqualPoint * LoopTools.Perimeter(cleaned))
-            {
-                return null;
-            }
-
-            return cleaned;
-        }
+        private static bool IsThin(List<GeoPoint2> loop, Tolerance tolerance) =>
+            Math.Abs(LoopTools.SignedArea(loop)) <= 0.5 * tolerance.EqualPoint * LoopTools.Perimeter(loop);
 
         /// <summary>
         /// The input vertices and edges, used to give the vertices Clipper2 returns the digits its rounding took
