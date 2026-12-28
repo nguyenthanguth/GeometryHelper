@@ -409,7 +409,9 @@ the presenter guide).
 `Annotative = False` takes a TEXT, a definition or an MTEXT out of annotation keeping what AutoCAD 2021 keeps: what it
 shows at the scale CANNOSCALE names (1:1 in paper space), where it holds that scale, else at its default one. A text 2.5
 high of 1:1 and 1:2, taken out while CANNOSCALE is 1:2, stands where its 1:2 context has it, 5 high; an MTEXT in columns
-has the widths of that scale.
+has the widths of that scale. The same holds for a LEADER (its vertices, and a DIMSCALE of 2 at 1:2), a multileader (its
+context data, and the scale CANNOSCALE names as its own, held or not), a dimension (the picture, the words and the
+points of that scale, and its DIMSCALE) and a HATCH (the lines of its pattern).
 `AddContext(scale)` shows the object at another scale, as AutoCAD's `ObjectContexts.AddContext` (OBJECTSCALE, Add): a context
 named one more than the highest number the object holds, not the default (290 of 0), made from the default's. A TEXT or
 attribute definition keeps its point and angle; an MTEXT has its width, its box and its words' size (40, 41, 42, 43)

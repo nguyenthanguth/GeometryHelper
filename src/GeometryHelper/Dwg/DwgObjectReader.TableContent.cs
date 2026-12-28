@@ -13,6 +13,9 @@ namespace GeometryHelper.Dwg
         // Set where a table content read holds a part no test drawing has shown in DXF yet.
         private bool _unseen;
 
+        // The TABLECONTENT of the object being read that the DXF leaves out, for its raw object.
+        private DwgTableContent _leftContent;
+
         // The cell styles of the table style read last, by id; and those of each table style a table asked for.
         private Dictionary<int, DwgCellStyle> _readStyles;
         private Dictionary<ulong, Dictionary<int, DwgCellStyle>> _stylesOf;
@@ -1239,17 +1242,24 @@ namespace GeometryHelper.Dwg
             cell.Style = ReadCellStyle();
             cell.StyleId = _data.BitLong();
 
-            if (_data.BitLong() != 0)
+            int measured = _data.BitLong();
+
+            if (measured != 0)
             {
-                _unseen = true;
-                _data.BitLong();
-                _data.BitDouble();
-                _data.BitDouble();
+                var extent = new DwgCellExtent
+                {
+                    Flag = measured,
+                    Extra = _data.BitLong(),
+                    Width = _data.BitDouble(),
+                    Height = _data.BitDouble(),
+                };
                 int geometry = _data.BitLong();
-                H();
+                extent.Handle = H();
+                cell.Extent = geometry == 0 ? extent : null;
 
                 if (geometry != 0)
                 {
+                    _unseen = true;
                     _data.Point3();
                     _data.Point3();
 
@@ -1364,6 +1374,7 @@ namespace GeometryHelper.Dwg
 
             if (_unseen)
             {
+                _leftContent = content;
                 return false;
             }
 
@@ -1491,7 +1502,17 @@ namespace GeometryHelper.Dwg
             AddFormatted("FORMATTEDTABLEDATACELL", "CELLTABLEFORMAT", cell.Style);
             _object.Add(1, "TABLECELL_BEGIN");
             _object.Add(90, cell.StyleId);
-            _object.Add(91, 0);
+            _object.Add(91, cell.Extent?.Flag ?? 0);
+
+            if (cell.Extent != null)
+            {
+                _object.Add(91, cell.Extent.Extra);
+                _object.Add(40, cell.Extent.Width);
+                _object.Add(41, cell.Extent.Height);
+                _object.Add(330, cell.Extent.Handle);
+                _object.Add(92, 0);
+            }
+
             _object.Add(309, "TABLECELL_END");
         }
 

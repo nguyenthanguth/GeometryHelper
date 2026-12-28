@@ -10,6 +10,17 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   AutoCAD 2021 keeps of it, what it shows at the scale CANNOSCALE names (1:1 in paper space), where it holds that scale:
   its place, turn, height, width and columns. It took those of its default scale, so a text 2.5 high of 1:1 and 1:2 taken
   out at 1:2 stayed 2.5 high where AutoCAD's is 5, and a columned MTEXT could keep the widths of another scale.
+- **FIXED.** A LEADER, a multileader, a dimension or a HATCH taken out of annotation keeps what AutoCAD 2021 keeps of
+  it at that scale too. Each kept what its default scale shows: a hatch of 1:1 and 1:2 taken out at 1:2 kept lines half
+  as far apart as AutoCAD's, a dimension the picture and the words of 1:1 and a DIMSCALE of 0, a LEADER the DIMSCALE of
+  1:1 where AutoCAD writes 2.
+- **FIXED.** The second content of a table's cell is kept: in the DXF of a DWG, which held one content, and in a DWG
+  written as another version, where the doubled edges and the title style of a cell went with it.
+- **FIXED.** A DWG written in the version it was read from keeps the edits of a table AutoCAD 2021 made. Where the DXF
+  leaves the table's content out, as for a block with attributes in a cell, the content was written as it had been read,
+  and AutoCAD drew the table by it: no word, row or colour changed was seen.
+- **FIXED.** A row or a column put in a table of a drawing before R2007 writes its new values as that version holds them:
+  AutoCAD 2021 did not open the R2004 DXF.
 - **FIXED.** The columns of an annotative MTEXT are read from the context of its scale, where AutoCAD 2021 keeps them: of
   a DXF or a DWG of AutoCAD's an annotative MTEXT in three columns came as one of none. `ColumnType` and the other column
   members set them in the context shown, a move or a scale carries those of every scale, `AddContext` gives a new scale

@@ -387,6 +387,7 @@ namespace GeometryHelper.Dwg
             _data = new DwgBitReader(_file, data.Position, dataEnd);
             _handles = new DwgBitReader(_file, handlesAt, end);
             _object = new DwgObject { Type = type };
+            _leftContent = null;
             _object.Handle = _data.Handle();
 
             if (_object.Handle != handle)
@@ -497,6 +498,7 @@ namespace GeometryHelper.Dwg
                     HandlesAt = (int)(handlesFrom - first),
                     HandleBits = handlesTo < 0 ? 0 : (int)(handlesTo - handlesFrom),
                     Entity = _object.IsEntity ? RawEntity(first) : null,
+                    Content = _leftContent,
                 };
                 _object.EntityInStore = _object.IsEntity && inDataStore;
             }

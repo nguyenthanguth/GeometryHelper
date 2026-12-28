@@ -312,6 +312,13 @@ namespace GeometryHelper.Dxf
             edit(grid);
             var dropped = new List<string>();
 
+            // Before R2007 a value is its kind and its data alone: AutoCAD 2021 did not open an R2004 drawing whose table was
+            // given a row with the values of R2007 in its new cells.
+            if (grid.Changed && !Item.File.Supports(1021))
+            {
+                grid.Rows.ForEach(row => row.Cells.ForEach(cell => ValuesBeforeR2007(cell.Groups)));
+            }
+
             if (lines != null)
             {
                 if (grid.Merges != null)
@@ -1220,6 +1227,49 @@ namespace GeometryHelper.Dxf
             cell.RemoveAt(none);
             cell.InsertRange(none, made);
             return cell;
+        }
+
+        /// <summary>
+        /// Writes each value of a cell's groups that has its flags (93) as a drawing before R2007 holds one: its kind (90) and
+        /// its data, without the flags, the unit, the format, the text shown and <c>ACVALUE_END</c>. A value of no data is
+        /// given that of nothing of its kind. Values written so already are left.
+        /// </summary>
+        private static void ValuesBeforeR2007(List<KeyValuePair<int, string>> groups)
+        {
+            for (int i = 0; i + 2 < groups.Count; i++)
+            {
+                string mark = groups[i].Value.Trim();
+
+                if (
+                    !(groups[i].Key == 301 && mark == "DATAMAP_VALUE" || groups[i].Key == 300 && mark == "VALUE")
+                    || groups[i + 1].Key != 93
+                )
+                {
+                    continue;
+                }
+
+                int unit = groups.FindIndex(i + 3, g => g.Key == 94);
+                int end = unit < 0 ? -1 : groups.FindIndex(unit, g => g.Key == 304);
+
+                if (end < 0)
+                {
+                    return;
+                }
+
+                groups.RemoveRange(unit, end + 1 - unit);
+                groups.RemoveAt(i + 1);
+
+                if (unit == i + 3)
+                {
+                    string kind = groups[i + 1].Value.Trim();
+                    groups.Insert(
+                        i + 2,
+                        kind == "1" ? G(91, 0)
+                            : kind == "2" ? new KeyValuePair<int, string>(140, "0.0")
+                            : new KeyValuePair<int, string>(1, string.Empty)
+                    );
+                }
+            }
         }
 
         /// <summary>The end of a row of a TABLECONTENT as AutoCAD 2021 writes it, after its cells: no custom data, its format of nought, its style and height.</summary>

@@ -69,6 +69,13 @@ namespace GeometryHelper.Dwg
         /// <summary>For an ACDBASSOCVARIABLE: its name, which no other of its network is to be given. Null for every other object.</summary>
         public string Variable;
 
+        /// <summary>
+        /// What was read of a TABLECONTENT kept as the file holds it, with what the DXF of the read cannot say, as the
+        /// attributes of a block in a cell: the content made anew of a changed table takes its cells of several contents, its
+        /// attributes and its looks from it.
+        /// </summary>
+        public DwgTableContent Content;
+
         /// <summary>The same object owned by another record, as an entity that goes to another block.</summary>
         internal DwgRawObject OwnedBy(ulong owner)
         {

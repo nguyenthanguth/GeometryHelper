@@ -194,19 +194,13 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
+                // What AutoCAD 2021 keeps of an object taken out of annotation is what it shows at the current scale.
+                Action keep = kind == AnnotationKind.Entity ? CurrentScaleKept() : null;
+
                 if (this is DxfDimension)
                 {
                     ErasePictures(false);
                 }
-
-                // AutoCAD 2021 gives a LEADER taken out of annotation the DIMSCALE of its default context, its sizes kept.
-                if (this is DxfLeader sized && sized.Dimscale == 0.0 && DefaultScaleRatio(file) is double ratio)
-                {
-                    sized.Dimscale = 1.0 / ratio;
-                }
-
-                // What AutoCAD 2021 keeps of a text taken out of annotation is what it shows at the current scale.
-                Action keep = this is DxfDBText || this is DxfMText ? CurrentScaleKept() : null;
 
                 DxfDBDictionary extension = ExtensionDictionary;
 

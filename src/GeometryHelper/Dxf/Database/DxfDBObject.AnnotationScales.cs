@@ -302,21 +302,6 @@ namespace GeometryHelper.Dxf
             WriteContext(scales, type, scale, true, groups);
         }
 
-        // Paper units over drawing units of the default context's scale; null where the object holds none that can be read.
-        private double? DefaultScaleRatio(DxfFile file)
-        {
-            ScaleContext first = ScaleContexts().Find(c => c.IsDefault);
-            DxfItem source = string.IsNullOrEmpty(first.Key) ? null : FindContext(first.Key);
-
-            if (source == null)
-            {
-                return null;
-            }
-
-            double ratio = ScaleRatioOf(file, ScaleHandleOf(source.File.ObjectGroupsOf(source)));
-            return Guard.IsFinite(ratio) && ratio > 0.0 ? ratio : (double?)null;
-        }
-
         /// <summary>
         /// Carries the points of every context of a LEADER with it, its direction (11) and its offsets (12, 13) as vectors, as
         /// AutoCAD 2021's MOVE, ROTATE, SCALE and MIRROR carried both contexts of a leader of 1:50 and 1:2: it draws the leader
@@ -402,12 +387,14 @@ namespace GeometryHelper.Dxf
             _item != null && (_item.CopiedContexts != null || _item.File.OpensWithExtensionDictionary(_item));
 
         /// <summary>
-        /// What writes into the record of a TEXT, a definition or an MTEXT, once it is out of annotation, what AutoCAD 2021
-        /// keeps of it: what it shows at the scale CANNOSCALE names (1:1 in paper space), where it holds that scale, else at
-        /// its default one (check G49). Null where it holds no context. The record's sizes are the default's: at another scale
-        /// they are multiplied by the default's ratio over that one's, so a text 2.5 high of 1:1 and 1:2, taken out at 1:2,
-        /// is 5 high and stands where its 1:2 context has it.
+        /// What writes into the record of an object, once it is out of annotation, what AutoCAD 2021 keeps of it: what it shows
+        /// at the scale CANNOSCALE names (1:1 in paper space), where it holds that scale, else at its default one (check G49).
+        /// Null where there is nothing to write. A TEXT or an MTEXT takes its place and sizes, a LEADER its vertices, a
+        /// HATCH the lines of its pattern, a multileader its context data and a dimension its picture, words and points; a
+        /// LEADER and a dimension take the DIMSCALE of the scale kept, a multileader the scale CANNOSCALE names as its own,
+        /// held or not.
         /// </summary>
+        /// <remarks>A dimension is given its picture block at once, so that the pictures of the other scales are the ones erased.</remarks>
         private Action CurrentScaleKept()
         {
             List<ScaleContext> held = ScaleContexts();
@@ -436,20 +423,36 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
+            double ratio = ScaleRatioOf(_item.File, held[at].Scale);
             double factor =
-                at != standard
-                && standard >= 0
-                && ScaleOf(_item.File, held[standard].Scale, out _, out double of)
-                && ScaleOf(_item.File, held[at].Scale, out _, out double shown)
-                    ? ScaleRatioFactor(of, shown)
+                at != standard && standard >= 0 && ScaleOf(_item.File, held[standard].Scale, out _, out double of)
+                    ? ScaleRatioFactor(of, ratio)
                     : 1.0;
 
-            if (this is DxfMText words)
+            switch (this)
             {
-                return words.KeptOfContext(context, at == standard, factor);
-            }
+                case DxfMText words:
+                    return words.KeptOfContext(context, at == standard, factor);
+                case DxfDBText text:
+                    return at == standard ? (Action)null : text.KeptOfContext(context, factor);
+                case DxfLeader leader:
+                    return leader.KeptOfContext(context, at == standard, ratio);
+                case DxfMLeader mleader:
+                    // AutoCAD 2021 writes the current scale's factor, even of a scale the multileader does not hold.
+                    double overall = DxfObjectContextCollection.Find(database, current)?.Scale ?? ratio;
+                    return mleader.KeptOfContext(at == standard ? null : ContextData(context), 1.0 / overall);
+                case DxfDimension _:
+                    return DimensionKeptOfContext(context, at == standard, ratio);
+                case DxfHatch _:
+                    if (at != standard)
+                    {
+                        TakeHatchLines(context);
+                    }
 
-            return at == standard ? (Action)null : ((DxfDBText)this).KeptOfContext(context, factor);
+                    return null;
+                default:
+                    return null;
+            }
         }
 
         /// <summary>
