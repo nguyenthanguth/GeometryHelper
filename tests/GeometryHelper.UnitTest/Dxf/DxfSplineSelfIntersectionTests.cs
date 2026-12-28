@@ -171,6 +171,35 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void ASpiralTooLongToBeSearchedToTheEnd_IsNotSaidToCrossItselfNowhere()
+        {
+            // 1 000 turns, each 0.0011 outside the one before. The first span cuts through them all, and yet the search gave
+            // up at four million pairs of pieces and answered with no place.
+            List<double> xy = Turns(1000);
+
+            for (int i = 0; i < xy.Count; i++)
+            {
+                xy[i] *= 1.0 + (0.0011 * (i / 2) / 20.0 / 100.0);
+            }
+
+            DxfSpline spline = Nurbs(3, xy.ToArray());
+
+            InvalidOperationException unfinished = Assert.Throws<InvalidOperationException>(() =>
+                spline.GetSelfIntersections(Tol)
+            );
+            ArgumentException refused = Assert.Throws<ArgumentException>(() =>
+                DxfRegionShape.Create(
+                    new DxfCurve[] { spline, new DxfLine(spline.EndPoint, spline.StartPoint) },
+                    null,
+                    Tol
+                )
+            );
+
+            Assert.Contains("searched to the end", unfinished.Message);
+            Assert.Contains("could not be checked", refused.Message);
+        }
+
+        [Fact]
         public void ASplineThatRunsOverItselfAndThenOut_CrossesItsOwnRoundThere()
         {
             // Three turns and then out along the direction of 30 degrees, past the circle of radius 98.37 the turns run on.

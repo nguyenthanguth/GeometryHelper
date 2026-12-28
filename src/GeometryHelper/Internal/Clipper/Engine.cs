@@ -4255,11 +4255,33 @@ namespace GeometryHelper.Clipper
         }
 
         /// <summary>
+        /// Whether a triangle of twice the area given is higher, over its longest side, than sixteen steps of the grid.
+        /// </summary>
+        private static bool StandsHigherThanRounding(Point64 a, Point64 b, Point64 c, double twiceArea)
+        {
+            double longest = Math.Max(SquaredLength(a, b), Math.Max(SquaredLength(b, c), SquaredLength(c, a)));
+            return twiceArea * twiceArea > 256.0 * longest;
+        }
+
+        private static double SquaredLength(Point64 a, Point64 b)
+        {
+            double dx = (double)b.X - a.X,
+                dy = (double)b.Y - a.Y;
+            return dx * dx + dy * dy;
+        }
+
+        /// <summary>
         /// Undoes a self-crossing of the output path, where the edge into splitOp crosses the edge after the next
         /// point: the crossing point takes the place of splitOp and the point after it. The little triangle they cut
         /// off becomes an output path of its own, with the same owner, when it has area and either winds the way the
-        /// path does or is larger than it; otherwise it is dropped. A path of area under two is emptied instead.
+        /// path does, is larger than it, or stands higher than rounding can make it; otherwise it is dropped. A path
+        /// of area under two is emptied instead.
         /// </summary>
+        /// <remarks>
+        /// The triangle that winds against the path is a hole. Where a hole touches the boundary round it, rounding can
+        /// leave the two edges beside the touch crossing by a step of the grid, and the whole hole is the triangle cut
+        /// off: a notch of 225 000 000 square units closed by a square was dropped, and the union came back filled.
+        /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void DoSplitOp(OutRec outrec, OutPt splitOp)
         {
@@ -4304,7 +4326,14 @@ namespace GeometryHelper.Clipper
             // So the only way for these areas to have the same sign is if
             // the split triangle is larger than the path containing prevOp or
             // if there's more than one self=intersection.
-            if (!(absArea2 > 1) || (!(absArea2 > absArea1) && ((area2 > 0) != (area1 > 0))))
+            // A triangle winding against the path is kept too where it is more than the crumb rounding leaves.
+            if (!(absArea2 > 1))
+                return;
+            if (
+                !(absArea2 > absArea1)
+                && ((area2 > 0) != (area1 > 0))
+                && !StandsHigherThanRounding(ip, splitOp.pt, splitOp.next.pt, absArea2)
+            )
                 return;
             OutRec newOutRec = NewOutRec();
             newOutRec.owner = outrec.owner;
@@ -4335,10 +4364,13 @@ namespace GeometryHelper.Clipper
 
         /// <summary>
         /// Walks the closed output path and undoes, by DoSplitOp, every place where an edge crosses the edge after
-        /// next; where it also crosses the edge after that, a micro self-intersection, a copy of a point is put in
-        /// instead. A triangle cannot cross itself and is left alone. Upstream changed this after 2.0.0 (4da1564,
-        /// #1067); the change is not taken here, as TestCasesFoundHere shows why.
+        /// next. A triangle cannot cross itself and is left alone.
         /// </summary>
+        /// <remarks>
+        /// As Clipper2 has it since 4da1564 (#1067). Before, where the edge also crossed the one after that, a copy of
+        /// a point was put in instead, and a hexagon and a triangle of about a metre with sides along each other came out
+        /// of their union and overlap 190 000 square units larger than the two.
+        /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void FixSelfIntersects(OutRec outrec)
         {
@@ -4349,26 +4381,16 @@ namespace GeometryHelper.Clipper
             {
                 if (InternalClipper.SegsIntersect(op2.prev.pt, op2.pt, op2.next.pt, op2.next.next.pt))
                 {
-                    if (InternalClipper.SegsIntersect(op2.prev.pt, op2.pt, op2.next.next.pt, op2.next.next.next.pt))
-                    {
-                        // adjacent intersections (ie a micro self-intersection)
-                        op2 = DuplicateOp(op2, false);
-                        op2.pt = op2.next.next.next.pt;
-                        op2 = op2.next;
-                    }
-                    else
-                    {
-                        if (op2 == outrec.pts || op2.next == outrec.pts)
-                            outrec.pts = outrec.pts.prev;
-                        DoSplitOp(outrec, op2);
-                        if (outrec.pts == null)
-                            return;
-                        op2 = outrec.pts;
-                        // triangles can't self-intersect
-                        if (op2.prev == op2.next.next)
-                            break;
-                        continue;
-                    }
+                    if (op2 == outrec.pts || op2.next == outrec.pts)
+                        outrec.pts = outrec.pts.prev;
+                    DoSplitOp(outrec, op2);
+                    if (outrec.pts == null)
+                        return;
+                    op2 = outrec.pts;
+                    // triangles can't self-intersect
+                    if (op2.prev == op2.next.next)
+                        break;
+                    continue;
                 }
 
                 op2 = op2.next;
