@@ -42,6 +42,9 @@ namespace GeometryHelper.Dwg
         /// <summary>Of an object read from a DWG whose class is not read: what is written of it, in place of groups; null for any other.</summary>
         public DwgRawObject Raw;
 
+        /// <summary>The content of a TABLECONTENT whose raw object was let go (<see cref="DwgRawObject.Content"/>).</summary>
+        public DwgTableContent LeftContent;
+
         /// <summary>Of a TABLE record of the TABLES section: the records of the table.</summary>
         public List<DwgRecord> Records;
 

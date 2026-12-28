@@ -109,6 +109,12 @@ namespace GeometryHelper.Dwg
         public int StyleId;
 
         /// <summary>
+        /// The geometry AutoCAD keeps of a cell it has measured; null where it keeps none. One with the geometry of the
+        /// contents, which no drawing seen holds, is not kept here.
+        /// </summary>
+        public DwgCellExtent Extent;
+
+        /// <summary>
         /// For a cell made from the groups of R2007: what they give of the edges its flags (172) hold, for each side (right,
         /// bottom, left, top) its lineweight, its showing (0 hidden) and its colour's index; null for what they do not give.
         /// </summary>
@@ -119,6 +125,25 @@ namespace GeometryHelper.Dwg
         /// where the cell gives none, a side of an index alone 0.
         /// </summary>
         public KeyValuePair<int, string>[] GivenColours;
+    }
+
+    /// <summary>What <see cref="DwgTableCell.Extent"/> holds: DXF's two 91, 40, 41 and 330 of a <c>TABLECELL</c>.</summary>
+    internal sealed class DwgCellExtent
+    {
+        /// <summary>The flag, the first 91, not 0.</summary>
+        public int Flag;
+
+        /// <summary>The second 91, 0 in the drawings seen.</summary>
+        public int Extra;
+
+        /// <summary>The width (40).</summary>
+        public double Width;
+
+        /// <summary>The height (41).</summary>
+        public double Height;
+
+        /// <summary>The block record (330).</summary>
+        public ulong Handle;
     }
 
     /// <summary>One content of a cell: a value (1), a field (2) or a block (4), with its format overrides.</summary>

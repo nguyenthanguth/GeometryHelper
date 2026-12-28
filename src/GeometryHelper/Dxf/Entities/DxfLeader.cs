@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
+using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 using GeometryHelper.Internal.Nurbs;
 using static GeometryHelper.Dxf.DxfLeaderGroups;
@@ -1581,6 +1582,90 @@ namespace GeometryHelper.Dxf
         #endregion
 
         #region The record
+
+        /// <summary>
+        /// What gives the record of a LEADER, once it is out of annotation, what AutoCAD 2021 keeps of the context given: at a
+        /// scale other than the default's its vertices, direction (211), offsets (212, 213) and side of the hook line (74), and
+        /// its DIMSCALE made the drawing units of one unit of the paper at the scale, its sizes kept. A context lists no
+        /// vertex for the start of a hook line: that vertex goes as the last one does. The context is read now.
+        /// </summary>
+        internal Action KeptOfContext(DxfItem context, bool isDefault, double ratio)
+        {
+            var points = new List<double[]>();
+            var others = new List<KeyValuePair<int, double>>();
+            string marker = null;
+
+            foreach (DxfTypedValue group in context.File.ObjectGroupsOf(context))
+            {
+                int code = group.TypeCode;
+
+                if (code == 100)
+                {
+                    marker = group.Value.Trim();
+                }
+
+                // The groups of the leader come after the scale's subclass and its 340.
+                if (isDefault || marker != ScaleContextMarker || !Numbers.TryRead(group.Value, out double value))
+                {
+                    continue;
+                }
+
+                if (code == 10)
+                {
+                    points.Add(new[] { value, 0.0, 0.0 });
+                }
+                else if ((code == 20 || code == 30) && points.Count > 0)
+                {
+                    points[points.Count - 1][code / 10 - 1] = value;
+                }
+                else if (code >= 11 && code <= 33 && code % 10 >= 1 && code % 10 <= 3)
+                {
+                    others.Add(new KeyValuePair<int, double>(200 + code, value));
+                }
+                else if (code == 290)
+                {
+                    others.Add(new KeyValuePair<int, double>(74, value));
+                }
+            }
+
+            return () =>
+            {
+                List<GeoPoint3> vertices = Vertices();
+                bool hooked = HasHookVertex(vertices) && points.Count == vertices.Count - 1;
+
+                if (points.Count >= 2 && (hooked || points.Count == vertices.Count))
+                {
+                    GeoVector3 moved = vertices[vertices.Count - 1].GetVectorTo(Point(points[points.Count - 1]));
+
+                    for (int i = 0; i < points.Count; i++)
+                    {
+                        int at = hooked && i == points.Count - 1 ? i + 1 : i;
+                        vertices[at] = Point(points[i]);
+                    }
+
+                    if (hooked)
+                    {
+                        GeoPoint3 start = vertices[vertices.Count - 2];
+                        vertices[vertices.Count - 2] = new GeoPoint3(
+                            start.X + moved.X,
+                            start.Y + moved.Y,
+                            start.Z + moved.Z
+                        );
+                    }
+
+                    WriteVertices(vertices, -1);
+                }
+
+                foreach (KeyValuePair<int, double> other in others)
+                {
+                    SetRecord(other.Key, other.Value);
+                }
+
+                Dimscale = 1.0 / ratio;
+            };
+
+            GeoPoint3 Point(double[] at) => new GeoPoint3(at[0], at[1], at[2]);
+        }
 
         /// <summary>The vertices, in the world.</summary>
         private List<GeoPoint3> Vertices() => Vertices(out _);

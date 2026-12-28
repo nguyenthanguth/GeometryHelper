@@ -456,6 +456,7 @@ namespace GeometryHelper.Dwg
                 drawing.LeftByVersion = left;
             }
             drawing.ChangedTables = file.ChangedTables.Select(item => item.Handle);
+            drawing.MakeChangedContents();
             return drawing;
         }
 

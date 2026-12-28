@@ -1009,7 +1009,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Sets the first group of a code in the object's record, where it holds one.</summary>
-        private void SetRecord(int code, double value)
+        private protected void SetRecord(int code, double value)
         {
             IReadOnlyList<DxfTypedValue> groups = _item.File.GroupsOf(_item);
 
@@ -1085,6 +1085,95 @@ namespace GeometryHelper.Dxf
 
                     break;
             }
+        }
+
+        /// <summary>
+        /// Gives a dimension about to be taken out of annotation the picture block of a context, and what gives its record the
+        /// rest of what AutoCAD 2021 keeps of that context: at a scale other than the default's the words' place, turn and
+        /// whether they stand at their default one, and the points of its kind; its DIMSCALE becomes the drawing units of one
+        /// unit of the paper at the scale, 2 at 1:2.
+        /// </summary>
+        private Action DimensionKeptOfContext(DxfItem context, bool isDefault, double ratio)
+        {
+            var dimension = (DxfDimension)this;
+            DimensionContextKind kind = DimensionKindOf();
+            var values = new Dictionary<int, double>();
+
+            if (!isDefault && kind != null)
+            {
+                string name = ContextBlockName(context);
+                DxfDatabase database = _item.File.Database;
+
+                if (name != null && database != null && database.BlockTable.Has(name))
+                {
+                    dimension.DimBlock = database.BlockTable[name];
+                }
+
+                var records = new List<int>(kind.BeforeRecords);
+                records.AddRange(kind.Records);
+                string marker = null;
+
+                foreach (DxfTypedValue group in context.File.ObjectGroupsOf(context))
+                {
+                    int code = group.TypeCode;
+
+                    if (code == 100)
+                    {
+                        marker = group.Value.Trim();
+                        continue;
+                    }
+
+                    // The record's group that holds what this one of the context does.
+                    int record = 0;
+
+                    if (marker == DimensionContextMarker)
+                    {
+                        record =
+                            code == 10 ? 11
+                            : code == 20 ? 21
+                            : code == 294 || code == 140 ? code
+                            : 0;
+                    }
+                    else if (
+                        marker != ContextDataMarker
+                        && marker != ScaleContextMarker
+                        && code >= 11
+                        && code <= 33
+                        && code % 10 >= 1
+                        && code % 10 <= records.Count
+                    )
+                    {
+                        record = records[code % 10 - 1] + (code / 10 - 1) * 10;
+                    }
+
+                    if (record != 0 && Numbers.TryRead(group.Value, out double value) && Guard.IsFinite(value))
+                    {
+                        values[record] = value;
+                    }
+                }
+            }
+
+            return () =>
+            {
+                foreach (KeyValuePair<int, double> value in values)
+                {
+                    if (value.Key == 294)
+                    {
+                        dimension.UsingDefaultTextPosition = value.Value != 0.0;
+                    }
+                    else if (value.Key == 140)
+                    {
+                        dimension.TextRotation = value.Value;
+                    }
+                    else
+                    {
+                        SetRecord(value.Key, value.Value);
+                    }
+                }
+
+                // Whatever it held: a style made annotative may give 1, and AutoCAD 2021 writes the scale's own all the same.
+                dimension.Dimscale = 1.0 / ratio;
+            };
         }
 
         /// <summary>The groups of a hatch context's pattern lines (43, 44, 45, 46 and 49 after its 78) replace those of the record, in order.</summary>

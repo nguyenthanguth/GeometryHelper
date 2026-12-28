@@ -176,7 +176,7 @@ namespace GeometryHelper.Dwg
             }
 
             DwgRecord roundTrip = RoundTripOf(_record);
-            DwgTableContent kept = roundTrip == null ? null : ContentOfDxf(roundTrip, !R2007Plus);
+            DwgTableContent kept = roundTrip == null ? null : ContentOfDxf(roundTrip) ?? roundTrip.LeftContent;
 
             if (kept != null && kept.Rows.Count == rows && kept.Columns.Count == columns)
             {
@@ -195,6 +195,11 @@ namespace GeometryHelper.Dwg
             else
             {
                 TableOverrides(content, flags, own);
+            }
+
+            if (kept != null)
+            {
+                TakeWholeCells(content, kept);
             }
 
             content.Covering.AddRange(content.Merged);
@@ -217,6 +222,37 @@ namespace GeometryHelper.Dwg
             }
 
             return content;
+        }
+
+        /// <summary>
+        /// Gives back to the cells made of the groups what these hold as a block alone: the contents of a cell of several, which
+        /// AutoCAD 2021 writes in the groups as a block cell naming an anonymous block of them. The cells are taken in their
+        /// order, so that rows and columns put in or taken out elsewhere move none; where one of them is gone or a new one has
+        /// come, the groups stand.
+        /// </summary>
+        private void TakeWholeCells(DwgTableContent content, DwgTableContent kept)
+        {
+            List<DwgTableCell> whole = kept
+                .Rows.SelectMany(row => row.Cells)
+                .Where(cell => cell.Contents.Count > 1)
+                .ToList();
+            List<DwgTableCell> blocks = content
+                .Rows.SelectMany(row => row.Cells)
+                .Where(cell =>
+                    cell.Contents.Count == 1 && cell.Contents[0].Type == 4 && IsAnonymousBlock(cell.Contents[0].Handle)
+                )
+                .ToList();
+
+            if (whole.Count != blocks.Count)
+            {
+                return;
+            }
+
+            for (int i = 0; i < whole.Count; i++)
+            {
+                blocks[i].Contents.Clear();
+                blocks[i].Contents.AddRange(whole[i].Contents);
+            }
         }
 
         /// <summary>
@@ -1026,7 +1062,16 @@ namespace GeometryHelper.Dwg
 
             WriteCellStyle(cell.Style);
             _data.BitLong(cell.StyleId);
-            _data.BitLong(0);
+            _data.BitLong(cell.Extent?.Flag ?? 0);
+
+            if (cell.Extent != null)
+            {
+                _data.BitLong(cell.Extent.Extra);
+                _data.BitDouble(cell.Extent.Width);
+                _data.BitDouble(cell.Extent.Height);
+                _data.BitLong(0);
+                H(4, cell.Extent.Handle);
+            }
         }
 
         /// <summary>
@@ -1038,7 +1083,7 @@ namespace GeometryHelper.Dwg
         private void WriteTableContentObject()
         {
             // Null where it holds what no test drawing has shown.
-            DwgTableContent parsed = ContentOfDxf(_record, !R2007Plus);
+            DwgTableContent parsed = ContentOfDxf(_record);
             DwgRecord table = _drawing.Find(_record.Owner);
 
             for (int up = 0; up < 3 && table != null && table.Type != "ACAD_TABLE"; up++)
@@ -1094,8 +1139,12 @@ namespace GeometryHelper.Dwg
                         cell.Items.AddRange(items[at++]);
                     }
 
-                    // A TABLECONTENT with the words of attributes is one the reader leaves out whole.
-                    cell.Contents.ForEach(one => one.Attributes.Clear());
+                    // A content with the words of attributes is one the reader leaves out whole: they are written only where
+                    // the drawing's own had them, and so was left out already.
+                    if (_record.LeftContent == null)
+                    {
+                        cell.Contents.ForEach(one => one.Attributes.Clear());
+                    }
                 }
             }
 
@@ -1192,7 +1241,7 @@ namespace GeometryHelper.Dwg
         /// and the words, number, field, block and own look (turn and block's scale included) of each cell, and its lines. A drawing
         /// changed and saved as a DXF is read again with no table marked as changed, its content as it was before the change.
         /// </summary>
-        private static bool Shows(DwgTableContent kept, DwgTableContent table, Dictionary<int, DwgCellStyle> styles)
+        private bool Shows(DwgTableContent kept, DwgTableContent table, Dictionary<int, DwgCellStyle> styles)
         {
             if (
                 RunsUp(kept) != RunsUp(table)
@@ -1217,7 +1266,7 @@ namespace GeometryHelper.Dwg
 
                 for (int c = 0; c < table.Rows[r].Cells.Count; c++)
                 {
-                    if (!covered.Contains((r, c)) && !Shows(kept, r, c, table.Rows[r].Cells[c]))
+                    if (!covered.Contains((r, c)) && !Shows(kept, r, c, table.Rows[r].Cells[c], styles))
                     {
                         return false;
                     }
@@ -1798,13 +1847,26 @@ namespace GeometryHelper.Dwg
         private static HashSet<(int, int, int, int)> Ranges(DwgTableContent content) =>
             new HashSet<(int, int, int, int)>(content.Merged.ConvertAll(m => (m[0], m[1], m[2], m[3])));
 
-        private static bool Shows(DwgTableContent all, int row, int column, DwgTableCell cell)
+        private bool Shows(
+            DwgTableContent all,
+            int row,
+            int column,
+            DwgTableCell cell,
+            Dictionary<int, DwgCellStyle> rowStyles
+        )
         {
             DwgTableCell kept = all.Rows[row].Cells[column];
 
-            if (!SameLook(all, row, column, cell))
+            if (!SameLook(all, row, column, cell, rowStyles))
             {
                 return false;
+            }
+
+            // AutoCAD 2021 writes a cell of several contents in the groups as a block cell, naming an anonymous block it makes
+            // of them: the content holds them as they are.
+            if (kept.Contents.Count > 1 && cell.Contents.Count == 1 && cell.Contents[0].Type == 4)
+            {
+                return IsAnonymousBlock(cell.Contents[0].Handle);
             }
 
             // A cell of nothing stands otherwise in the two: with no content, or with a value of no words.
@@ -1843,6 +1905,13 @@ namespace GeometryHelper.Dwg
             return true;
         }
 
+        /// <summary>Whether a handle names a block record whose name is an anonymous one, <c>*U4</c> and the like.</summary>
+        private bool IsAnonymousBlock(ulong handle)
+        {
+            DwgRecord record = _drawing.Find(handle);
+            return record?.Body.Find(group => group.Key == 2).Value?.StartsWith("*U", StringComparison.Ordinal) == true;
+        }
+
         /// <summary>
         /// Whether a value of the content is that of the groups. Where the groups hold a text, the words shown are compared: in
         /// a drawing written as an older one a number or a date is a text there. Else the type and the value are.
@@ -1876,9 +1945,16 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// Whether the alignment, fill, colour, text style, text height, turn and block's scale a cell gives in the groups are the
         /// content's: the cell's own there, or its row's, its column's or the table's; and whether no look of the content's own
-        /// format is gone from the groups, taken back since.
+        /// format is gone from the groups, taken back since. A cell given the style of the table's title or header where it
+        /// stands in another row takes its looks from that row style of the table style, which the content does not repeat.
         /// </summary>
-        private static bool SameLook(DwgTableContent all, int row, int column, DwgTableCell cell)
+        private bool SameLook(
+            DwgTableContent all,
+            int row,
+            int column,
+            DwgTableCell cell,
+            Dictionary<int, DwgCellStyle> rowStyles
+        )
         {
             DwgTableCell kept = all.Rows[row].Cells[column];
 
@@ -1888,8 +1964,20 @@ namespace GeometryHelper.Dwg
                 return true;
             }
 
-            DwgCellStyle[] styles = { kept.Style, all.Rows[row].Style, all.Columns[column].Style, all.Style };
-            var formats = new List<DwgContentFormat>(Array.ConvertAll(styles, style => style.Format));
+            var styles = new List<DwgCellStyle>
+            {
+                kept.Style,
+                all.Rows[row].Style,
+                all.Columns[column].Style,
+                all.Style,
+            };
+
+            if (rowStyles.TryGetValue(kept.StyleId, out DwgCellStyle taken))
+            {
+                styles.Add(taken);
+            }
+
+            List<DwgContentFormat> formats = styles.ConvertAll(style => style.Format);
             DwgContentFormat had = kept.Contents.Count > 0 ? kept.Contents[0].Format : null;
 
             if (had != null)
@@ -1903,14 +1991,24 @@ namespace GeometryHelper.Dwg
                 && (kept.Style.Overrides & ~own.Overrides & 0x210) == 0
                 && ((look.Overrides & 4) == 0 || formats.Exists(f => Near(f.Rotation, look.Rotation)))
                 && ((look.Overrides & 8) == 0 || formats.Exists(f => Near(f.Scale, look.Scale)))
-                && (
-                    (own.Overrides & 0x10) == 0 || Array.Exists(styles, s => s.Format.Alignment == own.Format.Alignment)
-                )
-                && ((own.Overrides & 0x200) == 0 || Array.Exists(styles, s => s.Background == own.Background))
-                && ((look.Overrides & 0x20) == 0 || formats.Exists(f => f.Colour == look.Colour))
+                && ((own.Overrides & 0x10) == 0 || styles.Exists(s => s.Format.Alignment == own.Format.Alignment))
+                && ((own.Overrides & 0x200) == 0 || styles.Exists(s => SameColour(s.Background, own.Background)))
+                && ((look.Overrides & 0x20) == 0 || formats.Exists(f => SameColour(f.Colour, look.Colour)))
                 && ((look.Overrides & 0x40) == 0 || formats.Exists(f => f.TextStyle == look.TextStyle))
                 && ((look.Overrides & 0x80) == 0 || formats.Exists(f => Near(f.Height, look.Height)));
         }
+
+        /// <summary>
+        /// Whether a colour of the content is that of the groups. A drawing of R2000, read or written, holds in one of the two
+        /// the index nearest a true colour of the other: a cell filled 200,10,20 read as changed, so that its content was made
+        /// anew from the groups and its second content lost. A table changed here is not asked.
+        /// </summary>
+        private static bool SameColour(int kept, int given) =>
+            kept == given
+            || (
+                ((kept >> 24 & 0xFF) == 0xC2) != ((given >> 24 & 0xFF) == 0xC2)
+                && DwgObjectReader.IndexOf(kept) == DwgObjectReader.IndexOf(given)
+            );
 
         private static bool Near(double a, double b) => Math.Abs(a - b) <= Tolerance.Default.EqualPoint;
 
@@ -2466,7 +2564,7 @@ namespace GeometryHelper.Dwg
         /// formats and custom data, its own cell style, merged ranges and table style. Null where it holds what no test drawing
         /// has shown (attributes of a block, a cell's geometry) or its groups are not of that order.
         /// </summary>
-        private static DwgTableContent ContentOfDxf(DwgRecord record, bool old = false)
+        private static DwgTableContent ContentOfDxf(DwgRecord record)
         {
             try
             {
@@ -2483,7 +2581,7 @@ namespace GeometryHelper.Dwg
                     Need(g, 300);
                     Need(g, 1);
                     var column = new DwgTableLine { Name = g.Text(300), Custom = g.Int(91) };
-                    CustomDataOf(g, column.Items, old);
+                    CustomDataOf(g, column.Items);
                     Need(g, 309);
                     column.Style = FormattedOf(g);
                     Need(g, 1);
@@ -2504,11 +2602,11 @@ namespace GeometryHelper.Dwg
 
                     for (int j = 0; j < cells; j++)
                     {
-                        row.Cells.Add(CellOfDxf(g, old));
+                        row.Cells.Add(CellOfDxf(g));
                     }
 
                     row.Custom = g.Int(91);
-                    CustomDataOf(g, row.Items, old);
+                    CustomDataOf(g, row.Items);
                     Need(g, 309);
                     row.Style = FormattedOf(g);
                     Need(g, 1);
@@ -2546,7 +2644,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>A cell of a TABLECONTENT from its DXF: its linked part with its contents, its format and its style.</summary>
-        private static DwgTableCell CellOfDxf(Cursor g, bool old)
+        private static DwgTableCell CellOfDxf(Cursor g)
         {
             Need(g, 300);
             Need(g, 1);
@@ -2556,7 +2654,7 @@ namespace GeometryHelper.Dwg
                 Tooltip = g.Words(300),
                 Custom = g.Int(91),
             };
-            CustomDataOf(g, cell.Items, old);
+            CustomDataOf(g, cell.Items);
 
             if (g.Int(92) != 0)
             {
@@ -2578,7 +2676,7 @@ namespace GeometryHelper.Dwg
                 if (content.Type == 1)
                 {
                     Need(g, 300);
-                    content.Value = ValueOf(g, old);
+                    content.Value = ValueOf(g);
                 }
                 else
                 {
@@ -2608,9 +2706,23 @@ namespace GeometryHelper.Dwg
             Need(g, 1);
             cell.StyleId = g.Int(90);
 
-            if (g.Int(91) != 0)
+            int measured = g.Int(91);
+
+            if (measured != 0)
             {
-                throw new FormatException("The geometry of a cell is not read.");
+                cell.Extent = new DwgCellExtent
+                {
+                    Flag = measured,
+                    Extra = g.Int(91),
+                    Width = g.Double(40),
+                    Height = g.Double(41),
+                    Handle = g.Handle(330),
+                };
+
+                if (g.Int(92) != 0)
+                {
+                    throw new FormatException("The geometry of a cell's contents is not read.");
+                }
             }
 
             Need(g, 309);
@@ -2618,7 +2730,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>Custom data from DXF: <c>CUSTOMDATA</c>, its count, then each item its name and its value.</summary>
-        private static void CustomDataOf(Cursor g, List<KeyValuePair<string, DwgCellValue>> items, bool old)
+        private static void CustomDataOf(Cursor g, List<KeyValuePair<string, DwgCellValue>> items)
         {
             Need(g, 301);
             Need(g, 1);
@@ -2628,19 +2740,20 @@ namespace GeometryHelper.Dwg
             {
                 string name = g.Text(300);
                 Need(g, 301);
-                items.Add(new KeyValuePair<string, DwgCellValue>(name, ValueOf(g, old)));
+                items.Add(new KeyValuePair<string, DwgCellValue>(name, ValueOf(g)));
             }
 
             Need(g, 309);
         }
 
         /// <summary>
-        /// A value from DXF, from its flags (93) to <c>ACVALUE_END</c>; where <paramref name="old"/> is set (a TABLECONTENT
-        /// written for R2004 or before) the type and the value alone, as the DXF of those versions holds a value.
+        /// A value from DXF, from its flags (93) to <c>ACVALUE_END</c>; where it has no flags, as a TABLECONTENT of a file of
+        /// R2004 or before holds one, the type and the value alone. The record tells which, not the version being written: a
+        /// drawing of R2000 written as R2018 keeps its records' form.
         /// </summary>
-        private static DwgCellValue ValueOf(Cursor g, bool old)
+        private static DwgCellValue ValueOf(Cursor g)
         {
-            if (old && !g.At(93))
+            if (!g.At(93))
             {
                 var kept = new DwgCellValue
                 {

@@ -96,7 +96,10 @@ other point runs on along the distance the value is refused). Polylines that eac
 from nothing else go with them, the point taken first moving. A rectangle whose Height and Width were set to 0 takes new
 ones, each reading 0 while it is 0. Once a distance has been 0 AutoCAD 2021 keeps it at 0, or draws the next value
 towards positive x or y, where this library draws the block as it was made: of 200 rectangles set to 0 by 0 and then 40
-by 30, AutoCAD placed 88 elsewhere. A line the constraints leave free to
+by 30, AutoCAD placed 88 elsewhere. Those rules do not cover everything AutoCAD does with geometry the constraints
+leave free, and a block edited by `SetDimensionalConstraint` can come out other than under -PARAMETERS with nothing said:
+of 3,546 values set on measured blocks 11 did, most with free lines, circles or polylines hung at a measured point.
+Constrain what hangs where that matters. A line the constraints leave free to
 turn, to stretch or to stay is otherwise refused by name, as AutoCAD 2021 follows no rule found there. So are blocks of the kinds
 AutoCAD 2021 was measured to draw otherwise than these rules and for which no rule is known: among them `Equal` on what
 hangs on the geometry beside a `Fix` or a stretched side, two distances with a hung line in one with a side that moves,

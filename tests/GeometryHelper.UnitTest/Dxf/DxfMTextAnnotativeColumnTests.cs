@@ -280,9 +280,10 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnMTextOfAnOlderVersionTakenOutOfAnnotation_KeepsTheColumnsOfItsDefaultScale()
+        public void AnMTextOfAnOlderVersionTakenOutOfAnnotation_KeepsTheColumnsOfTheCurrentScale()
         {
-            // Its record holds no column data: where the default scale is not the one shown, a save down writes none.
+            // Its record holds no column data: where the default scale is not the one shown, a save down writes none. AutoCAD 2021's
+            // CHPROP Annotative No on this drawing, default scale 1:2 and CANNOSCALE 1:1, leaves two columns 45 wide, 97 in all.
             var stream = new MemoryStream();
             Halved("AC1032").Save(stream, "AC1027");
             DxfDatabase db = DxfDatabase.Open(new MemoryStream(stream.ToArray()));
@@ -291,7 +292,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
             DxfMText read = Text(Saved(db, false), "155");
             Assert.Equal(DxfColumnType.StaticColumns, read.ColumnType);
-            Assert.Equal(60.0, read.ColumnWidth, 9);
+            Assert.Equal(45.0, read.ColumnWidth, 9);
         }
 
         [Fact]

@@ -2918,6 +2918,46 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// What gives the record the point, the second point, the angle and the height of the context given, whose height is
+        /// the record's multiplied by the factor: the context is read now, the record written when the action is called, once
+        /// the text is out of annotation.
+        /// </summary>
+        internal Action KeptOfContext(DxfItem context, double factor)
+        {
+            ContextGroups held = ContextText.Read(context);
+            double[] numbers = held.Copy();
+
+            return () =>
+            {
+                var groups = new List<KeyValuePair<int, string>>();
+
+                if (held.Has(ContextText.X) && held.Has(ContextText.Y))
+                {
+                    double elevation = (TextPoint(10) ?? Origin).Z;
+                    groups.AddRange(
+                        TextPointGroups(10, new GeoPoint3(numbers[ContextText.X], numbers[ContextText.Y], elevation))
+                    );
+                }
+
+                if (!IsDefaultAlignment && held.Has(ContextText.AlignedX) && held.Has(ContextText.AlignedY))
+                {
+                    double elevation = (TextPoint(11) ?? Origin).Z;
+                    var second = new GeoPoint3(numbers[ContextText.AlignedX], numbers[ContextText.AlignedY], elevation);
+                    groups.AddRange(TextPointGroups(11, second));
+                }
+
+                if (held.Has(ContextText.Degrees))
+                {
+                    groups.AddRange(NumberGroup(50, numbers[ContextText.Degrees], TextDouble(50, 0.0)));
+                }
+
+                double height = TextDouble(40, 2.5);
+                groups.AddRange(NumberGroup(40, height * factor, height));
+                SetText(groups.ToArray());
+            };
+        }
+
+        /// <summary>
         /// The contexts as a transformation carries them, each with its new numbers, as <see cref="ContextText"/> numbers them,
         /// worked out from the record as it is: its point and second point at the elevation of the record, through the system
         /// of its plane, the second point only for a text not aligned left on its baseline, whose context AutoCAD 2021 leaves at
