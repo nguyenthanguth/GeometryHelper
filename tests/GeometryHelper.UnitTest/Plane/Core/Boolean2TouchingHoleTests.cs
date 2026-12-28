@@ -264,6 +264,53 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
+        public void AStripALittleWiderThanTheTolerance_StaysLeftOutWithTheSliverItIsPartOf()
+        {
+            // A square of 10 000 less a square that runs out past its left side, 0.0008 inside it below and on the right and
+            // 0.0012 inside it above: one loop, 0.00093 wide on average. Cut at the inner corner, the upper strip alone is
+            // wider than the tolerance, by so little that it is still a seam and no part.
+            GeoPolygon2 plate = Polygon(0, 0, 10000, 0, 10000, 10000, 0, 10000);
+            GeoPolygon2 inside = Polygon(-1, 0.0008, 9999.9992, 0.0008, 9999.9992, 9999.9988, -1, 9999.9988);
+
+            Assert.Empty(Boolean2.Subtract(plate, inside, Fine));
+        }
+
+        [Fact]
+        public void ASliverRingOpenByAHair_IsNotClosedIntoAFace()
+        {
+            // A ring 0.0008 wide round a square of 100, slit 0.0005 wide on its right side, drawn as one outline: closing
+            // the slit gave a face of the 9 999 square units inside the ring, where there is nothing.
+            GeoPolygon2 ring = Polygon(
+                100,
+                50.0005,
+                100,
+                100,
+                0,
+                100,
+                0,
+                0,
+                100,
+                0,
+                100,
+                50,
+                99.9992,
+                50,
+                99.9992,
+                0.0008,
+                0.0008,
+                0.0008,
+                0.0008,
+                99.9992,
+                99.9992,
+                99.9992,
+                99.9992,
+                50.0005
+            );
+
+            Assert.Empty(Boolean2.MakeValid(ring, Fine));
+        }
+
+        [Fact]
         public void TwoCutOutsAHairPastTheEdgesOfTwoPlates_LeaveTheCornerBetweenThem()
         {
             // Two plates of 1 by 1, a fifth of a thousandth apart, each with a cut-out poking a ten-thousandth past its edge:

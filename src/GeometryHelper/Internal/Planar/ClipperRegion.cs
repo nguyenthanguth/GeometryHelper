@@ -526,6 +526,11 @@ namespace GeometryHelper.Core
         // How many times over a piece of a split loop is looked at again.
         private const int MostSplits = 8;
 
+        // How many times the point tolerance a part must be wide to be taken back from a loop left out as a whole, and how
+        // much more than that loop held all such parts together may hold.
+        private const double RecoveredWidth = 5.0;
+        private const double MostRecovered = 1.01;
+
         /// <summary>
         /// Adds a cleaned loop to the answer, or its simple pieces where it runs through itself: a vertex standing on a side
         /// of its own loop, or on another of its vertices that is not beside it, within rounding.
@@ -537,8 +542,10 @@ namespace GeometryHelper.Core
         /// bending the side to it would add or take up to half the side times the distance, and cutting across the gap
         /// instead would leave both pieces a side shorter than the tolerance, neither of them simple. So does a split that
         /// would cut off a part narrower than the point tolerance, unless it is no wider than rounding. A loop narrower than
-        /// the tolerance as a whole is left out anyway, so there the places are looked for within the tolerance: a part with
-        /// area joined to a sliver is kept.
+        /// the tolerance as a whole is left out, so there the places are looked for within the tolerance, and a part joined to
+        /// a sliver is kept if it is five times the tolerance wide, twice its area over its outline: a tab 0.3 by 0.3 is, a
+        /// strip 0.0012 wide is not. Nothing is kept where the parts would hold more than the loop did, as the two sides of a
+        /// sliver ring closed by the split would: a ring 0.0008 wide round a square of 100 would come back as the square.
         /// </remarks>
         private static void SplitAtTouches(
             List<GeoPoint2> loop,
@@ -572,13 +579,34 @@ namespace GeometryHelper.Core
             Split(joined, within, straight, pieces, MostSplits);
             int kept = into.Count;
 
+            if (thin)
+            {
+                double found = 0.0;
+
+                foreach (List<GeoPoint2> piece in pieces)
+                {
+                    if (!IsThin(piece, RecoveredWidth * tolerance.EqualPoint))
+                    {
+                        into.Add(piece);
+                        found += Math.Abs(LoopTools.SignedArea(piece));
+                    }
+                }
+
+                if (found > MostRecovered * Math.Abs(LoopTools.SignedArea(loop)))
+                {
+                    into.RemoveRange(kept, into.Count - kept);
+                }
+
+                return;
+            }
+
             foreach (List<GeoPoint2> piece in pieces)
             {
                 if (!IsThin(piece, tolerance))
                 {
                     into.Add(piece);
                 }
-                else if (!thin && !IsThin(piece, rounding))
+                else if (!IsThin(piece, rounding))
                 {
                     into.RemoveRange(kept, into.Count - kept);
                     into.Add(loop);

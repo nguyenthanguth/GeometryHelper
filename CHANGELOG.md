@@ -14,7 +14,9 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   tolerance times half the side.
 - **FIXED.** A part of a boolean's answer joined to a sliver is no longer left out with it: a tab of 0.3 by 0.3 left on a
   square of 100 by a difference, in one loop with a strip 0.0001 wide, was nothing, the loop as a whole being narrower than
-  the tolerance. Such a loop is split before it is judged, and its parts wider than the tolerance are kept.
+  the tolerance. Such a loop is split before it is judged, and its parts five times the tolerance wide or more (twice the
+  area over the outline) are kept, as long as together they hold no more than the loop did. A part narrower than that is
+  left out as before.
 - **CHANGED.** `DxfRegionShape.Create` of a spline too long to be checked says what to do: "The outer loop could not be
   checked for intersecting itself: a spline of it runs beside itself too often. Break the spline into shorter ones."
 
