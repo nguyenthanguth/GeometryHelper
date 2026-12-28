@@ -130,7 +130,15 @@ at any other angle. A flip keeps an attribute definition it mirrors readable,
 and an ATTRIB of other words by its own: across a line square to the baseline upright and turned as before, across any
 other line turned over as a mirror command turns a text over, so that "ABCD" turned 0.5 radians is turned -0.5 by a flip
 about a vertical line; refused is a flip whose mirrored baseline is upright though the text's own is not, where AutoCAD's
-choice rests on the last bit. A flip that holds a parameter, other than a flip parameter, whose Chain actions is on is refused too, when the block is written or a value is set, as AutoCAD 2021's shape then depends on the order the values are set in. A flip of another writer that does not hold an action it flips is worked out under the same rule,
+choice rests on the last bit. A flip that holds a parameter, other than a flip parameter, whose Chain actions is on is refused when the
+block is written. In a block of another writer such a flip is refused when a value is set where the parameter's actions
+work on what the flip mirrors: each flip then adds to what was drawn (a panel 0 to 100 flipped and flipped back ran to
+420), so the shape depends on the order the values were set in. It is refused too for a linear, XY or polar parameter,
+and where the flip holds a move action that has an angle offset, which AutoCAD 2021 then mirrored. Where a point
+parameter's actions work on nothing the flip mirrors, as in AutoCAD's Weld Symbols samples, the values are set: a move of
+such a point parameter goes with where the flip takes the
+point (a point at (10, 8) flipped about the x axis takes a circle at (30, 8) to (30, -8)), in whichever order the two are
+set, as AutoCAD 2021 draws it. A flip of another writer that does not hold an action it flips is worked out under the same rule,
 and refused otherwise, as AutoCAD 2021 stretched such a panel from where its last flip left it (checks v20b and v21).
 Where the other action is a move or a stretch, the refusal comes only with both set: the flip alone, or the move alone,
 is one result in either order and is set, and a value that would have the two at once is refused (27 sets of a washing

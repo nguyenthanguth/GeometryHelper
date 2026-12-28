@@ -144,17 +144,28 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("-20,0 10,-30; 10,-30 30,-20", Hung(reference, 150));
         }
 
-        // Nothing fixed: a distance taken first by a hung line's point, the right of its two, moves that point; one taken by
-        // the side's own end keeps it and moves the other.
-        [Theory]
-        [InlineData(true, 150, "150,50 180,80")]
-        [InlineData(true, 60, "60,50 90,80")]
-        [InlineData(false, 150, "100,50 130,80")]
-        public void ADistanceTakenByAHungLinesPoint_MovesItWithItsSide(bool byHungPoint, double width, string expected)
+        // Nothing fixed: a distance taken by the side's own end keeps it and moves the other.
+        [Fact]
+        public void ADistanceTakenByTheSidesOwnEnd_LeavesTheHungLine()
         {
-            DxfBlockReference reference = Box(false, true, byHungPoint, new[] { new double[] { 100, 50, 130, 80 } });
+            DxfBlockReference reference = Box(false, true, false, new[] { new double[] { 100, 50, 130, 80 } });
 
-            Assert.Equal(expected, Hung(reference, width));
+            Assert.Equal("100,50 130,80", Hung(reference, 150));
+        }
+
+        // Taken first by a hung line's point: on an INSERT AutoCAD 2021 keeps the parameter's base point there too, moves the
+        // left side (to x = -50 for 150, to x = 40 for 60) and leaves the line at (100,50)-(130,80). Where the block itself is
+        // edited it moves the point taken. The library does not say what becomes of the line, and refuses.
+        [Theory]
+        [InlineData(150)]
+        [InlineData(60)]
+        public void ADistanceTakenByAHungLinesPoint_IsRefused(double width)
+        {
+            DxfBlockReference reference = Box(false, true, true, new[] { new double[] { 100, 50, 130, 80 } });
+
+            var refused = Assert.Throws<NotSupportedException>(() => Hung(reference, width));
+
+            Assert.Contains("the line from (100, 50) to (130, 80)", refused.Message);
         }
 
         [Fact]
