@@ -561,7 +561,7 @@ INSERT of the block places it. `XrefStatus`, of the new [`DxfXrefStatus`](xref:G
 and its path: `Unreferenced` while no INSERT places it, `FileNotFound` where the path names no file, as written or from the
 folder of the drawing's `Filename`, `Resolved` where AutoCAD saved it resolved (70 of 36), else `Unresolved`; no DXF says one
 is unloaded. `db.DetachXref(block)` erases its INSERTs, the records it brought, those named `COLUMN|...` in the layer,
-linetype, text style, dimension style and block tables, and its block. A record is the reference's by its flag 16: a layer
+linetype, text style, dimension style and block tables, and its block; a text or a dimension of the drawing left in a text style or dimension style of the reference is put in Standard. A record is the reference's by its flag 16: a layer
 `COLUMN|x` of the drawing's own, its flags 0, as AutoCAD 2021's `setpropertyvalue` can name one, stays. `block.PathName = @"..\xref\column.dxf"` gives
 it a new path, written in its BLOCK's group 1 as AutoCAD's -XREF Path writes it; a block that is no external reference
 refuses one. The records an external reference brings are written as AutoCAD 2021 writes them, a layer or a linetype

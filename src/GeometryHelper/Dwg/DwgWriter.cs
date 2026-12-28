@@ -261,11 +261,13 @@ namespace GeometryHelper.Dwg
             Need(database, nameof(database));
             string named = Check(version);
             ProgressSteps steps = ProgressSteps.Of(progress);
-            DwgDrawing drawing = DrawingOf(
-                WithTextsPlaced(database, Upgraded(database, named).ForDwg()).File,
-                named,
-                steps
-            );
+            DxfFile written = WithTextsPlaced(database, Upgraded(database, named).ForDwg()).File;
+            DwgDrawing drawing;
+
+            using (written.LeavingOutUnused())
+            {
+                drawing = DrawingOf(written, named, steps);
+            }
 
             // What AutoCAD 2021 reads where a header says nothing, which the writer's values for a new drawing would not be.
             drawing.SayWhereSilent("MEASUREMENT", 70, (int)database.Measurement);
