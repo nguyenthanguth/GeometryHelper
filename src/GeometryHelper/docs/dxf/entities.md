@@ -112,14 +112,22 @@ above nought whichever way the normal points, as AutoCAD offsets them by their r
 arc and a polyline of that one arc offset to opposite sides. An ellipse is offset as the spline of the curve at the distance,
 as AutoCAD gives one. A spline is offset piece by piece between its corners (knots standing as many times as its degree where
 its direction turns), each piece a cubic fitted through points of the true offset, more of them only in the spans that need
-them, until it keeps within 1E-3 of the true offset both ways; the pieces are joined as a polyline's offsets are, so that the L
-of degree 2 from (0, 0) to (10, 0) to (10, 10) offset by 1 has its corner at (11, -1). A span that does not keep within 1E-3
-at 512 points is given as fitted. A cubic of 300 spans with one corner gives an offset of some 9 600 control points in 0.6 s.
+them, until it keeps within 1E-3 of the true offset both ways. A span that does not keep within 1E-3 at 512 points is given
+as fitted. Of degree 2 or more the pieces come out as curves of their own, an arc of the distance joining two outside a
+corner, as AutoCAD 2021 gives them: the L of degree 2 from (0, 0) to (10, 0) to (10, 10) offset by 1 is a spline, a quarter
+arc about (10, 0) and a spline, and by -1 two splines that end at (9, 1). A spline of degree one, which AutoCAD does not
+offset, is one cubic that runs round or cuts back at each corner, and is refused (`InvalidOperationException`) where that
+would cross itself.
 The offset of a spline with no corner inside its domain, and of an ellipse, is trimmed as AutoCAD 2021 trims it: what comes
 nearer the spline than the distance goes, and each part left is a spline of its own, in AutoCAD's order, so that
 `GetOffsetCurves` gives one, several or none. The parabola of degree 2 on (0, 0), (10, 20), (20, 0) offset by 7 gives two
 splines 6.87 long that meet at (10, 2.6), and by 20 none; of a closed spline only the parts that run round in a ring are
-given. A spline with a corner inside its domain is trimmed at its corners alone, and its offset may cross itself elsewhere, where AutoCAD trims it.
+given. A spline with a corner inside its domain is trimmed the same way, its arcs too: the one of degree 2 on (0, 0),
+(10, 20), (20, 0), (30, 0), (40, 0), with its corner at (20, 0), offset by 7 gives two splines that meet at (10, 2.6), an arc
+about the corner and a spline, and by -7 two splines. The parts come in the order of the spline; a closed one
+begins its ring, as AutoCAD's, after the last place before its start where the offset was cut off. `GetSelfIntersections(tolerance)` gives the points where a spline meets itself, worked out on
+the curve: where it crosses itself, where an end stops on it and where it comes back to within the tolerance of where it has
+been. The cubic on (0, 0), (30, 20), (-20, 20), (10, 0) gives the one point of its loop, on x = 5.
 A spline is run on past an end as AutoCAD 2021 extends it: every old control point is kept (a curved quadratic is raised to cubic first), the seam knot's multiplicity is lowered to the degree p, a cubic transition span with E''(t) = A(1 - t/|A|) runs over [0, |A|], and beyond |A| (or from the end when A = 0) a straight tangent span follows; for example, the CV cubic (0, 0), (5, 10), (15, 10), (20, 0) on [0, 1] run on to x = 22 has 7 control points, end knot 1.158406063268 and end (22, -5.504363796068). Every curve gives the `Spline` that is exactly it (a circle of
 radius 10 is the rational quadratic of 9 control points), but for a polyline of the plane fitted with a spline, which gives
 the B-spline it is fitted with, on its frame, as AutoCAD 2021's `Polyline2d.Spline` does: the frame (0, 0), (10, 10),
@@ -358,7 +366,8 @@ arcs, circles, ellipses, splines and polylines with bulges, an outer loop and it
 [`DxfRegionShape.Create(outer, holes, tolerance)`](xref:GeometryHelper.Dxf.DxfRegionShape) takes the curves of each loop in any
 order and any way round, joins them end to end within the point tolerance, runs the outer loop counter-clockwise about the
 normal of its plane (+Z for a loop lying on the XY plane, which it turns over if it was drawn clockwise) and each hole
-clockwise, and refuses a loop that does not close or does not lie in the plane of the others with `ArgumentException`. A box
+clockwise, and refuses a loop that does not close or does not lie in the plane of the others with `ArgumentException`, and a
+hole that goes outside the outer loop or over another hole (a hole may touch them). A box
 40 by 30 with a hole of radius 5 has area 1 121.46 and perimeter 171.42, the two numbers AutoCAD's `Region.Area` and
 `Region.Perimeter` give for it; `shape.Loops` lists the hole first, then the box, each with its `Curves` as new entities.
 
@@ -426,10 +435,10 @@ and united, subtracted and intersected) AutoCAD 2021's area is within 1.6E-5, it
 within 0.002 of the integral along the library's curves. The pieces of a second region that a subtraction or an
 intersection keeps can come out of AutoCAD's `Explode` the other way round than the library's. A spline of degree one is
 straight between its knots and is combined as the lines it is. An intersection thinner than the point tolerance is nothing,
-where AutoCAD can keep a sliver of it. Where the answer cannot be traced back to the splines, its area then not that of the
-chords it was found with, the boolean throws an `ArgumentException` rather than give a wrong shape: 3 of 524 random pairs
-and triples did, two of them a spline 30 000 across and its copy turned by 0.000005 rad, one a shrunk copy touching from
-inside.
+where AutoCAD can keep a sliver of it; one thicker is kept, as AutoCAD keeps it: two circles of radius 1 000 that overlap by
+0.002 have a lens of area 0.00377, two of radius 5 000 000 one of 0.267. Where the answer cannot be traced back to the
+splines, its area then not that of the chords it was found with, the booleans are run once more on outlines cut at every
+meeting of their curves, and throw an `ArgumentException` rather than give a wrong shape where that fails too.
 
 A drawing saved in another version (`DxfDatabase.Save(path, version)`) has the data of each region written for the
 version: a region of SAT text goes to the data store at R2013 and back, R2013 to R2018 and the texts of R2000, R2004, R2007

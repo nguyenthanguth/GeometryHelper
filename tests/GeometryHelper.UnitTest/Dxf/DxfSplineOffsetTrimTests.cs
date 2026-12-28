@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using GeometryHelper.Dxf;
@@ -214,6 +215,113 @@ namespace GeometryHelper.UnitTest.Dxf
                 (4.4507, 24.7992, 25.9938, 27.9423, 29.1040),
                 (12.8067, 27.1779, 35.2532, 18.7887, 27.5939)
             );
+        }
+
+        [Fact]
+        public void ASplineWithACornerInside_IsTrimmedAsAutoCadTrimsIt_FourCurvesAndTwo()
+        {
+            // Degree 2 on (0, 0), (10, 20), (20, 0), (30, 0), (40, 0), a corner at (20, 0). AutoCAD 2021: at 7 two splines that
+            // meet at (10, 2.6), an arc about the corner and a spline; at -7 two curves.
+            var spline = new DxfSpline(
+                2,
+                false,
+                false,
+                false,
+                new[]
+                {
+                    new GeoPoint3(0, 0, 0),
+                    new GeoPoint3(10, 20, 0),
+                    new GeoPoint3(20, 0, 0),
+                    new GeoPoint3(30, 0, 0),
+                    new GeoPoint3(40, 0, 0),
+                },
+                new[] { 0.0, 0, 0, 1, 1, 2, 2, 2 },
+                null,
+                1E-10,
+                1E-9
+            );
+
+            var right = spline.GetOffsetCurves(7.0);
+            var left = spline.GetOffsetCurves(-7.0);
+
+            Assert.Equal(4, right.Count);
+            var arc = Assert.IsType<DxfArc>(right[2]);
+            Assert.Equal(20.0, arc.Center.X, 9);
+            Assert.Equal(0.0, arc.Center.Y, 9);
+            Assert.Equal(7.75004102455863, arc.GetDistanceAtParameter(arc.EndParam), 6);
+            Assert.Equal(2, left.Count);
+        }
+
+        [Fact]
+        public void AClosedSplineWithCornersInside_StartsAfterTheLastPlaceItWasCut_AsAutoCadDoes()
+        {
+            // A square of side 20 as a spline of degree 2, offset inwards by 4: AutoCAD starts with the left side, the last
+            // one, and not with the bottom the spline starts on.
+            GeoPoint3[] points = new[]
+            {
+                (0, 0),
+                (10, 0),
+                (20, 0),
+                (20, 10),
+                (20, 20),
+                (10, 20),
+                (0, 20),
+                (0, 10),
+                (0, 0),
+            }
+                .Select(p => new GeoPoint3(p.Item1, p.Item2, 0))
+                .ToArray();
+            var square = new DxfSpline(
+                2,
+                false,
+                true,
+                false,
+                points,
+                new double[] { 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4 },
+                null,
+                1E-10,
+                1E-9
+            );
+
+            var offsets = square.GetOffsetCurves(-4.0).Cast<DxfSpline>().ToList();
+
+            var starts = new[] { (4, 16), (4, 4), (16, 4), (16, 16) };
+            Assert.Equal(starts.Length, offsets.Count);
+
+            for (int i = 0; i < starts.Length; i++)
+            {
+                Assert.Equal(starts[i].Item1, offsets[i].StartPoint.X, 3);
+                Assert.Equal(starts[i].Item2, offsets[i].StartPoint.Y, 3);
+            }
+        }
+
+        [Fact]
+        public void ASplineOfDegreeOneWhoseOffsetWouldCrossItself_IsRefused()
+        {
+            // A slit 1 wide and 10 high in a line: offset by 1 to its right its two walls change places and cross; to its left
+            // they part.
+            var slit = new DxfSpline(
+                1,
+                false,
+                false,
+                false,
+                new[]
+                {
+                    new GeoPoint3(0, 0, 0),
+                    new GeoPoint3(10, 0, 0),
+                    new GeoPoint3(10, 10, 0),
+                    new GeoPoint3(11, 10, 0),
+                    new GeoPoint3(11, 0, 0),
+                    new GeoPoint3(21, 0, 0),
+                },
+                new[] { 0.0, 0, 1, 2, 3, 4, 5, 5 },
+                null,
+                1E-10,
+                1E-9
+            );
+
+            Assert.Single(slit.GetOffsetCurvesGivenPlaneNormal(GeoVector3.ZAxis, -1.0));
+            Assert.Throws<InvalidOperationException>(() => slit.GetOffsetCurvesGivenPlaneNormal(GeoVector3.ZAxis, 1.0));
         }
 
         [Fact]

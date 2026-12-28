@@ -6,6 +6,26 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A boolean of regions no longer loses in silence what two of them share where that is thinner than a few
+  tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where
+  the intersection was nothing, and circles of radius 5 000 000, which mostly threw "does not close", are combined. Of 600
+  random pairs that overlap by 0.0015 to 0.01 at sizes 1, 1 000 and 5 000 000, 137 lost their common part and 75 threw; now
+  none loses it and 4 throw, all 5 000 000 across.
+- **CHANGED.** `DxfRegionShape.Create` refuses a hole that does not lie inside the outer loop and two holes that cover some
+  of the same: it took them, and the area was that of no shape. Holes that touch are taken as before.
+- **FIXED.** A boolean that leaves a sliver far from the origin no longer throws "do not lie in one plane", and a spline of
+  degree one with a shrunk copy of it, or with a copy 0.0015 off 30 000 across, is combined rather than refused.
+- **NEW.** `DxfSpline.GetSelfIntersections(tolerance)`: where a spline crosses or meets itself, on the curve. A spline of
+  2 000 spans that does not is asked in some milliseconds. `DxfRegionShape.Create` asks each spline of a loop the same, so that it
+  refuses a loop far smaller than its chords.
+- **CHANGED.** `GetOffsetCurves` of a spline of degree 2 or more with a corner inside its domain is as AutoCAD 2021 gives
+  it: the smooth pieces as splines of their own, a `DxfArc` about each outer corner, all of it trimmed to the distance, where
+  one cubic mitred at its corners came, which could cross itself. Code that takes a single curve from such a spline now misses
+  the others. A spline of degree one is offset as before, and throws where the result would cross itself.
+  The offset of a closed spline with corners begins its ring where AutoCAD 2021 does.
+- **FIXED.** A boolean of regions with splines thousands of kilometres long no longer loses a side a few thousandths long,
+  nor moves an end onto a knot near it.
+
 - **FIXED.** The area of a REGION loop or a HATCH loop far from (0, 0) is the area it has at the origin, where its
   curves end a little apart: a box with a half circle, 772, with ends 0.0009 apart at (10 000 000, 7 000 000) gave 2 482,
   and it gives 772.29 as at the origin; with ends exact it was 0.0025 off. Such curves at a height (z = 5 000, ends
@@ -79,7 +99,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   as AutoCAD 2021 trims it, and gives the parts left as splines of their own, in AutoCAD's order: one, several or none,
   where it gave one spline that folded back on itself. Of 1 200 offsets of 200 random splines 1 168 are AutoCAD's in count,
   order, length and ends; of 13 others AutoCAD adds an arc at a corner, which the library runs on as a polyline's. A spline
-  with a corner inside its domain is offset as before and may cross itself, where AutoCAD trims it. Code that took the first curve alone now misses
+  with a corner inside its domain: see the entry above. Code that took the first curve alone now misses
   the others.
 
 - **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner

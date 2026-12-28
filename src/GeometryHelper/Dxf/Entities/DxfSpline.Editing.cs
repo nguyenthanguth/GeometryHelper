@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -987,8 +988,16 @@ namespace GeometryHelper.Dxf
         /// ends where it starts), in AutoCAD's order. The parabola of degree 2 on (0, 0), (10, 20), (20, 0), of radius 5 at
         /// its top, offset by 7 gives two splines 6.87 long that meet at (10, 2.6), and by 20 none. Of a closed spline the
         /// parts that run round in a ring are given, and no part left open; a smooth one is cut at its seam too, and one with a
-        /// corner there runs on round it, outside the corner, as past any corner. The offset of a spline with a corner inside
-        /// its domain is trimmed at its corners alone, and may cross itself elsewhere, where AutoCAD trims it too.
+        /// corner there runs on round it, outside the corner, as past any corner.
+        /// </para>
+        /// <para>
+        /// Of a spline of degree 2 or more with a corner inside its domain, each smooth piece is offset on its own, an arc of the
+        /// distance joins them outside a corner, and what comes nearer the spline than the distance goes, as AutoCAD 2021 gives
+        /// it: the L above offset by 1 is a spline, a quarter arc about (10, 0) and a spline, and by -1 two splines that end at
+        /// (9, 1); the parts come in the order of the spline, those of a closed one, as AutoCAD's, from after the last place
+        /// before its start at which the offset was cut off: of a square of side 20 offset inwards by 4 the fourth side comes
+        /// first. A spline of degree one, which AutoCAD does not offset, is one cubic that runs round or cuts back at each
+        /// corner, and is refused where that would cross itself.
         /// </para>
         /// </summary>
         /// <param name="planeNormal">The normal of the plane, square to the spline.</param>
@@ -997,7 +1006,8 @@ namespace GeometryHelper.Dxf
         /// distance of nought.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
         /// <exception cref="ArgumentException">Thrown when the normal has no length, or the spline does not lie in a plane square to it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline, runs along the
+        /// normal or stands still somewhere, or is of degree one and its offset would cross itself.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist
@@ -1018,6 +1028,22 @@ namespace GeometryHelper.Dxf
 
             return Offset(planeNormal.Normalize(), offsetDist);
         }
+
+        /// <summary>
+        /// Gets the points where the spline meets itself: where it crosses itself, where an end stops on another part of it,
+        /// and where it comes back to within the tolerance of where it has been. Worked out on the curve, not on chords: the
+        /// cubic on (0, 0), (30, 20), (-20, 20), (10, 0) gives the one point of its loop, on x = 5, and a spline of 2 000 spans
+        /// that crosses itself nowhere is asked in some milliseconds. The two sides of a corner or a cusp, which come together
+        /// there alone, are no such point, and a closed spline does not meet itself where its end comes to its start. Where
+        /// the spline runs along itself, some points of that stretch are given, not the whole of it, and the more often it runs
+        /// over one stretch the longer the question takes: three turns of a circle drawn as one spline take half a second.
+        /// </summary>
+        /// <param name="tolerance">The tolerance: two places no further apart than its point tolerance are one.</param>
+        /// <returns>The points, in the order the spline first passes them; empty where it meets itself nowhere. Points no further
+        /// apart than twice the point tolerance are given once.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline.</exception>
+        public GeoPoint3[] GetSelfIntersections(Tolerance tolerance) =>
+            DxfSplineSelf.Find(Nurbs(), NurbsData.GetKnots(), tolerance.EqualPoint).Select(place => place.At).ToArray();
 
         /// <summary>
         /// Runs the spline on past one of its ends to a parameter, as AutoCAD 2021's <c>EXTEND</c>: every old control point is
@@ -1916,12 +1942,36 @@ namespace GeometryHelper.Dxf
 
             foreach ((List<GeoPoint3> points, List<double> knots, bool round) in parts)
             {
+                if (knots == null)
+                {
+                    result.Add(CornerArc(points[0], points[1], points[2], normal, Math.Abs(distance)));
+                    continue;
+                }
+
                 var copy = (DxfSpline)Copy();
                 copy.SetNurbsData(3, false, round, false, points, knots, null);
                 result.Add(copy);
             }
 
             return result;
+        }
+
+        // The arc an offset passes about a corner, counter-clockwise about the normal, with this spline's look.
+        private DxfArc CornerArc(GeoPoint3 center, GeoPoint3 from, GeoPoint3 to, GeoVector3 normal, double radius)
+        {
+            var axis = new AcisVec(normal.X, normal.Y, normal.Z);
+            AcisVec x = AcisBody.ArbitraryX(axis);
+            AcisVec y = axis.Cross(x);
+
+            double Angle(GeoPoint3 p)
+            {
+                var d = new AcisVec(p.X - center.X, p.Y - center.Y, p.Z - center.Z);
+                return Math.Atan2(d.Dot(y), d.Dot(x));
+            }
+
+            var arc = new DxfArc(center, normal, radius, Angle(from), Angle(to));
+            arc.SetPropertiesFrom(this);
+            return arc;
         }
 
         /// <summary>Refuses a closed spline, which has no end to be extended.</summary>
