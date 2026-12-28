@@ -131,31 +131,80 @@ namespace GeometryHelper.UnitTest.Dxf
 
             block.SetDimensionalConstraint(distance, distance, null, value);
 
-            List<double[]> found = Sorted(block.Select(Numbers).Where(n => n != null));
-            List<double[]> wanted = Sorted(
-                expected
-                    .Split(';')
-                    .Select(part => part.Trim().Split(' '))
-                    .Select(words =>
-                        Lower(
-                            new[] { words[0] == "L" ? 0.0 : 1.0 }
-                                .Concat(words.Skip(1).Select(w => Convert.ToDouble(w, CultureInfo.InvariantCulture)))
-                                .ToArray()
-                        )
-                    )
-            );
-            Assert.Equal(wanted.Count, found.Count);
-
-            for (int i = 0; i < wanted.Count; i++)
-            {
-                Assert.Equal(wanted[i].Length, found[i].Length);
-
-                for (int k = 0; k < wanted[i].Length; k++)
-                {
-                    Assert.Equal(wanted[i][k], found[i][k], 1E-5);
-                }
-            }
+            AssertShape(block, expected);
         }
+
+        // The same blocks, the dimensional constraint made a constraint parameter and its value set on an INSERT: AutoCAD
+        // 2021 keeps the parameter's base point there, whatever -PARAMETERS does with the block itself.
+        public static TheoryData<string, string, string> OnAnInsert() =>
+            new TheoryData<string, string, string>
+            {
+                {
+                    "VC19",
+                    "60",
+                    "L 0 0 60 0; L 60 0 60 50; L 60 50 0 50; L 0 50 0 0; L 60 0 90 -25; P 0 0 0 -35 -20 -45"
+                },
+                {
+                    "K25",
+                    "60",
+                    "L 0 0 60 0; L 60 0 60 50; L 60 50 0 50; L 0 50 0 0; L 60 0 90 -25; P 0 0 0 -35 -20 -45"
+                },
+                { "K221", "60", "L 0 0 60 0; L 60 0 60 50; L 60 50 0 50; L 0 50 0 0; P 0 0 0 -35 -20 -45" },
+                {
+                    "K233",
+                    "60",
+                    "L 0 0 60 0; L 60 0 60 50; L 60 50 0 50; L 0 50 0 0; P 60 0 90 -25 145 -10; P 0 0 0 -35 -20 -45"
+                },
+                { "K238", "60", "L 0 0 60 0; L 60 0 60 50; L 60 50 0 50; L 0 50 0 0; P 0 0 0 -35 -20 -45" },
+                {
+                    "H120",
+                    "30",
+                    "L -500 -850 -400 -850; L -400 -850 -400 -880; L -400 -880 -500 -880; L -500 -880 -500 -850; P -400 -850 -365 -850 -355 -830"
+                },
+                {
+                    "NF5",
+                    "90",
+                    "L 4100 -2450 4000 -2450; L 4000 -2450 4000 -2540; L 4000 -2540 4100 -2540; L 4100 -2540 4100 -2450; P 4100 -2450 4135 -2450 4145 -2430"
+                },
+            };
+
+        [Theory]
+        [MemberData(nameof(OnAnInsert))]
+        public void AConstraintParameterSetOnAnInsert_KeepsItsBasePoint(string name, string value, string expected)
+        {
+            DxfDatabase db = Fixture();
+            DxfBlockReference reference = Placed(db, name);
+
+            Property(reference, "d1").Value = double.Parse(value, CultureInfo.InvariantCulture);
+
+            AssertShape(reference.BlockTableRecord, expected);
+        }
+
+        // Where AutoCAD 2021 kept the base point and moved a hung line by no rule the library knows, the value is refused
+        // rather than drawn about the other point.
+        [Theory]
+        [InlineData("VC3", "60")]
+        [InlineData("H13", "150")]
+        public void AConstraintParameterWithALineNothingSaysOf_IsRefusedOnAnInsert(string name, string value)
+        {
+            DxfDatabase db = Fixture();
+            DxfBlockReference reference = Placed(db, name);
+
+            Assert.Throws<NotSupportedException>(() =>
+                Property(reference, "d1").Value = double.Parse(value, CultureInfo.InvariantCulture)
+            );
+        }
+
+        private static DxfBlockReference Placed(DxfDatabase db, string name)
+        {
+            db.BlockTable[name].ConvertDimensionalConstraint("d1");
+            var reference = new DxfBlockReference(new GeoPoint3(0, 0, 0), db.BlockTable[name]);
+            db.ModelSpace.AppendEntity(reference);
+            return reference;
+        }
+
+        private static DxfDynamicBlockReferenceProperty Property(DxfBlockReference reference, string name) =>
+            reference.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == name);
 
         // A line hung at the point kept runs on along the distance, which AutoCAD 2021 lengthened as well (H536): refused.
         [Fact]
@@ -180,6 +229,34 @@ namespace GeometryHelper.UnitTest.Dxf
                 unpack.CopyTo(copy);
                 copy.Position = 0;
                 return DxfDatabase.Open(copy);
+            }
+        }
+
+        private static void AssertShape(DxfBlockTableRecord block, string expected)
+        {
+            List<double[]> found = Sorted(block.Select(Numbers).Where(n => n != null));
+            List<double[]> wanted = Sorted(
+                expected
+                    .Split(';')
+                    .Select(part => part.Trim().Split(' '))
+                    .Select(words =>
+                        Lower(
+                            new[] { words[0] == "L" ? 0.0 : 1.0 }
+                                .Concat(words.Skip(1).Select(w => Convert.ToDouble(w, CultureInfo.InvariantCulture)))
+                                .ToArray()
+                        )
+                    )
+            );
+            Assert.Equal(wanted.Count, found.Count);
+
+            for (int i = 0; i < wanted.Count; i++)
+            {
+                Assert.Equal(wanted[i].Length, found[i].Length);
+
+                for (int k = 0; k < wanted[i].Length; k++)
+                {
+                    Assert.Equal(wanted[i][k], found[i][k], 1E-5);
+                }
             }
         }
 

@@ -3927,7 +3927,8 @@ namespace GeometryHelper.Dxf
                 from,
                 dimensions
                     .FindAll(p => Dimensional.Same(p.Own[0], values[p.Id][0]))
-                    .ConvertAll(p => ((Dimensional)p).Dimension.Variable)
+                    .ConvertAll(p => ((Dimensional)p).Dimension.Variable),
+                placed: true
             );
 
             if (solution == null)

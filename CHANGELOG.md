@@ -8,8 +8,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 - **FIXED.** A constraint parameter of a dynamic block at 0 is at 0 though the solver left it a hair off: a rectangle set
   to Height 0 and Width 0 takes Width 40 and Height 30, where it refused the new width or read 3.6E-15 for many sizes.
-- **FIXED.** A distance of a dynamic block set where polylines hang from the corners it measures moves the end AutoCAD 2021
-  moves. Of 200 new blocks 162 are drawn as AutoCAD draws them (154 before) and none otherwise (1 before); of 467 blocks
+- **FIXED.** A constraint parameter set on an INSERT keeps its base point where polylines hang from the corners it
+  measures, as AutoCAD 2021 does, where it moved that point and drew the block about the other one with nothing said.
+- **FIXED.** A distance set in the block itself (`SetDimensionalConstraint`) where polylines hang from the corners it
+  measures moves the end AutoCAD 2021's -PARAMETERS moves. Of 200 new blocks 162 are drawn as AutoCAD draws them (154 before) and none otherwise (1 before); of 467 blocks
   with hung polylines 376 (327 before) and none otherwise (10 before). Where a line hung at the other point runs on along
   such a distance the value is now refused.
 - **FIXED.** A dynamic block whose flip holds a point parameter with Chain actions on, as AutoCAD's Weld Symbols samples,

@@ -81,7 +81,9 @@ corner taken from (100, 50) to (150, 50) leaves a level line to (140, 50) runnin
 turns the arm that does not stand, about the vertex, the arm keeping its length. Where a level, upright or point to line
 distance moves its first point and a Fix of a line holds its second, the points of hung lines on the sides that move go
 with them, those on a side the distance does not measure too: of a box 100 by 60 with its right side fixed, a line hung
-at (30, 0) goes to (-20, 0) as the width, measured from the left, is set to 150. Where the only distance, nothing fixed, between two
+at (30, 0) goes to (-20, 0) as the width, measured from the left, is set to 150. On an INSERT a constraint parameter keeps
+its base point, but where a hung line's own point is taken first as below; what follows of polylines, and of a point of
+the side across the distance, is of the block itself, edited by `SetDimensionalConstraint` as by AutoCAD's -PARAMETERS. Where the only distance, nothing fixed, between two
 points level or one above the other, takes first the point of a hung line at a corner, the right or upper of the two,
 that point moves with its line and the other is kept. The same where the point is taken of the side that runs across the
 distance and a hung line goes on from the corner the same way, whatever else holds the block: of a box 100 by 50 with a
