@@ -684,10 +684,11 @@ namespace GeometryHelper.Dxf
             groups.Add(Pair(21, Rec(20, 0.0)));
             groups.Add(Pair(31, Rec(30, 0.0)));
             groups.Add(Pair(40, Rec(41, 0.0)));
-            groups.Add(Pair(41, 0.0));
+            (double height, List<KeyValuePair<int, string>> columns) = mtext.ContextColumnsToBe();
+            groups.Add(Pair(41, height));
             groups.Add(Pair(42, mtext.ActualWidth));
             groups.Add(Pair(43, mtext.ActualHeight));
-            groups.Add(Pair(71, 0));
+            groups.AddRange(columns);
         }
 
         /// <summary>
@@ -1187,7 +1188,8 @@ namespace GeometryHelper.Dxf
             switch (type)
             {
                 case DxfMText.ContextType:
-                    return code == 40 || code == 41 || code == 42 || code == 43;
+                    // 44, 45 and 46 are the columns' width, gutter and heights.
+                    return (code >= 40 && code <= 46);
                 case HatchContextType:
                     return marker == HatchContextMarker
                         && (code == 43 || code == 44 || code == 45 || code == 46 || code == 49);

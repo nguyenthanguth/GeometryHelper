@@ -18,6 +18,39 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   the tolerance. A loop is split before it is judged.
 - **CHANGED.** `DxfRegionShape.Create` of a spline too long to be checked says what to do: "The outer loop could not be
   checked for intersecting itself: a spline of it runs beside itself too often. Break the spline into shorter ones."
+
+- **FIXED.** The columns of an annotative MTEXT are read from the context of its scale, where AutoCAD 2021 keeps them: of
+  a DXF or a DWG of AutoCAD's an annotative MTEXT in three columns came as one of none. `ColumnType` and the other column
+  members set them in the context shown, a move or a scale carries those of every scale, `AddContext` gives a new scale
+  its columns as much wider as the scale is, and an MTEXT taken out of annotation keeps them. Saved to R2000 to R2013 its
+  record holds the column data of the scale 1:1, as AutoCAD 2021 writes it. Where the default scale is another, as for an
+  MTEXT made at 1:2 and given 1:1, a width set, columns taken out or the scale 1:1 erased on an R2013 drawing of
+  AutoCAD's were not read back. A column of no height of its own read from a DWG is 0 high, where `GetColumnHeight` said
+  -280.
+- **FIXED.** A sweep along a closed ellipse or spline that is scaled and also turned by quarters, or mirrored in a plane
+  of the axes or of 45 degrees, has its box in AutoCAD 2021, where it was empty; a sweep along an open spline had a wrong
+  one. Turned by any other angle and scaled it still has none.
+- **FIXED.** A table of a DWG of AutoCAD 2000 to 2007 that shows its title over a table style that leaves titles out keeps
+  it through `DwgWriter`, where AutoCAD 2021 showed none in the DWG written; `IsTitleSuppressed` says false of it, and a
+  copy of the table shows its title too.
+- **FIXED.** A copy of a table of a drawing before R2010 keeps its own word on its title (280): a table that left its
+  title out showed it in the copy.
+
+- **FIXED.** A constraint parameter of a dynamic block at 0 is at 0 though the solver left it a hair off: a rectangle set
+  to Height 0 and Width 0 takes Width 40 and Height 30, where it refused the new width or read 3.6E-15 for many sizes.
+- **FIXED.** A constraint parameter set on an INSERT keeps its base point where lines or polylines hang from the
+  corners it measures, as AutoCAD 2021 does, where it moved that point and drew the block about the other one with nothing
+  said. Where a distance's first point is a hung line's own and keeping the base point leaves that line with no rule, the
+  value is refused.
+- **FIXED.** A distance set in the block itself (`SetDimensionalConstraint`) where polylines hang from the corners it
+  measures moves the end AutoCAD 2021's -PARAMETERS moves. Of 200 new blocks 162 are drawn as AutoCAD draws them (154 before) and none otherwise (1 before); of 467 blocks
+  with hung polylines 376 (327 before) and none otherwise (10 before). Where a line hung at the other point runs on along
+  such a distance the value is now refused.
+- **FIXED.** A dynamic block whose flip holds a point parameter with Chain actions on, as AutoCAD's Weld Symbols samples,
+  takes its values where the parameter's actions move nothing the flip mirrors, and its move goes with where the flip
+  takes the point: 44 sequences of those samples are as AutoCAD 2021, hidden entities included, all refused before. A
+  linear, XY or polar parameter so held stays refused, as does a point whose move has an angle offset where the flip holds
+  the move action too.
 - **FIXED.** A union, intersection, difference or exclusive or of regions no longer fills in silence a hole that touches
   the boundary round it: a square 30 000 across closing a notch in another from 0.001 inside it gave a union of
   1 574 999 985 with no hole, where the two add up to 1 350 000 030, the notch of 225 000 000 filled.
@@ -31,7 +64,6 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   the hundred, a little more than the tolerance apart, throw and say so, where the search gave up past 4 000 000 pairs of
   pieces and gave back what it had: of 1 000 turns 0.0011 apart, nothing, and of 300 turns 299 places of 897.
   `GetSelfIntersections` throws `InvalidOperationException`, `Create` an `ArgumentException`.
-
 - **FIXED.** A DWG writes a text style flagged 16 with the block of the external reference it is named after. Without it
   AutoCAD 2021, opening a drawing whose reference was unloaded, took the style out of the texts written in it.
 - **FIXED.** A name with a | put on an object is looked up once: 50 000 sets of a layer `x|z` of the drawing's own, among
@@ -186,8 +218,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   with a corner inside its domain: see the entry above. Code that took the first curve alone now misses
   the others.
 
-- **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner
-  moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
+- **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner,
+  set in the block itself (`SetDimensionalConstraint`; an INSERT keeps the parameter's base point), moves that point, as AutoCAD 2021 does, where a hung line starts at the other point too: the library moved the other, or
   refused. So it does where that point is taken of the side across the distance and a hung line goes on from the corner the
   same way, with a Fix or a second distance too, where the library moved the other with nothing said. Of 450 small blocks
   390 values are now set as AutoCAD sets them (324 before) and none otherwise (7 before), of 200 more 154 and one (118 and
@@ -389,7 +421,7 @@ DWG of R2013 and later.
   damaged file has lost and no dictionary lists, with what they own, as AutoCAD 2021 drops them: kept, `Audit` counted each
   as an owner that names nothing. One that a dictionary still lists is its lister's again.
 
-**FIXED.** Where a dynamic block's only distance, nothing fixed, between two points level or one above the other, takes first the point of a hung line at a corner, the right or upper of the two, the set moves that point with its line and keeps the other, as AutoCAD 2021 does: of a box 40 by 80 whose right side is measured from the corner a line hangs at, set to 104, the top goes up, where the library moved the bottom down or refused the value.
+**FIXED.** Where a dynamic block's only distance, nothing fixed, between two points level or one above the other, takes first the point of a hung line at a corner, the right or upper of the two, a set in the block itself moves that point with its line and keeps the other, as AutoCAD 2021 does: of a box 40 by 80 whose right side is measured from the corner a line hangs at, set to 104, the top goes up, where the library moved the bottom down or refused the value.
 
 **FIXED.** An attribute of several lines of an INSERT exploded out of a mirrored one is turned over about its point, across its upright or its baseline, its MTEXT's attachment with it, so that it reads, as AutoCAD 2021's EXPLODE keeps it: it came out mirrored. A transform that also mirrors through the plane of the words is not covered.
 

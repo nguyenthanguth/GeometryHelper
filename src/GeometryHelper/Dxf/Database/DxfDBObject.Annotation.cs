@@ -16,7 +16,7 @@ namespace GeometryHelper.Dxf
         private const string PaperOrientationApplication = "AcadAnnoPO";
         private const string ContextManagerName = "AcDbContextDataManager";
         private const string ContextDataMarker = "AcDbObjectContextData";
-        private const string ScaleContextMarker = "AcDbAnnotScaleObjectContextData";
+        internal const string ScaleContextMarker = "AcDbAnnotScaleObjectContextData";
 
         // The entities that can be annotative and keep their own flag, as AutoCAD's annotative protocol takes them; an INSERT
         // is annotative as its block is.
@@ -203,6 +203,12 @@ namespace GeometryHelper.Dxf
                 if (this is DxfLeader sized && sized.Dimscale == 0.0 && DefaultScaleRatio(file) is double ratio)
                 {
                     sized.Dimscale = 1.0 / ratio;
+                }
+
+                if (this is DxfMText words)
+                {
+                    ScaleContext first = ScaleContexts().Find(c => c.IsDefault);
+                    words.KeepContextColumns(string.IsNullOrEmpty(first.Key) ? null : FindContext(first.Key));
                 }
 
                 DxfDBDictionary extension = ExtensionDictionary;

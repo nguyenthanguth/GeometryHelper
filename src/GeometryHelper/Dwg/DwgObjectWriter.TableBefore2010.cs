@@ -104,7 +104,12 @@ namespace GeometryHelper.Dwg
 
             // The title's bit names its value, which AutoCAD 2021 reads over the style's: a title the style leaves out takes
             // no own 280 of 0.
-            if (LeftOutByStyle(style).Title && own.Exists(group => group.Key == 280 && DwgRecord.Int(group.Value) == 0))
+            // A DWG's own table that shows its title so keeps the bit.
+            if (
+                LeftOutByStyle(style).Title
+                && !ShowsTitle
+                && own.Exists(group => group.Key == 280 && DwgRecord.Int(group.Value) == 0)
+            )
             {
                 overrideFlags[0] &= ~0x01;
             }

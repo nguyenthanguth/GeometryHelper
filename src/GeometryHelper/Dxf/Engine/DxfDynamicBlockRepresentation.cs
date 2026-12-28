@@ -3927,7 +3927,8 @@ namespace GeometryHelper.Dxf
                 from,
                 dimensions
                     .FindAll(p => Dimensional.Same(p.Own[0], values[p.Id][0]))
-                    .ConvertAll(p => ((Dimensional)p).Dimension.Variable)
+                    .ConvertAll(p => ((Dimensional)p).Dimension.Variable),
+                placed: true
             );
 
             if (solution == null)
@@ -5122,7 +5123,17 @@ namespace GeometryHelper.Dxf
             switch (action.Kind)
             {
                 case ActionKind.Move:
-                    double[] move = Along(block, action, values, Moves(parameter, action, now));
+                    double[] move = Moves(parameter, action, now);
+
+                    // A move that follows its point goes by where the flip shows the point, turned and factored as any move.
+                    if (action.FollowsFlip && Mirrors(block, values, parameter.Id) is GeoTransform3 flipped)
+                    {
+                        double[] raw = parameter.Moved(now);
+                        GeoPoint3 point = flipped.Transform(parameter.Base + new GeoVector3(raw[0], raw[1], 0.0));
+                        move = action.Factored(new[] { point.X - parameter.Base.X, point.Y - parameter.Base.Y });
+                    }
+
+                    move = Along(block, action, values, move);
                     return move[0] == 0.0 && move[1] == 0.0
                         ? null
                         : GeoTransform3.Translation(new GeoVector3(move[0], move[1], 0.0));
@@ -6972,8 +6983,27 @@ namespace GeometryHelper.Dxf
                 {
                     var flipped = new HashSet<string>(flip.Entities, StringComparer.OrdinalIgnoreCase);
 
-                    // Each flip set ran the actions of a chaining parameter it holds again (check df1).
-                    if (block.Parameters.Exists(p => p.Chains && !(p is Mirror) && flip.Carried.Contains(p.Id)))
+                    // Each flip set ran the actions of a chaining parameter it holds again (check df1), by how far the flip took
+                    // the parameter's points. Geometry the flip mirrors keeps that move on top of the mirror, and every flip
+                    // adds to it: a panel 0 to 100 flipped and flipped back ran from 0 to 420. What the flip leaves alone goes
+                    // with a point parameter's value either way, as the two lines of the Position parameter of AutoCAD's Weld
+                    // Symbols sample, and is worked out as any other. Not so where the flip holds the move action too and
+                    // the move has an angle offset, which AutoCAD 2021 then mirrored; nor was a rule found for a linear, XY
+                    // or polar parameter.
+                    bool Unknown(BlockAction a) =>
+                        a.Carried.Count > 0
+                        || a.Points.Count > 0
+                        || a.Offset != 0.0 && flip.Carried.Contains(a.Id)
+                        || a.Entities.Concat(a.Turned).Concat(a.Held.Select(h => h.Key)).Any(flipped.Contains);
+
+                    if (
+                        block.Parameters.Exists(p =>
+                            p.Chains
+                            && !(p is Mirror)
+                            && flip.Carried.Contains(p.Id)
+                            && (!(p is Spot) || block.Actions.Exists(a => a.Parameter == p.Id && Unknown(a)))
+                        )
+                    )
                     {
                         throw new NotSupportedException(
                             "A flip of the block "
@@ -7054,9 +7084,20 @@ namespace GeometryHelper.Dxf
                         // mirrored (Elevation and Section Callout samples).
                         bool along = parameter && action.Carried.Contains(flip.Parameter);
 
+                        // A move of a chaining point parameter the flip holds, of nothing the flip mirrors, goes with where the
+                        // flip takes the point (see BlockAction.FollowsFlip), whichever of the two was set first.
+                        action.FollowsFlip =
+                            action.FollowsFlip
+                            || parameter
+                                && !shares
+                                && action.Kind == ActionKind.Move
+                                && action.Carried.Count == 0
+                                && block.Parameters.Find(p => p.Id == action.Parameter) is Spot { Chains: true };
+
                         if (
                             !either
                             && !along
+                            && !action.FollowsFlip
                             && !(parameter && all && (held || action.Kind != ActionKind.PolarStretch))
                         )
                         {
@@ -9067,6 +9108,13 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The same for y (BaseYDelta).</summary>
             internal bool ByBaseY { get; private set; }
+
+            /// <summary>
+            /// Whether a move follows its point where a flip takes it: the action of a point parameter with Chain actions on,
+            /// held by a flip that mirrors nothing the move works on. AutoCAD 2021 ran it again at the flip: a point at (10, 8)
+            /// flipped about the x axis took a circle at (30, 8) to (30, -8). Without Chain actions the circle stays.
+            /// </summary>
+            internal bool FollowsFlip { get; set; }
 
             /// <summary>The handle of the action's node, which a move that takes the action along lists among what it moves.</summary>
             internal string Handle { get; set; }

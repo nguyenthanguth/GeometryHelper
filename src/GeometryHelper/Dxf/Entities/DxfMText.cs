@@ -480,7 +480,7 @@ namespace GeometryHelper.Dxf
                         ColumnSet embedded = Columns();
 
                         if (
-                            embedded.Embedded
+                            (embedded.Embedded || embedded.InContext)
                             && embedded.Type == DxfColumnType.DynamicColumns
                             && embedded.Auto
                             && embedded.Width > 0.0
@@ -632,8 +632,8 @@ namespace GeometryHelper.Dxf
         /// <summary>The height of the MTEXT's box as its record gives it, as <see cref="Height"/> reads one of no contexts.</summary>
         private double OwnHeight =>
             Value(46) != null ? Number(46, 0.0)
-            : !Item.File.Supports(1021) ? Columns().Defined ?? 0.0
-            : OneHeight(Columns());
+            : !Item.File.Supports(1021) ? RecordColumns().Defined ?? 0.0
+            : OneHeight(RecordColumns());
 
         /// <summary>
         /// Gets the width the MTEXT's words take, as AutoCAD's <c>ActualWidth</c>: where the drawing's
@@ -1613,6 +1613,9 @@ namespace GeometryHelper.Dxf
         /// <c>_END</c>, with <c>ACAD_MTEXT_DEFINED_HEIGHT</c>; the other form, where the record has it, taken out. An MTEXT of no
         /// columns given some has one column as wide as its <see cref="Width"/>, with no gutter, of auto height where they are
         /// dynamic; <see cref="SetStaticColumns"/> and <see cref="SetDynamicColumns"/> give the rest at once.
+        /// An annotative MTEXT's columns, this and the members below, are those of the context it is shown at, as AutoCAD 2021
+        /// keeps them: three 60 wide at 1:1 can be two 70 wide at 1:2. They are read from the context and set there, its
+        /// record given no embedded object of its own.
         /// <see cref="DxfColumnType.NoColumns"/> takes the columns out, the linked MTEXTs of the columns of a file before R2018
         /// (<c>ACAD_MTEXT_COLUMNS</c>) left as MTEXTs of their own, their words where they stand.
         /// </value>
@@ -1648,7 +1651,7 @@ namespace GeometryHelper.Dxf
                 if (columns.Type == DxfColumnType.NoColumns && value != DxfColumnType.NoColumns)
                 {
                     columns.Count = Math.Max(columns.Count, 1);
-                    columns.Width = columns.Width > 0.0 ? columns.Width : WrapWidth;
+                    columns.Width = columns.Width > 0.0 ? columns.Width : ShownWidth();
                     columns.Auto = value == DxfColumnType.DynamicColumns;
                 }
 
@@ -1689,7 +1692,7 @@ namespace GeometryHelper.Dxf
 
                 ColumnSet columns = WithColumns();
                 columns.Count = value;
-                WrapWidth = Span(columns);
+                SetSpan(columns);
                 WriteColumns(columns.Pad(Height));
             }
         }
@@ -1712,7 +1715,7 @@ namespace GeometryHelper.Dxf
                 Guard.Positive(value, nameof(value), "The width of a column has to be a finite number above nought.");
                 ColumnSet columns = WithColumns();
                 columns.Width = value;
-                WrapWidth = Span(columns);
+                SetSpan(columns);
                 WriteColumns(columns);
             }
         }
@@ -1739,7 +1742,7 @@ namespace GeometryHelper.Dxf
                 );
                 ColumnSet columns = WithColumns();
                 columns.Gutter = value;
-                WrapWidth = Span(columns);
+                SetSpan(columns);
                 WriteColumns(columns);
             }
         }
@@ -1891,7 +1894,7 @@ namespace GeometryHelper.Dxf
             columns.Count = count;
             columns.Auto = false;
             columns.Heights.Clear();
-            WrapWidth = Span(columns);
+            SetSpan(columns);
             WriteColumns(columns);
         }
 
@@ -1924,7 +1927,7 @@ namespace GeometryHelper.Dxf
             columns.Gutter = gutter;
             columns.Count = Math.Max(columns.Count, 1);
             columns.Auto = autoHeight;
-            WrapWidth = Span(columns);
+            SetSpan(columns);
             WriteColumns(columns.Pad(Height));
         }
 
@@ -2347,7 +2350,7 @@ namespace GeometryHelper.Dxf
             groups.AddRange(NormalChanges(ocs.NewExtrusion));
 
             // Columns are stretched as ezdxf stretches them: their widths along the direction, their heights along the upright.
-            ColumnSet columns = Columns();
+            ColumnSet columns = RecordColumns();
             double across = transform.Transform(oldDirection.Divide(oldDirection.Length)).Length;
             double up = transform.Transform(upright.Divide(upright.Length)).Length;
             bool inColumns = columns.Type != DxfColumnType.NoColumns && (columns.Embedded || columns.InXData);
@@ -2373,6 +2376,7 @@ namespace GeometryHelper.Dxf
             Set(groups.ToArray());
             SetWritten(scaled);
             WriteMoved(contexts);
+            StretchContextColumns(across, up);
 
             if (inColumns)
             {
@@ -2385,7 +2389,8 @@ namespace GeometryHelper.Dxf
                     columns.Heights[i] *= up;
                 }
 
-                WriteColumns(columns, columns.Embedded);
+                WriteRecordColumns(columns, columns.Embedded);
+                HeightToColumns();
             }
 
             foreach (DxfMText column in linked)
@@ -2615,7 +2620,7 @@ namespace GeometryHelper.Dxf
             bool ofR2000 = owner.File != null && owner.File.TakesTrueColours && !owner.File.Supports(1018);
             TakeForm(owner.File, true, ofR2000 ? 1015 : 0);
             Unlink();
-            ColumnSet columns = Columns();
+            ColumnSet columns = RecordColumns();
 
             if (
                 owner.File != null
@@ -2624,7 +2629,8 @@ namespace GeometryHelper.Dxf
             )
             {
                 bool embedded = owner.File.Supports(1032);
-                WriteColumns(columns, embedded);
+                WriteRecordColumns(columns, embedded);
+                HeightToColumns();
                 WrapWidth = Span(columns, embedded);
             }
 
@@ -3781,11 +3787,12 @@ namespace GeometryHelper.Dxf
             }
 
             SetOwn(groups);
-            ColumnSet columns = Columns();
+            ColumnSet columns = RecordColumns();
 
             if (columns.Type != DxfColumnType.NoColumns && (columns.Embedded || columns.InXData))
             {
-                WriteColumns(columns, columns.Embedded);
+                WriteRecordColumns(columns, columns.Embedded);
+                HeightToColumns();
             }
         }
 
@@ -3925,6 +3932,250 @@ namespace GeometryHelper.Dxf
         /// reversed, 48 width, 49 gutter, 50 the count of heights) and the value after it, as ezdxf reads them.
         /// </summary>
         private ColumnSet Columns()
+        {
+            ColumnSet record = RecordColumns();
+            ShownContexts contexts = Item == null ? null : Shown(out _);
+
+            if (contexts == null)
+            {
+                return record;
+            }
+
+            ColumnSet held = ContextColumns(contexts.Shown);
+
+            // Before R2018 the record's extended data holds them too, those of the scale 1:1, which can be behind the context:
+            // AutoCAD 2021 shows the context's, a defined height of 55 over the 40 of the extended data.
+            if (held.Type == DxfColumnType.NoColumns && (record.InXData || contexts.ShownIsDefault))
+            {
+                return record;
+            }
+
+            held.Embedded = record.Embedded;
+            held.OfOtherScale = !contexts.ShownIsDefault;
+            return held;
+        }
+
+        // The columns a context of an annotative MTEXT holds after its sizes: 71 the type, then 72 the count, 44 the width, 45
+        // the gutter, 73 auto height, 74 reversed and 46 each height, as AutoCAD 2021 writes them; its 41 is their height.
+        private static ColumnSet ContextColumns(DxfItem context)
+        {
+            var read = new ColumnSet { InContext = true };
+            bool own = false;
+
+            foreach (DxfTypedValue group in context.File.GroupsOf(context))
+            {
+                if (group.TypeCode == 100)
+                {
+                    own = group.Value.Trim() == ScaleContextMarker;
+                    continue;
+                }
+
+                if (!own)
+                {
+                    continue;
+                }
+
+                switch (group.TypeCode)
+                {
+                    case 41:
+                        read.Defined = Real(group.Value);
+                        break;
+                    case 71:
+                        read.Type = (DxfColumnType)Whole(group.Value);
+                        break;
+                    case 72:
+                        read.Count = Whole(group.Value);
+                        break;
+                    case 44:
+                        read.Width = Real(group.Value);
+                        break;
+                    case 45:
+                        read.Gutter = Real(group.Value);
+                        break;
+                    case 73:
+                        read.Auto = Whole(group.Value) != 0;
+                        break;
+                    case 74:
+                        read.Reversed = Whole(group.Value) != 0;
+                        break;
+                    case 46:
+                        read.Heights.Add(Real(group.Value));
+                        break;
+                }
+            }
+
+            return read;
+        }
+
+        // The groups of columns as a context holds them; 71 0 alone for none.
+        private static List<KeyValuePair<int, string>> ContextColumnGroups(ColumnSet columns)
+        {
+            KeyValuePair<int, string> Group(int code, string value) => new KeyValuePair<int, string>(code, value);
+            KeyValuePair<int, string> Count(int code, int value) =>
+                Group(code, value.ToString(CultureInfo.InvariantCulture));
+
+            if (columns == null || columns.Type == DxfColumnType.NoColumns)
+            {
+                return new List<KeyValuePair<int, string>> { Count(71, 0) };
+            }
+
+            var groups = new List<KeyValuePair<int, string>>
+            {
+                Count(71, (int)columns.Type),
+                Count(72, columns.Count),
+                Group(44, Numbers.Exact(columns.Width + 0.0)),
+                Group(45, Numbers.Exact(columns.Gutter + 0.0)),
+                Count(73, columns.Auto ? 1 : 0),
+                Count(74, columns.Reversed ? 1 : 0),
+            };
+
+            if (columns.Type == DxfColumnType.DynamicColumns && !columns.Auto)
+            {
+                groups.AddRange(columns.Heights.Select(h => Group(46, Numbers.Exact(h + 0.0))));
+            }
+
+            return groups;
+        }
+
+        // Writes columns into a context from its 71 on, or at its end where it has none; what it holds besides is kept.
+        private static void WriteContextColumns(DxfItem context, ColumnSet columns)
+        {
+            IReadOnlyList<DxfTypedValue> groups = context.File.GroupsOf(context);
+            int from = -1;
+            int end = 0;
+            bool own = false;
+
+            while (end < groups.Count && groups[end].TypeCode < 1000)
+            {
+                if (groups[end].TypeCode == 100)
+                {
+                    own = groups[end].Value.Trim() == ScaleContextMarker;
+                }
+                else if (own && from < 0 && groups[end].TypeCode == 71)
+                {
+                    from = end;
+                }
+
+                end++;
+            }
+
+            List<KeyValuePair<int, string>> written = ContextColumnGroups(columns);
+
+            for (int i = from < 0 ? end : from; i < end; i++)
+            {
+                int code = groups[i].TypeCode;
+
+                if (code != 71 && code != 72 && code != 73 && code != 74 && code != 44 && code != 45 && code != 46)
+                {
+                    written.Add(new KeyValuePair<int, string>(code, groups[i].Value));
+                }
+            }
+
+            context.File.ReplaceTail(context, from < 0 ? end : from, written);
+        }
+
+        // The columns of every context stretched as a move stretches them: their widths along the words, their heights up.
+        private void StretchContextColumns(double across, double up)
+        {
+            ShownContexts contexts = Shown(out _);
+
+            if (contexts == null || (Math.Abs(across - 1.0) <= 1E-12 && Math.Abs(up - 1.0) <= 1E-12))
+            {
+                return;
+            }
+
+            foreach (DxfItem context in contexts.All)
+            {
+                ColumnSet held = ContextColumns(context);
+
+                if (held.Type == DxfColumnType.NoColumns)
+                {
+                    continue;
+                }
+
+                held.Width *= across;
+                held.Gutter *= across;
+
+                for (int i = 0; i < held.Heights.Count; i++)
+                {
+                    held.Heights[i] *= up;
+                }
+
+                WriteContextColumns(context, held);
+            }
+        }
+
+        // The width of all the columns, which an annotative MTEXT holds in the context shown.
+        private void SetSpan(ColumnSet columns)
+        {
+            double span = Span(columns);
+            ShownContexts contexts = Shown(out ContextGroups shown);
+
+            if (contexts != null && shown.Has(MTextContext.Wide))
+            {
+                shown.Write(MTextContext.Wide, span);
+
+                if (!contexts.ShownIsDefault)
+                {
+                    return;
+                }
+            }
+
+            WrapWidth = span;
+        }
+
+        /// <summary>
+        /// The columns groups of a context made of the MTEXT, after its 43, and its height of columns (41): 0 and a 71 of 0
+        /// where it is in none, as AutoCAD 2021 writes them.
+        /// </summary>
+        internal (double Height, List<KeyValuePair<int, string>> Groups) ContextColumnsToBe()
+        {
+            ColumnSet columns = RecordColumns();
+            double height = columns.Type == DxfColumnType.NoColumns ? 0.0 : OwnHeight;
+            return (height, ContextColumnGroups(columns));
+        }
+
+        /// <summary>
+        /// Gives an MTEXT about to be taken out of annotation the columns of its default context in its record, where the
+        /// record holds none, so that they stay.
+        /// </summary>
+        internal void KeepContextColumns(DxfItem context)
+        {
+            ColumnSet record = RecordColumns();
+
+            // Before R2007, AutoCAD 2021 reads column data alone as no columns (CheckColumnsWritable).
+            if (context == null || record.Type != DxfColumnType.NoColumns || !Item.File.Supports(1021))
+            {
+                return;
+            }
+
+            ColumnSet held = ContextColumns(context);
+
+            if (held.Type != DxfColumnType.NoColumns)
+            {
+                WriteRecordColumns(held, Item.File.Supports(1032));
+            }
+        }
+
+        /// <summary>
+        /// Whether the MTEXT has columns, of its default context, that its record holds in no form. Not where the context shown
+        /// is another: the record's sizes are the default's, and the conversion would give it the width of the other's column,
+        /// which AutoCAD 2021 then showed at the default scale.
+        /// </summary>
+        internal bool HasColumnsInContextAlone =>
+            Shown(out _) is ShownContexts contexts
+            && contexts.ShownIsDefault
+            && RecordColumns().Type == DxfColumnType.NoColumns
+            && Columns().Type != DxfColumnType.NoColumns;
+
+        /// <summary>
+        /// Gives the record of a copy about to be converted to an older version the columns it shows, in the embedded object the
+        /// conversion reads; the contexts are left as they are.
+        /// </summary>
+        internal void PutColumnsInRecord() => WriteRecordColumns(Columns(), true);
+
+        // The columns the MTEXT's record holds.
+        private ColumnSet RecordColumns()
         {
             var read = new ColumnSet();
             List<DxfTypedValue> embedded = EmbeddedGroups();
@@ -4105,6 +4356,29 @@ namespace GeometryHelper.Dxf
 
         private void WriteColumns(ColumnSet columns, bool embedded)
         {
+            ShownContexts contexts = Item == null ? null : Shown(out _);
+            bool record = true;
+
+            if (contexts != null)
+            {
+                bool had = RecordColumns().Embedded;
+                WriteContextColumns(contexts.Shown, columns);
+
+                // AutoCAD 2021 gives an annotative MTEXT no embedded object; one that has it keeps it as its default context's.
+                // Before R2018 the column data of the record are those of the scale 1:1, the one shown, default or not.
+                record = RecordColumns().InXData || (contexts.ShownIsDefault && (!embedded || had));
+            }
+
+            if (record)
+            {
+                WriteRecordColumns(columns, embedded);
+            }
+
+            HeightToColumns();
+        }
+
+        private void WriteRecordColumns(ColumnSet columns, bool embedded)
+        {
             if (columns != null && columns.Type == DxfColumnType.NoColumns)
             {
                 columns = null;
@@ -4112,7 +4386,6 @@ namespace GeometryHelper.Dxf
 
             WriteEmbedded(embedded ? columns : null);
             WriteColumnData(embedded ? null : columns);
-            HeightToColumns();
         }
 
         /// <summary>
@@ -4197,7 +4470,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void WriteColumnData(ColumnSet columns)
         {
-            ColumnSet now = Columns();
+            ColumnSet now = RecordColumns();
 
             if (
                 columns == null
@@ -4347,7 +4620,8 @@ namespace GeometryHelper.Dxf
                 return columns.Heights.Count > 0 ? columns.Heights[0] : 0.0;
             }
 
-            return Value(46) != null ? OwnHeight : columns.Defined ?? 0.0;
+            // The record's 46 is the default context's: of columns read from another context, the context's height.
+            return Value(46) != null && !columns.OfOtherScale ? OwnHeight : columns.Defined ?? 0.0;
         }
 
         /// <summary>The height of one box of columns as read: the defined height, but for dynamic columns of their own heights, which have none.</summary>
@@ -4506,6 +4780,10 @@ namespace GeometryHelper.Dxf
             internal bool Embedded { get; set; }
 
             internal bool InXData { get; set; }
+
+            internal bool InContext { get; set; }
+
+            internal bool OfOtherScale { get; set; }
 
             /// <summary>The heights of columns of their own heights made as many as the columns, those added of a height given; the rest left alone.</summary>
             internal ColumnSet Pad(double height)

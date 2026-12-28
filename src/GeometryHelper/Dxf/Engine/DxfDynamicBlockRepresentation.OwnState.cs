@@ -703,16 +703,22 @@ namespace GeometryHelper.Dxf
                 Stretch(block, stretches, values, one, before, over);
                 stretches.Clear();
 
-                if (!Holds(action, handle) || before[action.Parameter].SequenceEqual(values[action.Parameter]))
+                // A move that follows its point goes by a flip of the point as well as by its value.
+                if (
+                    !Holds(action, handle)
+                    || !action.FollowsFlip && before[action.Parameter].SequenceEqual(values[action.Parameter])
+                )
                 {
                     continue;
                 }
 
                 Param parameter = block.Parameters.Find(p => p.Id == action.Parameter);
-                var was = new Dictionary<string, double[]>(values, StringComparer.Ordinal)
-                {
-                    [action.Parameter] = before[action.Parameter],
-                };
+                Dictionary<string, double[]> was = action.FollowsFlip
+                    ? before
+                    : new Dictionary<string, double[]>(values, StringComparer.Ordinal)
+                    {
+                        [action.Parameter] = before[action.Parameter],
+                    };
                 GeoTransform3 old = Transform(block, parameter, action, was) ?? GeoTransform3.Identity;
                 GeoTransform3 fresh = Transform(block, parameter, action, values) ?? GeoTransform3.Identity;
 
