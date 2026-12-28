@@ -6,6 +6,15 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A constraint parameter of a dynamic block at 0 is at 0 though the solver left it a hair off: a rectangle set
+  to Height 0 and Width 0 takes Width 40 and Height 30, where it refused the new width or read 3.6E-15 for many sizes.
+- **FIXED.** A distance of a dynamic block set where polylines hang from the corners it measures moves the end AutoCAD 2021
+  moves. Of 200 new blocks 162 are drawn as AutoCAD draws them (154 before) and none otherwise (1 before); of 467 blocks
+  with hung polylines 376 (327 before) and none otherwise (10 before). Where a line hung at the other point runs on along
+  such a distance the value is now refused.
+- **FIXED.** A dynamic block whose flip holds a point parameter with Chain actions on, as AutoCAD's Weld Symbols samples,
+  takes its values where the parameter's actions move nothing the flip mirrors, and its move goes with where the flip
+  takes the point: 48 sequences of those samples are as AutoCAD 2021, all refused before.
 - **FIXED.** A DWG writes a text style flagged 16 with the block of the external reference it is named after. Without it
   AutoCAD 2021, opening a drawing whose reference was unloaded, took the style out of the texts written in it.
 - **FIXED.** A name with a | put on an object is looked up once: 50 000 sets of a layer `x|z` of the drawing's own, among

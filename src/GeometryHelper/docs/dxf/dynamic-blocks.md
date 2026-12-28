@@ -86,7 +86,12 @@ points level or one above the other, takes first the point of a hung line at a c
 that point moves with its line and the other is kept. The same where the point is taken of the side that runs across the
 distance and a hung line goes on from the corner the same way, whatever else holds the block: of a box 100 by 50 with a
 line hung straight down from its lower right corner, the width taken first of the right side there and set to 150 keeps
-the left side. A line the constraints leave free to
+the left side. A polyline hung there does it too: from a
+side LINE across the distance, whichever of the two points was picked first, with one distance and nothing fixed; and
+down from a top corner, an upright distance measured from it, whichever side the point is of (where a line hung at the
+other point runs on along the distance the value is refused). Polylines that each hang from one of the two points and
+from nothing else go with them, the point taken first moving. A rectangle whose Height and Width were set to 0 takes new
+ones, each reading 0 while it is 0. A line the constraints leave free to
 turn, to stretch or to stay is otherwise refused by name, as AutoCAD 2021 follows no rule found there. So are blocks of the kinds
 AutoCAD 2021 was measured to draw otherwise than these rules and for which no rule is known: among them `Equal` on what
 hangs on the geometry beside a `Fix` or a stretched side, two distances with a hung line in one with a side that moves,
