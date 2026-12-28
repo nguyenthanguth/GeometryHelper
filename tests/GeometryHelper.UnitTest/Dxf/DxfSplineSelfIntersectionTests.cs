@@ -154,6 +154,23 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void ASpiralWhoseTurnsStandAHairMoreThanTheToleranceApart_IsAskedSpeedily()
+        {
+            // 30 turns of a circle of radius 100, each 0.0011 outside the one before: no two turns meet, and each pair of
+            // pieces side by side was walked by Newton's sixty steps, 6 seconds in all.
+            List<double> xy = Turns(30);
+
+            for (int i = 0; i < xy.Count; i++)
+            {
+                xy[i] *= 1.0 + (0.0011 * (i / 2) / 20.0 / 100.0);
+            }
+
+            DxfSpline spline = Nurbs(3, xy.ToArray());
+
+            SpeedGuard.AssertWithin(3.0, () => spline.GetSelfIntersections(Tol));
+        }
+
+        [Fact]
         public void ASplineThatRunsOverItselfAndThenOut_CrossesItsOwnRoundThere()
         {
             // Three turns and then out along the direction of 30 degrees, past the circle of radius 98.37 the turns run on.

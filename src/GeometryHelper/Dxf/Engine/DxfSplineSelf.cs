@@ -816,7 +816,12 @@ namespace GeometryHelper.Dxf
 
                     if (next.DotProduct(next) < value)
                     {
-                        moved = Math.Abs(ns - s) * u.Length + Math.Abs(nt - t) * v.Length > 1E-6 * _tolerance;
+                        // Where the two stay further than the tolerance apart and hardly come nearer, as two turns side by
+                        // side, the steps that are left cannot bring them within it.
+                        double left = next.DotProduct(next) - _tolerance * _tolerance;
+                        moved =
+                            Math.Abs(ns - s) * u.Length + Math.Abs(nt - t) * v.Length > 1E-6 * _tolerance
+                            && !(left > 0.0 && value - next.DotProduct(next) < 1E-3 * left);
                         s = ns;
                         t = nt;
                         break;

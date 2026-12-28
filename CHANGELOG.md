@@ -17,7 +17,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   a notch a thousandth wide, are combined.
 - **FIXED.** `DxfSpline.GetSelfIntersections` and `DxfRegionShape.Create` of a spline that runs over itself no longer take
   time with the square of its turns: 30 turns of a circle drawn as one spline took 14 s and take 0.03 s, and 300 turns
-  0.2 s. Some points of the stretch run twice are given, fewer than before.
+  0.2 s. Some points of the stretch run twice are given, fewer than before. Turns a little more than the tolerance apart,
+  which never meet, are dearer: 30 of them 0.0011 apart take about 1 s and took 6 s, and 300 of them some 10 s.
 - **CHANGED.** Booleans of circles, arcs and lines that meet squarely skip the search for thin lenses: 1 000 small
   overlapping circles are united in 0.93 s on .NET Framework 4.8 where they took 1.22 s, and in 0.57 s on .NET 10 where
   they took 0.83 s.
