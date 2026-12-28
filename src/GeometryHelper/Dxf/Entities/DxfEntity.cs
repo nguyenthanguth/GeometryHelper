@@ -2681,7 +2681,7 @@ namespace GeometryHelper.Dxf
         /// text style of it.</exception>
         private protected string TextStyleToWrite(string name, string parameter)
         {
-            if (!Item.File.TakesBarName("STYLE", name))
+            if (!Item.File.TakesBarName("STYLE", name, false))
             {
                 DxfSymbolTable.CheckName(name, parameter);
             }

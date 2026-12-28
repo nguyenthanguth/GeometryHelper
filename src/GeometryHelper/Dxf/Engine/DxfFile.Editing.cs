@@ -1841,42 +1841,81 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="table">The table: LAYER, STYLE or DIMSTYLE.</param>
         /// <param name="name">The name set.</param>
-        internal bool TakesBarName(string table, string name) =>
+        /// <param name="own">Whether a record of an external reference is none: an object takes a text style xr|TXT of one.</param>
+        internal bool TakesBarName(string table, string name, bool own = true) =>
             name.IndexOf('|') > 0
             && name[name.Length - 1] != '|'
             && IsLayerName(name.Replace('|', '_'))
-            && (_detached || HasRecordNamed(table, name, true));
+            && (_detached || HasRecordNamed(table, name, own));
 
         /// <summary>Whether a table lists a record of a name, letters of either case the same; of the drawing's own alone where asked.</summary>
         internal bool HasRecordNamed(string table, string name, bool own)
         {
             string plain = DxfReader.NameOf(name);
+            string key = table + "\n" + plain;
+
+            // The record found for the name before is asked first, as it stands now: 50 000 objects put on x|z one by one
+            // walked a table of 500 layers for each, 15 s. Renamed, erased or flagged since, it is not the one, and the table
+            // is walked.
+            if (
+                _foundByName != null
+                && _foundByName.TryGetValue(key, out DxfItem before)
+                && IsStillHeld(before)
+                && IsRecordNamed(before, plain, own)
+            )
+            {
+                return true;
+            }
 
             foreach (DxfItem record in TableItems(table))
             {
-                if (
-                    string.Equals(
-                        DxfReader.NameOf(ValueOf(record, 2) ?? string.Empty),
-                        plain,
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                    && (
-                        !own
-                        || !int.TryParse(
-                            ValueOf(record, 70)?.Trim(),
-                            NumberStyles.Integer,
-                            CultureInfo.InvariantCulture,
-                            out int flags
-                        )
-                        || (flags & 16) == 0
-                    )
-                )
+                if (IsRecordNamed(record, plain, own))
                 {
+                    (
+                        _foundByName
+                        ?? (_foundByName = new Dictionary<string, DxfItem>(StringComparer.OrdinalIgnoreCase))
+                    )[key] = record;
                     return true;
                 }
             }
 
             return false;
+        }
+
+        // The records HasRecordNamed found, each by its table and name: a hint checked each time, never taken on its word.
+        private Dictionary<string, DxfItem> _foundByName;
+
+        private bool IsRecordNamed(DxfItem record, string plain, bool own) =>
+            string.Equals(
+                DxfReader.NameOf(ValueOf(record, 2) ?? string.Empty),
+                plain,
+                StringComparison.OrdinalIgnoreCase
+            )
+            && (
+                !own
+                || !int.TryParse(
+                    ValueOf(record, 70)?.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int flags
+                )
+                || (flags & 16) == 0
+            );
+
+        // Whether a record of a table found earlier is in the file still.
+        private bool IsStillHeld(DxfItem item)
+        {
+            if (item.IsRemoved)
+            {
+                return false;
+            }
+
+            if (item.First < 0)
+            {
+                return item.Piece != null && !item.Piece.Gone && item.Piece.Records.Count > 0;
+            }
+
+            return _slots?[item.First] == null || Current(item.First, item.First + item.Count).Count > 0;
         }
 
         // The characters AutoCAD takes in no name of a layer, past the control characters.

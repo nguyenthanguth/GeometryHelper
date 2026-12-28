@@ -625,16 +625,34 @@ namespace GeometryHelper.Dxf
                     File.FromDwg && File.Supports(1015) && !File.Supports(1018)
                         ? new OfDwg(File.RawObjects)
                         : (object)File.RawObjects;
-                return File.CurrentTrueColor == null ? unread : new OfColor(File.CurrentTrueColor, unread);
+                unread = File.CurrentTrueColor == null ? unread : new OfColor(File.CurrentTrueColor, unread);
+                return File.Unfiled == null ? unread : new OfUnfiled(File.Unfiled, unread);
             }
             set
             {
+                var unfiled = value as OfUnfiled;
+                File.Unfiled = unfiled?.Handles;
+                value = unfiled == null ? value : unfiled.Unread;
                 var colored = value as OfColor;
                 File.CurrentTrueColor = colored?.Color;
                 object unread = colored == null ? value : colored.Unread;
                 File.FromDwg |= unread is OfDwg;
                 File.RawObjects = unread is OfDwg of ? of.Raw : (List<Dwg.DwgRawObject>)unread;
             }
+        }
+
+        // The state of a drawing with styles of references that are written only where used.
+        private sealed class OfUnfiled
+        {
+            internal OfUnfiled(HashSet<string> handles, object unread)
+            {
+                Handles = handles;
+                Unread = unread;
+            }
+
+            internal HashSet<string> Handles { get; }
+
+            internal object Unread { get; }
         }
 
         // The state of a drawing whose current colour is a true colour.
@@ -854,6 +872,7 @@ namespace GeometryHelper.Dxf
             }
 
             File.CurrentTrueColor = from.File.CurrentTrueColor;
+            File.Unfiled = from.File.Unfiled;
             File.FromDwg = from.File.FromDwg;
             File.RawObjects = from.File.RawObjects;
             File.MTextSizes = from.File.MTextSizes;

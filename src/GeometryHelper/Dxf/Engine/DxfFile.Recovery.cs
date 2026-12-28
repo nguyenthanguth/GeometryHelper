@@ -631,6 +631,7 @@ namespace GeometryHelper.Dxf
             }
 
             FlushToWrite();
+            using IDisposable without = LeavingOutUnused();
             HashSet<ulong> absent = AbsentSkippedHandles(skipped);
 
             if (absent == null)
@@ -665,6 +666,8 @@ namespace GeometryHelper.Dxf
                 return ToText();
             }
 
+            // A step of an undo list keeps the unused styles of references: only what is written for others leaves them out.
+            using (IDisposable without = zeroData ? LeavingOutUnused() : null)
             using (var saved = new MemoryStream(_length))
             {
                 EachSliceWithoutSkipped(_decoding.Start, skipped, absent, saved.Write, zeroData);

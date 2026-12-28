@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A DWG writes a text style flagged 16 with the block of the external reference it is named after. Without it
+  AutoCAD 2021, opening a drawing whose reference was unloaded, took the style out of the texts written in it.
+- **FIXED.** A name with a | put on an object is looked up once: 50 000 sets of a layer `x|z` of the drawing's own, among
+  500 layers, took 15 s. The record found is asked again each time, so that a rename, an erasure or a flag is seen.
+- **CHANGED.** `TextStyleName` and `entmake` of an entity take a text style of an external reference (`grid|TXT`) the
+  drawing has a record of, as AutoCAD 2021's `setpropertyvalue` and `entmake` do.
+- **CHANGED.** `DetachXref` puts what was written in a text style or dimension style of the reference into Standard.
+
 - **FIXED.** A boolean of regions no longer loses in silence what two of them share where that is thinner than a few
   tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where
   the intersection was nothing, and circles of radius 5 000 000, which mostly threw "does not close", are combined. Of 600
