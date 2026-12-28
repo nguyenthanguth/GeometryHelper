@@ -191,6 +191,15 @@ to its end, as AutoCAD gives them: (0, 0), (30, 0), (30, 15), (20, 15) and (0, 0
 and 80; its fit data taken out (`SetNurbsData`, `PurgeFitData`) take the flag 1024 off, and `SetNurbsData` the flag 32
 of fit data set as well, as AutoCAD saved its 3115 given its own data back 2059.
 
+`GetGripPoints` and `GetStretchPoints` give what AutoCAD 2021 gives by those names, and `MoveGripPointsAt` and
+`MoveStretchPointsAt` move them: the fit points of a spline with fit data, else its control points, of a periodic spline
+those of one period. The periodic cubic of (0, 0), (10, 0), (15, 8) and (10, 16) with the knots 0, 30, 45, 55 and 80 has
+these four for grips (and seven control points, clamped at its seam), and stays periodic, its knots and weights kept,
+whichever is moved. Its `ControlPoints`, `SetControlPointAt` and `NumControlPoints` are those of the clamped record, so
+that a control point moved by `SetControlPointAt` can open the seam: a tool that drags a periodic spline drags its grips.
+The first and last fit points of a periodic spline are one point and move together, by `SetFitPointAt` too. AutoCAD 2021
+makes a spline not periodic when a fit point of such a spline is moved; the library keeps it periodic.
+
 A spline whose points, control and fit, lie in one plane within 1E-10 is written with the flag 8 of group 70 (`IsPlanar`) and
 the normal of the plane (210, 220, 230), and one whose points lie on a line with the flag 16 too, as AutoCAD 2021 writes
 them: a cubic through (0, -20), (10, -10), (20, -20) and (30, -10) is 70 1064 with the normal (0, 0, 1), its four control

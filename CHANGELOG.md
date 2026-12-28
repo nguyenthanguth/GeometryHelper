@@ -6,6 +6,22 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **NEW.** `DxfSpline.GetGripPoints`, `MoveGripPointsAt`, `GetStretchPoints` and `MoveStretchPointsAt`, as AutoCAD 2021's:
+  of a spline of fit points its fit points, of a periodic spline of control points those of one period (four for the cubic
+  of the knots 0, 30, 45, 55 and 80, which has seven control points clamped), and a periodic spline stays periodic when one
+  is moved, saved to a DXF or a DWG (AUDIT 0).
+- **FIXED.** `SetFitPointAt` of the first or last fit point of a periodic spline moved that one alone and left the other,
+  so that the spline ran through one point more: they are one point and move together.
+- **FIXED.** A periodic spline of two points of degree 1, as one fitted through two points, was read by `Open` and `Parse`
+  as not periodic, where AutoCAD 2021 reads it periodic.
+- **FIXED.** A drawing holding a periodic spline was copied whole and read anew for every save of a DXF and every
+  `ToText`: of 100 000 lines and one such spline 140 ms, now 6, as long as with none. Where a periodic spline stands in
+  the file alone is written anew; the header's extents are those of the drawing, which may differ from before in the last
+  digit of a number.
+- **FIXED.** `JoinEntity` and `JoinEntities` given very many pieces whose ends lie at one point (lines of no length, a line
+  drawn over and over) took time along the square of their count: 80 000 lines of no length took 26 seconds, now 0.13.
+  The answer is the same, to the bit.
+
 ## 15.1.0 (2026-12-29)
 
 - **FIXED.** A hole that touches its outline at the middle of a side, a corner on the side to within rounding (4E-8 for

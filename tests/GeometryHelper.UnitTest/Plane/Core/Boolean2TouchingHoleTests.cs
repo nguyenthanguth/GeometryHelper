@@ -84,6 +84,22 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.Equal(8799.9968, face.Area, 6);
         }
 
+        // What the guide tells a caller whose corner stands off a side within the tolerance: move it onto the side first.
+        [Theory]
+        [InlineData(-0.00016)]
+        [InlineData(-0.0008)]
+        public void ACornerAHairOffASide_MovedOntoItFirst_IsAHoleOfThePlate(double off)
+        {
+            GeoPoint2[] corners = CutOut(off).Vertices.ToArray();
+            corners[0] = Projection2.ProjectToPolygon(Plate, corners[0]);
+
+            GeoFace2 face = Assert.Single(Boolean2.Subtract(Plate, new GeoPolygon2(corners, corners.Length), Fine));
+
+            AreSimple(new[] { face });
+            Assert.Equal(1200, Assert.Single(face.Holes).Area, 6);
+            Assert.Equal(8800, face.Area, 6);
+        }
+
         [Theory]
         [InlineData(0.00016)]
         [InlineData(-1E-8)]

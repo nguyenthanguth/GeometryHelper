@@ -1840,7 +1840,7 @@ namespace GeometryHelper.Dxf
         {
             private readonly List<Link> _links;
             private readonly double _size;
-            private readonly Dictionary<Cell, List<int>> _cells = new Dictionary<Cell, List<int>>();
+            private readonly Dictionary<Cell, Bucket> _cells = new Dictionary<Cell, Bucket>();
 
             internal Ends(List<Link> links, double size)
             {
@@ -1857,8 +1857,9 @@ namespace GeometryHelper.Dxf
 
             /// <summary>
             /// Takes the link of lowest place with an end within the tolerance of a point, by its end where asked and both of its
-            /// ends meet the point, else by the one that does; null where none does. The links taken before are dropped from
-            /// the cells walked.
+            /// ends meet the point, else by the one that does; null where none does. A cell is walked no further than the best
+            /// place found, and the links taken before are dropped from what was walked: of 20 000 pieces of no length at one
+            /// point each is found at once, not after the others.
             /// </summary>
             internal Link Take(GeoPoint3 at, Tolerance tolerance, bool preferEnd, out bool byEnd)
             {
@@ -1872,33 +1873,28 @@ namespace GeometryHelper.Dxf
                     {
                         for (long dz = -1; dz <= 1; dz++)
                         {
-                            if (
-                                !_cells.TryGetValue(
-                                    new Cell(cell.X + dx, cell.Y + dy, cell.Z + dz),
-                                    out List<int> entries
-                                )
-                            )
+                            if (!_cells.TryGetValue(new Cell(cell.X + dx, cell.Y + dy, cell.Z + dz), out Bucket bucket))
                             {
                                 continue;
                             }
 
-                            int kept = 0;
+                            List<int> entries = bucket.Entries;
+                            int r = bucket.First;
 
-                            for (int r = 0; r < entries.Count; r++)
+                            for (; r < entries.Count; r++)
                             {
                                 int entry = entries[r];
-                                Link link = _links[entry >> 1];
+                                int place = entry >> 1;
 
-                                if (link.Used)
+                                if (best >= 0 && place > best)
                                 {
-                                    continue;
+                                    break;
                                 }
 
-                                entries[kept++] = entry;
-                                int place = entry >> 1;
+                                Link link = _links[place];
                                 bool isEnd = (entry & 1) == 1;
 
-                                if (best >= 0 && (place > best || (place == best && isEnd != preferEnd)))
+                                if (link.Used || (place == best && isEnd != preferEnd))
                                 {
                                     continue;
                                 }
@@ -1910,7 +1906,18 @@ namespace GeometryHelper.Dxf
                                 }
                             }
 
-                            entries.RemoveRange(kept, entries.Count - kept);
+                            // Those walked and not taken move up against those not walked, in their order.
+                            int first = r;
+
+                            for (int k = r - 1; k >= bucket.First; k--)
+                            {
+                                if (!_links[entries[k] >> 1].Used)
+                                {
+                                    entries[--first] = entries[k];
+                                }
+                            }
+
+                            bucket.First = first;
                         }
                     }
                 }
@@ -1928,13 +1935,13 @@ namespace GeometryHelper.Dxf
             {
                 Cell cell = CellOf(point);
 
-                if (!_cells.TryGetValue(cell, out List<int> entries))
+                if (!_cells.TryGetValue(cell, out Bucket bucket))
                 {
-                    entries = new List<int>();
-                    _cells[cell] = entries;
+                    bucket = new Bucket();
+                    _cells[cell] = bucket;
                 }
 
-                entries.Add(entry);
+                bucket.Entries.Add(entry);
             }
 
             private Cell CellOf(GeoPoint3 point) => new Cell(Whole(point.X), Whole(point.Y), Whole(point.Z));
@@ -1947,6 +1954,15 @@ namespace GeometryHelper.Dxf
                     : floor <= long.MinValue ? long.MinValue
                     : (long)floor;
             }
+        }
+
+        /// <summary>The ends in one cell of <see cref="Ends"/>, in increasing order from <see cref="First"/> on.</summary>
+        private sealed class Bucket
+        {
+            internal List<int> Entries { get; } = new List<int>();
+
+            /// <summary>Where those still to be looked at begin.</summary>
+            internal int First { get; set; }
         }
 
         /// <summary>A cell of <see cref="Ends"/>, with an equality and a hash of its own, its three numbers mixed.</summary>

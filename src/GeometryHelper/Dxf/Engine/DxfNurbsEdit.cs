@@ -133,11 +133,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Whether a record is in the periodic form: a knot for each control point of one period and one for its end, three
-        /// points or more, the knots rising from the first to the last, and weights for every point or none.
+        /// points or more, or two of degree 1 as AutoCAD 2021 reads those, the knots rising from the first to the last, and
+        /// weights for every point or none.
         /// </summary>
         internal static bool IsPeriodicFormRecord(int p, List<double> knots, int points, int weights)
         {
-            if (p < 1 || points < 3 || knots.Count != points + 1 || weights != 0 && weights != points)
+            if (p < 1 || points < (p == 1 ? 2 : 3) || knots.Count != points + 1 || weights != 0 && weights != points)
             {
                 return false;
             }

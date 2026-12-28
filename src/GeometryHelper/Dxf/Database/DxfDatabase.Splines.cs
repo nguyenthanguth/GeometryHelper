@@ -50,35 +50,9 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The file with each periodic spline in the periodic form, the one AutoCAD 2021 reads as periodic from a DXF, in a
-        /// copy; null where there is none. A drawing keeps such a spline clamped at its seam, as a DWG holds it.
+        /// The file with each periodic spline in the periodic form, the one AutoCAD 2021 reads as periodic from a DXF; null
+        /// where there is none. A drawing keeps such a spline clamped at its seam, as a DWG holds it.
         /// </summary>
-        internal DxfFile WithPeriodicSplines(DxfFile file)
-        {
-            List<string> handles = file.PeriodicSplines(out bool unnamed);
-
-            if (handles.Count == 0 && !unnamed)
-            {
-                return null;
-            }
-
-            var copy = new DxfDatabase(file.Copy(), true);
-            bool changed = false;
-
-            foreach (string handle in handles)
-            {
-                changed |= copy.Found(handle) is DxfSpline spline && spline.WritePeriodicForm();
-            }
-
-            if (unnamed)
-            {
-                foreach (DxfSpline spline in copy.UnnamedSplines())
-                {
-                    changed |= spline.WritePeriodicForm();
-                }
-            }
-
-            return changed ? copy.File : null;
-        }
+        internal DxfFile WithPeriodicSplines(DxfFile file) => file.InPeriodicForm();
     }
 }

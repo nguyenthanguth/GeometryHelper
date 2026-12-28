@@ -143,47 +143,113 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The handles of the SPLINEs of the flag 2048, those a DXF may have to hold in the periodic form;
-        /// <paramref name="unnamed"/> says that one of them has no handle.
+        /// The file with each periodic spline in the periodic form, the one AutoCAD 2021 reads as periodic from a DXF; null
+        /// where there is none. No copy of the file is made: what is given shares its bytes and every record written, but
+        /// those of the splines, so that 100 000 lines and one periodic spline cost a walk of their places, and nothing of
+        /// this file is changed. It is for writing the text or the bytes of, at once, before the next change.
         /// </summary>
-        internal List<string> PeriodicSplines(out bool unnamed)
+        internal DxfFile InPeriodicForm()
         {
-            var handles = new List<string>();
-            unnamed = false;
+            FlushToWrite();
+            EndBulkPlace();
+            DxfFile written = null;
 
-            foreach (Rec record in RecordsOfType(IsEntitySection, t => t == "SPLINE"))
+            foreach (Section section in _sections)
             {
-                int handle = 0;
-                int handleEnd = 0;
-                var walk = new GroupWalk(record);
-
-                while (walk.Next(out int code, out int start, out int end))
+                if (!IsEntitySection(section.Name))
                 {
-                    if (code == 5 && handleEnd == 0)
+                    continue;
+                }
+
+                for (int i = section.First; i <= section.Last; i++)
+                {
+                    List<Piece> slot = _slots?[i];
+                    List<Piece> pieces = null;
+
+                    if (slot == null)
                     {
-                        handle = start;
-                        handleEnd = end;
-                    }
-                    else if (code == 70)
-                    {
-                        if ((Whole(record.Bytes, start, end) & 2048) != 0)
+                        if (_types[i] == "SPLINE" && TryPeriodicForm(Original(i), out Rec periodic))
                         {
-                            if (handleEnd > 0)
+                            pieces = new List<Piece> { new Piece(new List<Rec> { periodic }) };
+                        }
+                    }
+                    else
+                    {
+                        for (int p = 0; p < slot.Count; p++)
+                        {
+                            List<Rec> records = slot[p].Records;
+                            List<Rec> changed = null;
+
+                            for (int r = 0; r < records.Count; r++)
                             {
-                                handles.Add(Text(record, handle, handleEnd).Trim());
+                                if (records[r].Type == "SPLINE" && TryPeriodicForm(records[r], out Rec periodic))
+                                {
+                                    changed = changed ?? new List<Rec>(records);
+                                    changed[r] = periodic;
+                                }
                             }
-                            else
+
+                            if (changed != null)
                             {
-                                unnamed = true;
+                                pieces = pieces ?? new List<Piece>(slot);
+                                pieces[p] = new Piece(changed);
                             }
                         }
-
-                        break;
                     }
+
+                    if (pieces == null)
+                    {
+                        continue;
+                    }
+
+                    if (written == null)
+                    {
+                        written = (DxfFile)MemberwiseClone();
+                        written._slots =
+                            _slots == null ? new List<Piece>[_starts.Length] : (List<Piece>[])_slots.Clone();
+                        written._editedSlots = _editedSlots == null ? new List<int>() : new List<int>(_editedSlots);
+                    }
+
+                    // A save without the skipped handles writes from the places listed as written, and the rest as read.
+                    written._editedSlots.Add(i);
+                    written._slots[i] = pieces;
                 }
             }
 
-            return handles;
+            return written;
+        }
+
+        // The record of a SPLINE of the flag 2048 in the periodic form, written in an entity of its own that holds the record;
+        // false where the spline is not periodic, or has fit points.
+        private bool TryPeriodicForm(Rec record, out Rec periodic)
+        {
+            periodic = default;
+            var walk = new GroupWalk(record);
+
+            while (walk.Next(out int code, out int start, out int end))
+            {
+                if (code != 70)
+                {
+                    continue;
+                }
+
+                if ((Whole(record.Bytes, start, end) & 2048) == 0)
+                {
+                    return false;
+                }
+
+                DxfItem alone = Holder().Hold(new List<Rec> { record }, record.Type);
+
+                if (!((DxfSpline)DxfEntity.Of(alone)).WritePeriodicForm())
+                {
+                    return false;
+                }
+
+                periodic = alone.Piece.Records[0];
+                return true;
+            }
+
+            return false;
         }
     }
 }

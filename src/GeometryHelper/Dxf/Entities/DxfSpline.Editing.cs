@@ -399,7 +399,12 @@ namespace GeometryHelper.Dxf
             Refit(fit, nameof(index));
         }
 
-        /// <summary>Moves a fit point, as AutoCAD's <c>SetFitPointAt</c>, and fits the spline through the points anew; a point set where it is changes nothing.</summary>
+        /// <summary>
+        /// Moves a fit point, as AutoCAD's <c>SetFitPointAt</c>, and fits the spline through the points anew; a point set where it is changes nothing.
+        /// The first and the last fit point of a periodic spline are one point, its seam, and move together: of the periodic
+        /// cubic through (0, 0), (30, 0), (30, 15), (20, 15) and (0, 0) again, the point 0 set at (0, 5) moves the last with it,
+        /// and the spline stays periodic through five points.
+        /// </summary>
         /// <param name="index">The index of the point, from nought.</param>
         /// <param name="point">Where it is to be, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of the index.</exception>
@@ -415,9 +420,165 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            fit[index] = point;
+            if (SeamTwice(fit) && (index == 0 || index == fit.Count - 1))
+            {
+                fit[0] = fit[fit.Count - 1] = point;
+            }
+            else
+            {
+                fit[index] = point;
+            }
+
             Refit(fit, nameof(point));
         }
+
+        /// <summary>Whether the fit points of a periodic spline end at its start: the seam, one point given twice.</summary>
+        private bool SeamTwice(List<GeoPoint3> fit) =>
+            fit.Count > 2 && fit[0].IsEqualTo(fit[fit.Count - 1], Tolerance.Default) && IsPeriodic;
+
+        #region Grips and stretch points
+
+        /// <summary>
+        /// Gets the grips of the spline, as AutoCAD 2021's <c>GetGripPoints</c> gives them: its fit points where it has fit
+        /// data; else its control points, of a periodic spline those of one period, not the clamped ones of
+        /// <see cref="ControlPoints"/>. The periodic cubic of the points (0, 0), (10, 0), (15, 8) and (10, 16) with the knots 0,
+        /// 30, 45, 55 and 80 has these four for grips, and 7 control points.
+        /// </summary>
+        /// <returns>The points, in the world, a new list on each call.</returns>
+        public IReadOnlyList<GeoPoint3> GetGripPoints()
+        {
+            if (HasFitData)
+            {
+                return FitPoints;
+            }
+
+            return TryPeriod(out _, out List<GeoPoint3> period, out _) ? period : ControlPoints;
+        }
+
+        /// <summary>
+        /// Moves grips of <see cref="GetGripPoints"/> by an offset, as AutoCAD 2021's <c>MoveGripPointsAt</c> does. A periodic
+        /// spline of control points stays periodic, its knots and weights kept, whichever point moves: a point of its period
+        /// moved, the curve is that of the moved period, its seam closed. A spline of fit points is fitted anew through them
+        /// once, a periodic one with its seam, the first and last point, moved as one. A control point moved alone takes the fit
+        /// data out, as <see cref="SetControlPointAt"/> does.
+        /// </summary>
+        /// <param name="indices">Which grips, from nought; one given twice is moved once.</param>
+        /// <param name="offset">How far they move.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the indices are null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no grip of an index.</exception>
+        /// <exception cref="ArgumentException">Thrown when the offset is not of finite numbers, or the fit points moved make no
+        /// spline.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
+        public void MoveGripPointsAt(IReadOnlyList<int> indices, GeoVector3 offset)
+        {
+            if (indices == null)
+            {
+                throw new ArgumentNullException(nameof(indices));
+            }
+
+            if (!offset.IsValid)
+            {
+                throw new ArgumentException(
+                    "An offset has to be of finite numbers: " + offset + " is not.",
+                    nameof(offset)
+                );
+            }
+
+            bool fitted = HasFitData;
+            List<double> knots = null;
+            List<GeoPoint3> grips = null;
+            List<double> weights = null;
+            bool periodic = !fitted && TryPeriod(out knots, out grips, out weights);
+
+            if (!periodic)
+            {
+                grips = new List<GeoPoint3>(fitted ? FitPoints : ControlPoints);
+            }
+
+            var moved = new bool[grips.Count];
+
+            foreach (int index in indices)
+            {
+                CheckIndex(grips, index);
+                moved[index] = true;
+            }
+
+            if (Array.IndexOf(moved, true) < 0 || offset.Length == 0.0)
+            {
+                return;
+            }
+
+            if (fitted && SeamTwice(grips))
+            {
+                moved[0] = moved[grips.Count - 1] = moved[0] || moved[grips.Count - 1];
+            }
+
+            for (int i = 0; i < grips.Count; i++)
+            {
+                if (moved[i])
+                {
+                    grips[i] = grips[i] + offset;
+                }
+            }
+
+            if (fitted)
+            {
+                Refit(grips, nameof(offset));
+            }
+            else if (periodic)
+            {
+                int degree = Degree;
+                DxfNurbsEdit.ClampPeriodic(
+                    degree,
+                    knots,
+                    DxfNurbsEdit.Homogeneous(grips, weights),
+                    out _,
+                    out List<double[]> pw
+                );
+                DxfNurbsEdit.Split(pw, out List<GeoPoint3> points, out _);
+                WritePoints(10, ControlCodes, Rewritten(points), 73);
+                SettlePlane(points);
+            }
+            else
+            {
+                ControlPoints = grips;
+            }
+        }
+
+        /// <summary>Gets the points AutoCAD 2021's STRETCH takes the spline by, as its <c>GetStretchPoints</c>: its grips (<see cref="GetGripPoints"/>).</summary>
+        /// <returns>The points, in the world, a new list on each call.</returns>
+        public IReadOnlyList<GeoPoint3> GetStretchPoints() => GetGripPoints();
+
+        /// <summary>
+        /// Moves points of <see cref="GetStretchPoints"/> by an offset, as AutoCAD 2021's <c>MoveStretchPointsAt</c> does: as
+        /// <see cref="MoveGripPointsAt"/>.
+        /// </summary>
+        /// <param name="indices">Which points, from nought.</param>
+        /// <param name="offset">How far they move.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the indices are null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of an index.</exception>
+        /// <exception cref="ArgumentException">Thrown as <see cref="MoveGripPointsAt"/> throws it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
+        public void MoveStretchPointsAt(IReadOnlyList<int> indices, GeoVector3 offset) =>
+            MoveGripPointsAt(indices, offset);
+
+        /// <summary>The knots, points and weights of one period of a periodic spline of control points; false for another.</summary>
+        private bool TryPeriod(out List<double> knots, out List<GeoPoint3> points, out List<double> weights)
+        {
+            knots = null;
+            points = null;
+            weights = null;
+
+            if (!IsPeriodic || !Nurbs().TryPeriodicForm(out knots, out points, out weights))
+            {
+                return false;
+            }
+
+            weights = RecordRational ? weights : null;
+            return true;
+        }
+
+        #endregion
 
         /// <summary>
         /// Brings the fit data up to the control points, as AutoCAD 2021's <c>UpdateFitData</c> does: it takes them out, the
