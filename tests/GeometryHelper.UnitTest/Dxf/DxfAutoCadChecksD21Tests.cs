@@ -184,7 +184,9 @@ namespace GeometryHelper.UnitTest.Dxf
                     "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n",
                     record + "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n"
                 );
-            return DxfDatabase.Parse(text);
+            // The record as AutoCAD holds it, as a DWG gives it: from a DXF it reads a clamped record otherwise, the flag
+            // 2048 gone and the fit data flags anew (G48, DxfSplinePeriodicFormTests).
+            return DxfDatabase.AsWritten(DxfFile.Parse(text));
         }
 
         private static readonly double[] HalfwayKnots = { 0.0, 0, 0, 0, 30, 45, 55, 80, 80, 80, 80 };
@@ -478,7 +480,9 @@ namespace GeometryHelper.UnitTest.Dxf
                     }
                 )
                 {
-                    Assert.Equal("3115", Flags(read));
+                    // Held 70 3115; read again from the periodic form of a DXF, AutoCAD gives 3339, the fit points at
+                    // the knots flagged 256 and the flag 32 off (G48).
+                    Assert.Equal(ReferenceEquals(read.Item.File, db.File) ? "3115" : "3339", Flags(read));
                     Assert.True(read.IsPeriodic);
                     Assert.True(read.Closed);
                     Assert.DoesNotContain(read.Item.Groups, g =>

@@ -1356,6 +1356,25 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
+                // The periodic form, as AutoCAD reads it: clamped at its seam.
+                if (
+                    (flags & 2) != 0
+                    && fit.Count == 0
+                    && DxfNurbsEdit.IsPeriodicFormRecord(degree, knots, points.Count, weights.Count)
+                )
+                {
+                    bool rational = weights.Count > 0;
+                    DxfNurbsEdit.ClampPeriodic(
+                        degree,
+                        knots,
+                        DxfNurbsEdit.Homogeneous(points, rational ? weights : null),
+                        out knots,
+                        out List<double[]> pw
+                    );
+                    DxfNurbsEdit.Split(pw, out points, out weights);
+                    weights = rational ? weights : new List<double>();
+                }
+
                 // A spline is carried by any affine map by carrying its control points, its knots and weights kept.
                 if (_place != null)
                 {

@@ -358,6 +358,9 @@ namespace GeometryHelper.Dxf
         /// reads no period from it: its periodic cubic of 70 3115 is periodic, its closed cubic of 70 11 is not, and either is
         /// the other with the flag 2048 alone taken out or put in (its 17-h). Its 2059 with the control point 1 moved down by 5,
         /// or the point 5 up by 5, a corner at the seam, is not periodic (17-n, 17-o).
+        /// Those are records as the drawing holds them: of a DXF, AutoCAD reads a clamped record as not periodic and its
+        /// periodic form, a knot for each control point of one period and one for its end, as periodic, and so the library
+        /// reads and writes it.
         /// </summary>
         /// <value>
         /// The seam is read as AutoCAD's periodic form is made: the curve clamped at its ends, then unclamped at its start and at

@@ -437,7 +437,9 @@ namespace GeometryHelper.UnitTest.Dxf
                     "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n",
                     record + "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n"
                 );
-            return ByHandle<DxfSpline>(DxfDatabase.Parse(text), "F00");
+            // The record as AutoCAD holds it, as a DWG gives it: from a DXF it reads a clamped record otherwise, the flag
+            // 2048 gone and the fit data flags anew (G48, DxfSplinePeriodicFormTests).
+            return ByHandle<DxfSpline>(DxfDatabase.AsWritten(DxfFile.Parse(text)), "F00");
         }
 
         private static readonly double[] HalfwayKnots = { 0.0, 0, 0, 0, 30, 45, 55, 80, 80, 80, 80 };

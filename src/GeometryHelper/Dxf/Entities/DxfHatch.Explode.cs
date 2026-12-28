@@ -28,7 +28,8 @@ namespace GeometryHelper.Dxf
         /// its middle in the normal style gives 14, the three lines that cross the circle broken in two. The parts run pattern
         /// line by pattern line, then by the index of the line from the base point, the least first, then along the line, each
         /// from its start along the angle of its pattern line. Where a loop is flagged <see cref="DxfHatchLoopTypes.NotClosed"/>, or
-        /// an end of one of its curves meets no other's, a line with an odd count of crossings leaves the middle one out, as
+        /// an end of one of its curves meets no other's, a line through the end of an edge is counted as AutoCAD 2021 counts it,
+        /// not at all at the point of a V, and a line with an odd count of crossings leaves the middle one out, as
         /// AutoCAD 2021 does: over a rectangle from 0 to 400 with loose lines across it at 50, 90 and 150, it is drawn from 0 to
         /// 50 and from 150 to 400.
         /// </summary>
@@ -787,7 +788,8 @@ namespace GeometryHelper.Dxf
             /// that meet (<see cref="Meet"/>) joined within one loop, not from one loop into another nor across a slit; the parts of each stretch
             /// counted, one that gives none not kept. Where a loop is flagged not closed or is loose
             /// and a line has an odd count of crossings, the middle one is left out, as AutoCAD 2021 draws it, and a line through the
-            /// end of an edge crosses it as <see cref="CrossLoose"/> says.
+            /// end of an edge crosses it as <see cref="CrossLoose"/> says: across all the loops where one is flagged, within
+            /// each loop where one is loose alone, so that two squares side by side stay two.
             /// </summary>
             /// <exception cref="InvalidOperationException">Thrown, before they are worked out, when the crossings would be more than
             /// 32 000 000, which holds them to half a gigabyte, or a line's index is past 2^52, where the next index is no other
@@ -877,7 +879,39 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                for (int at = 0; at < pieces.Count && !open; at++)
+                // A loose loop with none flagged: each loop is crossed through the ends of its edges as a flagged one is, but
+                // by itself. The pieces stand loop after loop.
+                for (int first = 0, end = 0; loose && !open && first < pieces.Count; first = end)
+                {
+                    while (end < pieces.Count && loopOf[end] == loopOf[first])
+                    {
+                        end++;
+                    }
+
+                    var own = new List<KeyValuePair<long, double>>();
+
+                    foreach (
+                        KeyValuePair<long, List<double[]>> on in CrossLoose(pieces.GetRange(first, end - first), own)
+                    )
+                    {
+                        if (!edgesOn.TryGetValue(on.Key, out List<double[]> edges))
+                        {
+                            edges = new List<double[]>();
+                            edgesOn.Add(on.Key, edges);
+                        }
+
+                        edges.AddRange(on.Value);
+                    }
+
+                    foreach (KeyValuePair<long, double> one in own)
+                    {
+                        found.Add(
+                            new KeyValuePair<long, double>((one.Key << LoopBits) | (long)loopOf[first], one.Value)
+                        );
+                    }
+                }
+
+                for (int at = 0; at < pieces.Count && !open && !loose; at++)
                 {
                     Piece piece = pieces[at];
                     long end = (long)Math.Ceiling(Math.Max(piece.Ua, piece.Ub));

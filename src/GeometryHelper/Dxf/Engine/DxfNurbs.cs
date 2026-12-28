@@ -301,13 +301,31 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Whether the spline, clamped at its ends, has a periodic form, as <see cref="DxfNurbsEdit.IsPeriodicForm"/> reads one.</summary>
+        /// <summary>Whether the spline, clamped at its ends, has a periodic form, as <see cref="DxfNurbsEdit.IsPeriodicForm(int, List{double}, List{double[]})"/> reads one.</summary>
         internal bool HasPeriodicForm()
         {
             var u = new List<double>(_u);
             List<double[]> pw = DxfNurbsEdit.Homogeneous(_points, _w);
             DxfNurbsEdit.Clamp(_p, u, pw);
             return DxfNurbsEdit.IsPeriodicForm(_p, u, pw);
+        }
+
+        /// <summary>The periodic form of the spline, as <see cref="DxfNurbsEdit.TryPeriodicForm"/> gives it.</summary>
+        internal bool TryPeriodicForm(out List<double> knots, out List<GeoPoint3> points, out List<double> weights)
+        {
+            var u = new List<double>(_u);
+            List<double[]> pw = DxfNurbsEdit.Homogeneous(_points, _w);
+            DxfNurbsEdit.Clamp(_p, u, pw);
+            points = null;
+            weights = null;
+
+            if (!DxfNurbsEdit.TryPeriodicForm(_p, u, pw, out knots, out List<double[]> polygon))
+            {
+                return false;
+            }
+
+            DxfNurbsEdit.Split(polygon, out points, out weights);
+            return true;
         }
 
         /// <summary>The point, first and second derivatives by the parameter at a parameter of the domain.</summary>

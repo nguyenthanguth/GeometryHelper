@@ -237,7 +237,7 @@ namespace GeometryHelper.Dxf
                     ?? (
                         measuring = new Func<DxfDatabase>(() =>
                         {
-                            DxfDatabase database = DxfDatabase.Parse(read);
+                            DxfDatabase database = DxfDatabase.ParseState(read);
                             database.FontSearchPath = fontSearchPath;
                             return database;
                         })()

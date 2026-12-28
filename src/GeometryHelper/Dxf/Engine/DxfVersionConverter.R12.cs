@@ -1990,7 +1990,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Breaks what R12 cannot hold in the text of the drawing, before it is read, its words measured in the fonts of the folders given.</summary>
         private string R12Break(string text, string fontSearchPath)
         {
-            DxfDatabase database = DxfDatabase.Parse(text);
+            DxfDatabase database = DxfDatabase.ParseState(text);
             database.FontSearchPath = fontSearchPath ?? string.Empty;
 
             if (DxfVersions.Number(database.Version) < 1015)

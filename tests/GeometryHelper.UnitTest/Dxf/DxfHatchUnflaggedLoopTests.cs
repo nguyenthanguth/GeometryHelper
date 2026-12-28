@@ -80,6 +80,73 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.All(lines, l => Assert.Equal(400.0, Math.Abs(l.EndPoint.X - l.StartPoint.X), 6));
         }
 
+        [Fact]
+        public void ALineThroughThePointOfAV_OfALooseLoop_IsNotCountedThere()
+        {
+            // AutoCAD 2021 (G48 x85): the style ignoring islands, an open polyline not flagged open whose V rests on the line
+            // at 30, beside a rectangle along that line from 170. The line is drawn from 160 to 170.
+            DxfHatch hatch = Hatch();
+            hatch.HatchStyle = DxfHatchStyle.Ignore;
+            hatch.AppendLoop(
+                new DxfHatchLoop(
+                    DxfHatchLoopTypes.External,
+                    new object[]
+                    {
+                        Line(170, 30, 250, 30),
+                        Line(250, 30, 250, 50),
+                        Line(250, 50, 170, 50),
+                        Line(170, 50, 170, 30),
+                    }
+                )
+            );
+            hatch.AppendLoop(
+                new DxfHatchLoop(
+                    DxfHatchLoopTypes.External,
+                    new GeoPolylineArc3(
+                        new[]
+                        {
+                            new GeoPoint3(220, 20, 0),
+                            new GeoPoint3(100, 40, 0),
+                            new GeoPoint3(150, 30, 0),
+                            new GeoPoint3(116.628, 40.615, 0),
+                        }
+                    )
+                )
+            );
+
+            DxfLine line = Assert.Single(hatch.Explode().Cast<DxfLine>(), l =>
+                Math.Abs(l.StartPoint.Y - 30) < 1e-6 && Math.Abs(l.EndPoint.Y - 30) < 1e-6
+            );
+
+            Assert.Equal(160.0, Math.Min(line.StartPoint.X, line.EndPoint.X), 6);
+            Assert.Equal(170.0, Math.Max(line.StartPoint.X, line.EndPoint.X), 6);
+        }
+
+        [Fact]
+        public void ALineThroughTheEndOfALooseChain_IsCountedAsForALoopFlaggedOpen()
+        {
+            // AutoCAD 2021 (G48 x22): a chain of three lines that stops 20 short of its start, its end at (200, 30) on the line
+            // x = 200 of the pattern. The line is drawn from 30 to 44.23 there.
+            var database = new DxfDatabase("AC1032");
+            DxfHatch hatch = Hatch(database);
+            hatch.PatternAngle = Math.PI / 2;
+            var flagged = DxfHatchLoopTypes.External | DxfHatchLoopTypes.NotClosed;
+            hatch.AppendLoop(
+                new DxfHatchLoop(
+                    flagged,
+                    new object[] { Line(180, 30, 30, 90), Line(30, 90, 290, 20), Line(290, 20, 200, 30) }
+                )
+            );
+            hatch = WithoutTheFlag(database, (int)flagged);
+
+            DxfLine line = Assert.Single(hatch.Explode().Cast<DxfLine>(), l =>
+                Math.Abs(l.StartPoint.X - 200) < 1e-6 && Math.Abs(l.EndPoint.X - 200) < 1e-6
+            );
+
+            Assert.Equal(30.0, Math.Min(line.StartPoint.Y, line.EndPoint.Y), 6);
+            Assert.Equal(44.230769, Math.Max(line.StartPoint.Y, line.EndPoint.Y), 5);
+        }
+
         // Two squares 100 by 100 and 60 by 100 side by side, the drawing saved, one LINE of the first written anew in the file
         // and read again. A LINE edge is its two ends, x1 y1 x2 y2.
         private static DxfHatch Neighbours(double[] edge, double[] written)

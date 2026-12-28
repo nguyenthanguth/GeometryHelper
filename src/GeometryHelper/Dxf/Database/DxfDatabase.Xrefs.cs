@@ -280,7 +280,8 @@ namespace GeometryHelper.Dxf
 
             CheckSource(xrefDatabase);
             string name = xrefBlock.Name;
-            DxfDatabase source = Parse(xrefDatabase.ToText());
+            // A copy of the reference as it holds itself, not read anew as a DXF given to be read.
+            var source = new DxfDatabase(DxfFile.Parse(xrefDatabase.File.ToText()));
 
             // The new names of the records of each table, by their own: the reference's name, $0$ and their own, the number
             // raised past the names this drawing and the copy have; their own where inserted.

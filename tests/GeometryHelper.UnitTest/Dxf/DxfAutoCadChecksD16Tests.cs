@@ -876,7 +876,9 @@ namespace GeometryHelper.UnitTest.Dxf
                     "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n",
                     record + "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n"
                 );
-            return ByHandle<DxfSpline>(DxfDatabase.Parse(text), "F00");
+            // The record as AutoCAD holds it, as a DWG gives it: from a DXF it reads a clamped record otherwise, the flag
+            // 2048 gone and the fit data flags anew (G48, DxfSplinePeriodicFormTests).
+            return ByHandle<DxfSpline>(DxfDatabase.AsWritten(DxfFile.Parse(text)), "F00");
         }
 
         /// <summary>The closed cubic (g) of 17n as AutoCAD 2021 fitted it in v7: the control points and knots of <see cref="G17"/>, saved 70 3115.</summary>
