@@ -1120,6 +1120,7 @@ namespace GeometryHelper.Dxf
 
             DxfFile completed = Completed(target == DxfVersions.R12 ? target : 1032, false, target);
             DxfFile input = completed ?? File;
+            input = (asSaved ? input.Database?.WithColumnsInRecords(input, target) : null) ?? input;
             input = (asSaved ? WithRoundTripData(input, target, false) : null) ?? input;
             input = (asSaved ? WithTableLines(input) : null) ?? input;
             input = (asSaved ? WithTableBreaks(input) : null) ?? input;
