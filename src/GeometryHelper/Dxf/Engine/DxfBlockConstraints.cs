@@ -36,6 +36,13 @@ namespace GeometryHelper.Dxf
         /// <summary>How far geometry goes before it counts as moved.</summary>
         private const double Moved = 1E-7;
 
+        // How far from nought, in drawing units, a block's geometry stands before AutoCAD 2021's answer for a turned line hung
+        // on it is no longer the one it gives near nought (see Hanging): it gave the near one to 33 000, another at 40 000.
+        private const double Distant = 30000.0;
+
+        // Whether the block itself is solved again with nothing Taken, the taking having led to a refusal (see Step).
+        private bool _untaken;
+
         // The nodes of every group by their group's handle and id, the geometry of unknowns in the order read, the constraints
         // in the order read, and the variables in the order of the network.
         private readonly Dictionary<string, Node> _nodes = new Dictionary<string, Node>(StringComparer.Ordinal);
@@ -2453,7 +2460,11 @@ namespace GeometryHelper.Dxf
                 r.Class == "AcDistanceConstraint" && r.Variable != null && Math.Abs(values[r.Variable.Name]) <= Moved
             );
 
-        /// <summary>The geometry at the values after, from where it is at the values before.</summary>
+        /// <summary>
+        /// The geometry at the values after, from where it is at the values before. On the block itself, where what
+        /// <see cref="Taken"/> takes leads to a refusal, solved again without it: of 9 400 values set so, 8 it had refused
+        /// were right before it.
+        /// </summary>
         private double[] Step(
             double[] start,
             Dictionary<string, double> before,
@@ -2462,7 +2473,35 @@ namespace GeometryHelper.Dxf
             IReadOnlyList<string> set
         )
         {
+            try
+            {
+                return Stepped(start, before, after, bases, set);
+            }
+            catch (NotSupportedException) when (!_placed && !_untaken)
+            {
+                _untaken = true;
+
+                try
+                {
+                    return Stepped(start, before, after, bases, set);
+                }
+                finally
+                {
+                    _untaken = false;
+                }
+            }
+        }
+
+        private double[] Stepped(
+            double[] start,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after,
+            IDictionary<string, GeoPoint3> bases,
+            IReadOnlyList<string> set
+        )
+        {
             RefuseSquare(before, after);
+            RefuseFreeAndDistant(start);
 
             // Where not all the base points can be kept, each is as far as those before it leave it free.
             bool apart = !Together(start, before, after, bases);
@@ -2972,6 +3011,7 @@ namespace GeometryHelper.Dxf
             RefuseOpen(start, solved, before, after);
             RefuseFirstArm(start, solved, before, after);
             RefuseHung(start, solved);
+            RefuseFixedEnds(start, solved);
             RefuseMeasured(start, solved, before, after);
 
             // Nor the length of an arm of an angle where nothing fixes it, nor its direction where no angle changes: AutoCAD 2021
@@ -3841,6 +3881,12 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    // Taken toward the end that moves from a corner no distance is measured to, as measured (see Taken).
+                    if (WentAlong(hung, side))
+                    {
+                        continue;
+                    }
+
                     // And of a chain a collinear constraint ties to the side, from its end that stays, it carried the rest in some
                     // blocks of two distances by what the other end moved, though the lower end stayed.
                     if (
@@ -3858,6 +3904,49 @@ namespace GeometryHelper.Dxf
                         throw Undecided(hung);
                     }
                 }
+            }
+
+            // Whether a line hung at the end of a side went as Taken has it: its end at the corner with the corner, the other
+            // with the distance's point, or, from a corner the distance is measured to, not at all.
+            bool WentAlong(Node hung, Node side)
+            {
+                if (
+                    !OneDistance(start, solved, out double[] moves, out double[] stays, out double[] step, out _)
+                    || !Leftward(moves, stays)
+                    || _rules.Exists(r => r.Class == "AcFixedConstraint")
+                )
+                {
+                    return false;
+                }
+
+                for (int end = 0; end < 2; end++)
+                {
+                    double[] corner = Place(side, end, start);
+
+                    bool measured = Length(corner, moves) <= Moved || Length(corner, stays) <= Moved;
+
+                    if (Math.Max(Math.Abs(corner[0] + _about[0]), Math.Abs(corner[1] + _about[1])) > Distant)
+                    {
+                        continue;
+                    }
+
+                    for (int near = 0; near < 2; near++)
+                    {
+                        if (Length(Place(hung, near, start), corner) <= Moved)
+                        {
+                            return Length(
+                                    Minus(Place(hung, near, solved), Place(hung, near, start)),
+                                    Minus(Place(side, end, solved), corner)
+                                ) <= Moved
+                                && Length(
+                                    Minus(Place(hung, 1 - near, solved), Place(hung, 1 - near, start)),
+                                    measured && _placed ? new[] { 0.0, 0.0 } : step
+                                ) <= Moved;
+                        }
+                    }
+                }
+
+                return false;
             }
 
             // A chain that runs from a side inwards and back: AutoCAD 2021 left its middle, a point of the side, where it was.
@@ -3944,6 +4033,7 @@ namespace GeometryHelper.Dxf
                     || !loose.Contains(hung)
                     || loose.Contains(side)
                     || dragged.Contains(hung)
+                    || WentAlong(hung, side)
                 )
                 {
                     return;
@@ -4127,6 +4217,11 @@ namespace GeometryHelper.Dxf
                 double[] By(Node point) => Minus(Point(point, solved), Point(point, start));
                 List<KeyValuePair<Node, int>> moving = held.FindAll(h => Norm(By(h.Key)) > Moved);
 
+                if (Taken(hung, held, start, solved, stretched))
+                {
+                    continue;
+                }
+
                 // Lines held in the way they run that cannot go so are let be, and the free lines beside them grouped again
                 // without them.
                 List<Node> directed = hung.FindAll(line => _rules.Exists(r => Directs(r) && r.Links.Contains(line)));
@@ -4267,6 +4362,355 @@ namespace GeometryHelper.Dxf
                         double[] chord = Chord(line, start);
                         whole.Add(x => Chord(line, x)[0] - chord[0]);
                         whole.Add(x => Chord(line, x)[1] - chord[1]);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// The one distance of a block with no other dimensional constraint, where one of its two points moves and the other
+        /// stays: the points where the block has them, the way the moving one goes, and whether it is the first of the two.
+        /// </summary>
+        private bool OneDistance(
+            double[] start,
+            double[] solved,
+            out double[] moves,
+            out double[] stays,
+            out double[] by,
+            out bool first
+        )
+        {
+            moves = stays = by = null;
+            first = false;
+            List<Rule> dimensions = _rules.FindAll(r => r.Variable != null);
+
+            if (dimensions.Count != 1 || dimensions[0].Class != "AcDistanceConstraint" || ToLine(dimensions[0]))
+            {
+                return false;
+            }
+
+            Node one = dimensions[0].Ends[0],
+                two = dimensions[0].Ends[1];
+
+            if (one?.Kind != Kind.Point || two?.Kind != Kind.Point)
+            {
+                return false;
+            }
+
+            bool a = Length(Point(one, solved), Point(one, start)) > Moved,
+                b = Length(Point(two, solved), Point(two, start)) > Moved;
+
+            if (a == b)
+            {
+                return false;
+            }
+
+            first = a;
+            moves = Point(a ? one : two, start);
+            stays = Point(a ? two : one, start);
+            by = Minus(Point(a ? one : two, solved), moves);
+            return true;
+        }
+
+        // Whether the first point lies left of the second, or below it where neither is left.
+        private static bool Leftward(double[] one, double[] two) =>
+            one[0] - two[0] < -Moved || Math.Abs(one[0] - two[0]) <= Moved && one[1] - two[1] < -Moved;
+
+        /// <summary>
+        /// Puts in <paramref name="moved"/> where the free ends of the lines hung at one corner go, where AutoCAD 2021 took
+        /// them the way the distance's point moves though no constraint asks it: where the block has one dimensional
+        /// constraint, a distance, whose point that moves lies left of the one that stays, or below it where neither is left,
+        /// a line or a polyline's segment that runs on from a corner along that way, a corner no distance is measured to,
+        /// ended where that point took it, whichever side its corner is on. Of a box 100 by 60 measured along its bottom from
+        /// its right end and set 130, a line on from its top left corner went left by 30 whole, one from its top right corner
+        /// got its far end 30 to the left, one from the bottom left corner, which is measured, was made longer; measured from
+        /// the left end, the right side moving, each was made longer or shorter. LINEs joined on went whole, and a polyline's
+        /// next segments while they run a way a constraint holds. 500 blocks and more, boxes of LINEs and of polylines, level
+        /// and turned.
+        /// </summary>
+        /// <returns>True where the chain was dealt with so.</returns>
+        /// <exception cref="NotSupportedException">Thrown where AutoCAD 2021 followed no rule: a box with a Fix, and a
+        /// turned line drawn to its corner far from nought.</exception>
+        private bool Taken(
+            List<Node> hung,
+            List<KeyValuePair<Node, int>> held,
+            double[] start,
+            double[] solved,
+            List<Func<double[], double>> moved
+        )
+        {
+            if (
+                _untaken
+                || !OneDistance(start, solved, out double[] moves, out double[] stays, out double[] by, out bool first)
+            )
+            {
+                return false;
+            }
+
+            List<KeyValuePair<Node, int>> corners = held.FindAll(h => h.Value == 2);
+
+            if (corners.Count == 0)
+            {
+                return false;
+            }
+
+            double[] corner = Point(corners[0].Key, start);
+
+            // Lines held at one corner and nowhere else.
+            if (held.Exists(h => h.Value != 2 || Length(Point(h.Key, start), corner) > Moved))
+            {
+                return false;
+            }
+
+            var on = corners
+                .Where(h =>
+                {
+                    Node line = h.Key.Owner;
+                    double[] chord = Chord(line, start);
+                    return Math.Abs(chord[0] * by[1] - chord[1] * by[0]) <= Moved * Norm(chord)
+                        && _rules.Exists(r => Directs(r) && r.Links.Contains(line));
+                })
+                .ToList();
+
+            if (on.Count == 0)
+            {
+                return false;
+            }
+
+            bool left = Leftward(moves, stays);
+
+            // Far from nought AutoCAD 2021 carried a turned line drawn to its corner, which it kept nearer, a LINE as a
+            // segment of a polyline: at 100 000 as at 40 000 from nought, by no rule.
+            KeyValuePair<Node, int> odd = on.Find(h =>
+            {
+                double[] chord = Chord(h.Key.Owner, start);
+                return (left || h.Key.PointType == 1)
+                    && Math.Abs(chord[0]) > Moved
+                    && Math.Abs(chord[1]) > Moved
+                    && Math.Max(Math.Abs(corner[0] + _about[0]), Math.Abs(corner[1] + _about[1])) > Distant;
+            });
+
+            if (odd.Key != null)
+            {
+                throw Undecided(odd.Key.Owner);
+            }
+
+            // Nor far from nought, where a box of 140 by 50 drawn 100 000 from it kept such a line, nor with a Fix in the block
+            // (see RefuseFixedEnds).
+            if (
+                !left
+                || Math.Max(Math.Abs(corner[0] + _about[0]), Math.Abs(corner[1] + _about[1])) > Distant
+                || _rules.Exists(r => r.Class == "AcFixedConstraint")
+                || Length(corner, moves) <= Moved
+                || Length(corner, stays) <= Moved
+            )
+            {
+                return false;
+            }
+
+            Node Of(Node n) => n.Kind == Kind.Point ? n.Owner : n;
+            // From a corner that moves, what is hung there askew goes too, as it always did.
+            bool moving = Length(Point(corners[0].Key, solved), corner) > Moved;
+            var carried = (moving ? corners : on).Select(h => h.Key.Owner).Distinct().ToList();
+            int seeds = carried.Count;
+
+            for (int i = 0; i < carried.Count; i++)
+            {
+                foreach (Rule rule in _rules.Where(Joins))
+                {
+                    // Joined away from the corner, where every line that hangs there meets every other.
+                    if (
+                        !rule.Links.Exists(n => Of(n) == carried[i])
+                        || rule.Links.Exists(n => n.Kind == Kind.Point && Length(Point(n, start), corner) <= Moved)
+                    )
+                    {
+                        continue;
+                    }
+
+                    foreach (Node other in rule.Links.Select(Of).Where(n => hung.Contains(n) && !carried.Contains(n)))
+                    {
+                        // On the block itself AutoCAD 2021 moved such a segment's far end too, in a way not measured.
+                        if (
+                            !_placed
+                            && IsSegment(carried[i])
+                            && IsSegment(other)
+                            && !_rules.Exists(r => Directs(r) && r.Links.Contains(other))
+                        )
+                        {
+                            return false;
+                        }
+
+                        // A polyline's next segment that runs no way of its own is stretched, where a LINE goes whole.
+                        if (
+                            !(IsSegment(carried[i]) && IsSegment(other))
+                            || _rules.Exists(r => Directs(r) && r.Links.Contains(other))
+                        )
+                        {
+                            carried.Add(other);
+                        }
+                    }
+                }
+            }
+
+            // A polyline that leaves the corner twice the same way, one segment over a part of another, was not measured.
+            if (
+                carried.Exists(c =>
+                    _shapes.Exists(other =>
+                        other != c
+                        && other.Kind == Kind.Line
+                        && Overlaps(c, other)
+                        && (hung.Contains(other) || Norm(Chord(other, start)) < Norm(Chord(c, start)))
+                    )
+                )
+            )
+            {
+                return false;
+            }
+
+            bool Overlaps(Node one, Node two)
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    for (int j = 0; j < 2; j++)
+                    {
+                        double[] shared = Place(one, i, start);
+                        double[] a = Minus(Place(one, 1 - i, start), shared),
+                            b = Minus(Place(two, 1 - j, start), shared);
+
+                        if (
+                            Length(shared, corner) <= Moved
+                            && Length(shared, Place(two, j, start)) <= Moved
+                            && Math.Abs(a[0] * b[1] - a[1] * b[0]) <= Moved * Norm(a)
+                            && Dot(a, b) > 0.0
+                            && Math.Abs(Norm(a) - Norm(b)) > Moved
+                        )
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            }
+
+            // Lines that lead back to the corner were not taken.
+            if (
+                carried
+                    .Skip(seeds)
+                    .Any(c =>
+                        Length(Place(c, 0, start), corner) <= Moved || Length(Place(c, 1, start), corner) <= Moved
+                    )
+            )
+            {
+                return false;
+            }
+
+            foreach (Node line in hung)
+            {
+                for (int end = 0; end < 2; end++)
+                {
+                    double[] at = Place(line, end, start);
+
+                    // The ends of what is taken go, and every other end stays; an end at the corner is the corner's.
+                    if (Length(at, corner) <= Moved)
+                    {
+                        continue;
+                    }
+
+                    bool goes = carried.Exists(c =>
+                        Length(Place(c, 0, start), at) <= Moved || Length(Place(c, 1, start), at) <= Moved
+                    );
+                    int slot = line.At + 2 * end;
+                    double[] step = goes ? by : new[] { 0.0, 0.0 };
+                    moved.Add(x => x[slot] - start[slot] - step[0]);
+                    moved.Add(x => x[slot + 1] - start[slot + 1] - step[1]);
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Refuses, on an INSERT, a polyline of more than one segment that nothing but one turned distance constrains, more
+        /// than 30 000 from nought: AutoCAD 2021 left such a polyline of five vertices 100 000 from nought as it was at every
+        /// value set, where it moved it nearer.
+        /// </summary>
+        private void RefuseFreeAndDistant(double[] start)
+        {
+            if (
+                !_placed
+                || _rules.Exists(r => r.Variable == null && !Joins(r))
+                || _rules.FindAll(r => r.Variable != null) is var dimensions && dimensions.Count != 1
+                || dimensions[0].Class != "AcDistanceConstraint"
+                || ToLine(dimensions[0])
+                || _shapes.Count(s => s.Kind == Kind.Line && IsSegment(s)) < 2
+            )
+            {
+                return;
+            }
+
+            Node one = dimensions[0].Ends[0],
+                two = dimensions[0].Ends[1];
+
+            if (one?.Kind != Kind.Point || two?.Kind != Kind.Point)
+            {
+                return;
+            }
+
+            double[] a = Point(one, start),
+                b = Point(two, start);
+
+            if (
+                Math.Abs(a[0] - b[0]) > Moved
+                && Math.Abs(a[1] - b[1]) > Moved
+                && Math.Max(Math.Abs(a[0] + _about[0]), Math.Abs(a[1] + _about[1])) > Distant
+            )
+            {
+                throw Undecided(_shapes.Find(s => s.Kind == Kind.Line));
+            }
+        }
+
+        /// <summary>
+        /// Refuses, in a block with a Fix, a line that runs on from a corner along the way the one distance moves its point,
+        /// its far end free, where that point is the first of the two: AutoCAD 2021 took
+        /// some such ends and left others (see <see cref="Taken"/>), at a measured corner too.
+        /// </summary>
+        private void RefuseFixedEnds(double[] start, double[] solved)
+        {
+            if (
+                !_rules.Exists(r => r.Class == "AcFixedConstraint")
+                || !OneDistance(start, solved, out double[] moves, out double[] stays, out double[] by, out bool first)
+                || !first
+            )
+            {
+                return;
+            }
+
+            foreach (Node line in _shapes)
+            {
+                if (line.Kind != Kind.Line || !_rules.Exists(r => Directs(r) && r.Links.Contains(line)))
+                {
+                    continue;
+                }
+
+                double[] chord = Chord(line, start);
+
+                if (Math.Abs(chord[0] * by[1] - chord[1] * by[0]) > Moved * Norm(chord))
+                {
+                    continue;
+                }
+
+                for (int end = 0; end < 2; end++)
+                {
+                    double[] at = Place(line, end, start);
+
+                    if (
+                        FreeEnd(line, 1 - end)
+                        && (Length(at, moves) <= Moved || Length(at, stays) <= Moved)
+                        && !FreeEnd(line, end)
+                    )
+                    {
+                        throw Undecided(line);
                     }
                 }
             }

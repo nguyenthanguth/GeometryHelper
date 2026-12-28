@@ -70,8 +70,8 @@ namespace GeometryHelper.UnitTest.Dxf
         // (V0), a level line going on as a free segment (U0), an angle to a hung line that does not meet its other arm
         // (P652), a hung line inside a side whose end moves (HA26c, RF13a), a triangle with a right corner (HA70d), a
         // hung line at the end a distance keeps (S1), a stair's riser (M417), and hung lines at a turning arm or at a
-        // corner a distance is read from (FOt006, MtAL150; FB_60, a hung line's point the distance takes, is set since: see
-        // DxfDynamicBlockHungLineDragTests).
+        // corner a distance is read from (MtAL150; FB_60, a hung line's point the distance takes, is set since: see
+        // DxfDynamicBlockHungLineDragTests; FOt006, a line on from a corner along the distance, too: see below).
         [Theory]
         [InlineData("refused-sides", "W1", "d1", "104")]
         [InlineData("refused-sides", "V0", "d1", "50")]
@@ -81,7 +81,6 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("refused-fk", "RF13a", "ang1", "60")]
         [InlineData("refused-fk", "HA70d", "ang1", "90;75")]
         [InlineData("refused-gd", "S1", "d1;d2", "32;5")]
-        [InlineData("refused-ff", "FOt006", "d1", "60")]
         [InlineData("refused-m4", "M417", "d1", "266")]
         [InlineData("refused-fd", "MtAL150", "d1", "150")]
         public void APlaceAutoCadWorksOtherwise_IsRefused(string fixture, string name, string parameters, string values)
@@ -100,6 +99,18 @@ namespace GeometryHelper.UnitTest.Dxf
                     block.SetDimensionalConstraint(parameter, parameter, null, set[k]);
                 }
             });
+        }
+
+        // Once refused here: a box 100 by 50 with a line 40 long on from its top left corner, measured along the bottom from
+        // the right and set 60: AutoCAD 2021 took the line along whole, to (0, 50)-(40, 50).
+        [Fact]
+        public void ALineOnFromACornerNoDistanceIsMeasuredTo_GoesAlongAsAutoCadTakesIt()
+        {
+            DxfBlockTableRecord block = Fixture("refused-ff").BlockTable["FOt006"];
+
+            block.SetDimensionalConstraint("d1", "d1", null, "60");
+
+            Same("L 40 0 100 0; L 100 0 100 50; L 40 50 100 50; L 40 0 40 50; L 0 50 40 50", block, segments: true);
         }
 
         // Places beside those above where AutoCAD 2021 does as the lines say: a hung line inside or in one with the very side a

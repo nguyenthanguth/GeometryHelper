@@ -31,8 +31,8 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// Lets no TABLECONTENT of a changed table go as the DWG it was read from held it: one the reader could not read, as of
-        /// a table with a block that has attributes in a cell, is made anew of the table's groups. AutoCAD 2021 draws a table by
+        /// Lets no TABLECONTENT of a changed table go as the DWG it was read from held it: one the reader could not read, as one
+        /// with the cached geometry of a cell's contents, is made anew of the table's groups. AutoCAD 2021 draws a table by
         /// this content, so that every edit of such a table was lost in a DWG written in its own version.
         /// </summary>
         public void MakeChangedContents()

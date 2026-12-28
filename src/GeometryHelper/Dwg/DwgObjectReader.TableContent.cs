@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 namespace GeometryHelper.Dwg
@@ -1224,8 +1225,6 @@ namespace GeometryHelper.Dwg
                 }
 
                 int attributes = Count(_data.BitLong());
-                _unseen |= attributes > 0;
-
                 for (int j = 0; j < attributes; j++)
                 {
                     content.Attributes.Add(new object[] { H(), Text(), _data.BitLong() });
@@ -1364,8 +1363,8 @@ namespace GeometryHelper.Dwg
         /// content: the same content an ACAD_TABLE of R2010 holds, written as AutoCAD 2021 writes it in DXF, its columns,
         /// rows and cells each in their linked, formatted and table parts. A file of R2000 or R2004 lays it out as one of
         /// R2007 but for its values, which are their type and value alone, and its colours, which are the long form of
-        /// R2004 even in R2000. False where it holds what no test drawing has shown in DXF yet (the attributes of a block
-        /// or a cell's cached geometry), which is left out.
+        /// R2004 even in R2000. False where it holds what no test drawing has shown in DXF yet (a cell's cached geometry
+        /// with that of its contents), which is left out.
         /// </summary>
         private bool ReadTableContentObject()
         {
@@ -1484,7 +1483,16 @@ namespace GeometryHelper.Dwg
                     _object.Add(340, content.Handle);
                 }
 
-                _object.Add(91, 0);
+                // The attributes of a block: each its definition, its words and its place, as AutoCAD 2021 writes them in DXF.
+                _object.Add(91, content.Attributes.Count);
+
+                foreach (object[] attribute in content.Attributes)
+                {
+                    _object.Add(330, (ulong)attribute[0]);
+                    _object.Add(301, attribute[1]);
+                    _object.Add(92, Convert.ToInt32(attribute[2], CultureInfo.InvariantCulture));
+                }
+
                 _object.Add(309, "CELLCONTENT_END");
                 _object.Add(1, "FORMATTEDCELLCONTENT_BEGIN");
                 _object.Add(170, content.Format != null ? 1 : 0);

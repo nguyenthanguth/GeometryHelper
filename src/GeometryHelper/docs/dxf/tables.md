@@ -491,6 +491,12 @@ groups after the last cell the DXF reference lists without their order.
 
 ## Changing the structure
 
+A cell of a DWG's table may hold more than the groups of DXF give, as a second content or a doubled edge, which AutoCAD
+keeps in the table's TABLECONTENT. The library keeps it through these changes and writes it to DXF and DWG, also where a
+cell holds a block with attributes: of a table of 6 rows with such a cell, a row put in or taken out left the doubled
+edge, the second content and the attribute's words as they were. In a DXF of R2000 or R2004 AutoCAD 2021 took a cell's
+alignment and fill from elsewhere than the groups the library sets, so that they do not show there; a DWG shows them.
+
 A table's structure changes as AutoCAD's does, each change written in one writing of its record, its block left for
 AutoCAD to draw anew. `InsertRows(row, height, rows)` and `InsertColumns(col, width, columns)` put in rows and columns
 of empty text cells, written in the form of the file (text in 1 before R2007, from R2007 on a `301 CELL_VALUE` of no

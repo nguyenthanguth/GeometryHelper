@@ -6,6 +6,22 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A line or a polyline's segment that runs on from a corner of a constrained block along the way a distance
+  moves its point is set as AutoCAD 2021 sets it, or refused. Where the block has one dimensional constraint, a distance,
+  whose point that moves lies left of the one kept (or below it), AutoCAD took the free end of each such line at a corner
+  no distance is measured to along with that point, on the side that moves and on the side that stays: of a box 100 by 60
+  measured along its bottom from its right end and set 130, a line 35 long on from its top left corner went left by 30
+  whole, one on from its top right corner got its far end 30 to the left. The library left such far ends where they were,
+  with nothing said, or refused the value. A polyline of five corners turned and drawn 100 000 from its origin, which
+  AutoCAD left as it was at every value, is refused (it was drawn moved), and so are a turned line drawn to its corner
+  more than 30 000 from the origin and some lines of a box with a Fix. Of 200 blocks made for it on an INSERT AutoCAD's
+  answers and the library's went from 142 alike, 57 refused and 1 other to 170 alike, 30 refused and none other.
+- **FIXED.** A table with the words of a block's attribute in a cell keeps its whole content: the DXF of such a DWG held
+  none of it, so that the second content of a cell and a doubled edge were lost there, and a DWG of another version, or
+  one with a row or a column put in or taken out, lost them too.
+- **CHANGED.** Taking MTEXTs out of annotation writes their sizes once, not property by property: 303 MTEXTs in columns
+  took about 100 ms, about 65 ms now.
+
 ## 15.1.0 (2026-12-29)
 
 - **FIXED.** A hole that touches its outline at the middle of a side, a corner on the side to within rounding (4E-8 for
