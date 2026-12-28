@@ -256,8 +256,10 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(new[] { "25.4", "0.0", "6.28" }, group.Where(g => g.Key == 40).Select(g => g.Value));
         }
 
+        // AutoCAD 2021 discards a whole drawing whose constraint group is in the other layout ("Premature end of object",
+        // measured with a constrained spline of 15.1.0 saved as R2010), so a group that cannot be given the version's is left out.
         [Fact]
-        public void AConstraintGroupOfANodeNotKnown_IsLeftAsItIsWhenSavedAsR2010()
+        public void AConstraintGroupOfANodeNotKnown_IsLeftOutWhenSavedAsR2010()
         {
             string text = R2018(
                 Network("2", "F201", "F202"),
@@ -269,7 +271,8 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             string saved = As(text, "AC1024");
 
-            Assert.Equal(Show(Groups(text, "F201")), Show(Groups(saved, "F201")));
+            Assert.DoesNotContain("AcMysteryConstraint", saved);
+            Assert.DoesNotContain("ACDBASSOC2DCONSTRAINTGROUP\n  5\nF201", saved.Replace("\r", string.Empty));
         }
 
         [Fact]
@@ -389,8 +392,10 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(Show(Groups(R2018(Group2()), "F201")), Show(Groups(As(text, "AC1032"), "F201")));
         }
 
+        // AutoCAD 2021 discards a whole drawing whose constraint group is in the other layout ("Premature end of object",
+        // measured with a constrained spline of 15.1.0 saved as R2010), so a group that cannot be given the version's is left out.
         [Fact]
-        public void AConstraintGroupOfANodeNotKnown_IsLeftAsItIsWhenSavedAsR2018()
+        public void AConstraintGroupOfANodeNotKnown_IsLeftOutWhenSavedAsR2018()
         {
             string text = File(
                 "AC1024",
@@ -400,7 +405,8 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             string saved = As(text, "AC1032");
 
-            Assert.Equal(Show(Groups(text, "F201")), Show(Groups(saved, "F201")));
+            Assert.DoesNotContain("AcMysteryConstraint", saved);
+            Assert.DoesNotContain("ACDBASSOC2DCONSTRAINTGROUP\n  5\nF201", saved.Replace("\r", string.Empty));
         }
 
         // An ellipse, a bounded ellipse and a concentric constraint, which AutoCAD 2021 holds past the byte of a node in the groups

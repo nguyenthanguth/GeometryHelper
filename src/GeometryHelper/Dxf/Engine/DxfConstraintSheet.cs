@@ -168,23 +168,12 @@ namespace GeometryHelper.Dxf
 
                     node.Byte = Take(groups, ref at, 70);
 
-                    foreach (int code in DxfConstraintNodes.FieldCodes(node.Class, true))
-                    {
-                        int before = node.Fields.Count - 1;
-
-                        if (
-                            before >= 0
-                            && DxfConstraintNodes.Ends(
-                                node.Class,
-                                code,
-                                node.Fields[before].Key,
-                                node.Fields[before].Value
-                            )
+                    foreach (
+                        int code in DxfConstraintNodes.FieldCodes(node.Class, true, () =>
+                            node.Fields[node.Fields.Count - 1].Value
                         )
-                        {
-                            break;
-                        }
-
+                    )
+                    {
                         node.Fields.Add(new KeyValuePair<int, string>(code, Text(groups, ref at, code)));
                     }
                 }
@@ -216,7 +205,9 @@ namespace GeometryHelper.Dxf
         private string Known(string kind)
         {
             kind = kind.Trim();
-            return DxfConstraintNodes.IsKnown(kind) ? kind : throw Unwritable("a node of the class " + kind);
+            return DxfConstraintNodes.IsKnown(kind) && !DxfConstraintNodes.IsOnlyKept(kind)
+                ? kind
+                : throw Unwritable("a node of the class " + kind);
         }
 
         private string Text(List<DxfTypedValue> groups, ref int at, int code) =>

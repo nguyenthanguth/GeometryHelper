@@ -6,6 +6,15 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A drawing of AutoCAD's with a spline under a constraint, saved as a DXF of R2010 from one of R2018 (or the
+  reverse), was thrown away by AutoCAD 2021 ("Premature end of object"), and saved as a DWG it lost its constraints: the
+  tied line no longer followed. So it was with a constrained block, xline, ray and a smooth constraint. These groups are now
+  written in both layouts and to DWG as AutoCAD writes them, and read from its DWG files.
+- **FIXED.** A dependency on an object in a block (a constraint on the insert of a block) lost its path in a DWG: AutoCAD
+  opened the drawing, and nothing tied to the block followed it.
+- **CHANGED.** A save as DXF of the other layout (before AutoCAD 2013 or from it on) of a group of constraints with a node
+  of a class the library does not know, or one that does not read as its layout, leaves the group out and says so, where it
+  wrote a drawing AutoCAD refused whole.
 - **NEW.** `DxfSpline.GetGripPoints`, `MoveGripPointsAt`, `GetStretchPoints` and `MoveStretchPointsAt`, as AutoCAD 2021's:
   of a spline of fit points its fit points, of a periodic spline of control points those of one period (four for the cubic
   of the knots 0, 30, 45, 55 and 80, which has seven control points clamped), and a periodic spline stays periodic when one

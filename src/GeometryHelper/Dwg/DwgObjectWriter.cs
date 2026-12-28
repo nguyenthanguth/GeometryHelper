@@ -197,6 +197,7 @@ namespace GeometryHelper.Dwg
                             || (!R2010Plus && !HoldsRoundTripOf2007 && !_drawing.IsOfALayout(record))
                         )
                     )
+                    || (type.EndsWith("DEPENDENCY", StringComparison.Ordinal) && !DependentPathIsKnown(record))
                     || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
                     || (type == "ACDBASSOCGEOMDEPENDENCY" && R2013Plus && !EdgeNameIsKnown(record))
                     || (IsSurface(type) && (!HasAcisData(record) || !SurfaceDataIsWritable(record)))
