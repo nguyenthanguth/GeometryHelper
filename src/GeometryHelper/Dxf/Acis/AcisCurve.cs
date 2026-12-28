@@ -57,7 +57,14 @@ namespace GeometryHelper.Dxf
         internal AcisVec End { get; private set; }
 
         /// <summary>Whether the edge is a whole ellipse, one closed edge of a single vertex.</summary>
-        internal bool IsFull => IsConic && Math.Abs(T1 - T0 - 2.0 * Math.PI) < 1E-9;
+        /// <remarks>
+        /// By its ends too: an arc of radius 6 500 000 that is all but a thousandth short of a turn, as a region with a notch
+        /// traced back from a boolean has, is short of it by less than the angle tells and by two thousandths between its ends.
+        /// </remarks>
+        internal bool IsFull =>
+            IsConic
+            && Math.Abs(T1 - T0 - 2.0 * Math.PI) < 1E-9
+            && Start.DistanceTo(End) <= Tolerance.Default.EqualPoint;
 
         /// <summary>This line marked as run by its loop against its edge (see <see cref="AgainstEdge"/>); any other curve as it is.</summary>
         internal AcisCurve MarkedAgainstEdge() =>

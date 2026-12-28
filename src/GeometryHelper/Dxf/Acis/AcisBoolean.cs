@@ -341,7 +341,13 @@ namespace GeometryHelper.Dxf
                 // Where the answer cannot be traced back, as of two splines a hair apart whose chords say otherwise than they
                 // do, the booleans run once more on outlines cut at every meeting of their curves, and then on outlines cut at
                 // none; not where chords at a meeting stray far, since outlines not cut there lose what is thin in silence.
-                foreach (Cutting cutting in coarse ? new[] { Cutting.Every } : new[] { Cutting.Every, Cutting.None })
+                // Last of these, chords that stray far are cut finer still: the chords of two circles thousands of kilometres
+                // across that lie two thousandths apart cross though the circles do not.
+                foreach (
+                    Cutting cutting in coarse
+                        ? new[] { Cutting.Every, Cutting.Finer }
+                        : new[] { Cutting.Every, Cutting.None, Cutting.Finer }
+                )
                 {
                     try
                     {
@@ -356,6 +362,19 @@ namespace GeometryHelper.Dxf
                     catch (ArgumentException) { }
                 }
 
+                // Last, the loops that pass within the tolerance of one of their own corners are taken apart there, as two
+                // triangles that touch at a point are two loops; nothing is changed where no loop does.
+                try
+                {
+                    AcisBody apart = Answer(bodies, tools, kind, tolerance, frame, Cutting.Needed, ref coarse, true);
+
+                    if (apart != null || !coarse)
+                    {
+                        return apart;
+                    }
+                }
+                catch (ArgumentException) { }
+
                 ExceptionDispatchInfo.Capture(refused).Throw();
                 throw;
             }
@@ -367,6 +386,7 @@ namespace GeometryHelper.Dxf
             Needed,
             Every,
             None,
+            Finer,
         }
 
         // The booleans run on the chords and traced back.
@@ -377,7 +397,8 @@ namespace GeometryHelper.Dxf
             Tolerance tolerance,
             Frame frame,
             Cutting cutting,
-            ref bool coarse
+            ref bool coarse,
+            bool pinched = false
         )
         {
             double point = tolerance.EqualPoint;
@@ -394,7 +415,11 @@ namespace GeometryHelper.Dxf
 
             if (cutting != Cutting.None)
             {
-                extra = Imprints(sources, owners, frame, point, cutting == Cutting.Every, out thin, out bool far);
+                bool far = false;
+                extra =
+                    cutting == Cutting.Finer
+                        ? Finer(sources, owners, frame, point)
+                        : Imprints(sources, owners, frame, point, cutting == Cutting.Every, out thin, out far);
                 coarse |= far;
             }
             Tolerance booleans = tolerance;
@@ -461,7 +486,7 @@ namespace GeometryHelper.Dxf
                     break;
             }
 
-            return Build(answer, frame, sources, tolerance);
+            return Build(answer, frame, sources, tolerance, pinched);
         }
 
         /// <summary>Whether every edge of a body lies in the plane of the first face of another, within a tolerance.</summary>
@@ -737,7 +762,13 @@ namespace GeometryHelper.Dxf
             internal int Chord;
         }
 
-        private static AcisBody Build(GeoFace2[] answer, Frame frame, Sources sources, Tolerance tolerance)
+        private static AcisBody Build(
+            GeoFace2[] answer,
+            Frame frame,
+            Sources sources,
+            Tolerance tolerance,
+            bool pinched
+        )
         {
             var built = new List<KeyValuePair<GeoPoint2, AcisFace>>();
 
@@ -761,6 +792,16 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                var outers = new List<KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>>>
+                {
+                    new KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>>(Corner(face.Boundary.Vertices), outer),
+                };
+
+                if (pinched)
+                {
+                    TakeApart(outers, holes, frame, tolerance.EqualPoint);
+                }
+
                 // The holes in the order AutoCAD lists them, the latest cut first: from the right, then from the top (a stable
                 // sort, so that two on one corner keep the order the booleans gave them).
                 IReadOnlyList<IReadOnlyList<AcisCurve>> ordered = holes
@@ -768,11 +809,22 @@ namespace GeometryHelper.Dxf
                     .ThenByDescending(h => h.Key.Y)
                     .Select(h => h.Value)
                     .ToList();
-                AcisBody one =
-                    sources.SplineChords.Count == 0
-                        ? AcisBody.Create(outer, ordered, tolerance.EqualPoint, checkSimple: false, plane: frame.Plane)
-                        : Followed(face, outer, ordered, sources, tolerance.EqualPoint, frame.Plane);
-                built.Add(new KeyValuePair<GeoPoint2, AcisFace>(Corner(face.Boundary.Vertices), one.Faces[0]));
+                foreach (KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>> loop in outers)
+                {
+                    // A face of chords taken apart has no one face to be checked against: its parts are checked by none.
+                    AcisBody one =
+                        sources.SplineChords.Count == 0 || outers.Count > 1
+                            ? AcisBody.Create(
+                                loop.Value,
+                                ordered,
+                                tolerance.EqualPoint,
+                                checkSimple: false,
+                                plane: frame.Plane,
+                                inOrder: pinched
+                            )
+                            : Followed(face, loop.Value, ordered, sources, tolerance.EqualPoint, frame.Plane, pinched);
+                    built.Add(new KeyValuePair<GeoPoint2, AcisFace>(loop.Key, one.Faces[0]));
+                }
             }
 
             if (built.Count == 0)
@@ -782,6 +834,104 @@ namespace GeometryHelper.Dxf
 
             // The faces from the left, then from the bottom, a stable sort again.
             return new AcisBody(built.OrderBy(b => b.Key.X).ThenBy(b => b.Key.Y).Select(b => b.Value).ToList());
+        }
+
+        // Takes a face's loops apart where they pass within the tolerance of a corner of their own: the parts of the outline
+        // that run as it does are outlines, those that run the other way holes; a hole's parts are holes.
+        private static void TakeApart(
+            List<KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>>> outers,
+            List<KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>>> holes,
+            Frame frame,
+            double tolerance
+        )
+        {
+            bool Ccw(IReadOnlyList<AcisCurve> loop) => AcisLoop.AreaVector(loop).Dot(frame.Normal) > 0.0;
+            GeoPoint2 Key(IReadOnlyList<AcisCurve> loop) => Corner(loop.Select(c => frame.To2(c.Start)).ToList());
+
+            var inside = new List<KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>>>();
+
+            foreach (KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>> hole in holes)
+            {
+                List<IReadOnlyList<AcisCurve>> of = Parts(hole.Value, tolerance);
+
+                // A hole with an island in it is not made here.
+                if (of.Count > 1 && of.Exists(Ccw))
+                {
+                    throw new ArgumentException("A hole of the answer passes through itself.");
+                }
+
+                inside.AddRange(
+                    of.Select(p => new KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>>(
+                        of.Count == 1 ? hole.Key : Key(p),
+                        p
+                    ))
+                );
+            }
+
+            List<IReadOnlyList<AcisCurve>> parts = Parts(outers[0].Value, tolerance);
+
+            List<IReadOnlyList<AcisCurve>> around = parts.FindAll(Ccw);
+            List<IReadOnlyList<AcisCurve>> through = parts.FindAll(p => !Ccw(p));
+
+            // Which of several outlines a hole lies in is not asked here.
+            if (around.Count == 0 || (around.Count > 1 && (through.Count > 0 || inside.Count > 0)))
+            {
+                throw new ArgumentException("The outline of the answer passes through itself.");
+            }
+
+            outers.Clear();
+            outers.AddRange(around.Select(p => new KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>>(Key(p), p)));
+            inside.AddRange(through.Select(p => new KeyValuePair<GeoPoint2, IReadOnlyList<AcisCurve>>(Key(p), p)));
+
+            holes.Clear();
+            holes.AddRange(inside);
+        }
+
+        // The loops a loop of edges in order is made of, cut wherever an edge starts within the tolerance of where another does
+        // and both parts are longer than a few tolerances: an edge of half a thousandth stays in its loop. Where the ends of a
+        // part are apart, a line joins them: AutoCAD 2021 takes the area of a region from its lines as they are written, and lost
+        // 7 units of a triangle of 53 000 000 whose ends stood 0.00045 apart. A part no longer than a few tolerances is no loop.
+        private static List<IReadOnlyList<AcisCurve>> Parts(IReadOnlyList<AcisCurve> loop, double tolerance)
+        {
+            bool Short(IEnumerable<AcisCurve> edges) => edges.Sum(c => c.Length) <= 4.0 * tolerance;
+
+            for (int i = 0; i < loop.Count; i++)
+            {
+                for (int j = i + 1; j < loop.Count; j++)
+                {
+                    if (loop[i].Start.DistanceTo(loop[j].Start) > tolerance)
+                    {
+                        continue;
+                    }
+
+                    List<AcisCurve> one = loop.Skip(i).Take(j - i).ToList();
+                    List<AcisCurve> other = loop.Skip(j).Concat(loop.Take(i)).ToList();
+
+                    if (!Short(one) && !Short(other))
+                    {
+                        List<IReadOnlyList<AcisCurve>> parts = Parts(one, tolerance);
+                        parts.AddRange(Parts(other, tolerance));
+                        return parts;
+                    }
+                }
+            }
+
+            var whole = new List<IReadOnlyList<AcisCurve>>();
+
+            if (!Short(loop))
+            {
+                List<AcisCurve> closed = loop.ToList();
+                AcisVec end = closed[closed.Count - 1].End;
+
+                if (end.DistanceTo(closed[0].Start) > 1E-9)
+                {
+                    closed.Add(AcisCurve.Line(end, closed[0].Start));
+                }
+
+                whole.Add(closed);
+            }
+
+            return whole;
         }
 
         /// <summary>
@@ -795,7 +945,8 @@ namespace GeometryHelper.Dxf
             IReadOnlyList<IReadOnlyList<AcisCurve>> holes,
             Sources sources,
             double tolerance,
-            KeyValuePair<AcisVec, AcisVec> plane
+            KeyValuePair<AcisVec, AcisVec> plane,
+            bool inOrder
         )
         {
             const string Refused = "The regions cannot be combined: the answer cannot be traced back to their splines.";
@@ -803,7 +954,7 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                one = AcisBody.Create(outer, holes, tolerance, checkSimple: false, plane: plane);
+                one = AcisBody.Create(outer, holes, tolerance, checkSimple: false, plane: plane, inOrder: inOrder);
             }
             catch (ArgumentException e)
             {

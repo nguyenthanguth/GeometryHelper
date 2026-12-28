@@ -2681,7 +2681,7 @@ namespace GeometryHelper.Dxf
         /// text style of it.</exception>
         private protected string TextStyleToWrite(string name, string parameter)
         {
-            if (!Item.File.TakesBarName("STYLE", name))
+            if (!Item.File.TakesBarName("STYLE", name, false) && !AsksForTextStyle(name))
             {
                 DxfSymbolTable.CheckName(name, parameter);
             }
@@ -2704,6 +2704,15 @@ namespace GeometryHelper.Dxf
                 style ?? throw new ArgumentException("The drawing has no text style named " + name + ".", parameter)
             ).Name;
         }
+
+        // A name with a | the drawing has no record of yet may be one its MissingNameResolver adds, as x|zs of the drawing a
+        // small one was read from.
+        private bool AsksForTextStyle(string name) =>
+            IsResident
+            && name.IndexOf('|') > 0
+            && Item.File.Database is DxfDatabase database
+            && database.Resolved(database.TextStyleTable, name)
+            && database.TextStyleTable.Has(name);
 
         /// <summary>The name of a text style set as its record: one of a drawing, not erased, of the entity's own where it is in one.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the record is null.</exception>
