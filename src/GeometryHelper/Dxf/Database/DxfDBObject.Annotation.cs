@@ -205,11 +205,8 @@ namespace GeometryHelper.Dxf
                     sized.Dimscale = 1.0 / ratio;
                 }
 
-                if (this is DxfMText words)
-                {
-                    ScaleContext first = ScaleContexts().Find(c => c.IsDefault);
-                    words.KeepContextColumns(string.IsNullOrEmpty(first.Key) ? null : FindContext(first.Key));
-                }
+                // What AutoCAD 2021 keeps of a text taken out of annotation is what it shows at the current scale.
+                Action keep = this is DxfDBText || this is DxfMText ? CurrentScaleKept() : null;
 
                 DxfDBDictionary extension = ExtensionDictionary;
 
@@ -237,6 +234,8 @@ namespace GeometryHelper.Dxf
                 {
                     mleader.EnableAnnotationScale = false;
                 }
+
+                keep?.Invoke();
             }
         }
 

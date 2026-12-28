@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A TEXT, an attribute definition or an MTEXT taken out of annotation (`Annotative` set to false) keeps what
+  AutoCAD 2021 keeps of it, what it shows at the scale CANNOSCALE names (1:1 in paper space), where it holds that scale:
+  its place, turn, height, width and columns. It took those of its default scale, so a text 2.5 high of 1:1 and 1:2 taken
+  out at 1:2 stayed 2.5 high where AutoCAD's is 5, and a columned MTEXT could keep the widths of another scale.
 - **FIXED.** The columns of an annotative MTEXT are read from the context of its scale, where AutoCAD 2021 keeps them: of
   a DXF or a DWG of AutoCAD's an annotative MTEXT in three columns came as one of none. `ColumnType` and the other column
   members set them in the context shown, a move or a scale carries those of every scale, `AddContext` gives a new scale

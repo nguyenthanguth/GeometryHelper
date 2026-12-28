@@ -4136,25 +4136,92 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives an MTEXT about to be taken out of annotation the columns of its default context in its record, where the
-        /// record holds none, so that they stay.
+        /// What gives the record of an MTEXT, once it is out of annotation, what AutoCAD 2021 keeps of it, that of the context
+        /// given: its columns, and at a scale other than the default's its location, direction, width and attachment, its text
+        /// height and defined height multiplied by the factor (check G49). The context is read now, the record written when the
+        /// action is called. Of the default's context only the columns are written, where the record's are another scale's: AutoCAD
+        /// 2021 left in the record of a text of 1:1 and 1:2, saved at 1:2, the columns of 1:2.
         /// </summary>
-        internal void KeepContextColumns(DxfItem context)
+        internal Action KeptOfContext(DxfItem context, bool isDefault, double factor)
         {
-            ColumnSet record = RecordColumns();
-
+            ContextGroups held = ContextGroups.Read(context, MTextContext.Codes);
+            double[] numbers = held.Copy();
+            ColumnSet columns = ContextColumns(context);
             // Before R2007, AutoCAD 2021 reads column data alone as no columns (CheckColumnsWritable).
-            if (context == null || record.Type != DxfColumnType.NoColumns || !Item.File.Supports(1021))
-            {
-                return;
-            }
+            bool columned = columns.Type != DxfColumnType.NoColumns && Item.File.Supports(1021);
 
-            ColumnSet held = ContextColumns(context);
-
-            if (held.Type != DxfColumnType.NoColumns)
+            return () =>
             {
-                WriteRecordColumns(held, Item.File.Supports(1032));
-            }
+                double defined = Value(46) != null ? OwnHeight : 0.0;
+
+                if (!isDefault)
+                {
+                    if (held.Has(MTextContext.AtX) && held.Has(MTextContext.AtY))
+                    {
+                        Location = new GeoPoint3(
+                            numbers[MTextContext.AtX],
+                            numbers[MTextContext.AtY],
+                            held.Value(MTextContext.AtZ, Location.Z)
+                        );
+                    }
+
+                    if (held.Has(MTextContext.AlongX) && held.Has(MTextContext.AlongY))
+                    {
+                        Direction = new GeoVector3(
+                            numbers[MTextContext.AlongX],
+                            numbers[MTextContext.AlongY],
+                            held.Value(MTextContext.AlongZ, 0.0)
+                        );
+                    }
+
+                    if (held.Has(MTextContext.Attached))
+                    {
+                        Attachment = (DxfAttachmentPoint)(int)numbers[MTextContext.Attached];
+                    }
+
+                    TextHeight *= factor;
+
+                    if (!columned)
+                    {
+                        WrapWidth = held.Value(MTextContext.Wide, WrapWidth);
+                        double high = held.Value(MTextContext.High, 0.0);
+                        high = high > 0.0 ? high : defined * factor;
+
+                        if (high > 0.0)
+                        {
+                            Height = high;
+                        }
+                    }
+                }
+
+                if (!columned)
+                {
+                    return;
+                }
+
+                ColumnSet record = RecordColumns();
+
+                if (
+                    isDefault
+                    && record.Type == columns.Type
+                    && record.Count == columns.Count
+                    && Math.Abs(record.Width - columns.Width) <= Tolerance.Default.EqualPoint
+                )
+                {
+                    return;
+                }
+
+                // The defined height of columns is the record's at this scale, not the context's 41.
+                columns.Defined = defined > 0.0 ? defined * factor : columns.Defined;
+
+                if (defined > 0.0)
+                {
+                    SetNumber(46, columns.Defined.Value, 0.0);
+                }
+
+                WriteRecordColumns(columns, Item.File.Supports(1032));
+                WrapWidth = Span(columns);
+            };
         }
 
         /// <summary>

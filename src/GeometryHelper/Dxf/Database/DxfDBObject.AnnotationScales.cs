@@ -402,6 +402,57 @@ namespace GeometryHelper.Dxf
             _item != null && (_item.CopiedContexts != null || _item.File.OpensWithExtensionDictionary(_item));
 
         /// <summary>
+        /// What writes into the record of a TEXT, a definition or an MTEXT, once it is out of annotation, what AutoCAD 2021
+        /// keeps of it: what it shows at the scale CANNOSCALE names (1:1 in paper space), where it holds that scale, else at
+        /// its default one (check G49). Null where it holds no context. The record's sizes are the default's: at another scale
+        /// they are multiplied by the default's ratio over that one's, so a text 2.5 high of 1:1 and 1:2, taken out at 1:2,
+        /// is 5 high and stands where its 1:2 context has it.
+        /// </summary>
+        private Action CurrentScaleKept()
+        {
+            List<ScaleContext> held = ScaleContexts();
+
+            if (held.Count == 0)
+            {
+                return null;
+            }
+
+            DxfDatabase database = _item.File.Database;
+            bool paper =
+                (this as DxfEntity)?.BlockName?.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase) == true;
+            string current = paper ? "1:1" : database?.Cannoscale;
+            int standard = held.FindIndex(c => c.IsDefault);
+            // The held scales are read by their names: looking the current one up in the drawing's list, for each of 2,000
+            // texts, took as long again as taking them out.
+            int at = held.FindIndex(c =>
+                ScaleOf(_item.File, c.Scale, out string name, out _)
+                && string.Equals(name, current, StringComparison.OrdinalIgnoreCase)
+            );
+            at = at >= 0 ? at : standard;
+            DxfItem context = at < 0 ? null : FindContext(held[at].Key);
+
+            if (context == null)
+            {
+                return null;
+            }
+
+            double factor =
+                at != standard
+                && standard >= 0
+                && ScaleOf(_item.File, held[standard].Scale, out _, out double of)
+                && ScaleOf(_item.File, held[at].Scale, out _, out double shown)
+                    ? ScaleRatioFactor(of, shown)
+                    : 1.0;
+
+            if (this is DxfMText words)
+            {
+                return words.KeptOfContext(context, at == standard, factor);
+            }
+
+            return at == standard ? (Action)null : ((DxfDBText)this).KeptOfContext(context, factor);
+        }
+
+        /// <summary>
         /// Changes the points of the context of a LEADER that AutoCAD 2021's vertex methods change: that of the scale
         /// CANNOSCALE names (1:1 in paper space), else the default one; the contexts of other scales are left as they are.
         /// AutoCAD draws an annotative leader by its context, which holds no end of its hook line.

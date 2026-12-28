@@ -406,6 +406,10 @@ the cosine and sine of its angle) and its loops (90 of their number, then each l
 tolerance and an attribute of an INSERT are refused by `Annotative = True`, since AutoCAD lays out a picture of a
 dimension at each scale and the library draws none; the presenter lays it out with its own builders (see "Annotative objects" in
 the presenter guide).
+`Annotative = False` takes a TEXT, a definition or an MTEXT out of annotation keeping what AutoCAD 2021 keeps: what it
+shows at the scale CANNOSCALE names (1:1 in paper space), where it holds that scale, else at its default one. A text 2.5
+high of 1:1 and 1:2, taken out while CANNOSCALE is 1:2, stands where its 1:2 context has it, 5 high; an MTEXT in columns
+has the widths of that scale.
 `AddContext(scale)` shows the object at another scale, as AutoCAD's `ObjectContexts.AddContext` (OBJECTSCALE, Add): a context
 named one more than the highest number the object holds, not the default (290 of 0), made from the default's. A TEXT or
 attribute definition keeps its point and angle; an MTEXT has its width, its box and its words' size (40, 41, 42, 43)
