@@ -124,13 +124,16 @@ namespace GeometryHelper.Dxf
         /// <param name="outer">The curves of the outer loop: <see cref="DxfLine"/>, <see cref="DxfArc"/>, <see cref="DxfCircle"/>,
         /// <see cref="DxfEllipse"/>, <see cref="DxfSpline"/> (one of fit points alone is the cubic through them),
         /// <see cref="DxfPolyline"/> or <see cref="DxfPolyline2d"/>, the polylines with their bulges.</param>
-        /// <param name="holes">The curves of each hole, or null for none. A hole is not checked to lie inside the outer loop.</param>
+        /// <param name="holes">The curves of each hole, or null for none. A hole lies inside the outer loop and apart from the
+        /// other holes: it may touch them, but not go more than the tolerance over. Circles of some thousands of
+        /// kilometres are compared by chords that stray up to 0.005 from them: of those, going over by 0.01 may pass.</param>
         /// <param name="tolerance">The tolerance: two ends within its point tolerance meet, and a point within it of the plane lies in it.</param>
         /// <returns>The shape.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the outer curves or a curve is null.</exception>
         /// <exception cref="ArgumentException">Thrown when a curve is of a type that cannot bound a region (a ray, a polyline of
-        /// one vertex, a spline whose data makes no curve or breaks apart), a loop does not close, a loop intersects itself, or
-        /// the loops do not lie in one plane. A spline with a cusp is refused too, as a loop that intersects itself: AutoCAD
+        /// one vertex, a spline whose data makes no curve or breaks apart), a loop does not close, a loop intersects itself, a
+        /// hole does not lie inside the outer loop (a circle of radius 5 on the side of a box), two holes overlap, or the loops
+        /// do not lie in one plane. A spline with a cusp is refused too, as a loop that intersects itself: AutoCAD
         /// approximates such a curve.</exception>
         /// <example>
         /// A box 40 by 30 with a hole of radius 5: <c>DxfRegionShape.Create(new[] { box }, new[] { new[] { circle } },

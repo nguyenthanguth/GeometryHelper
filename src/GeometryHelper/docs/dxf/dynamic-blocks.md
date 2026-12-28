@@ -122,7 +122,8 @@ A stretch of such a block also reaches a LEADER, an old 2D POLYLINE of straight 
 HATCH: the held vertices of the first three move, an ellipse and a hatch move whole. A move takes along the parameters,
 actions and grips it lists, an array of a carried parameter and the base point parameter's stretch among them; a stretch
 may take the base point of another parameter, whose distance takes up the change (B 100 reads 150 once A takes its start
-50 further), or the block's base point, which the INSERT follows. A flip stands beside an array of a parameter it holds
+50 further), or the block's base point, which the INSERT follows. Once a flip that flips an entity an array copies is set, to either state, the array is drawn at the value its parameter
+has, though that was never set, as AutoCAD 2021 draws it. A flip stands beside an array of a parameter it holds
 and beside a move along its reflection line. A wipeout whose corners a stretch brings onto one line is written as that line
 and opens again with the next value, as AutoCAD writes it.
 
@@ -268,9 +269,13 @@ under .NET Framework 4.8 and 30 under .NET 10.
 ## Setting a value
 
 Setting `Value` works the block out as AutoCAD's `DynamicBlockReferenceProperty.Value` does. The value is taken to the
-value set as AutoCAD 2021 took it (plugins v17 to v20): to the nearest step of an increment, a tie to the step below, then
-into the minimum and the maximum, so that 75 goes to 70, 85 to 80, 77 to 80 and 400 to 300 of the set above, and 95 to 90
-though the block's own is 100; to the nearest of a list, a tie to the block's own value where it is one of the two, else to
+value set as AutoCAD 2021 took it (plugins v17 to v20): to the nearest step of an increment, a tie to the step below, so that
+75 goes to 70, 85 to 80, 77 to 80 and 400 to 300 of the set above, and 95 to 90 though the block's own is 100. The steps of a
+linear, XY or polar parameter are counted from the block's own distance (check G40): a value below the minimum goes to the
+least step within it, one above the maximum to the greatest within it, and one up to the maximum to the nearest step, which
+may pass it, 200 to 207.01 of 102.01 to 200 by 15. A step that falls a hair below the minimum in floating point is passed
+over, so that of an own 132.01 the first half step of that set goes to 117.01. A distance goes to the nearest of a list, a
+tie to the block's own value where it is one of the two, else to
 the one written first, the lesser of a list written from the least up, whatever value the property had: of 50, 100 ...
 300, 75 and 125 go to 100 and 175 to 150 for a block's own 100, and 125 to 100 and 225 to 250 for an own 250; and as given
 where there is no set. AutoCAD 2021 took all 358 ties of lists of 3 to 6 values so (check D25b, 278 of linear parameters,
@@ -296,7 +301,17 @@ refused below, or scales or turns about another point than its parameter's base 
 `IsDynamicBlock`, as to AutoCAD, and yet takes sets, as AutoCAD 2021 took them at the scales (2, 1, 1), (1, 3, 1) and
 (2, 3, 1): a length by the largest factor, so a width of 130 set at (2, 1, 1) draws 65 in the block. A grip, an Origin
 and a turn that would skew an ATTRIB are refused on one. A value is a number, a whole number taken as the distance
-it is, and a distance of nought or less after the value set is refused. Setting Width takes under a millisecond, and on
+it is.
+
+Nought and below are taken as AutoCAD 2021 takes them (check G40). A linear distance below nought is refused; nought is
+taken where the value set lets it be, the stretched lines of no length, unless a scale action follows the parameter. A
+flipped parameter standing at nought is not set again until it is flipped back, as AutoCAD grows it the other way from
+there. An XY distance below nought leaves the parameter as it was; one that is nought is set again by a value below
+nought alone, -30 giving 30, and left by one above. A polar distance of
+nought leaves it too, and one below nought turns it by half a turn: -30 on a Reach of 90 reads 30 at the angle pi. A
+distance of a constraint parameter of nought or less is refused.
+
+Setting Width takes under a millisecond, and on
 each of 1 000 INSERTs of a drawing under half a second, or about 4 seconds in a block held by 2D constraints; setting it
 again on each takes a third of a second, 3 to 4 seconds with constraints. 4 000 INSERTs without constraints take under
 3 seconds and 10 000 take 17; 2 000 with constraints take 13. An INSERT keeps the anonymous block it alone places, which is

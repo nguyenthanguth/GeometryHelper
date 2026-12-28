@@ -388,6 +388,9 @@ namespace GeometryHelper.Dxf
             second = new GeoVector3(sx, sy, sz);
         }
 
+        /// <summary>The first control point, which <see cref="Bezier"/> measures from.</summary>
+        internal GeoPoint3 Origin => _points[0];
+
         /// <summary>The degree.</summary>
         internal int Degree => _p;
 

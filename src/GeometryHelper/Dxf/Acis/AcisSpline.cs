@@ -20,6 +20,9 @@ namespace GeometryHelper.Dxf
             _curve = new DxfNurbs(degree, knots, points, weights);
         }
 
+        /// <summary>The same spline as the walker of SPLINE records has it.</summary>
+        internal DxfNurbs Nurbs => _curve;
+
         internal int Degree { get; }
 
         internal List<double> Knots { get; }
@@ -149,9 +152,13 @@ namespace GeometryHelper.Dxf
         /// <summary>The piece between two parameters, cut by putting knots in (the curve is kept).</summary>
         internal AcisSpline Piece(double from, double to)
         {
-            double tiny = 1E-9 * (End - Start);
             from = Math.Max(Start, from);
             to = Math.Min(End, to);
+
+            // No end is moved onto a knot by more than a quarter of the piece, nor by more than 0.0001 along the curve: of a spline
+            // 10,000 km long a billionth of it is 0.01, and both ends of a side 0.006 long at a knot were moved onto the knot; of
+            // one whose last span runs 7 km to a unit of its parameter, an end was moved 0.05 to the seam.
+            double tiny = Math.Min(1E-9 * (End - Start), 0.25 * Math.Max(to - from, 0.0));
 
             if (from - Start <= tiny && End - to <= tiny)
             {
@@ -160,8 +167,8 @@ namespace GeometryHelper.Dxf
 
             var knots = new List<double>(Knots);
             List<double[]> pw = DxfNurbsEdit.Homogeneous(Points, Weights);
-            from = Snap(knots, from, tiny);
-            to = Snap(knots, to, tiny);
+            from = Snap(knots, from, Within(from, tiny));
+            to = Snap(knots, to, Within(to, tiny));
 
             // Each end stands as many times as the degree: the control polygon then passes through it.
             foreach (double cut in new[] { from, to })
@@ -188,6 +195,13 @@ namespace GeometryHelper.Dxf
 
             piece.Add(to);
             return FromHomogeneous(Degree, piece, pw.GetRange(first, last - first + 1), Weights != null);
+        }
+
+        // The parameters of 0.0001 along the curve at one of its places, where that is less than a given number of them.
+        private double Within(double t, double most)
+        {
+            double speed = VelocityAt(t).Length;
+            return speed > 0.0 ? Math.Min(most, 1E-4 / speed) : most;
         }
 
         // A cut within a whisker of a knot is that knot, so that no span of no length is made.

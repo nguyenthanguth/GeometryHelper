@@ -299,9 +299,31 @@ namespace GeometryHelper.Dxf
             else if (asked is Linear linear)
             {
                 double distance = Number(value);
+
+                // AutoCAD 2021 refused a distance below nought (eInvalidInput), whatever the value set.
+                if (distance < 0.0)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        value,
+                        "A distance of a linear parameter is not below nought."
+                    );
+                }
+
                 double taken = linear.Take(distance, scale);
 
-                if (!(taken / scale > Tolerance.Default.EqualPoint))
+                // AutoCAD 2021 takes nought; what a scale then draws hangs on the values before, which is not worked out.
+                bool nought =
+                    taken >= 0.0
+                    && taken / scale <= Tolerance.Default.EqualPoint
+                    && !block.Actions.Exists(a => a.Kind == ActionKind.Scale && a.Parameter == node);
+
+                if (nought)
+                {
+                    taken = 0.0;
+                }
+
+                if (!nought && !(taken / scale > Tolerance.Default.EqualPoint))
                 {
                     throw new ArgumentOutOfRangeException(
                         nameof(value),
@@ -310,39 +332,64 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
+                // At nought the way a flip had turned what the actions work on is lost: AutoCAD 2021 then grew a flipped array
+                // and its stretched line the other way.
+                if (
+                    !nought
+                    && values[node][0] <= Tolerance.Default.EqualPoint
+                    && block.Actions.Exists(a => a.Parameter == node && Mirrors(block, values, a.Id) != null)
+                )
+                {
+                    throw new NotSupportedException(
+                        "The parameter of the block "
+                            + dynamic.Name
+                            + " stands at nought with what its actions work on flipped: AutoCAD 2021 grows it the other way from there, which the library does not work out; flip it back first."
+                    );
+                }
+
                 values[node][0] = taken / scale;
             }
             else if (asked is Planar planar)
             {
-                double distance = planar.Take(part, Number(value), scale);
+                // AutoCAD 2021 left an XY distance as it was at a value below nought; one that was nought it set by a value
+                // below nought alone, taken without its sign.
+                double wanted = values[node][part] > Tolerance.Default.EqualPoint ? Number(value) : -Number(value);
 
-                if (!(distance / scale > Tolerance.Default.EqualPoint))
+                if (wanted >= 0.0)
                 {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(value),
-                        value,
-                        "A distance of an XY parameter is above the point tolerance once taken to its value set."
-                    );
+                    double distance = planar.Take(part, wanted, scale);
+                    bool nought = distance >= 0.0 && distance / scale <= Tolerance.Default.EqualPoint;
+                    values[node][part] = nought ? 0.0 : distance / scale;
                 }
-
-                values[node][part] = distance / scale;
             }
             else if (asked is Polar polar)
             {
                 if (part == 0)
                 {
-                    double distance = polar.Take(0, Number(value), scale);
+                    double wanted = Number(value);
 
-                    if (!(distance / scale > Tolerance.Default.EqualPoint))
+                    // AutoCAD 2021 left a polar parameter as it was at a distance of nought, and turned it by half a turn at one
+                    // below nought, taking the distance without its sign.
+                    if (Math.Abs(wanted) / scale > Tolerance.Default.EqualPoint)
                     {
-                        throw new ArgumentOutOfRangeException(
-                            nameof(value),
-                            value,
-                            "A distance of a polar parameter is above the point tolerance once taken to its value set."
-                        );
-                    }
+                        double distance = polar.Take(0, Math.Abs(wanted), scale);
 
-                    values[node][0] = distance / scale;
+                        if (!(distance / scale > Tolerance.Default.EqualPoint))
+                        {
+                            throw new ArgumentOutOfRangeException(
+                                nameof(value),
+                                value,
+                                "A distance of a polar parameter is above the point tolerance once taken to its value set."
+                            );
+                        }
+
+                        values[node][0] = distance / scale;
+
+                        if (wanted < 0.0)
+                        {
+                            values[node][1] = polar.Take(1, Normal(values[node][1] + Math.PI), scale);
+                        }
+                    }
                 }
                 else
                 {
@@ -2470,8 +2517,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The parameters whose arrays the INSERT draws. AutoCAD 2021 draws the copies only once the array's own parameter has
-        /// been set: a LINE arrayed 5 apart along a distance of 10 stays one after a flip, a move or a visibility state, even a
-        /// flip or a rotate that takes the parameter along, and is two once the distance is set, to 10 too (check dyn4). Its
+        /// been set: a LINE arrayed 5 apart along a distance of 10 stays one after a move or a visibility state, or a flip of
+        /// other entities, even a flip or a rotate that takes the parameter along, and is two once the distance is set, to 10
+        /// too (check dyn4), or once a flip of the LINE itself is set, to either state (plugin G40OPS). Its
         /// history (ACAD_ENHANCEDBLOCKHISTORY) tells: a record of the parameter or of a grip of it, or of a table that ties it to
         /// other parameters, a lookup or the block properties table, or of one of those: of a lookup of Side and Mid and one of
         /// Mid and Run, a Side set draws the copies along Run. A parameter that stands elsewhere than the block's own counts too.
@@ -2544,6 +2592,24 @@ namespace GeometryHelper.Dxf
                 )
                 {
                     arrayed.Add(parameter.Id);
+                }
+            }
+
+            // A flip set, to either state, of an entity an array copies draws that array too, at the value its parameter has,
+            // as AutoCAD 2021 drew two copies along a width of 100 never set once Hand was set, to 0 as well (plugin G40OPS).
+            foreach (BlockAction flip in block.Actions)
+            {
+                if (flip.Kind != ActionKind.Flip || !arrayed.Contains(flip.Parameter))
+                {
+                    continue;
+                }
+
+                foreach (BlockAction array in block.Actions)
+                {
+                    if (array.Kind == ActionKind.Array && array.Entities.Exists(handle => Holds(flip, handle)))
+                    {
+                        arrayed.Add(array.Parameter);
+                    }
                 }
             }
 
@@ -8008,7 +8074,7 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>A value, in the INSERT's units (the block's scaled), taken to the value set, as <see cref="Allowed.Distance"/> says.</summary>
-            internal double Take(double value, double scale) => _set.Distance(value, scale, Own[0] * scale);
+            internal double Take(double value, double scale) => _set.Distance(value, scale, Own[0] * scale, true);
 
             /// <summary>
             /// An angle in radians, taken into a turn and to the value set, as <see cref="Allowed.AngleOfConstraint"/> says:
@@ -8117,11 +8183,12 @@ namespace GeometryHelper.Dxf
             /// for an own 250, and 125 to 150 of the same list written from 300 down for an own 200; the block's own value is
             /// one of the list where the list was written without it, as AutoCAD 2021 took 120, 125 and 75 to the own 100 of the
             /// list 50, 150, 200, and 250 to 300 of the list written 300, 200, 50 (plugin D26b); else to the nearest step of
-            /// the increment from the minimum (flags 4), a tie to the step below, 95 to 90 for an own 100 as AutoCAD took all 100
-            /// such ties, then into the minimum (flags 1) and the maximum (flags 2). Ties within the point tolerance of
+            /// the increment (flags 4) from the block's own distance, a tie to the step below, 95 to 90 for an own 100 as
+            /// AutoCAD took all 100 such ties, within the minimum (flags 1) and the maximum (flags 2) as the body says; a
+            /// constraint parameter's from the minimum, then into the two. Ties within the point tolerance of
             /// <see cref="Tolerance.Default"/>.
             /// </summary>
-            internal double Distance(double value, double scale, double own)
+            internal double Distance(double value, double scale, double own, bool constraint = false)
             {
                 double slack = Tolerance.Default.EqualPoint;
 
@@ -8149,14 +8216,41 @@ namespace GeometryHelper.Dxf
                 double step = _increment * scale;
                 double minimum = _minimum * scale;
 
-                if ((_flags & 4) != 0 && step > 0.0)
+                if (!constraint && (_flags & 4) != 0 && step > 0.0)
+                {
+                    // AutoCAD 2021 counts the steps of these from the block's own distance (plugin G40OPS), a tie to the step
+                    // below, as it took 85 to 80, 65 to 60 and 75 to 70 (plugin v19).
+                    double from = (value - own) / step;
+                    double whole = Math.Floor(from);
+                    double count = (from - whole) * step <= step - (from - whole) * step + slack ? whole : whole + 1.0;
+
+                    // Below the minimum: the least step within it. Above the maximum: the greatest within it, though a value up
+                    // to the maximum goes to the nearest step past it too, 200 to 207.01 of 102.01 to 200 by 15.
+                    if ((_flags & 1) != 0 && value < minimum)
+                    {
+                        count = Math.Ceiling((minimum - slack - own) / step);
+                    }
+                    else if ((_flags & 2) != 0 && value > _maximum * scale + slack)
+                    {
+                        count = Math.Floor((_maximum * scale + slack - own) / step);
+                    }
+                    else if ((_flags & 1) != 0 && own + count * step < minimum)
+                    {
+                        // Compared without the tolerance, as AutoCAD: of an own 132.01 the step 132.01 - 2 * 15 is
+                        // 102.00999999999999, below a minimum of 102.01, and the first half step goes to 117.01.
+                        count += 1.0;
+                    }
+
+                    return own + count * step;
+                }
+
+                if (constraint && (_flags & 4) != 0 && step > 0.0)
                 {
                     double steps = (value - minimum) / step;
                     double below = Math.Floor(steps);
                     double gap = (steps - below) * step;
 
-                    // Nearer the step below, nearer the one above, or between them within the tolerance: then the one below, as
-                    // AutoCAD 2021 took 85 to 80, 65 to 60 and 75 to 70 (plugin v19).
+                    // Nearer the step below, nearer the one above, or between them within the tolerance: then the one below.
                     double chosen = gap <= step - gap + slack ? below : below + 1.0;
                     taken = minimum + chosen * step;
                 }

@@ -91,7 +91,7 @@ namespace GeometryHelper.Dxf
     /// The planar body of a REGION: its faces, each in a plane with its loops; made from the curves of closed loops, and turned
     /// into the records of ACIS data.
     /// </summary>
-    internal sealed class AcisBody
+    internal sealed partial class AcisBody
     {
         internal AcisBody(IReadOnlyList<AcisFace> faces)
         {
@@ -176,12 +176,18 @@ namespace GeometryHelper.Dxf
         /// <param name="holes">The edges of each hole.</param>
         /// <param name="tolerance">The distance within which two ends meet and a point lies in the plane.</param>
         /// <param name="checkSimple">Whether to reject self-intersecting loops; false only for faces already validated by <see cref="AcisBoolean"/>.</param>
+        /// <param name="plane">
+        /// The plane the edges are known to lie in, its origin and normal, as the operands of a boolean give it: taken where the
+        /// outer loop's own normal does not hold its edges, as of a sliver far from the origin, whose area is too little beside
+        /// its coordinates to say which way it faces.
+        /// </param>
         /// <exception cref="ArgumentException">Thrown when a loop does not close, has no area, intersects itself, or does not lie in one plane.</exception>
         internal static AcisBody Create(
             IReadOnlyList<AcisCurve> outer,
             IReadOnlyList<IReadOnlyList<AcisCurve>> holes,
             double tolerance,
-            bool checkSimple = true
+            bool checkSimple = true,
+            KeyValuePair<AcisVec, AcisVec>? plane = null
         )
         {
             // A boolean gives its edges in the order the loop runs. With splines they are taken as they are, since a loop that
@@ -217,6 +223,17 @@ namespace GeometryHelper.Dxf
                 {
                     outerChain = Turned(outerChain);
                 }
+            }
+
+            AcisVec from = outerChain[0].Start;
+
+            if (
+                plane.HasValue
+                && !outerChain.Concat(holes.SelectMany(h => h)).All(c => Flat(c, from, normal, tolerance))
+            )
+            {
+                from = plane.Value.Key;
+                normal = plane.Value.Value.Dot(normal) < 0.0 ? -plane.Value.Value : plane.Value.Value;
             }
 
             var loops = new List<AcisLoop>();
@@ -257,7 +274,7 @@ namespace GeometryHelper.Dxf
             {
                 foreach (AcisCurve curve in loop.Curves)
                 {
-                    InPlane(curve, outerChain[0].Start, normal, tolerance);
+                    InPlane(curve, from, normal, tolerance);
                 }
             }
 
@@ -275,6 +292,8 @@ namespace GeometryHelper.Dxf
                         nameof(holes)
                     );
                 }
+
+                CheckHoles(loops, normal, tolerance);
             }
 
             return new AcisBody(new[] { new AcisFace(Centre(outerChain, normal), normal, loops) });
@@ -701,6 +720,16 @@ namespace GeometryHelper.Dxf
             string paramName
         )
         {
+            // Each spline by itself on the curve, as DxfSpline.GetSelfIntersections asks, which a loop far smaller than the
+            // chords' slack does not pass.
+            foreach (AcisCurve curve in chain)
+            {
+                if (curve.IsSpline && DxfSplineSelf.Find(curve.Spline.Nurbs, curve.Spline.Knots, tolerance).Count > 0)
+                {
+                    throw new ArgumentException(what + " intersects itself.", paramName);
+                }
+            }
+
             AcisVec origin = chain[0].Start;
             AcisVec xAxis = ArbitraryX(normal);
             AcisVec yAxis = normal.Cross(xAxis);
@@ -821,7 +850,7 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private static void InPlane(AcisCurve curve, AcisVec origin, AcisVec normal, double tolerance)
+        private static bool Flat(AcisCurve curve, AcisVec origin, AcisVec normal, double tolerance)
         {
             bool flat =
                 Math.Abs((curve.Start - origin).Dot(normal)) <= tolerance
@@ -839,7 +868,12 @@ namespace GeometryHelper.Dxf
                 flat = flat && PointsOf(curve).All(p => Math.Abs((p - origin).Dot(normal)) <= tolerance);
             }
 
-            if (!flat)
+            return flat;
+        }
+
+        private static void InPlane(AcisCurve curve, AcisVec origin, AcisVec normal, double tolerance)
+        {
+            if (!Flat(curve, origin, normal, tolerance))
             {
                 throw new ArgumentException("The loops do not lie in one plane.");
             }

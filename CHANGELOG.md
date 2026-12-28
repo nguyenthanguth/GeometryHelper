@@ -6,6 +6,54 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A boolean of regions no longer loses in silence what two of them share where that is thinner than a few
+  tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where
+  the intersection was nothing, and circles of radius 5 000 000, which mostly threw "does not close", are combined. Of 600
+  random pairs that overlap by 0.0015 to 0.01 at sizes 1, 1 000 and 5 000 000, 137 lost their common part and 75 threw; now
+  none loses it and 4 throw, all 5 000 000 across.
+- **CHANGED.** `DxfRegionShape.Create` refuses a hole that does not lie inside the outer loop and two holes that cover some
+  of the same: it took them, and the area was that of no shape. Holes that touch are taken as before.
+- **FIXED.** A boolean that leaves a sliver far from the origin no longer throws "do not lie in one plane", and a spline of
+  degree one with a shrunk copy of it, or with a copy 0.0015 off 30 000 across, is combined rather than refused.
+- **NEW.** `DxfSpline.GetSelfIntersections(tolerance)`: where a spline crosses or meets itself, on the curve. A spline of
+  2 000 spans that does not is asked in some milliseconds. `DxfRegionShape.Create` asks each spline of a loop the same, so that it
+  refuses a loop far smaller than its chords.
+- **CHANGED.** `GetOffsetCurves` of a spline of degree 2 or more with a corner inside its domain is as AutoCAD 2021 gives
+  it: the smooth pieces as splines of their own, a `DxfArc` about each outer corner, all of it trimmed to the distance, where
+  one cubic mitred at its corners came, which could cross itself. Code that takes a single curve from such a spline now misses
+  the others. A spline of degree one is offset as before, and throws where the result would cross itself.
+  The offset of a closed spline with corners begins its ring where AutoCAD 2021 does.
+- **FIXED.** A boolean of regions with splines thousands of kilometres long no longer loses a side a few thousandths long,
+  nor moves an end onto a knot near it.
+
+- **FIXED.** A name with a | that the drawing has a record of its own of, a layer `x|z` AutoCAD 2021 saved as current, is
+  taken by every setter that takes a name (`Layer`, `TextStyleName`, `DimensionStyleName`, `Clayer`, `Dimstyle`), where each
+  refused it and a program drawing on the current layer of such a DWG drew nothing. A name with a | and no record is refused
+  as before.
+- **FIXED.** `BindXref` keeps the objects of a reference x on the drawing's own layer `x|z`, linetype and text style, bound
+  and inserted, as AutoCAD 2021 does, where it made `x$0$z`; layer 0, Defpoints, ByBlock, ByLayer and Continuous stay the
+  drawing's, whatever it has under the reference's name.
+- **FIXED.** An ATTRIB on a name with a | the drawing has no record of is refused before anything is written: appended to an
+  INSERT of a drawing it stayed there on the INSERT's layer while the call threw, and on an INSERT made in code it was
+  written on a layer no table lists.
+- **CHANGED.** `AppendVertex`, `SetVertexAt` and `RemoveLastVertex` of an annotative LEADER change the context of the scale
+  `CANNOSCALE` names, as AutoCAD 2021 does, where they wrote the default scale's anew from the record; `SetPlane` lays every
+  context in the plane.
+- **FIXED.** `DwgWriter` leaves the start of a LEADER's hook line out of its vertices, as AutoCAD 2021 does, where a DWG
+  of a DXF leader lost its hook line and drew its start as a vertex. A leader read from a DWG and made annotative or given a
+  context keeps every vertex, where its last but one was left out. `AppendVertex`, `SetVertexAt` and `RemoveLastVertex`
+  that make the last segment of such a leader lie along its horizontal direction take its hook away, as AutoCAD 2021 does.
+- **FIXED.** A dynamic block's distance with a set of increments is taken as AutoCAD 2021 takes it: the steps counted from
+  the block's own distance (of 102.01 to 200 by 15, 105 goes to 117.01, not 102.01; 200 to 207.01; 215 to 192.01), and a
+  minimum of nought lets a linear distance be nought.
+- **CHANGED.** A dynamic block's distance of nought or below is taken as AutoCAD 2021 takes it: a linear distance below
+  nought is refused, where a set with a minimum took it to the minimum, and nought is taken with no value set; an XY
+  distance below nought leaves the parameter as it was, and one at nought is set by a value below nought alone; a polar distance of nought leaves it,
+  and one below turns it by half a turn (-30 reads 30 at pi). A flipped linear parameter at nought is refused a new
+  distance until it is flipped back.
+- **FIXED.** A flip of an entity an array copies draws the array once it is set, as AutoCAD 2021 does, where one copy was
+  drawn.
+
 - **FIXED.** The area of a REGION loop or a HATCH loop far from (0, 0) is the area it has at the origin, where its
   curves end a little apart: a box with a half circle, 772, with ends 0.0009 apart at (10 000 000, 7 000 000) gave 2 482,
   and it gives 772.29 as at the origin; with ends exact it was 0.0025 off. Such curves at a height (z = 5 000, ends
@@ -79,7 +127,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   as AutoCAD 2021 trims it, and gives the parts left as splines of their own, in AutoCAD's order: one, several or none,
   where it gave one spline that folded back on itself. Of 1 200 offsets of 200 random splines 1 168 are AutoCAD's in count,
   order, length and ends; of 13 others AutoCAD adds an arc at a corner, which the library runs on as a polyline's. A spline
-  with a corner inside its domain is offset as before and may cross itself, where AutoCAD trims it. Code that took the first curve alone now misses
+  with a corner inside its domain: see the entry above. Code that took the first curve alone now misses
   the others.
 
 - **FIXED.** A level or upright dimensional constraint measured from the right (or upper) point of a line hung at a corner

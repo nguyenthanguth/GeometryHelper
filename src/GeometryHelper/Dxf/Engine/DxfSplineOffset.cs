@@ -29,11 +29,13 @@ namespace GeometryHelper.Dxf
         private const double Meeting = 0.02;
 
         /// <summary>
-        /// The cubics at a distance from a spline, each its control points and knots and whether it is closed: over the spline's
-        /// domain, or the parts of it left after trimming, where the spline has no corner; past corners, from the spline's start
-        /// over the length along the offset.
+        /// The curves at a distance from a spline, each a cubic's control points and knots and whether it is closed, or, with no
+        /// knots, an arc about a corner: its centre, start and end, counter-clockwise about the normal. Over the spline's domain,
+        /// or the parts of it left after trimming; a spline of degree one with corners gives one cubic over the length along the
+        /// offset from its start.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the spline runs along the normal somewhere, or stands still.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline runs along the normal somewhere or stands still, or
+        /// is of degree one and its offset would cross itself.</exception>
         internal static void Offset(
             DxfNurbs nurbs,
             IReadOnlyList<double> knots,
@@ -80,6 +82,12 @@ namespace GeometryHelper.Dxf
             GeoVector3 startWay = Direction(nurbs, nurbs.Start, 1).Normalize();
             GeoVector3 endWay = Direction(nurbs, nurbs.End, -1).Normalize();
             bool seam = closed && !startWay.IsEqualTo(endWay, Tolerance.Default);
+
+            if (corners.Count > 2 && degree > 1)
+            {
+                Cornered(nurbs, spans, corners, closed, seam, normal, distance, result);
+                return;
+            }
             List<(double From, double To)> kept =
                 corners.Count == 2 ? DxfSplineTrim.Kept(nurbs, spans, normal, distance, closed && !seam) : null;
 
@@ -142,7 +150,117 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            result.Add(Whole(nurbs, parts, closed));
+            var whole = Whole(nurbs, parts, closed);
+
+            // AutoCAD gives no offset of a spline of degree one at all: one that would cross itself is not given.
+            if (corners.Count > 2 && Crosses(whole.Points, whole.Knots))
+            {
+                throw new InvalidOperationException(
+                    "The offset of this spline of degree one would cross itself: offset it as a polyline."
+                );
+            }
+
+            result.Add(whole);
+        }
+
+        // Whether a cubic passes through itself; where one of its own ends only stops on it, it does not.
+        private static bool Crosses(List<GeoPoint3> points, List<double> knots)
+        {
+            double slack = Tolerance.Default.EqualPoint;
+            GeoPoint3 start = points[0];
+            GeoPoint3 end = points[points.Count - 1];
+            return DxfSplineSelf
+                .Find(new DxfNurbs(3, knots, points, null), knots, slack)
+                .Exists(p => p.At.DistanceTo(start) > 2.0 * slack && p.At.DistanceTo(end) > 2.0 * slack);
+        }
+
+        /// <summary>
+        /// The offset of a spline with corners inside its domain, as AutoCAD 2021 gives it: each smooth piece offset on its own,
+        /// an arc of the distance about a corner the offset passes outside of, and of all of them what keeps the distance from
+        /// the whole spline, so that past a corner the offset passes inside of, the two pieces end where they cross.
+        /// </summary>
+        private static void Cornered(
+            DxfNurbs nurbs,
+            List<double> spans,
+            List<double> corners,
+            bool closed,
+            bool seam,
+            GeoVector3 normal,
+            double distance,
+            List<(List<GeoPoint3> Points, List<double> Knots, bool Closed)> result
+        )
+        {
+            DxfSplineTrim trim = DxfSplineTrim.Cornered(nurbs, spans, normal, distance, corners);
+            GeoVector3 up = normal.Normalize();
+            double radius = Math.Abs(distance);
+
+            // Of a closed spline, the part that AutoCAD starts the ring with: the one after the last place, short of where the
+            // spline starts, at which the offset was cut off.
+            int before = result.Count;
+            int lead = before;
+
+            for (int c = 0; c + 1 < corners.Count; c++)
+            {
+                foreach ((double from, double to) in trim.Piece(spans, corners[c], corners[c + 1]))
+                {
+                    var within = new List<double> { from };
+                    within.AddRange(spans.FindAll(t => t > from && t < to));
+                    within.Add(to);
+                    GeoSpline3 fit = Fitted(nurbs, within, normal, distance).Fit;
+
+                    if (closed && from > corners[c] && result.Count > before)
+                    {
+                        lead = result.Count;
+                    }
+
+                    result.Add(Over(fit, from, to, fit.StartPoint.IsEqualTo(fit.EndPoint, Tolerance.Default)));
+                }
+
+                bool last = c + 2 == corners.Count;
+
+                if (last && !(seam && closed))
+                {
+                    continue;
+                }
+
+                double corner = corners[c + 1];
+                double on = last ? nurbs.Start : corner;
+                GeoVector3 into = Direction(nurbs, corner, -1).Normalize();
+                GeoVector3 away = Direction(nurbs, on, 1).Normalize();
+                double turn = into.CrossProduct(away).DotProduct(up);
+                double angle = Math.Atan2(turn, into.DotProduct(away));
+
+                // The offset passes outside a corner that turns away from its side.
+                if (!(distance * angle > 0.0))
+                {
+                    continue;
+                }
+
+                GeoPoint3 center = nurbs.PointAt(corner);
+                GeoVector3 first = center.GetVectorTo(Moved(nurbs, corner, -1, normal, distance));
+                GeoVector3 square = up.CrossProduct(first);
+                GeoPoint3 At(double share) =>
+                    center.Add(first.Multiply(Math.Cos(share * angle)) + square.Multiply(Math.Sin(share * angle)));
+
+                foreach ((double from, double to) in trim.Arc(At, radius * Math.Abs(angle)))
+                {
+                    GeoPoint3 a = At(angle > 0.0 ? from : to);
+                    GeoPoint3 b = At(angle > 0.0 ? to : from);
+                    if (closed && from > 0.0 && result.Count > before)
+                    {
+                        lead = result.Count;
+                    }
+
+                    result.Add((new List<GeoPoint3> { center, a, b }, null, false));
+                }
+            }
+
+            if (lead > before && lead < result.Count)
+            {
+                var head = result.GetRange(before, lead - before);
+                result.RemoveRange(before, lead - before);
+                result.AddRange(head);
+            }
         }
 
         /// <summary>The fitted cubics and lines of an offset past corners as one, over its length from the spline's start.</summary>

@@ -149,7 +149,8 @@ namespace GeometryHelper.Dxf
         /// through (0, 0, 0), (10, 10, 0) and (20, 10, 0), its normal (0, 0, 1). A vertex and a direction in the plane already
         /// keep their numbers, a hook (2, 0, 0) as a scale of 2 leaves it among them, and a normal the plane's to 1E-12 keeps
         /// its own, so that the leader put in its own plane changes nothing. The annotation is an entity of its own,
-        /// and stays where it is; the offsets of the last vertex from it (212 and 213) are kept.
+        /// and stays where it is; the offsets of the last vertex from it (212 and 213) are kept. The points and direction of
+        /// every annotation context are laid in the plane too.
         /// </summary>
         /// <param name="value">The plane.</param>
         /// <exception cref="ArgumentException">Thrown when the plane is not valid: a point not finite, or a normal of no length.</exception>
@@ -179,7 +180,10 @@ namespace GeometryHelper.Dxf
             GeoVector3 laid = InPlane(GetPoint(211, hook).ToVector(), normal, new DxfOcsTransform.Axes(normal).X);
             head.AddRange(PointGroups(211, new GeoPoint3(laid.X, laid.Y, laid.Z), hook));
             WriteVertices(vertices, -1, head.ToArray());
-            RefreshLeaderContext();
+            LayLeaderContexts(
+                point => OntoPlane(point, value.Origin, normal),
+                along => InPlane(along, normal, new DxfOcsTransform.Axes(normal).X)
+            );
         }
 
         /// <summary>
@@ -699,7 +703,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Adds a vertex after the last, as AutoCAD's <c>AppendVertex</c>: written as <see cref="DxfWriter"/> writes a number,
-        /// with the count of the vertices (76).
+        /// with the count of the vertices (76). Of an annotative leader the context of the scale <c>CANNOSCALE</c> names
+        /// (1:1 in paper space), else the default one, is given the vertex too, and the others are left, as AutoCAD 2021's
+        /// vertex methods changed the scale shown alone. A leader that lists no vertex for its hook line, one read from a DWG,
+        /// loses its hook (75) where the vertex added makes the last segment lie along its horizontal direction, as AutoCAD
+        /// 2021 answered <c>HasHookLine</c> false then; so do <see cref="SetVertexAt"/> and <see cref="RemoveLastVertex"/>.
         /// </summary>
         /// <param name="pointToAdd">The vertex, in the world.</param>
         /// <returns>True, as AutoCAD answers for a vertex added.</returns>
@@ -711,11 +719,16 @@ namespace GeometryHelper.Dxf
             List<GeoPoint3> vertices = Vertices();
             vertices.Add(pointToAdd);
             WriteVertices(vertices, -1);
-            RefreshLeaderContext();
+            DropHookWithoutVertex(vertices);
+            ChangeLeaderContext(points => points.Add(pointToAdd));
             return true;
         }
 
-        /// <summary>Moves a vertex, as AutoCAD's <c>SetVertexAt</c>: its three groups written anew where a coordinate differs, the others kept.</summary>
+        /// <summary>
+        /// Moves a vertex, as AutoCAD's <c>SetVertexAt</c>: its three groups written anew where a coordinate differs, the others
+        /// kept. Of an annotative leader the context of the scale shown moves the same vertex of its own, as
+        /// <see cref="AppendVertex"/> says; a context has none for the start of a hook line the record lists.
+        /// </summary>
         /// <param name="index">The index of the vertex, from nought.</param>
         /// <param name="pointValue">Where it is to be, in the world.</param>
         /// <returns>True, as AutoCAD answers for a vertex moved.</returns>
@@ -730,9 +743,30 @@ namespace GeometryHelper.Dxf
 
             if (!SamePoint(vertices[index], pointValue))
             {
+                // A context has no vertex for the end of the hook line: the record's last is its last.
+                bool hooked = HasHookVertex(vertices);
+                int count = vertices.Count;
                 vertices[index] = pointValue;
                 WriteVertices(vertices, index);
-                RefreshLeaderContext();
+
+                if (!hooked)
+                {
+                    DropHookWithoutVertex(vertices);
+                }
+
+                ChangeLeaderContext(points =>
+                {
+                    bool without = hooked && points.Count == count - 1;
+                    int at =
+                        !without || index < count - 2 ? index
+                        : index == count - 1 ? count - 2
+                        : -1;
+
+                    if (at >= 0 && at < points.Count)
+                    {
+                        points[at] = pointValue;
+                    }
+                });
             }
 
             return true;
@@ -740,7 +774,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Takes the last vertex out, as AutoCAD's <c>RemoveLastVertex</c>. A leader keeps two vertices, as AutoCAD keeps one: the
-        /// vertex is not taken out where fewer would be left.
+        /// vertex is not taken out where fewer would be left. An annotative leader's context of the scale shown loses its last
+        /// too, as <see cref="AppendVertex"/> says.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the leader has two vertices or fewer, or is erased.</exception>
         public void RemoveLastVertex()
@@ -758,7 +793,19 @@ namespace GeometryHelper.Dxf
 
             vertices.RemoveAt(vertices.Count - 1);
             WriteVertices(vertices, -1);
-            RefreshLeaderContext();
+            DropHookWithoutVertex(vertices);
+            GeoPoint3 end = vertices[vertices.Count - 1];
+            ChangeLeaderContext(points =>
+            {
+                if (points.Count > 2)
+                {
+                    points.RemoveAt(points.Count - 1);
+                }
+                else if (points.Count == 2)
+                {
+                    points[1] = end;
+                }
+            });
         }
 
         #endregion
@@ -1536,6 +1583,37 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The vertices, in the world.</summary>
         private List<GeoPoint3> Vertices() => Vertices(out _);
+
+        /// <summary>
+        /// Whether the last segment of a leader of three vertices or more is its hook line: within 15 degrees of the horizontal
+        /// direction, off which AutoCAD 2021 adds a hook only where the segment before stands further.
+        /// </summary>
+        internal static bool EndsInHook(IReadOnlyList<GeoPoint3> vertices, GeoVector3 horizontal)
+        {
+            if (vertices.Count < 3)
+            {
+                return false;
+            }
+
+            GeoVector3 last = vertices[vertices.Count - 2].GetVectorTo(vertices[vertices.Count - 1]);
+            double lengths = last.Length * horizontal.Length;
+            return lengths > 0.0 && Math.Abs(last.DotProduct(horizontal)) >= 0.9659258262890683 * lengths;
+        }
+
+        // A leader that lists no vertex for a hook line (one read from a DWG), its last segment made to lie as one, has no
+        // hook, as AutoCAD 2021 answered HasHookLine false then: kept, the vertex before would be taken for the hook's and left
+        // out of a context and a DWG.
+        private void DropHookWithoutVertex(IReadOnlyList<GeoPoint3> vertices)
+        {
+            if (HasHookVertex(vertices))
+            {
+                SetInt(75, 0, -1);
+            }
+        }
+
+        // Whether the record lists the end of its hook line among the vertices, as a DXF does.
+        private bool HasHookVertex(IReadOnlyList<GeoPoint3> vertices) =>
+            GetInt(75, 0) == 1 && EndsInHook(vertices, GetPoint(211, new GeoPoint3(1.0, 0.0, 0.0)).ToVector());
 
         /// <summary>The vertices, in the world, and in the same pass the colour for DIMCLRD BYBLOCK (77), -1 where there is none.</summary>
         private List<GeoPoint3> Vertices(out int blockColour)
