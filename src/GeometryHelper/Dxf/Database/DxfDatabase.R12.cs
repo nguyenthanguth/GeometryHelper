@@ -44,10 +44,10 @@ namespace GeometryHelper.Dxf
                     var saved = new MemoryStream();
                     Save(saved);
                     byte[] now = saved.ToArray();
-                    bytes = Open(now, now.Length, stop).File.WithR12Sections() ?? now;
+                    bytes = OpenState(now, now.Length, stop).File.WithR12Sections() ?? now;
                 }
 
-                made = Open(bytes, bytes.Length, stop);
+                made = OpenState(bytes, bytes.Length, stop);
                 made._filename = _filename;
                 made._originalFileName = _originalFileName;
             }
@@ -142,7 +142,7 @@ namespace GeometryHelper.Dxf
                 out int length,
                 out string text
             );
-            DxfDatabase made = bytes != null ? Open(bytes, length, stop) : Parse(text);
+            DxfDatabase made = bytes != null ? OpenState(bytes, length, stop) : ParseState(text);
             made._filename = _filename;
             made._originalFileName = _originalFileName;
             said = told.AsReadOnly();

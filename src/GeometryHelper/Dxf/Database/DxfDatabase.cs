@@ -48,9 +48,9 @@ namespace GeometryHelper.Dxf
         private DxfTextStyleTable _textStyleTable;
         private DxfDimStyleTable _dimStyleTable;
 
-        // asWritten: the records as they stand, for a copy made to be saved. ofDxf: a DXF given from outside, whose splines in
-        // the periodic form are clamped. asFile: and that a file or a text, read in all as AutoCAD reads a DXF; not the bytes
-        // or a stream, which a step of an undo list is read back from, its records those the drawing holds.
+        // asWritten: the records as they stand, for a copy made to be saved. ofDxf: a DXF, whose splines in the periodic form
+        // are clamped. asFile: and that one given from outside, read in all as AutoCAD reads a DXF; not the library's own
+        // bytes or text read back (OpenState, ParseState), whose records are those a drawing held.
         private DxfDatabase(
             DxfFile file,
             bool asWritten = false,
@@ -205,6 +205,11 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="path">The path of the file.</param>
         /// <returns>The drawing, every byte of the file kept.</returns>
+        /// <remarks>
+        /// A SPLINE is read as AutoCAD 2021 reads it from a DXF: one in the periodic form is clamped at its seam, so that the
+        /// cubic of the points (0, 0), (30, 0), (30, 15) and (20, 15) with the knots 0, 30, 45, 55 and 80 takes 7 control points
+        /// and 11 knots, and a clamped record of the flag 2048 is not periodic.
+        /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
         /// <exception cref="FormatException">Thrown when the file is not a DXF, is binary, or is cut short, the message naming
         /// the line; or when its header names a code page that does not read each byte of ASCII as itself; as
@@ -234,13 +239,11 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="stream">The stream; it is read to its end and left open.</param>
         /// <returns>The drawing, every byte of it kept.</returns>
-        /// <remarks>
-        /// A SPLINE in the periodic form is clamped, as <see cref="Open(string)"/> clamps it; the other records are taken as
-        /// they stand, where <see cref="Open(string)"/> reads a clamped record of the flag 2048 as not periodic.
-        /// </remarks>
+        /// <remarks>Its records are read as <see cref="Open(string)"/> reads those of a file.</remarks>
         /// <exception cref="ArgumentNullException">Thrown when the stream is null.</exception>
         /// <exception cref="FormatException">Thrown when the file is not a DXF, is binary, or is cut short, as <see cref="Open(string)"/> refuses it.</exception>
-        public static DxfDatabase Open(Stream stream) => new DxfDatabase(DxfFile.Open(stream), ofDxf: true);
+        public static DxfDatabase Open(Stream stream) =>
+            new DxfDatabase(DxfFile.Open(stream), ofDxf: true, asFile: true);
 
         /// <summary>
         /// Opens a DXF file from bytes the drawing then holds as its own, not copied, read as <see cref="Open(Stream)"/> reads a
@@ -260,7 +263,18 @@ namespace GeometryHelper.Dxf
         /// <returns>The drawing, as <see cref="Open(byte[], int)"/> gives it.</returns>
         /// <exception cref="OperationCanceledException">Thrown when the token is stopped before the walk is done.</exception>
         internal static DxfDatabase Open(byte[] bytes, int length, CancellationToken stop) =>
+            new DxfDatabase(DxfFile.Open(bytes, length, stop), stop: stop, ofDxf: true, asFile: true);
+
+        // What the library wrote of a drawing itself, read back: a step of an undo list (SaveState) or a copy (ToText). Its
+        // records are taken as the drawing held them, where those of a file given from outside are read as AutoCAD reads a
+        // DXF: a periodic spline of fit points, held clamped with the flag 2048, would lose the flag. A spline written in
+        // the periodic form is clamped either way.
+        internal static DxfDatabase OpenState(Stream stream) => new DxfDatabase(DxfFile.Open(stream), ofDxf: true);
+
+        internal static DxfDatabase OpenState(byte[] bytes, int length, CancellationToken stop = default) =>
             new DxfDatabase(DxfFile.Open(bytes, length, stop), stop: stop, ofDxf: true);
+
+        internal static DxfDatabase ParseState(string text) => new DxfDatabase(DxfFile.Parse(text), ofDxf: true);
 
         // The bytes a DWG was read into: a decomposition of annotative entities is put together as from a DWG.
         internal static DxfDatabase OpenDwg(byte[] bytes, int length, CancellationToken stop) =>

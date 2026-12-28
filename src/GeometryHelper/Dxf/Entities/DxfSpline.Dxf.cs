@@ -13,15 +13,16 @@ namespace GeometryHelper.Dxf
         /// clamped record loses the flag 2048, its own periodic splines saved to a DXF being read as not periodic; with no fit
         /// points, a record flagged 1024 has the fit points at its knots (the flag 256) and the flags 32, 64 and 128 of fit
         /// data go; and the flags 8 and 16 and the normal are worked out from the points.
+        /// True where the record was in the periodic form and is now clamped.
         /// </summary>
-        internal void ReadRecord(bool asFile)
+        internal bool ReadRecord(bool asFile)
         {
             Reading runs = Runs();
             var points = new List<GeoPoint3>(runs.Points);
 
             if (points.Count == 0)
             {
-                return;
+                return false;
             }
 
             int was = GetInt(70, 0);
@@ -37,7 +38,7 @@ namespace GeometryHelper.Dxf
 
             if (!asFile && !periodicForm)
             {
-                return;
+                return false;
             }
 
             if (periodicForm)
@@ -86,6 +87,8 @@ namespace GeometryHelper.Dxf
             {
                 SetInt(70, flags, 0);
             }
+
+            return periodicForm;
         }
 
         /// <summary>

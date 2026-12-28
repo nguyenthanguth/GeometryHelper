@@ -269,6 +269,98 @@ namespace GeometryHelper.UnitTest.Dxf
             AssertNurbs(ByHandle<DxfSpline>(db, "F00"), ClampedKnots, ClampedPoints);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ASplineWithNoHandle_IsReadAsOneWithAHandle(bool alone)
+        {
+            // Programs write a DXF with no handles, and OpenCAD2D's entmake makes one: a file of the ENTITIES section alone,
+            // or a whole drawing whose spline has no group 5.
+            foreach (bool periodic in new[] { true, false })
+            {
+                string text = periodic
+                    ? Drawing(2059, 3, PeriodKnots, Period)
+                    : Drawing(2059, 3, ClampedKnots, ClampedPoints);
+                text = text.Replace("  0\nSPLINE\n  5\nF00\n", "  0\nSPLINE\n");
+
+                if (alone)
+                {
+                    int at = text.LastIndexOf("  0\nSPLINE\n", StringComparison.Ordinal);
+                    string record = text.Substring(
+                        at,
+                        text.IndexOf("  0\nENDSEC\n", at, StringComparison.Ordinal) - at
+                    );
+                    text = "  0\nSECTION\n  2\nENTITIES\n" + record + "  0\nENDSEC\n  0\nEOF\n";
+                }
+
+                var db = DxfDatabase.Parse(text);
+                DxfSpline spline = db.ModelSpace.OfType<DxfSpline>().Last();
+
+                Assert.Equal(periodic, spline.IsPeriodic);
+                Assert.Equal(periodic ? 2059 : 11, Group(spline, 70));
+                AssertNurbs(spline, ClampedKnots, ClampedPoints);
+
+                // And saved it is periodic still.
+                DxfSpline back = DxfDatabase.Parse(Saved(db)).ModelSpace.OfType<DxfSpline>().Last();
+                Assert.Equal(periodic, back.IsPeriodic);
+                AssertNurbs(back, ClampedKnots, ClampedPoints);
+            }
+        }
+
+        [Fact]
+        public void APeriodicSplineOfDegree5_IsPeriodicThroughADxfAndADwg()
+        {
+            // AutoCAD 2021 made this periodic quintic of 8 points, two knots 0.001 apart, 1 500 from the origin, and read it
+            // periodic from its DWG (G48 review, s51). Unclamped from both ends its seam is off by 4.2E-9 by rounding.
+            double[] knots =
+            {
+                0.0,
+                30.260070545743762,
+                30.261070545743763,
+                60.59077844418253,
+                96.06694290987839,
+                111.60089045957784,
+                148.07121743958118,
+                156.84823182925038,
+                160.28208598363742,
+            };
+            GeoPoint3[] period =
+            {
+                P3(395.59644819980986, 1500.0),
+                P3(341.0849221765371, 1541.084922176537),
+                P3(300.0, 1567.7584858893597),
+                P3(268.09199193022107, 1531.908008069779),
+                P3(241.93946056866926, 1500.0),
+                P3(273.1683324583056, 1473.1683324583055),
+                P3(300.0, 1459.6850207286311),
+                P3(325.24143972226193, 1474.758560277738),
+            };
+            var db = DxfDatabase.Parse(Drawing(2059, 5, knots, period));
+            Assert.True(ByHandle<DxfSpline>(db, "F00").IsPeriodic);
+
+            Assert.True(Read(Saved(db)).IsPeriodic);
+
+            var stream = new System.IO.MemoryStream();
+            DwgWriter.Write(db, stream, "AC1032");
+            stream.Position = 0;
+            Assert.True(ByHandle<DxfSpline>(DwgReader.Open(stream), "F00").IsPeriodic);
+        }
+
+        [Fact]
+        public void APeriodicSplineOfABlock_IsSavedAndReadPeriodic()
+        {
+            var db = DxfDatabase.Parse(Drawing(2059, 3, PeriodKnots, Period));
+            var block = new DxfBlockTableRecord { Name = "Ring" };
+            db.BlockTable.Add(block);
+            block.AppendEntity((DxfSpline)ByHandle<DxfSpline>(db, "F00").Clone());
+
+            DxfDatabase back = DxfDatabase.Parse(Saved(db));
+
+            DxfSpline spline = back.BlockTable["Ring"].OfType<DxfSpline>().Single();
+            Assert.True(spline.IsPeriodic);
+            AssertNurbs(spline, ClampedKnots, ClampedPoints);
+        }
+
         [Fact]
         public void ThePeriodicForm_IsReadByTheGeometryReader()
         {
@@ -308,21 +400,69 @@ namespace GeometryHelper.UnitTest.Dxf
             AssertNurbs(read, ClampedKnots, ClampedPoints);
         }
 
+        [Theory]
+        [InlineData(2059, 11)]
+        [InlineData(3115, 1291)]
+        public void EveryWayOfOpeningAFile_ReadsItAlike(int flags, int read)
+        {
+            // A program opens a user's file from its path, from a stream or from its bytes: AutoCAD reads it one way.
+            string text = Drawing(flags, 3, ClampedKnots, ClampedPoints);
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            string path = System.IO.Path.GetTempFileName();
+
+            try
+            {
+                System.IO.File.WriteAllBytes(path, bytes);
+
+                foreach (
+                    DxfDatabase db in new[]
+                    {
+                        DxfDatabase.Open(path),
+                        DxfDatabase.Open(new System.IO.MemoryStream(bytes)),
+                        DxfDatabase.Open((byte[])bytes.Clone(), bytes.Length),
+                        DxfDatabase.Parse(text),
+                    }
+                )
+                {
+                    DxfSpline spline = ByHandle<DxfSpline>(db, "F00");
+                    Assert.False(spline.IsPeriodic);
+                    Assert.Equal(read, Group(spline, 70));
+                }
+            }
+            finally
+            {
+                System.IO.File.Delete(path);
+            }
+        }
+
         [Fact]
         public void AStateOfTheUndoList_GivesBackThePeriodicSplineItHeld()
         {
-            // OpenCAD2D keeps a step of its undo list by SaveState and reads it back from a stream: the record comes back as
+            // OpenCAD2D keeps a step of its undo list by SaveState and reads it back by OpenState: the record comes back as
             // the drawing held it, 70 3115 and periodic, not as AutoCAD reads a clamped record of a DXF.
             var db = DxfDatabase.AsWritten(DxfFile.Parse(Drawing(3115, 3, ClampedKnots, ClampedPoints)));
             var state = new System.IO.MemoryStream();
             db.SaveState(state);
             state.Position = 0;
 
-            DxfSpline back = ByHandle<DxfSpline>(DxfDatabase.Open(state), "F00");
+            DxfSpline back = ByHandle<DxfSpline>(DxfDatabase.OpenState(state), "F00");
 
             Assert.True(back.IsPeriodic);
             Assert.Equal(3115, Group(back, 70));
             AssertNurbs(back, ClampedKnots, ClampedPoints);
+
+            byte[] bytes = state.ToArray();
+
+            foreach (
+                DxfDatabase held in new[]
+                {
+                    DxfDatabase.OpenState(bytes, bytes.Length),
+                    DxfDatabase.ParseState(Encoding.UTF8.GetString(bytes)),
+                }
+            )
+            {
+                Assert.Equal(3115, Group(ByHandle<DxfSpline>(held, "F00"), 70));
+            }
         }
 
         private static string Saved(DxfDatabase db)

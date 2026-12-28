@@ -24,6 +24,10 @@ namespace GeometryHelper.Dxf
         // The share of a spline's size its unclamped seam may be off by rounding alone, beyond SeamGap.
         private const double SeamShare = 1E-14;
 
+        // The share of a quartic or a quintic, or a spline of a higher degree: each degree more unclamps the seam once more
+        // from each end, and periodic quintics AutoCAD 2021 reads as periodic from its DWG unclamp to 2.7E-12 of their size.
+        private const double HighSeamShare = 1E-11;
+
         /// <summary>The control points in homogeneous form: each point times its weight, then the weight.</summary>
         internal static List<double[]> Homogeneous(IReadOnlyList<GeoPoint3> points, IReadOnlyList<double> weights)
         {
@@ -1255,7 +1259,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            var tolerance = new Tolerance(SeamGap + SeamShare * (1.0 + size), SeamGap);
+            var tolerance = new Tolerance(SeamGap + (p > 3 ? HighSeamShare : SeamShare) * (1.0 + size), SeamGap);
 
             for (int i = 0; i < p; i++)
             {

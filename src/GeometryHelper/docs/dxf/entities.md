@@ -171,11 +171,13 @@ so again, and so it is in a DWG. A clamped record of a DXF loses the flag 2048 o
 how AutoCAD saves its own periodic spline to a DXF, which it reads back as not periodic. With no fit points, a record
 flagged 1024 is read with the flag 256 alone of the kinds of fit data (1064, 1067 and 3115 all as 1291 once clamped), and
 the flags 8 and 16 of a DXF's spline of control points are worked out from its points where they are all in one height
-and not flagged 8, or flagged 8 and not all in one height (a spline not flagged whose plane is tilted keeps its flags). That is how `Open(path)` and
-`Parse` read; `Open(Stream)` takes the records as they stand, but for the periodic form.
+and not flagged 8, or flagged 8 and not all in one height (a spline not flagged whose plane is tilted keeps its flags).
+`Open(path)`, `Open(Stream)` and `Parse` read so, a spline with no handle too: AutoCAD's `entmake` of a clamped record
+of the flag 2048 makes a spline that is not periodic, and of the periodic form a periodic one.
 The seam is read as AutoCAD's periodic form is made: the curve unclamped at its start and at its end, the first degree of
 its points the same as the degree a period on, within 1E-10, AutoCAD's own point tolerance, and 1E-14 of the spline's
-size, one and its largest coordinate, for rounding. AutoCAD's own periodic splines are so to 1.3E-15 of their size, and
+size, one and its largest coordinate, for rounding (1E-11 of it from degree 4 on, where the unclamping loses more: a
+periodic quintic of 8 points 1 500 from the origin, two of its knots 0.001 apart, unclamps 4.2E-9 off). AutoCAD's own periodic cubics are so to 1.3E-15 of their size, and
 stay so scaled to millions or moved far from the origin; of its 2059 of size 61.5 with the control point beside the seam
 moved, it read the seam off by 4.1E-11 as periodic and off by 4.1E-10 as not. NURBS data whose curve ends where it starts make a closed spline, the flag 1, and one that leaves its start in
 the direction it reaches its end, within 1E-12 of a radian, the flag 2 too, whatever `closed` and `periodic` say, as
