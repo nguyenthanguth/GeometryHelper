@@ -10,7 +10,18 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where
   the intersection was nothing, and circles of radius 5 000 000, which mostly threw "does not close", are combined. Of 600
   random pairs that overlap by 0.0015 to 0.01 at sizes 1, 1 000 and 5 000 000, 137 lost their common part and 75 threw; now
-  none loses it and 4 throw, all 5 000 000 across.
+  none loses it and none throws.
+- **FIXED.** A boolean of regions no longer throws "has edges left over" or "does not close" where what it gives all but
+  touches itself: two triangles whose corners stand 0.00045 apart are two loops, a region united with a copy moved by 0.0005
+  is united, and circles, ellipses and wedges 5 000 000 across that pass within a few thousandths of one another, or meet in
+  a notch a thousandth wide, are combined.
+- **FIXED.** `DxfSpline.GetSelfIntersections` and `DxfRegionShape.Create` of a spline that runs over itself no longer take
+  time with the square of its turns: 30 turns of a circle drawn as one spline took 14 s and take 0.03 s, and 300 turns
+  0.2 s. Some points of the stretch run twice are given, fewer than before. Turns a little more than the tolerance apart,
+  which never meet, are dearer: 30 of them 0.0011 apart take about 1 s and took 6 s, and 300 of them some 10 s.
+- **CHANGED.** Booleans of circles, arcs and lines that meet squarely skip the search for thin lenses: 1 000 small
+  overlapping circles are united in 0.93 s on .NET Framework 4.8 where they took 1.22 s, and in 0.57 s on .NET 10 where
+  they took 0.83 s.
 - **CHANGED.** `DxfRegionShape.Create` refuses a hole that does not lie inside the outer loop and two holes that cover some
   of the same: it took them, and the area was that of no shape. Holes that touch are taken as before.
 - **FIXED.** A boolean that leaves a sliver far from the origin no longer throws "do not lie in one plane", and a spline of

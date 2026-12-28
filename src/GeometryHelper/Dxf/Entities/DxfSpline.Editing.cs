@@ -1035,8 +1035,9 @@ namespace GeometryHelper.Dxf
         /// cubic on (0, 0), (30, 20), (-20, 20), (10, 0) gives the one point of its loop, on x = 5, and a spline of 2 000 spans
         /// that crosses itself nowhere is asked in some milliseconds. The two sides of a corner or a cusp, which come together
         /// there alone, are no such point, and a closed spline does not meet itself where its end comes to its start. Where
-        /// the spline runs along itself, some points of that stretch are given, not the whole of it, and the more often it runs
-        /// over one stretch the longer the question takes: three turns of a circle drawn as one spline take half a second.
+        /// the spline runs along itself, some points of that stretch are given, not the whole of it, and running over one
+        /// stretch often costs little: a circle of radius 100 gone round 30 times as one spline is answered with some fifty
+        /// points in under a tenth of a second.
         /// </summary>
         /// <param name="tolerance">The tolerance: two places no further apart than its point tolerance are one.</param>
         /// <returns>The points, in the order the spline first passes them; empty where it meets itself nowhere. Points no further

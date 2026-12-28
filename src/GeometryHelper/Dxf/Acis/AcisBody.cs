@@ -181,20 +181,27 @@ namespace GeometryHelper.Dxf
         /// outer loop's own normal does not hold its edges, as of a sliver far from the origin, whose area is too little beside
         /// its coordinates to say which way it faces.
         /// </param>
+        /// <param name="inOrder">
+        /// Whether the edges of a loop are given in the order it runs, each starting within the tolerance of where the one before
+        /// ends, and are to be taken so: put in order by their ends, two corners within the tolerance are one.
+        /// </param>
         /// <exception cref="ArgumentException">Thrown when a loop does not close, has no area, intersects itself, or does not lie in one plane.</exception>
         internal static AcisBody Create(
             IReadOnlyList<AcisCurve> outer,
             IReadOnlyList<IReadOnlyList<AcisCurve>> holes,
             double tolerance,
             bool checkSimple = true,
-            KeyValuePair<AcisVec, AcisVec>? plane = null
+            KeyValuePair<AcisVec, AcisVec>? plane = null,
+            bool inOrder = false
         )
         {
             // A boolean gives its edges in the order the loop runs. With splines they are taken as they are, since a loop that
             // touches itself at a point, as one does where what was taken away touched from inside, cannot be put in order by
             // its ends.
             List<AcisCurve> outerChain =
-                !checkSimple && Follow(outer, tolerance) ? outer.ToList() : Chain(outer, tolerance, "The outer loop");
+                !checkSimple && (inOrder || Follow(outer, tolerance))
+                    ? outer.ToList()
+                    : Chain(outer, tolerance, "The outer loop");
             AcisVec turn = AcisLoop.AreaVector(outerChain);
 
             if (turn.Length < tolerance * tolerance)
@@ -242,7 +249,9 @@ namespace GeometryHelper.Dxf
             {
                 string name = "Hole " + (i + 1).ToString(CultureInfo.InvariantCulture);
                 List<AcisCurve> chain =
-                    !checkSimple && Follow(holes[i], tolerance) ? holes[i].ToList() : Chain(holes[i], tolerance, name);
+                    !checkSimple && (inOrder || Follow(holes[i], tolerance))
+                        ? holes[i].ToList()
+                        : Chain(holes[i], tolerance, name);
                 AcisVec holeTurn = AcisLoop.AreaVector(chain);
 
                 if (holeTurn.Length < tolerance * tolerance)
@@ -724,7 +733,10 @@ namespace GeometryHelper.Dxf
             // chords' slack does not pass.
             foreach (AcisCurve curve in chain)
             {
-                if (curve.IsSpline && DxfSplineSelf.Find(curve.Spline.Nurbs, curve.Spline.Knots, tolerance).Count > 0)
+                if (
+                    curve.IsSpline
+                    && DxfSplineSelf.Find(curve.Spline.Nurbs, curve.Spline.Knots, tolerance, any: true).Count > 0
+                )
                 {
                     throw new ArgumentException(what + " intersects itself.", paramName);
                 }
