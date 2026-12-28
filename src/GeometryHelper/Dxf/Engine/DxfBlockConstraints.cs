@@ -1126,11 +1126,14 @@ namespace GeometryHelper.Dxf
             double[] start = Local(_start);
             bases = bases?.ToDictionary(b => b.Key, b => Local(b.Value), StringComparer.OrdinalIgnoreCase);
 
-            if (from != null && Alike(from))
+            // Where a distance stands at nought the geometry there has lost which way it ran: it is moved from the block's own.
+            Dictionary<string, double> moved = from != null && Alike(from) ? from.Values(none) : null;
+
+            if (moved != null && !Nought(moved))
             {
                 double[] unmoved = start;
                 bool changed = _rules.Exists(rule => Changed(rule, before, after));
-                before = from.Values(none);
+                before = moved;
                 start = Local(from._start);
 
                 if (_rules.Exists(rule => Changed(rule, before, after)))
@@ -2341,6 +2344,12 @@ namespace GeometryHelper.Dxf
             );
         }
 
+        // Whether a distance constraint is at nought, which takes what it measures to a point, as AutoCAD 2021 takes it.
+        private bool Nought(Dictionary<string, double> values) =>
+            _rules.Exists(r =>
+                r.Class == "AcDistanceConstraint" && r.Variable != null && values[r.Variable.Name] == 0.0
+            );
+
         /// <summary>The geometry at the values after, from where it is at the values before.</summary>
         private double[] Step(
             double[] start,
@@ -2841,6 +2850,7 @@ namespace GeometryHelper.Dxf
                                 + Math.Abs(solved[shape.At + 3] - solved[shape.At + 1])
                             > 0.0
                         )
+                        && !Nought(after)
                     ) || ((shape.Kind == Kind.Arc || shape.Kind == Kind.Circle) && !(solved[shape.At + 2] > 0.0))
                 )
                 {
@@ -6529,7 +6539,12 @@ namespace GeometryHelper.Dxf
             return (d[0] * (point[1] - x[line.At + 1]) - d[1] * (point[0] - x[line.At])) / Norm(d);
         }
 
-        private static double Sine(double[] u, double[] v) => (u[0] * v[1] - u[1] * v[0]) / (Norm(u) * Norm(v));
+        // A line of no length, one a constraint parameter of nought leaves, lies every way: it is level, upright and alongside.
+        private static double Sine(double[] u, double[] v)
+        {
+            double length = Norm(u) * Norm(v);
+            return length > 0.0 ? (u[0] * v[1] - u[1] * v[0]) / length : 0.0;
+        }
 
         private static double Cosine(double[] u, double[] v) => Dot(u, v) / (Norm(u) * Norm(v));
 

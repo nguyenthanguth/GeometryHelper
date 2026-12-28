@@ -6,6 +6,16 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A constraint parameter of a dynamic block takes its value set as AutoCAD 2021 does, as a linear one: the steps
+  of an increment count from the block's own distance and not from the minimum, above the maximum the greatest step within it
+  is taken, where the maximum itself was, nought is taken (a radius and a diameter refuse it) and a distance below nought
+  leaves the parameter as it was, where it threw. Of 1 800 values of 300 blocks at random, 21 differ from AutoCAD's, all of
+  them half a step exactly.
+- **FIXED.** A distance of a dynamic block a hair above the maximum of its increments (177.9405 of 177.94) goes to the
+  greatest step within it, as AutoCAD 2021 takes it, and no longer on past the maximum.
+- **CHANGED.** `DxfLeader.HasHookLine` is false where the record gives no group 75, as AutoCAD 2021 writes and reads a
+  leader without a hook line; it was true. So it is false for a DWG leader with no hook.
+
 - **FIXED.** A boolean of regions no longer loses in silence what two of them share where that is thinner than a few
   tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where
   the intersection was nothing, and circles of radius 5 000 000, which mostly threw "does not close", are combined. Of 600

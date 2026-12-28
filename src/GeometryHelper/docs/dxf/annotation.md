@@ -116,6 +116,9 @@ and moves each vertex straight onto the plane, the direction of its hook laid in
 (10, 10, 5) and (20, 10, 8) put in the floor runs through (0, 0, 0), (10, 10, 0) and (20, 10, 0), and a leader put in its own
 plane changes nothing.
 
+`HasHookLine` is false where the record gives no group 75, as AutoCAD 2021 writes and reads a leader without a hook line,
+a leader of a DWG with none among them.
+
 An annotative leader is drawn at each of its scales by the context of that scale. `AppendVertex`, `SetVertexAt` and
 `RemoveLastVertex` change the context of the scale `CANNOSCALE` names (1:1 in paper space), else the default one, and leave
 the others, as AutoCAD 2021's vertex methods do; `SetPlane` lays every context in the plane. Where a leader lists no vertex
