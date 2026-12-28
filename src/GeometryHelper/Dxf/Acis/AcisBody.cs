@@ -747,7 +747,9 @@ namespace GeometryHelper.Dxf
                 catch (InvalidOperationException unfinished)
                 {
                     throw new ArgumentException(
-                        what + " could not be checked for intersecting itself. " + unfinished.Message,
+                        what
+                            + " could not be checked for intersecting itself: a spline of it runs beside itself too often. "
+                            + "Break the spline into shorter ones.",
                         paramName,
                         unfinished
                     );

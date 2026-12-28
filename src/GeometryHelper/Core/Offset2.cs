@@ -308,7 +308,7 @@ namespace GeometryHelper.Core
 
             // The material: inside the boundary and outside every hole, resolved into clean loops first, so
             // that holes overlapping each other or the boundary are offset as the outline they actually leave.
-            List<LoopGroup> material = ClipperRegion.Resolve(
+            List<LoopGroup> material = ClipperRegion.ResolveAsGiven(
                 ClipperRegion.RegionOf(face, origin, precision, tolerance),
                 Clipper.FillRule.Positive,
                 precision,

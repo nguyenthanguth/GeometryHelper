@@ -6,6 +6,20 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A hole that touches its outline at the middle of a side, a corner on the side to within rounding (4E-8 for
+  shapes up to a kilometre across), is a hole in the answer of a boolean, `MakeValid` or an offset, where it came back
+  folded into the boundary: the face had no `Holes` and `IsSimple` was false. Of 293 000 operations on shapes made to
+  touch, 7 713 loops ran through themselves within a millionth, 729 do now. No side is bent for it: a corner further off,
+  though within the point tolerance, leaves the loop as it was, since splitting there would move the area by up to the
+  tolerance times half the side.
+- **FIXED.** A part of a boolean's answer joined to a sliver is no longer left out with it: a tab of 0.3 by 0.3 left on a
+  square of 100 by a difference, in one loop with a strip 0.0001 wide, was nothing, the loop as a whole being narrower than
+  the tolerance. Such a loop is split before it is judged, and its parts five times the tolerance wide or more (twice the
+  area over the outline) are kept, as long as together they hold no more than the loop did. A part narrower than that is
+  left out as before.
+- **CHANGED.** `DxfRegionShape.Create` of a spline too long to be checked says what to do: "The outer loop could not be
+  checked for intersecting itself: a spline of it runs beside itself too often. Break the spline into shorter ones."
+
 - **FIXED.** A DWG AutoCAD 2021 saved with a periodic spline gave a `DxfSpline` of data that make no spline (4 control
   points and 5 knots), and the DWG written from it AutoCAD refused to open. It is read clamped at its seam, and written in
   the periodic form, marked periodic; a periodic spline made by the library stays periodic through a DWG.
