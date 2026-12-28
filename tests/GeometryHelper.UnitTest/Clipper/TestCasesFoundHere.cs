@@ -13,8 +13,8 @@ namespace GeometryHelper.UnitTest.Clipper
     {
         /// <summary>
         /// A union of three loops crossing themselves and each other, even-odd. 2.0.0 gives 394 791, 0.09 % short of the
-        /// 395 137.7 it should; with upstream's change to FixSelfIntersects after 2.0.0 (4da1564, #1067), which mends
-        /// test 16 of Polygons.txt, it gives 399 967.5, 1.2 % over.
+        /// 395 137.7 it should. With upstream's change to FixSelfIntersects after 2.0.0 (4da1564, #1067), which mends
+        /// test 16 of Polygons.txt, it gave 399 967.5, 1.2 % over, while DoSplitOp dropped a hole the change left to it.
         /// </summary>
         [Fact]
         public void UnionOfLoopsCrossingThemselves_KeepsItsArea()

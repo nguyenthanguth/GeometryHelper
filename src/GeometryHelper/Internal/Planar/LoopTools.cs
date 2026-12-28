@@ -296,11 +296,19 @@ namespace GeometryHelper.Internal.Planar
             foreach (List<GeoPoint2> hole in holes)
             {
                 LoopGroup owner = null;
+                double size = -SignedArea(hole);
 
                 // A hole belongs to the smallest outer boundary around it. Outer and hole can only touch at
-                // points, never along an edge, so the middle of a hole edge lies strictly inside its owner.
+                // points, never along an edge, so the middle of a hole edge lies strictly inside its owner. It can
+                // lie on the boundary of an island standing in the hole, a corner of it at the middle of that side:
+                // an outer boundary no larger than the hole is never its owner.
                 for (int g = groups.Count - 1; g >= 0 && owner == null; g--)
                 {
+                    if (!(groups[g].Area > size))
+                    {
+                        continue;
+                    }
+
                     for (int e = 0; e < hole.Count; e++)
                     {
                         GeoPoint2 sample = PlanarMath.Midpoint(hole[e], hole[(e + 1) % hole.Count]);

@@ -25,6 +25,12 @@ namespace GeometryHelper.Dxf
     /// parts before it in the sweep, a stretch run twice, is given one place on the first of them and left out of the pairs.
     /// Where only yes or no is asked, the search ends at the first place.
     /// </para>
+    /// <para>
+    /// Turns that stand side by side a little more than the tolerance apart are no stretch run twice, and their pairs grow
+    /// with the square of the turns: 300 turns of a circle 0.0011 apart make some 17 million. Past
+    /// <see cref="MostPairs"/> the search throws, for what it has found by then is not all there is, and nothing found is
+    /// no answer of no.
+    /// </para>
     /// </remarks>
     internal sealed class DxfSplineSelf
     {
@@ -639,10 +645,17 @@ namespace GeometryHelper.Dxf
                 || Hinged(a, b)
                 || Aside(a, b)
                 || Aside(b, a)
-                || ++_tried > MostPairs
             )
             {
                 return;
+            }
+
+            if (++_tried > MostPairs)
+            {
+                throw new InvalidOperationException(
+                    "The spline comes beside itself too often to be searched to the end for where it meets itself. "
+                        + "Break it into shorter splines and ask each."
+                );
             }
 
             double offA = Off(a, out GeoPoint3 a0, out GeoPoint3 a1);

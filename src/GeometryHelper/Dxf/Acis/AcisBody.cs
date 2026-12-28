@@ -733,10 +733,27 @@ namespace GeometryHelper.Dxf
             // chords' slack does not pass.
             foreach (AcisCurve curve in chain)
             {
-                if (
-                    curve.IsSpline
-                    && DxfSplineSelf.Find(curve.Spline.Nurbs, curve.Spline.Knots, tolerance, any: true).Count > 0
-                )
+                if (!curve.IsSpline)
+                {
+                    continue;
+                }
+
+                bool meets;
+
+                try
+                {
+                    meets = DxfSplineSelf.Find(curve.Spline.Nurbs, curve.Spline.Knots, tolerance, any: true).Count > 0;
+                }
+                catch (InvalidOperationException unfinished)
+                {
+                    throw new ArgumentException(
+                        what + " could not be checked for intersecting itself. " + unfinished.Message,
+                        paramName,
+                        unfinished
+                    );
+                }
+
+                if (meets)
                 {
                     throw new ArgumentException(what + " intersects itself.", paramName);
                 }

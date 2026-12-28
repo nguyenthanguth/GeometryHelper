@@ -15,6 +15,20 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   one. Turned by any other angle and scaled it still has none.
 - **FIXED.** A table of a DWG of AutoCAD 2000 to 2007 that shows its title over a table style that leaves titles out keeps
   it through `DwgWriter`, where AutoCAD 2021 showed none in the DWG written.
+
+- **FIXED.** A union, intersection, difference or exclusive or of regions no longer fills in silence a hole that touches
+  the boundary round it: a square 30 000 across closing a notch in another from 0.001 inside it gave a union of
+  1 574 999 985 with no hole, where the two add up to 1 350 000 030, the notch of 225 000 000 filled.
+- **FIXED.** A boolean of regions whose sides lie along each other no longer covers more than the two: a hexagon and a
+  triangle of about a metre came out of their union and overlap 190 000 square units larger than the 1 020 000 they
+  measure. Of 30 000 random cases of that kind 695 were wrong in 15.0.0, none now. This is Clipper2's fix 4da1564
+  (#1067), made after its release 2.0.0, so the answers of some booleans and offsets change.
+- **FIXED.** An island standing in a hole no longer takes the hole for its own where a corner of it lies at the middle of
+  a side of the hole: the face round the hole came back without one, and the island with a hole larger than itself.
+- **CHANGED.** `DxfSpline.GetSelfIntersections` and `DxfRegionShape.Create` of a spline whose turns stand side by side by
+  the hundred, a little more than the tolerance apart, throw and say so, where the search gave up past 4 000 000 pairs of
+  pieces and gave back what it had: of 1 000 turns 0.0011 apart, nothing, and of 300 turns 299 places of 897.
+  `GetSelfIntersections` throws `InvalidOperationException`, `Create` an `ArgumentException`.
 - **FIXED.** A DWG writes a text style flagged 16 with the block of the external reference it is named after. Without it
   AutoCAD 2021, opening a drawing whose reference was unloaded, took the style out of the texts written in it.
 - **FIXED.** A name with a | put on an object is looked up once: 50 000 sets of a layer `x|z` of the drawing's own, among
@@ -34,7 +48,6 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   greatest step within it, as AutoCAD 2021 takes it, and no longer on past the maximum.
 - **CHANGED.** `DxfLeader.HasHookLine` is false where the record gives no group 75, as AutoCAD 2021 writes and reads a
   leader without a hook line; it was true. So it is false for a DWG leader with no hook.
-
 - **FIXED.** A boolean of regions no longer loses in silence what two of them share where that is thinner than a few
   tolerances: two circles of radius 1 000 that overlap by 0.002 have their lens of area 0.00377, as in AutoCAD 2021, where
   the intersection was nothing, and circles of radius 5 000 000, which mostly threw "does not close", are combined. Of 600
