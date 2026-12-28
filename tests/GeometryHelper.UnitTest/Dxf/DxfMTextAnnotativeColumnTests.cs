@@ -197,5 +197,121 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             Assert.Equal(DxfColumnType.StaticColumns, Text(Saved(db, false), "179").ColumnType);
         }
+
+        // anncolumnshalf, made by AutoCAD 2021 at 1:2 and given 1:1: the default context is 1:2's and the one shown 1:1's. 155 is
+        // in static columns, three of 60 at 1:2 and two of 45 with a gutter of 7 at 1:1. R2013 keeps those of 1:1 in the record.
+        private static DxfDatabase Halved(string version) =>
+            DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key("anncolumnshalf_" + version)));
+
+        [Theory]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void AColumnWidthSet_WhereTheScaleShownIsNotTheDefault_IsReadBack(string version)
+        {
+            DxfDatabase db = Halved(version);
+            DxfMText text = Text(db, "155");
+            Assert.Equal(45.0, text.ColumnWidth, 9);
+
+            text.ColumnWidth = 50.0;
+
+            Assert.Equal(50.0, text.ColumnWidth, 9);
+            Assert.Equal(50.0, Text(Saved(db, false), "155").ColumnWidth, 9);
+            Assert.Equal(2, text.ColumnCount);
+        }
+
+        [Theory]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void ColumnsTakenOut_WhereTheScaleShownIsNotTheDefault_AreGone(string version)
+        {
+            DxfDatabase db = Halved(version);
+
+            Text(db, "155").ColumnType = DxfColumnType.NoColumns;
+
+            Assert.Equal(DxfColumnType.NoColumns, Text(Saved(db, false), "155").ColumnType);
+        }
+
+        [Theory]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void TheShownScaleErased_TheColumnsAreThoseOfTheScaleLeft(string version)
+        {
+            DxfDatabase db = Halved(version);
+            DxfMText text = Text(db, "155");
+
+            text.RemoveContext(
+                (DxfAnnotationScale)
+                    db.ObjectContextManager.GetContextCollection("ACDB_ANNOTATIONSCALES").GetContext("1:1")
+            );
+
+            Assert.Equal(3, text.ColumnCount);
+            Assert.Equal(60.0, text.ColumnWidth, 9);
+        }
+
+        [Theory]
+        [InlineData("AC1021", false)]
+        [InlineData("AC1024", false)]
+        [InlineData("AC1027", false)]
+        [InlineData("AC1027", true)]
+        public void SavedToAnOlderVersion_TheRecordHoldsTheColumnsShown(string version, bool dwg)
+        {
+            DxfDatabase db = Drawing();
+            DxfDatabase again;
+
+            if (dwg)
+            {
+                again = DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version, out _)));
+            }
+            else
+            {
+                var stream = new MemoryStream();
+                db.Save(stream, version);
+                again = DxfDatabase.Open(new MemoryStream(stream.ToArray()));
+            }
+
+            // AutoCAD 2021 saving as R2013 gives the record the column data of the scale shown.
+            var record = Records(again.ToText(), "MTEXT")[0];
+            Assert.Contains(record, g => g.Value == "ACAD_MTEXT_COLUMN_INFO_BEGIN");
+            Assert.Equal(3, Text(again, "166").ColumnCount);
+            Assert.Equal(60.0, Text(again, "166").ColumnWidth, 9);
+
+            // The drawing saved is left as it was.
+            Assert.DoesNotContain(Records(db.ToText(), "MTEXT")[0], g => g.Value == "ACAD_MTEXT_COLUMN_INFO_BEGIN");
+        }
+
+        [Fact]
+        public void AnMTextOfAnOlderVersionTakenOutOfAnnotation_KeepsTheColumnsOfItsDefaultScale()
+        {
+            // Its record holds no column data: where the default scale is not the one shown, a save down writes none.
+            var stream = new MemoryStream();
+            Halved("AC1032").Save(stream, "AC1027");
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(stream.ToArray()));
+
+            Text(db, "155").Annotative = DxfAnnotativeStates.False;
+
+            DxfMText read = Text(Saved(db, false), "155");
+            Assert.Equal(DxfColumnType.StaticColumns, read.ColumnType);
+            Assert.Equal(60.0, read.ColumnWidth, 9);
+        }
+
+        [Fact]
+        public void AColumnOfNoHeightOfItsOwn_ReadFromADwg_IsNought()
+        {
+            // AutoCAD 2021's DWG holds such a height as less than nought, -280 for words 280 high, and its DXF writes 0.
+            // The context of 15C (45 wide, reversed) is given -28 for its height of nought.
+            DxfDatabase db = Halved("AC1032");
+            string written = db.ToText().Replace("\r\n", "\n");
+            int context = written.IndexOf("\n 45\n5.0\n 73\n     0\n 74\n     1\n 46\n0.0\n", StringComparison.Ordinal);
+            Assert.True(context > 0, "The context of 15C as written.");
+            int height = written.IndexOf(
+                "\n0.0\n",
+                written.IndexOf(" 46\n", context, StringComparison.Ordinal),
+                StringComparison.Ordinal
+            );
+            DxfDatabase held = DxfDatabase.Parse(written.Remove(height + 1, 3).Insert(height + 1, "-28.0"));
+            Assert.Equal(-28.0, Text(held, "15C").GetColumnHeight(0), 9);
+
+            Assert.Equal(0.0, Text(Saved(held, true), "15C").GetColumnHeight(0), 9);
+        }
     }
 }

@@ -93,5 +93,66 @@ namespace GeometryHelper.UnitTest.Dwg
             // The title AutoCAD's DWG leaves out by the table's own word stays left out.
             Assert.Contains("280:1", own[2]);
         }
+
+        private static List<DxfTable> Tables(DxfDatabase db) => db.ModelSpace.OfType<DxfTable>().ToList();
+
+        [Fact]
+        public void ATitleShownOverItsStyle_IsNotSaidToBeLeftOut()
+        {
+            List<DxfTable> tables = Tables(Drawing());
+
+            Assert.All(new[] { 3, 4, 6 }, i =>
+            {
+                Assert.False(tables[i].IsTitleSuppressed);
+                Assert.Equal(DxfRowType.TitleRow, tables[i].RowType(0));
+            });
+            Assert.True(tables[2].IsTitleSuppressed);
+        }
+
+        [Theory]
+        [InlineData("AC1021")]
+        [InlineData("AC1032")]
+        public void ACopyOfATableThatShowsItsTitle_ShowsItToo(string release)
+        {
+            DxfDatabase db = Drawing();
+            var copy = (DxfTable)Tables(db)[3].Clone();
+            db.ModelSpace.AppendEntity(copy);
+
+            Assert.False(copy.IsTitleSuppressed);
+            DxfDatabase again = DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, release, out _)));
+            Assert.DoesNotContain("280:1", Own(again).Last());
+            Assert.False(Tables(again).Last().IsTitleSuppressed);
+        }
+
+        [Fact]
+        public void ACopyOfATableOfAnOlderDrawing_KeepsItsOwnWordOnItsTitle()
+        {
+            // The third table leaves its title out by its own 280 1, the fourth shows its by its own 280 0: a copy of either
+            // lost the group, taken for the version of the table's record.
+            DxfDatabase db = Drawing();
+
+            foreach (int i in new[] { 2, 3 })
+            {
+                db.ModelSpace.AppendEntity((DxfTable)Tables(db)[i].Clone());
+            }
+
+            List<string> own = Own(db);
+            Assert.Equal(own[2], own[10]);
+            Assert.Equal(own[3], own[11]);
+            Assert.True(Tables(db)[10].IsTitleSuppressed);
+        }
+
+        [Fact]
+        public void ATableTakenToAnotherDrawing_ShowsItsTitleThere()
+        {
+            DxfDatabase db = Drawing();
+            var to = new DxfDatabase("AC1021");
+
+            db.WblockCloneObjects(new DxfEntity[] { Tables(db)[3] }, to.ModelSpace);
+
+            Assert.False(Tables(to).Single().IsTitleSuppressed);
+            DxfDatabase again = DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(to, "AC1021", out _)));
+            Assert.False(Tables(again).Single().IsTitleSuppressed);
+        }
     }
 }

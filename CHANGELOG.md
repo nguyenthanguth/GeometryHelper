@@ -9,12 +9,19 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **FIXED.** The columns of an annotative MTEXT are read from the context of its scale, where AutoCAD 2021 keeps them: of
   a DXF or a DWG of AutoCAD's an annotative MTEXT in three columns came as one of none. `ColumnType` and the other column
   members set them in the context shown, a move or a scale carries those of every scale, `AddContext` gives a new scale
-  its columns as much wider as the scale is, and an MTEXT taken out of annotation keeps them.
+  its columns as much wider as the scale is, and an MTEXT taken out of annotation keeps them. Saved to R2000 to R2013 its
+  record holds the column data of the scale 1:1, as AutoCAD 2021 writes it. Where the default scale is another, as for an
+  MTEXT made at 1:2 and given 1:1, a width set, columns taken out or the scale 1:1 erased on an R2013 drawing of
+  AutoCAD's were not read back. A column of no height of its own read from a DWG is 0 high, where `GetColumnHeight` said
+  -280.
 - **FIXED.** A sweep along a closed ellipse or spline that is scaled and also turned by quarters, or mirrored in a plane
   of the axes or of 45 degrees, has its box in AutoCAD 2021, where it was empty; a sweep along an open spline had a wrong
   one. Turned by any other angle and scaled it still has none.
 - **FIXED.** A table of a DWG of AutoCAD 2000 to 2007 that shows its title over a table style that leaves titles out keeps
-  it through `DwgWriter`, where AutoCAD 2021 showed none in the DWG written.
+  it through `DwgWriter`, where AutoCAD 2021 showed none in the DWG written; `IsTitleSuppressed` says false of it, and a
+  copy of the table shows its title too.
+- **FIXED.** A copy of a table of a drawing before R2010 keeps its own word on its title (280): a table that left its
+  title out showed it in the copy.
 
 - **FIXED.** A union, intersection, difference or exclusive or of regions no longer fills in silence a hole that touches
   the boundary round it: a square 30 000 across closing a notch in another from 0.001 inside it gave a union of

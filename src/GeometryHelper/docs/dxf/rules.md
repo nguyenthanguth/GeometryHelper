@@ -126,7 +126,9 @@ AutoCAD 2021 scales the data of a body itself, where the library writes the scal
 quarters or a mirror in a plane of the axes (their 45 degree planes among them) with a scale is written there as no
 rotation, and AutoCAD boxes it as its own. A sweep along a closed ellipse or spline, a surface or a solid, that is turned
 by any other angle and also scaled, or mirrored in any other plane and scaled, is drawn and measured right, but AutoCAD
-gives it an empty box (`GeometricExtents` all 0). Scaled alone, or turned or mirrored alone, it has its box.
+gives it an empty box (`GeometricExtents` all 0). A solid swept along a helix or a spline of open ends can then have a box
+too small: one along a helix of radius 40 and height 120, turned by 0.7 about (1, 2, 3) and scaled 2.5, is boxed 146 wide
+in x where it is 313. Scaled alone, or turned or mirrored alone, it has its box.
 
 ### Exploding
 

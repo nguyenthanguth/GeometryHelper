@@ -3934,14 +3934,7 @@ namespace GeometryHelper.Dxf
         private ColumnSet Columns()
         {
             ColumnSet record = RecordColumns();
-
-            // Before R2018 the record's extended data holds them too, those of the default context.
-            if (record.InXData || Item == null)
-            {
-                return record;
-            }
-
-            ShownContexts contexts = Shown(out _);
+            ShownContexts contexts = Item == null ? null : Shown(out _);
 
             if (contexts == null)
             {
@@ -3950,12 +3943,15 @@ namespace GeometryHelper.Dxf
 
             ColumnSet held = ContextColumns(contexts.Shown);
 
-            if (held.Type == DxfColumnType.NoColumns && contexts.ShownIsDefault)
+            // Before R2018 the record's extended data holds them too, those of the scale 1:1, which can be behind the context:
+            // AutoCAD 2021 shows the context's, a defined height of 55 over the 40 of the extended data.
+            if (held.Type == DxfColumnType.NoColumns && (record.InXData || contexts.ShownIsDefault))
             {
                 return record;
             }
 
             held.Embedded = record.Embedded;
+            held.OfOtherScale = !contexts.ShownIsDefault;
             return held;
         }
 
@@ -4147,12 +4143,8 @@ namespace GeometryHelper.Dxf
         {
             ColumnSet record = RecordColumns();
 
-            if (
-                context == null
-                || record.InXData
-                || record.Type != DxfColumnType.NoColumns
-                || !Item.File.Supports(1032)
-            )
+            // Before R2007, AutoCAD 2021 reads column data alone as no columns (CheckColumnsWritable).
+            if (context == null || record.Type != DxfColumnType.NoColumns || !Item.File.Supports(1021))
             {
                 return;
             }
@@ -4161,9 +4153,26 @@ namespace GeometryHelper.Dxf
 
             if (held.Type != DxfColumnType.NoColumns)
             {
-                WriteRecordColumns(held, true);
+                WriteRecordColumns(held, Item.File.Supports(1032));
             }
         }
+
+        /// <summary>
+        /// Whether the MTEXT has columns, of its default context, that its record holds in no form. Not where the context shown
+        /// is another: the record's sizes are the default's, and the conversion would give it the width of the other's column,
+        /// which AutoCAD 2021 then showed at the default scale.
+        /// </summary>
+        internal bool HasColumnsInContextAlone =>
+            Shown(out _) is ShownContexts contexts
+            && contexts.ShownIsDefault
+            && RecordColumns().Type == DxfColumnType.NoColumns
+            && Columns().Type != DxfColumnType.NoColumns;
+
+        /// <summary>
+        /// Gives the record of a copy about to be converted to an older version the columns it shows, in the embedded object the
+        /// conversion reads; the contexts are left as they are.
+        /// </summary>
+        internal void PutColumnsInRecord() => WriteRecordColumns(Columns(), true);
 
         // The columns the MTEXT's record holds.
         private ColumnSet RecordColumns()
@@ -4356,7 +4365,8 @@ namespace GeometryHelper.Dxf
                 WriteContextColumns(contexts.Shown, columns);
 
                 // AutoCAD 2021 gives an annotative MTEXT no embedded object; one that has it keeps it as its default context's.
-                record = contexts.ShownIsDefault && (!embedded || had);
+                // Before R2018 the column data of the record are those of the scale 1:1, the one shown, default or not.
+                record = RecordColumns().InXData || (contexts.ShownIsDefault && (!embedded || had));
             }
 
             if (record)
@@ -4610,7 +4620,8 @@ namespace GeometryHelper.Dxf
                 return columns.Heights.Count > 0 ? columns.Heights[0] : 0.0;
             }
 
-            return Value(46) != null ? OwnHeight : columns.Defined ?? 0.0;
+            // The record's 46 is the default context's: of columns read from another context, the context's height.
+            return Value(46) != null && !columns.OfOtherScale ? OwnHeight : columns.Defined ?? 0.0;
         }
 
         /// <summary>The height of one box of columns as read: the defined height, but for dynamic columns of their own heights, which have none.</summary>
@@ -4771,6 +4782,8 @@ namespace GeometryHelper.Dxf
             internal bool InXData { get; set; }
 
             internal bool InContext { get; set; }
+
+            internal bool OfOtherScale { get; set; }
 
             /// <summary>The heights of columns of their own heights made as many as the columns, those added of a height given; the rest left alone.</summary>
             internal ColumnSet Pad(double height)

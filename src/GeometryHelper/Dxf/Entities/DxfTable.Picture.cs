@@ -237,9 +237,10 @@ namespace GeometryHelper.Dxf
             }
 
             // The version number of the table's record (280) is AutoCAD's from R2010: a table made for an older drawing has none.
+            // It comes before the table style (342): a 280 after that is the table's own word on its title, which a copy keeps.
             int version = file.Supports(1024) ? -1 : g.Find(280, Head(g));
 
-            if (version >= 0)
+            if (version >= 0 && version < g.Find(342, Head(g)))
             {
                 g.List.RemoveAt(version);
                 changed = true;
