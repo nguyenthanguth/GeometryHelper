@@ -34,6 +34,18 @@ namespace GeometryHelper.Dwg
             _decode = decode;
         }
 
+        private DwgMTextSize() { }
+
+        /// <summary>
+        /// What is kept of a table of a DWG before R2010 whose record says its title is shown (bit 1 of its overrides, of value
+        /// 0): AutoCAD 2021 shows the title of such a DWG over a table style that leaves titles out, and no DXF holds that, as
+        /// AutoCAD's own DXF of the drawing, opened, leaves it out.
+        /// </summary>
+        internal static DwgMTextSize ShownTitle() => new DwgMTextSize { TitleShown = true };
+
+        /// <summary>Whether the entry is <see cref="ShownTitle"/>'s, of a table and of no MTEXT.</summary>
+        internal bool TitleShown { get; private set; }
+
         /// <summary>The height of the words, group 43.</summary>
         internal double ExtentsHeight { get; }
 

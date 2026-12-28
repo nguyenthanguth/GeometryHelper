@@ -32,6 +32,46 @@ namespace GeometryHelper.Dxf
                 ? null
                 : Kept(file, target, dwg);
 
+        /// <summary>
+        /// The file as it goes to a version before R2018 where an annotative MTEXT has its columns in its contexts alone: a copy
+        /// whose records hold those of the scale shown, which the conversion then writes as AutoCAD 2021 does, in the extended
+        /// data of ACAD and an MTEXT for each column after the first. Null where there is none, the file then saved as it stands.
+        /// </summary>
+        internal DxfFile WithColumnsInRecords(DxfFile file, int target)
+        {
+            if (target >= 1032 || target < 1015 || !file.Supports(1032))
+            {
+                return null;
+            }
+
+            // An MTEXT of no extension dictionary has no contexts, which leaves most drawings one look at each record.
+            List<string> columned = file
+                .Database?._blockTable.SelectMany(b => b.AllItems())
+                .Where(i => !i.IsRemoved && i.Type == "MTEXT" && i.File.ExtensionDictionaryOf(i) != null)
+                .Select(i => (DxfMText)DxfEntity.Of(i))
+                .Where(m => m.HasColumnsInContextAlone)
+                .Select(m => m.Handle)
+                .ToList();
+
+            if (columned == null || columned.Count == 0)
+            {
+                return null;
+            }
+
+            var copy = new DxfDatabase(file.Copy(), true);
+            var wanted = new HashSet<string>(columned, StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfItem item in copy._blockTable.SelectMany(b => b.AllItems()).ToList())
+            {
+                if (item.Type == "MTEXT" && DxfEntity.Of(item) is DxfMText mtext && wanted.Contains(mtext.Handle))
+                {
+                    mtext.PutColumnsInRecord();
+                }
+            }
+
+            return copy.File;
+        }
+
         private DxfFile Kept(DxfFile file, int target, bool dwg)
         {
             // A drawing of a newer version loses the groups of no gradient (450 of 0) in the conversion.

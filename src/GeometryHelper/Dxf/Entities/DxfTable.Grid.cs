@@ -1666,7 +1666,7 @@ namespace GeometryHelper.Dxf
             // (RowType).
             DxfItem styleItem = set.Style == null || !IsResident ? null : Item.File.ObjectItem(set.Style);
             var style = styleItem == null ? null : OfObject(styleItem) as DxfTableStyle;
-            int title = set.NoTitle || style?.IsTitleSuppressed == true ? 0 : 1;
+            int title = set.NoTitle || (style?.IsTitleSuppressed == true && !ShownOverStyle(280)) ? 0 : 1;
             int header = set.NoHeader || style?.IsHeaderSuppressed == true ? 0 : 1;
             int KindOf(int row) =>
                 row < title ? 0

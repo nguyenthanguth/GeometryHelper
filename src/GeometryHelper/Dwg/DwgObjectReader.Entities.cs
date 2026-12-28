@@ -2276,6 +2276,8 @@ namespace GeometryHelper.Dwg
 
             var overrides = new List<DwgGroup>();
             int tableOverrides = _data.Bit() ? ReadTableOverrides(overrides) : 0;
+            _object.ShowsTitle =
+                (tableOverrides & 0x01) != 0 && overrides.Exists(g => g.Code == 280 && Equals(g.Value, 0));
             int borderColours = _data.Bit() ? ReadBorderOverrides(overrides, 0) : 0;
             int borderWeights = _data.Bit() ? ReadBorderOverrides(overrides, 1) : 0;
             int borderVisibility = _data.Bit() ? ReadBorderOverrides(overrides, 2) : 0;

@@ -690,6 +690,11 @@ namespace GeometryHelper.Dwg
             {
                 double[] read = one.TextExtents;
 
+                if (one.ShowsTitle && one.Handle != 0 && one.Decoded)
+                {
+                    (sizes ?? (sizes = new Dictionary<ulong, DwgMTextSize>()))[one.Handle] = DwgMTextSize.ShownTitle();
+                }
+
                 if (read == null || one.Handle == 0 || !one.Decoded || (read[0] == 0.0 && read[1] == 0.0))
                 {
                     continue;
