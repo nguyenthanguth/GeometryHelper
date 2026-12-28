@@ -67,7 +67,9 @@ namespace GeometryHelper.UnitTest.Dxf
                     "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n",
                     record + "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n"
                 );
-            return DxfDatabase.Parse(text);
+            // The record as AutoCAD holds it, as a DWG gives it: from a DXF it reads a clamped record otherwise, the flag
+            // 2048 gone and the fit data flags anew (G48, DxfSplinePeriodicFormTests).
+            return DxfDatabase.AsWritten(DxfFile.Parse(text));
         }
 
         // AutoCAD's closed cubic through (0, 0), (40, 0), (50, 30) and (10, 25), its knots the chords, as its v14-17v.dxf holds it.
@@ -287,7 +289,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 }
             )
             {
-                Assert.Equal("3115", Flags(read));
+                // Held 70 3115; read again from the periodic form of a DXF, AutoCAD gives 3339 (G48).
+                Assert.Equal(ReferenceEquals(read.Item.File, db.File) ? "3115" : "3339", Flags(read));
                 Assert.Equal(3, read.Degree);
                 Assert.True(read.IsPeriodic);
                 Assert.True(read.Closed);

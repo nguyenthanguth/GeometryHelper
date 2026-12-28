@@ -124,7 +124,9 @@ namespace GeometryHelper.UnitTest.Dxf
                     "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n",
                     record + "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n"
                 );
-            return DxfDatabase.Parse(text);
+            // The record as AutoCAD holds it, as a DWG gives it: from a DXF it reads a clamped record otherwise, the flag
+            // 2048 gone and the fit data flags anew (G48, DxfSplinePeriodicFormTests).
+            return DxfDatabase.AsWritten(DxfFile.Parse(text));
         }
 
         /// <summary>AutoCAD's cubic through the five points, as it saved it (70 1064).</summary>

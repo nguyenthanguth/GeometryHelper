@@ -163,6 +163,16 @@ A spline is periodic (`IsPeriodic`) by the flag 2048 of its group 70 on a curve 
 2021 reads it: AutoCAD writes the flag 2 on its closed splines of a smooth seam too and reads no period from it, its
 periodic cubic of 70 3115 being periodic and its closed cubic of 70 11 not, either turning into the other with the flag
 2048 alone taken out or put in; its 2059 with a control point beside the seam moved by 5, a corner there, is not periodic.
+
+A DXF holds a periodic spline in the periodic form: the control points of one period, a knot for each and one for its end,
+and the flag 2. `DxfDatabase` reads such a record as AutoCAD 2021 does, clamped at its seam and flagged 2048 (the cubic of
+(0, 0), (30, 0), (30, 15) and (20, 15) with the knots 0, 30, 45, 55 and 80 has 7 control points and 11 knots), and writes it
+so again, and so it is in a DWG. A clamped record of a DXF loses the flag 2048 on opening, as AutoCAD reads it: that is
+how AutoCAD saves its own periodic spline to a DXF, which it reads back as not periodic. With no fit points, a record
+flagged 1024 is read with the flag 256 alone of the kinds of fit data (1064, 1067 and 3115 all as 1291 once clamped), and
+the flags 8 and 16 of a DXF's spline of control points are worked out from its points where they are all in one height
+and not flagged 8, or flagged 8 and not all in one height (a spline not flagged whose plane is tilted keeps its flags). That is how `Open(path)` and
+`Parse` read; `Open(Stream)` takes the records as they stand, but for the periodic form.
 The seam is read as AutoCAD's periodic form is made: the curve unclamped at its start and at its end, the first degree of
 its points the same as the degree a period on, within 1E-10, AutoCAD's own point tolerance, and 1E-14 of the spline's
 size, one and its largest coordinate, for rounding. AutoCAD's own periodic splines are so to 1.3E-15 of their size, and

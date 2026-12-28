@@ -48,8 +48,17 @@ namespace GeometryHelper.Dxf
         private DxfTextStyleTable _textStyleTable;
         private DxfDimStyleTable _dimStyleTable;
 
-        // asWritten: the records as they stand, for a copy made to be saved.
-        private DxfDatabase(DxfFile file, bool asWritten = false, bool ofDwg = false, CancellationToken stop = default)
+        // asWritten: the records as they stand, for a copy made to be saved. ofDxf: a DXF given from outside, whose splines in
+        // the periodic form are clamped. asFile: and that a file or a text, read in all as AutoCAD reads a DXF; not the bytes
+        // or a stream, which a step of an undo list is read back from, its records those the drawing holds.
+        private DxfDatabase(
+            DxfFile file,
+            bool asWritten = false,
+            bool ofDwg = false,
+            CancellationToken stop = default,
+            bool ofDxf = false,
+            bool asFile = false
+        )
         {
             File = file;
             file.Database = this;
@@ -68,6 +77,11 @@ namespace GeometryHelper.Dxf
                 TakeTrueNames();
                 Recompose(ofDwg, stop);
                 JoinBrokenTables();
+
+                if (ofDxf || ofDwg)
+                {
+                    ReadSplinesAsAutoCad(asFile);
+                }
             }
         }
 
@@ -210,7 +224,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="OperationCanceledException">Thrown when the token is stopped before the walk is done.</exception>
         internal static DxfDatabase Open(string path, CancellationToken stop)
         {
-            var database = new DxfDatabase(DxfFile.Open(path, stop), stop: stop);
+            var database = new DxfDatabase(DxfFile.Open(path, stop), stop: stop, ofDxf: true, asFile: true);
             database._filename = database._originalFileName = Path.GetFullPath(path);
             return database;
         }
@@ -220,9 +234,13 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="stream">The stream; it is read to its end and left open.</param>
         /// <returns>The drawing, every byte of it kept.</returns>
+        /// <remarks>
+        /// A SPLINE in the periodic form is clamped, as <see cref="Open(string)"/> clamps it; the other records are taken as
+        /// they stand, where <see cref="Open(string)"/> reads a clamped record of the flag 2048 as not periodic.
+        /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the stream is null.</exception>
         /// <exception cref="FormatException">Thrown when the file is not a DXF, is binary, or is cut short, as <see cref="Open(string)"/> refuses it.</exception>
-        public static DxfDatabase Open(Stream stream) => new DxfDatabase(DxfFile.Open(stream));
+        public static DxfDatabase Open(Stream stream) => new DxfDatabase(DxfFile.Open(stream), ofDxf: true);
 
         /// <summary>
         /// Opens a DXF file from bytes the drawing then holds as its own, not copied, read as <see cref="Open(Stream)"/> reads a
@@ -242,7 +260,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The drawing, as <see cref="Open(byte[], int)"/> gives it.</returns>
         /// <exception cref="OperationCanceledException">Thrown when the token is stopped before the walk is done.</exception>
         internal static DxfDatabase Open(byte[] bytes, int length, CancellationToken stop) =>
-            new DxfDatabase(DxfFile.Open(bytes, length, stop), stop: stop);
+            new DxfDatabase(DxfFile.Open(bytes, length, stop), stop: stop, ofDxf: true);
 
         // The bytes a DWG was read into: a decomposition of annotative entities is put together as from a DWG.
         internal static DxfDatabase OpenDwg(byte[] bytes, int length, CancellationToken stop) =>
@@ -290,7 +308,7 @@ namespace GeometryHelper.Dxf
         /// é as Ã© and refused a drawing with a layer of such a name. A file is best opened from its bytes all the same, which
         /// are kept as they are.
         /// </remarks>
-        public static DxfDatabase Parse(string text) => new DxfDatabase(DxfFile.Parse(text));
+        public static DxfDatabase Parse(string text) => new DxfDatabase(DxfFile.Parse(text), ofDxf: true, asFile: true);
 
         /// <summary>
         /// Saves the drawing to a path, replacing whatever is there: the bytes read where nothing was changed, and each record
@@ -415,7 +433,8 @@ namespace GeometryHelper.Dxf
             file = WithRoundTripData(file, version, false) ?? file;
             file = WithTableLines(file) ?? file;
             file = WithTableBreaks(file) ?? file;
-            return WithAnonymousNames(file, version) ?? file;
+            file = WithAnonymousNames(file, version) ?? file;
+            return WithPeriodicSplines(file) ?? file;
         }
 
         /// <summary>
@@ -1095,7 +1114,8 @@ namespace GeometryHelper.Dxf
                 DxfFile lined = same ?? File;
                 same = (asSaved ? WithTableLines(lined) : null) ?? same;
                 same = (asSaved ? WithTableBreaks(same ?? File) : null) ?? same;
-                return (asSaved ? WithAnonymousNames(same ?? File, target) : null) ?? same;
+                same = (asSaved ? WithAnonymousNames(same ?? File, target) : null) ?? same;
+                return (asSaved && target != DxfVersions.R12 ? WithPeriodicSplines(same ?? File) : null) ?? same;
             }
 
             DxfFile completed = Completed(target == DxfVersions.R12 ? target : 1032, false, target);
@@ -1105,6 +1125,7 @@ namespace GeometryHelper.Dxf
             input = (asSaved ? WithTableBreaks(input) : null) ?? input;
             input = (asSaved && target < 1021 ? input.Database?.WithShownWeights(input) : null) ?? input;
             input = (asSaved ? WithAnonymousNames(input, target) : null) ?? input;
+            input = (asSaved && target != DxfVersions.R12 ? WithPeriodicSplines(input) : null) ?? input;
             string inputText =
                 target != DxfVersions.R12 && File.HasSkippedHandles
                     ? input.ToTextWithoutSkipped(File.SkippedHandles)
@@ -1163,11 +1184,13 @@ namespace GeometryHelper.Dxf
         /// This is the drawing itself, not the file <see cref="Save(string)"/> writes of it: a save adds what AutoCAD 2021 wants
         /// in a file and the drawing in the memory does not hold (the TABLECONTENT of a table made in code, a multiline attribute
         /// split into its ACAD_MLATT form before R2018) and leaves out the pointers to the objects of a DWG that were not read.
-        /// The text read again with <see cref="Parse(string)"/> is the drawing as it is, which is what a copy of it wants. A
+        /// The text read again with <see cref="Parse(string)"/> is the drawing as it is, which is what a copy of it wants: a
+        /// periodic spline is written in the periodic form, as a save writes it, its clamped record being one AutoCAD 2021 reads
+        /// as not periodic. A
         /// text written to a file by hand may also lack what AutoCAD 2021 opens a file with, where the file read lacked it:
         /// <see cref="Save(string)"/> puts that in, this does not.
         /// </remarks>
-        public string ToText() => File.ToText();
+        public string ToText() => (WithPeriodicSplines(File) ?? File).ToText();
 
         #endregion
 
