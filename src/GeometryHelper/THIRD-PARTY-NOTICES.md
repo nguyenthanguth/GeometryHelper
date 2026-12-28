@@ -15,7 +15,9 @@ shortens the chains of emptied paths it passes in the same way, and the points o
 points or more through that path's crossings with their line, sorted along it (`RingLines`); a path just made is not
 looked for among the owners of the path that is to own it, nor, while every path is owned by an older one or none, any
 path among the owners of an older one (`SetOwner`). These give the same answers to the bit too, and Clipper2 has none of
-them up to the same commit.
+them up to the same commit. Two changes alter answers: `FixSelfIntersects` is as upstream's `4da1564` (#1067) has it,
+after the release, and `DoSplitOp` keeps a triangle winding against its path where it stands higher than rounding can
+make it, where Clipper2 drops it (its pull request #1109, open, proposes another way).
 
 - `src/GeometryHelper/Internal/Clipper`: the engine, compiled into GeometryHelper. The package carries its source too,
   embedded in the DLL's symbols, and this notice with it.
