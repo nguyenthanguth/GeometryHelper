@@ -78,7 +78,19 @@ its Door Elevation keeps the door's left side, where Width's base point is (chec
 that only their joins and Horizontal, Vertical, Parallel, Perpendicular or Collinear hold, hung on a corner that moves,
 go whole with it; one held in the way it runs and moving along itself keeps its far end and is stretched, so that a
 corner taken from (100, 50) to (150, 50) leaves a level line to (140, 50) running from (150, 50) to (140, 50). An angle
-turns the arm that does not stand, about the vertex, the arm keeping its length. Where a level, upright or point to line
+turns the arm that does not stand, about the vertex, the arm keeping its length. A line or a polyline's segment that runs
+on from a corner along the way a distance moves its point is taken as AutoCAD 2021 took it: where the block has one
+dimensional constraint, a distance, whose point that moves lies left of the one kept, or below it where neither is left,
+the free end of each such line at a corner no distance is measured to goes with that point, whichever side its corner is
+on; a line on from a corner that moves so goes whole, with the LINEs joined to it and the polyline segments held in the way
+they run, and one on from a corner that stays is made longer or shorter. Otherwise it keeps its far end where the corner
+moves and stays where the corner does. So it does far from the block's origin too for a line level or upright that is all
+that hangs at its corner. AutoCAD 2021 followed no rule found for a turned line on from a corner more than 30 000 from the
+origin, nor for a polyline that nothing but a turned distance constrains so far out, nor in a box with a `Fix` where the
+distance's first point moves and the line is on from the left one of the two measured corners, or the lower (the `Fix` of
+the point that stays aside): the value is refused there. A loop of lines on from a corner that stays, and, where the
+distance is upright, a polyline drawn from the corner two segments in line and then bent, AutoCAD 2021 left as they were:
+refused too. Where a level, upright or point to line
 distance moves its first point and a Fix of a line holds its second, the points of hung lines on the sides that move go
 with them, those on a side the distance does not measure too: of a box 100 by 60 with its right side fixed, a line hung
 at (30, 0) goes to (-20, 0) as the width, measured from the left, is set to 150. On an INSERT a constraint parameter keeps

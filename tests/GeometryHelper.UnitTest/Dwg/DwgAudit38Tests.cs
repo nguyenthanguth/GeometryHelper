@@ -418,6 +418,61 @@ namespace GeometryHelper.UnitTest.Dwg
             }
         }
 
+        // AutoCAD 2021 read a DWG that said "closed" in the flags of a fit spline whose last point is its first (13 where it
+        // writes 9 itself) with other control points and tangents than the DXF of the same: of a spline through (20,45),
+        // (50,55), (80,45), (60,35) and back, its second control point at (20.68, 49.95) for (23.56, 54.92). The object is
+        // written as that of the same spline whose DXF does not say closed.
+        [Theory]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void AClosedFitSpline_IsWrittenToDwgWithoutTheClosedBitAutoCadReadsOtherwise(string version)
+        {
+            var db = new DxfDatabase("AC1032");
+            var points = new[]
+            {
+                new GeoPoint3(20, 45, 0),
+                new GeoPoint3(50, 55, 0),
+                new GeoPoint3(80, 45, 0),
+                new GeoPoint3(60, 35, 0),
+                new GeoPoint3(20, 45, 0),
+            };
+            var spline = new DxfSpline
+            {
+                FitData = new DxfFitData(points, 3, 1E-10)
+                {
+                    StartTangent = new GeoVector3(0.33738034956353197, 0.941368418701408, 0),
+                    EndTangent = new GeoVector3(0.33738034956353197, 0.941368418701408, 0),
+                    TangentsExist = true,
+                },
+            };
+            db.ModelSpace.AppendEntity(spline);
+            string text = db.ToText().Replace("\r\n", "\n");
+            string open = System.Text.RegularExpressions.Regex.Replace(
+                text,
+                @"(AcDbSpline\n(?:210\n[^\n]+\n220\n[^\n]+\n230\n[^\n]+\n)? 70\n)(\d+)(\n)",
+                m =>
+                    m.Groups[1].Value
+                    + (int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) & ~1)
+                    + m.Groups[3].Value
+            );
+            Assert.NotEqual(text, open);
+            ulong handle = ulong.Parse(spline.Handle.ToString(), System.Globalization.NumberStyles.HexNumber);
+
+            Assert.Equal(
+                ObjectBytes(DwgWriter.ToDwg(open, version), handle),
+                ObjectBytes(DwgWriter.ToDwg(text, version), handle)
+            );
+        }
+
+        // The bytes of one object of a DWG, its size first.
+        private static byte[] ObjectBytes(byte[] dwg, ulong handle)
+        {
+            DwgContainer container = DwgContainer.Read(dwg);
+            int at = (int)container.ObjectMap.Single(pair => pair.Key == handle).Value;
+            int size = (container.Objects[at] | (container.Objects[at + 1] << 8)) & 0x7FFF;
+            return container.Objects.Skip(at).Take(size + 2).ToArray();
+        }
+
         [Theory]
         [InlineData("AC1015")]
         [InlineData("AC1018")]

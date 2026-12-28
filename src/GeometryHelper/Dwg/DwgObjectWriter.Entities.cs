@@ -257,10 +257,13 @@ namespace GeometryHelper.Dwg
             if (R2013Plus)
             {
                 // From R2013 AutoCAD writes the kind 1 and says by the flags and the knot parameterisation which it is:
-                // fit points 9 (13 when closed) and the parameterisation, control points 0 and 15.
+                // fit points 9, closed or not, and the parameterisation, control points 0 and 15. With 13 for a closed one
+                // AutoCAD 2021 read other control points and tangents than it had written. The closed bit (4) is left for a
+                // spline whose fit points do not themselves say what its flags say, closed or periodic.
                 _data.BitLong(1);
                 int shown = (flags & 512) != 0 ? 2 : 0;
-                _data.BitLong(shown | (scenario == 2 ? (1 | 8 | ((flags & 1) != 0 ? 4 : 0)) : 0));
+                bool said = (flags & 1) != 0 && !ClosedByItsPoints(spline, flags, fits, startTangent, endTangent);
+                _data.BitLong(shown | (scenario == 2 ? 1 | 8 | (said ? 4 : 0) : 0));
                 _data.BitLong(scenario == 2 ? knotParam : 15);
             }
             else
@@ -309,6 +312,38 @@ namespace GeometryHelper.Dwg
                     _data.BitDouble(i < weights.Count ? DwgRecord.Double(weights[i]) : 1.0);
                 }
             }
+        }
+
+        /// <summary>
+        /// Whether a fit spline is read closed from its points and tangents alone, as AutoCAD 2021 reads its own: the last fit
+        /// point on the first, and for a periodic one the same tangent given at both ends.
+        /// </summary>
+        private static bool ClosedByItsPoints(
+            DwgGroups spline,
+            int flags,
+            List<double[]> fits,
+            double[] start,
+            double[] end
+        )
+        {
+            if (fits.Count < 3)
+            {
+                return false;
+            }
+
+            var first = new GeoPoint3(fits[0][0], fits[0][1], fits[0][2]);
+            var last = new GeoPoint3(fits[fits.Count - 1][0], fits[fits.Count - 1][1], fits[fits.Count - 1][2]);
+
+            if (first.DistanceTo(last) > Math.Max(spline.Double(44, 1E-10), 1E-10))
+            {
+                return false;
+            }
+
+            var tangent = new GeoVector3(start[0], start[1], start[2]);
+
+            return (flags & 2) == 0
+                || tangent.Length > 0.0
+                    && tangent.IsEqualTo(new GeoVector3(end[0], end[1], end[2]), new Tolerance(1E-10, 1E-10));
         }
 
         /// <summary>

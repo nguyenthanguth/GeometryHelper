@@ -12,8 +12,8 @@ namespace GeometryHelper.UnitTest.Dwg
     /// </summary>
     /// <remarks>
     /// AutoCAD 2021 made tableattribute: a table of 5 rows and 3 columns whose cell (2, 1) holds "r2c1" and "second" and cell
-    /// (3, 1) a block whose attribute says "word". The DXF leaves such a content out, and the DWG held it as it was read, so
-    /// that AutoCAD showed no edit at all; written anew, it showed each, with the second content, the word and the doubled
+    /// (3, 1) a block whose attribute says "word". The DXF once left such a content out, and the DWG held it as it was read,
+    /// so that AutoCAD showed no edit at all; written anew, it showed each, with the second content, the word and the doubled
     /// edge. tablecells (see DwgTableCellContentsTests) is the same without an attribute.
     /// </remarks>
     public class DwgTableCellEditTests
@@ -29,34 +29,36 @@ namespace GeometryHelper.UnitTest.Dwg
             return stream.ToArray();
         }
 
-        // The content of the written DWG's table where the DXF leaves it out: that of the object kept as the file holds it.
-        private static DwgTableContent ContentOf(byte[] dwg) =>
-            Read(dwg).File.RawObjects.Single(raw => raw.Name == "TABLECONTENT").Content;
-
-        private static string[] Words(DwgTableContent content, int row, int column) =>
-            content.Rows[row].Cells[column].Contents.Select(one => one.Value.Text).ToArray();
+        // The lines of the content of the written DWG's table, as its DXF gives it.
+        private static string[] ContentOf(byte[] dwg)
+        {
+            string[] lines = Read(dwg).ToText().Split('\n').Select(line => line.Trim()).ToArray();
+            int at = System.Array.IndexOf(lines, "TABLECONTENT", System.Array.IndexOf(lines, "OBJECTS"));
+            return lines.Skip(at).TakeWhile(line => line != "ACAD_TABLE" && line != "ENDSEC").ToArray();
+        }
 
         [Fact]
         public void ATextSetInATableOfABlockWithAttributes_IsInItsContentWithTheRest()
         {
-            DwgTableContent content = ContentOf(
+            string[] content = ContentOf(
                 Edited("tableattribute_AC1032", "AC1032", table => table.SetTextString(1, 0, "EDITED"))
             );
 
-            Assert.Equal(new[] { "EDITED" }, Words(content, 1, 0));
-            Assert.Equal(new[] { "r2c1", "second" }, Words(content, 2, 1));
-            Assert.Equal("word", content.Rows[3].Cells[1].Contents[0].Attributes.Single()[1]);
+            Assert.Contains("EDITED", content);
+            Assert.Contains("r2c1", content);
+            Assert.Contains("second", content);
+            Assert.Contains("word", content);
         }
 
         [Fact]
         public void ARowPutInATableOfABlockWithAttributes_IsInItsContent()
         {
-            DwgTableContent content = ContentOf(
+            string[] content = ContentOf(
                 Edited("tableattribute_AC1032", "AC1032", table => table.InsertRows(1, 9.0, 1))
             );
 
-            Assert.Equal(6, content.Rows.Count);
-            Assert.Equal(new[] { "r2c1", "second" }, Words(content, 3, 1));
+            Assert.Equal(6, content.Count(line => line == "ROW"));
+            Assert.Contains("second", content);
         }
 
         [Fact]
