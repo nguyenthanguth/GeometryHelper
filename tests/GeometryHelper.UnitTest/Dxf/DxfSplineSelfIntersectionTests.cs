@@ -113,6 +113,65 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(watch.ElapsedMilliseconds < 200, watch.ElapsedMilliseconds + " ms");
         }
 
+        // A cubic through the corners of a polygon of 20 sides on a circle of radius 100, gone round as often as asked.
+        private static List<double> Turns(int turns)
+        {
+            var xy = new List<double>();
+
+            for (int i = 0; i < 20 * turns; i++)
+            {
+                xy.Add(100.0 * Math.Cos(i * Math.PI / 10.0));
+                xy.Add(100.0 * Math.Sin(i * Math.PI / 10.0));
+            }
+
+            return xy;
+        }
+
+        [Theory]
+        [InlineData(30, 1.0)]
+        [InlineData(300, 3.0)]
+        public void ACircleDrawnOverItselfAsOneSpline_IsAskedSpeedily(int turns, double seconds)
+        {
+            DxfSpline spline = Nurbs(3, Turns(turns).ToArray());
+            GeoPoint3[] places = null;
+
+            SpeedGuard.AssertWithin(seconds, () => places = spline.GetSelfIntersections(Tol));
+            SpeedGuard.AssertWithin(seconds, () =>
+            {
+                ArgumentException refused = Assert.Throws<ArgumentException>(() =>
+                    DxfRegionShape.Create(
+                        new DxfCurve[] { spline, new DxfLine(spline.EndPoint, spline.StartPoint) },
+                        null,
+                        Tol
+                    )
+                );
+                Assert.Contains("intersects itself", refused.Message);
+            });
+
+            // Some points of the stretch run twice, each on it.
+            Assert.InRange(places.Length, 1, 200);
+            Assert.All(places, p => Assert.True(spline.GetClosestPointTo(p, false).DistanceTo(p) <= Tol.EqualPoint));
+        }
+
+        [Fact]
+        public void ASplineThatRunsOverItselfAndThenOut_CrossesItsOwnRoundThere()
+        {
+            // Three turns and then out along the direction of 30 degrees, past the circle of radius 98.37 the turns run on.
+            List<double> xy = Turns(3);
+            double x = Math.Cos(Math.PI / 6.0);
+            double y = Math.Sin(Math.PI / 6.0);
+
+            foreach (double r in new[] { 40.0, 30.0, 60.0, 90.0, 120.0, 150.0, 180.0 })
+            {
+                xy.Add(r * x);
+                xy.Add(r * y);
+            }
+
+            GeoPoint3[] places = Nurbs(3, xy.ToArray()).GetSelfIntersections(Tol);
+
+            Assert.Contains(places, p => p.DistanceTo(new GeoPoint3(98.37 * x, 98.37 * y, 0)) < 0.5);
+        }
+
         [Fact]
         public void ARegionOfASplineThatCrossesItself_IsRefused_HoweverSmallTheLoop()
         {

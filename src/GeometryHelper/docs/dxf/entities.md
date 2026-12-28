@@ -127,7 +127,8 @@ given. A spline with a corner inside its domain is trimmed the same way, its arc
 about the corner and a spline, and by -7 two splines. The parts come in the order of the spline; a closed one
 begins its ring, as AutoCAD's, after the last place before its start where the offset was cut off. `GetSelfIntersections(tolerance)` gives the points where a spline meets itself, worked out on
 the curve: where it crosses itself, where an end stops on it and where it comes back to within the tolerance of where it has
-been. The cubic on (0, 0), (30, 20), (-20, 20), (10, 0) gives the one point of its loop, on x = 5.
+been. The cubic on (0, 0), (30, 20), (-20, 20), (10, 0) gives the one point of its loop, on x = 5. Where the spline runs
+along itself, as a circle gone round 30 times as one spline does, some points of the stretch are given, not the whole of it.
 A spline is run on past an end as AutoCAD 2021 extends it: every old control point is kept (a curved quadratic is raised to cubic first), the seam knot's multiplicity is lowered to the degree p, a cubic transition span with E''(t) = A(1 - t/|A|) runs over [0, |A|], and beyond |A| (or from the end when A = 0) a straight tangent span follows; for example, the CV cubic (0, 0), (5, 10), (15, 10), (20, 0) on [0, 1] run on to x = 22 has 7 control points, end knot 1.158406063268 and end (22, -5.504363796068). Every curve gives the `Spline` that is exactly it (a circle of
 radius 10 is the rational quadratic of 9 control points), but for a polyline of the plane fitted with a spline, which gives
 the B-spline it is fitted with, on its frame, as AutoCAD 2021's `Polyline2d.Spline` does: the frame (0, 0), (10, 10),
@@ -439,6 +440,9 @@ where AutoCAD can keep a sliver of it; one thicker is kept, as AutoCAD keeps it:
 0.002 have a lens of area 0.00377, two of radius 5 000 000 one of 0.267. Where the answer cannot be traced back to the
 splines, its area then not that of the chords it was found with, the booleans are run once more on outlines cut at every
 meeting of their curves, and throw an `ArgumentException` rather than give a wrong shape where that fails too.
+Two corners of an answer within the point tolerance of each other are one: two triangles that meet there are two loops. What
+is no thicker than about the tolerance is nothing: a triangle less a copy of itself moved by 0.0005 is empty, where AutoCAD
+2021 keeps a sliver of 0.94 square units of one 1 900 wide.
 
 A drawing saved in another version (`DxfDatabase.Save(path, version)`) has the data of each region written for the
 version: a region of SAT text goes to the data store at R2013 and back, R2013 to R2018 and the texts of R2000, R2004, R2007

@@ -18,11 +18,22 @@ namespace GeometryHelper.Dxf
     /// places of the two are then found on the spline itself by Newton's steps. A place found is given where no step along
     /// either side comes nearer, and where the spline leaves it by more than two tolerances in between: the two sides of a
     /// corner come together at the corner alone, and are not given.
+    /// <para>
+    /// A spline that runs over itself has all its turns in one another's boxes, and to halve every pair of them to the
+    /// tolerance took the square of the turns: 30 turns of a circle drawn as one spline took 14 seconds. So where many halved
+    /// pieces are found to run along one another, the search starts again: a part all of which lies within the tolerance of
+    /// parts before it in the sweep, a stretch run twice, is given one place on the first of them and left out of the pairs.
+    /// Where only yes or no is asked, the search ends at the first place.
+    /// </para>
     /// </remarks>
     internal sealed class DxfSplineSelf
     {
         private const int Deepest = 40;
         private const int MostPairs = 4000000;
+
+        // As many pairs of straight pieces running along one another, and the stretches run twice are looked for. Two sides
+        // that only touch make a few.
+        private const int MostAlongside = 32;
 
         private readonly DxfNurbs _nurbs;
         private readonly double _tolerance;
@@ -30,6 +41,8 @@ namespace GeometryHelper.Dxf
         private readonly double _turns;
         private readonly List<(double S, double T, GeoPoint3 At)> _found = new List<(double, double, GeoPoint3)>();
         private int _tried;
+        private readonly bool _any;
+        private int _alongside;
 
         // From a place of the spline to the same place less its first control point, as the parts have it.
         private readonly GeoVector3 _back;
@@ -53,8 +66,9 @@ namespace GeometryHelper.Dxf
             internal readonly double[] High = new double[3];
         }
 
-        private DxfSplineSelf(DxfNurbs nurbs, IReadOnlyList<double> knots, double tolerance)
+        private DxfSplineSelf(DxfNurbs nurbs, IReadOnlyList<double> knots, double tolerance, bool any)
         {
+            _any = any;
             _nurbs = nurbs;
             _tolerance = tolerance;
             GeoPoint3 origin = nurbs.Origin;
@@ -100,15 +114,16 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The places where a spline meets itself, with the parameters of the two passes, the first below the second, in order
-        /// of the first.
+        /// of the first; with <paramref name="any"/>, the first place found alone, which says that there is one.
         /// </summary>
         internal static List<(double S, double T, GeoPoint3 At)> Find(
             DxfNurbs nurbs,
             IReadOnlyList<double> knots,
-            double tolerance
+            double tolerance,
+            bool any = false
         )
         {
-            List<(double S, double T, GeoPoint3 At)> found = new DxfSplineSelf(nurbs, knots, tolerance)._found;
+            List<(double S, double T, GeoPoint3 At)> found = new DxfSplineSelf(nurbs, knots, tolerance, any)._found;
             found.Sort((a, b) => a.S != b.S ? a.S.CompareTo(b.S) : a.T.CompareTo(b.T));
             var kept = new List<(double S, double T, GeoPoint3 At)>();
 
@@ -308,13 +323,41 @@ namespace GeometryHelper.Dxf
                 parts[a].Low[along] != parts[b].Low[along] ? parts[a].Low[along].CompareTo(parts[b].Low[along]) : a - b
             );
 
-            for (int a = 0; a < n; a++)
+            Sweep(parts, order, along, new bool[n]);
+
+            if (_alongside > MostAlongside && !(_any && _found.Count > 0))
             {
+                _found.Clear();
+                _tried = 0;
+                bool[] again = RunTwice(parts, order, along);
+
+                // Once: what is left is not looked at this way again.
+                _alongside = int.MinValue;
+                Sweep(parts, order, along, again);
+            }
+        }
+
+        private void Sweep(List<Part> parts, int[] order, int along, bool[] again)
+        {
+            int n = parts.Count;
+
+            for (int a = 0; a < n && !(_any && _found.Count > 0) && _alongside <= MostAlongside; a++)
+            {
+                if (again[order[a]])
+                {
+                    continue;
+                }
+
                 Part one = parts[order[a]];
                 double reach = one.High[along] + _tolerance;
 
                 for (int b = a + 1; b < n && parts[order[b]].Low[along] <= reach; b++)
                 {
+                    if (again[order[b]])
+                    {
+                        continue;
+                    }
+
                     Part two = parts[order[b]];
 
                     if (order[a] < order[b])
@@ -327,6 +370,156 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+        }
+
+        // The parts that are stretches run a second time: each all within the tolerance of parts before it in the sweep that
+        // are not such themselves, the spline having turned far enough between for the two to be two passes. The first of those
+        // parts to be run over gets one place, found and checked as any other is; a part run over only where that fails stays in.
+        private bool[] RunTwice(List<Part> parts, int[] order, int along)
+        {
+            int n = parts.Count;
+            var again = new bool[n];
+            var given = new bool[n];
+            var active = new List<int>();
+            var near = new List<int>();
+            int samples = 2 * _nurbs.Degree + 1;
+
+            for (int k = 0; k < n && !(_any && _found.Count > 0); k++)
+            {
+                int j = order[k];
+                Part part = parts[j];
+                active.RemoveAll(i => parts[i].High[along] + _tolerance < part.Low[along]);
+                near.Clear();
+
+                foreach (int i in active)
+                {
+                    if (!Apart(parts[i], part) && !Straight(parts[Math.Min(i, j)], parts[Math.Max(i, j)]))
+                    {
+                        near.Add(i);
+                    }
+                }
+
+                int under = -1;
+                double at = 0.0;
+                double mine = 0.5 * (part.T0 + part.T1);
+
+                // Where its start is in none of their boxes, the part is not run over, and no place of the spline is worked out.
+                GeoPoint3 start = Point(part.Points[0]);
+                bool covered = near.Exists(i => Holds(parts[i], start));
+
+                // From the middle out, so that a part that only crosses another is left at once.
+                for (int s = 0; s < samples && covered; s++)
+                {
+                    int step = (s + 1) / 2 * (s % 2 == 0 ? 1 : -1);
+                    double u = part.T0 + (part.T1 - part.T0) * (0.5 + 0.5 * step / (samples / 2));
+                    GeoPoint3 point = _nurbs.PointAt(u);
+                    covered = false;
+
+                    foreach (int i in near)
+                    {
+                        if (Within(parts[i], point, out double on))
+                        {
+                            covered = true;
+
+                            if (s == 0)
+                            {
+                                under = i;
+                                at = on;
+                            }
+
+                            break;
+                        }
+                    }
+                }
+
+                if (covered && !given[under])
+                {
+                    int before = _found.Count;
+                    Part other = parts[under];
+                    Refine(
+                        under < j ? other : part,
+                        under < j ? part : other,
+                        under < j ? at : mine,
+                        under < j ? mine : at
+                    );
+                    given[under] = _found.Count > before;
+                }
+
+                if (covered && given[under])
+                {
+                    again[j] = true;
+                }
+                else
+                {
+                    active.Add(j);
+                }
+            }
+
+            return again;
+        }
+
+        // Whether a place, as the parts have it, lies in the box of a part grown by the tolerance.
+        private bool Holds(Part part, GeoPoint3 p) =>
+            p.X >= part.Low[0] - _tolerance
+            && p.X <= part.High[0] + _tolerance
+            && p.Y >= part.Low[1] - _tolerance
+            && p.Y <= part.High[1] + _tolerance
+            && p.Z >= part.Low[2] - _tolerance
+            && p.Z <= part.High[2] + _tolerance;
+
+        // Whether a place of the spline lies within the tolerance of a part, and where on it, by Newton's steps from the nearest
+        // of a few places of it.
+        private bool Within(Part part, GeoPoint3 point, out double at)
+        {
+            GeoPoint3 local = point.Add(_back);
+            at = part.T0;
+
+            // The curve stands no further off its chord than its control points do.
+            double off = Off(part, out GeoPoint3 a, out GeoPoint3 b);
+
+            if (!Holds(part, local) || local.DistanceTo(Along(a, b, Share(local, a, b))) > off + _tolerance)
+            {
+                return false;
+            }
+
+            double best = double.MaxValue;
+
+            for (int i = 0; i <= 4; i++)
+            {
+                double u = part.T0 + (part.T1 - part.T0) * i / 4.0;
+                double apart = _nurbs.PointAt(u).DistanceTo(point);
+
+                if (apart < best)
+                {
+                    best = apart;
+                    at = u;
+                }
+            }
+
+            for (int i = 0; i < 8 && best > _tolerance; i++)
+            {
+                At(at, part.To, out GeoPoint3 p, out GeoVector3 first, out _);
+                double length = first.DotProduct(first);
+
+                if (!(length > 0.0))
+                {
+                    break;
+                }
+
+                double u = at + p.GetVectorTo(point).DotProduct(first) / length;
+                u = Math.Max(part.T0, Math.Min(part.T1, u));
+                double apart = _nurbs.PointAt(u).DistanceTo(point);
+
+                if (!(apart < best))
+                {
+                    break;
+                }
+
+                best = apart;
+                at = u;
+            }
+
+            return best <= _tolerance;
         }
 
         // Whether two parts that follow one another lie on two sides of a plane through the point they share, and so meet
@@ -438,7 +631,16 @@ namespace GeometryHelper.Dxf
 
         private void Meet(Part a, Part b, int depth)
         {
-            if (Apart(a, b) || Straight(a, b) || Hinged(a, b) || Aside(a, b) || Aside(b, a) || ++_tried > MostPairs)
+            if (
+                (_any && _found.Count > 0)
+                || _alongside > MostAlongside
+                || Apart(a, b)
+                || Straight(a, b)
+                || Hinged(a, b)
+                || Aside(a, b)
+                || Aside(b, a)
+                || ++_tried > MostPairs
+            )
             {
                 return;
             }
@@ -452,6 +654,11 @@ namespace GeometryHelper.Dxf
                 Chords(a0, a1, b0, b1, a.T1 == b.T0, out double s, out double t);
 
                 GeoPoint3 near = Along(a0, a1, s);
+
+                if (Alongside(a0, a1, b0, b1))
+                {
+                    _alongside++;
+                }
 
                 // A place already given is not looked for again from the parts beside it.
                 if (
@@ -478,6 +685,16 @@ namespace GeometryHelper.Dxf
                 Meet(a, first, depth + 1);
                 Meet(a, second, depth + 1);
             }
+        }
+
+        // Whether two straight pieces run along one another: all but parallel, the middle of the one within the tolerance of
+        // the other.
+        private bool Alongside(GeoPoint3 a0, GeoPoint3 a1, GeoPoint3 b0, GeoPoint3 b1)
+        {
+            double between = Angle(a0.GetVectorTo(a1), b0.GetVectorTo(b1));
+            GeoPoint3 middle = Along(b0, b1, 0.5);
+            return Math.Min(between, Math.PI - between) <= 0.01
+                && middle.DistanceTo(Along(a0, a1, Share(middle, a0, a1))) <= _tolerance;
         }
 
         // The shares of two segments where they are nearest: an end of one and its foot on the other, or where their lines
