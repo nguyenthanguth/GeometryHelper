@@ -4364,10 +4364,13 @@ namespace GeometryHelper.Clipper
 
         /// <summary>
         /// Walks the closed output path and undoes, by DoSplitOp, every place where an edge crosses the edge after
-        /// next; where it also crosses the edge after that, a micro self-intersection, a copy of a point is put in
-        /// instead. A triangle cannot cross itself and is left alone. Upstream changed this after 2.0.0 (4da1564,
-        /// #1067); the change is not taken here, as TestCasesFoundHere shows why.
+        /// next. A triangle cannot cross itself and is left alone.
         /// </summary>
+        /// <remarks>
+        /// As Clipper2 has it since 4da1564 (#1067). Before, where the edge also crossed the one after that, a copy of
+        /// a point was put in instead, and a hexagon and a triangle of about a metre with sides along each other came out
+        /// of their union and overlap 190 000 square units larger than the two.
+        /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void FixSelfIntersects(OutRec outrec)
         {
@@ -4378,26 +4381,16 @@ namespace GeometryHelper.Clipper
             {
                 if (InternalClipper.SegsIntersect(op2.prev.pt, op2.pt, op2.next.pt, op2.next.next.pt))
                 {
-                    if (InternalClipper.SegsIntersect(op2.prev.pt, op2.pt, op2.next.next.pt, op2.next.next.next.pt))
-                    {
-                        // adjacent intersections (ie a micro self-intersection)
-                        op2 = DuplicateOp(op2, false);
-                        op2.pt = op2.next.next.next.pt;
-                        op2 = op2.next;
-                    }
-                    else
-                    {
-                        if (op2 == outrec.pts || op2.next == outrec.pts)
-                            outrec.pts = outrec.pts.prev;
-                        DoSplitOp(outrec, op2);
-                        if (outrec.pts == null)
-                            return;
-                        op2 = outrec.pts;
-                        // triangles can't self-intersect
-                        if (op2.prev == op2.next.next)
-                            break;
-                        continue;
-                    }
+                    if (op2 == outrec.pts || op2.next == outrec.pts)
+                        outrec.pts = outrec.pts.prev;
+                    DoSplitOp(outrec, op2);
+                    if (outrec.pts == null)
+                        return;
+                    op2 = outrec.pts;
+                    // triangles can't self-intersect
+                    if (op2.prev == op2.next.next)
+                        break;
+                    continue;
                 }
 
                 op2 = op2.next;

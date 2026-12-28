@@ -80,6 +80,113 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.Empty(Breaches(a, b, "notch"));
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        public void AnIslandWithItsCornerAtTheMiddleOfASideOfTheHole_DoesNotTakeTheHole(int quarters)
+        {
+            // A square of 100 with a triangular hole, and a triangle standing in the hole, one corner halfway along a side of
+            // it: the hole was given to the island, and the square came back without one.
+            GeoPolygon2 square = Turned(quarters, 100, 0, 0, 100, 0, 100, 100, 0, 100);
+            GeoPolygon2 hole = Turned(quarters, 100, 20, 20, 80, 30, 40, 80);
+            GeoPolygon2 island = Turned(quarters, 100, 50, 25, 50, 45, 40, 40);
+            var holed = new GeoFace2(square, new[] { hole });
+
+            GeoFace2[] union = Boolean2.Union(holed, new GeoFace2(island), Fine);
+
+            Assert.Equal(2, union.Length);
+            Assert.Equal(square.Area - hole.Area, union[0].Area, 6);
+            Assert.Equal(hole.Area, Assert.Single(union[0].Holes).Area, 6);
+            Assert.Equal(island.Area, union[1].Area, 6);
+            Assert.Empty(union[1].Holes);
+        }
+
+        [Theory]
+        [InlineData(1.0)]
+        [InlineData(0.01)]
+        public void ATriangleLaidAlongTheSidesOfANotchedShape_AddsOnlyItsOwnArea(double scale)
+        {
+            // The two share sides and overlap nowhere. A crumb where the output crossed itself was answered by a copied point
+            // (Clipper2's micro self-intersection, taken out upstream by #1067), and the union measured 1.2 times the two.
+            GeoPolygon2 a = Scaled(
+                scale,
+                2744323.5892543206,
+                2066827.170581942,
+                9848775.558336824,
+                -5519643.681980366,
+                10737380.240200762,
+                -5060969.811600231,
+                8659158.63901798,
+                1508805.1549376426,
+                13699395.84641388,
+                -3532056.9103331133,
+                11630370.40789368,
+                6653565.874383295
+            );
+            GeoPolygon2 b = Scaled(
+                scale,
+                7331062.293055673,
+                -6819219.648057416,
+                20803847.815496385,
+                -11118527.762895422,
+                16217109.111695033,
+                -2232480.944256064
+            );
+
+            double union = Area(Boolean2.Union(a, b, Fine));
+            double common = Area(Boolean2.Intersect(a, b, Fine));
+
+            Assert.InRange(union + common, (a.Area + b.Area) * (1 - 1e-9), (a.Area + b.Area) * (1 + 1e-9));
+        }
+
+        [Fact]
+        public void APartOfAMetreAlongTheSidesOfAnother_AddsOnlyItsOwnArea()
+        {
+            // The same fault at a metre: a hexagon and a triangle whose sides lie along each other, turned. The union and
+            // the overlap came to 1.2 million square units where the two are 1.02 million.
+            GeoPolygon2 a = Scaled(
+                1,
+                440.2850221098797,
+                887.2080631028898,
+                169.26090901240792,
+                -75.36449526335036,
+                217.38953693071994,
+                -88.91570091822393,
+                500.49477154139856,
+                486.09831358520626,
+                538.2470563861333,
+                -179.2570719507146,
+                1083.704839460336,
+                -332.83740270594853
+            );
+            GeoPolygon2 b = Scaled(
+                1,
+                -23.2536026608401,
+                -21.15967264385597,
+                446.76901725759933,
+                -1192.3830301979533,
+                1228.090723215272,
+                -373.49101967056936
+            );
+
+            double union = Area(Boolean2.Union(a, b, Fine));
+            double common = Area(Boolean2.Intersect(a, b, Fine));
+
+            Assert.InRange(union + common, a.Area + b.Area - 1, a.Area + b.Area + 1);
+        }
+
+        private static GeoPolygon2 Scaled(double scale, params double[] xy)
+        {
+            var points = new GeoPoint2[xy.Length / 2];
+            for (int i = 0; i < points.Length; i++)
+            {
+                points[i] = new GeoPoint2(xy[2 * i] * scale, xy[2 * i + 1] * scale);
+            }
+            return new GeoPolygon2(points, points.Length);
+        }
+
         [Fact]
         public void NotchesOfManySizesTurnedAndClosed_KeepTheAreas()
         {
