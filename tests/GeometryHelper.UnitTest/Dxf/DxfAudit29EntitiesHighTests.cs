@@ -74,7 +74,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void EN4_PeriodicFitPointSpline_SetFitPointAt_PreservesPeriodicity()
+        public void EN4_PeriodicFitPointSpline_SetFitPointAt_StaysClosedAndNotPeriodic_AsAutoCads()
         {
             var fitPoints = new[]
             {
@@ -89,7 +89,8 @@ namespace GeometryHelper.UnitTest.Dxf
 
             spline.SetFitPointAt(1, new GeoPoint3(12.0, 1.0, 0.0));
 
-            Assert.True(spline.IsPeriodic);
+            // AutoCAD 2021 (accoreconsole, review of G50): a periodic spline with a fit point set is not periodic after it.
+            Assert.False(spline.IsPeriodic);
             Assert.True(spline.Closed);
         }
 

@@ -197,8 +197,16 @@ those of one period. The periodic cubic of (0, 0), (10, 0), (15, 8) and (10, 16)
 these four for grips (and seven control points, clamped at its seam), and stays periodic, its knots and weights kept,
 whichever is moved. Its `ControlPoints`, `SetControlPointAt` and `NumControlPoints` are those of the clamped record, so
 that a control point moved by `SetControlPointAt` can open the seam: a tool that drags a periodic spline drags its grips.
-The first and last fit points of a periodic spline are one point and move together, by `SetFitPointAt` too. AutoCAD 2021
-makes a spline not periodic when a fit point of such a spline is moved; the library keeps it periodic.
+
+A periodic spline of fit points does not stay one when they are edited, as AutoCAD 2021's does not: `SetFitPointAt`,
+`InsertFitPointAt`, `RemoveFitPointAt` and a grip make it a closed spline of fit
+points, its two tangents the derivative at the seam of the periodic curve. Of the periodic cubic through (0, 0), (30, 0),
+(30, 15), (20, 15), (8, 22) and (0, 0) again, the point 1 set at (30, 5) gives the tangents (0.4475, -0.96) and the very
+curve a periodic fit of the new points would give. `SetFitPointAt` and `RemoveFitPointAt` treat its first and last fit
+point, the seam, as one; a grip moves its own point alone, and the moved point closes the spline after the other. `TransformBy`,
+and `MoveStretchPointsAt` of every point, move it whole and leave it periodic. The closed spline so made, and any closed
+spline of fit points not periodic, keeps its tangents when edited again, and opens where a point of its seam is moved alone
+or a point is put before the first or after the last.
 
 A spline whose points, control and fit, lie in one plane within 1E-10 is written with the flag 8 of group 70 (`IsPlanar`) and
 the normal of the plane (210, 220, 230), and one whose points lie on a line with the flag 16 too, as AutoCAD 2021 writes

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using GeometryHelper.Dwg;
 using GeometryHelper.Geometry;
 
@@ -13,7 +14,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Inserts another drawing into this one's model space, as AutoCAD's <c>Insert(transform, dataBase,
         /// preserveSourceDatabase)</c>: every entity of its model space copied into this model space and moved by the
-        /// transformation, as <see cref="WblockCloneObjects"/> copies entities together, and its groups with them, each group
+        /// transformation, as <see cref="WblockCloneObjects(System.Collections.Generic.IEnumerable{DxfEntity}, DxfBlockTableRecord)"/> copies entities together, and its groups with them, each group
         /// all of whose entities come as an anonymous group (a named <c>G1</c> as <c>*A2</c>, its description kept); and the records
         /// of its tables and its named blocks that this drawing has none of the name of, merged by name, this drawing's own kept
         /// where it has one: its text styles, linetypes, layers, blocks and dimension styles. Its paper space is not inserted.
@@ -75,13 +76,44 @@ namespace GeometryHelper.Dxf
         /// an entity of it refuses the transformation, or a block of it inserts itself, at any depth (X holding an INSERT of X,
         /// or Y one of Z and Z one of Y), which AutoCAD's AUDIT takes out; nothing is written then. A block of it that would
         /// come to insert itself through an INSERT of this drawing of a block it has not is refused too, as
-        /// <see cref="WblockCloneObjects"/> refuses it, the blocks to be merged and those the copies bring walked together
+        /// <see cref="WblockCloneObjects(System.Collections.Generic.IEnumerable{DxfEntity}, DxfBlockTableRecord)"/> refuses it, the blocks to be merged and those the copies bring walked together
         /// before anything is written: this drawing's P holding an INSERT of M, the other's A a line and M an INSERT of P,
         /// neither A nor M is merged.</exception>
         /// <exception cref="NotSupportedException">Thrown when the transformation is not the identity and model space holds an
         /// entity of a type the library does not move, or a 3DSOLID, REGION or BODY the transformation cannot be given (see
         /// <see cref="DxfEntity.TransformBy(GeoTransform3)"/>); nothing is written then.</exception>
-        public void Insert(GeoTransform3 transform, DxfDatabase dataBase, bool preserveSourceDatabase)
+        public void Insert(GeoTransform3 transform, DxfDatabase dataBase, bool preserveSourceDatabase) =>
+            InsertModel(transform, dataBase, null);
+
+        /// <summary>
+        /// Inserts another drawing into model space as <see cref="Insert(GeoTransform3, DxfDatabase, bool)"/> does, telling how
+        /// far it has got and giving it up when a token says so.
+        /// </summary>
+        /// <remarks>
+        /// The token is looked at while the entities are moved and checked, before anything is written into this drawing:
+        /// stopped then, this drawing saves byte for byte as before the call. Once the tables are being merged and the copies
+        /// written it is not looked at again, and the call runs to its end.
+        /// </remarks>
+        /// <param name="transform">The transformation the entities are moved by.</param>
+        /// <param name="dataBase">The drawing to insert, another than this one.</param>
+        /// <param name="preserveSourceDatabase">Whether the other drawing is to be kept as it was: here it always is.</param>
+        /// <param name="progress">Told how far the insert has got, as
+        /// <see cref="WblockCloneObjects(IEnumerable{DxfEntity}, DxfBlockTableRecord, IProgress{double}, CancellationToken)"/>
+        /// tells it; null tells no one.</param>
+        /// <param name="stop">What stops the insert.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the transformation or the drawing is null.</exception>
+        /// <exception cref="ArgumentException">Thrown as by the overload without a token; nothing is written then.</exception>
+        /// <exception cref="NotSupportedException">Thrown as by the overload without a token; nothing is written then.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is stopped before anything was written.</exception>
+        public void Insert(
+            GeoTransform3 transform,
+            DxfDatabase dataBase,
+            bool preserveSourceDatabase,
+            IProgress<double> progress,
+            CancellationToken stop
+        ) => Stoppable(progress, stop, steps => InsertModel(transform, dataBase, steps));
+
+        private void InsertModel(GeoTransform3 transform, DxfDatabase dataBase, ProgressSteps steps)
         {
             CopyWarnings = new string[0];
 
@@ -97,7 +129,7 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                InsertInto(transform, InColoursOfThis(dataBase), dataBase);
+                InsertInto(transform, InColoursOfThis(dataBase), dataBase, steps);
                 done = true;
             }
             finally
@@ -107,14 +139,19 @@ namespace GeometryHelper.Dxf
         }
 
         // The drawing inserted as this one takes it (dataBase), and as it was given (given), which says what it keeps unread.
-        private void InsertInto(GeoTransform3 transform, DxfDatabase dataBase, DxfDatabase given)
+        private void InsertInto(GeoTransform3 transform, DxfDatabase dataBase, DxfDatabase given, ProgressSteps steps)
         {
             bool moved = !DxfOcsTransform.IsIdentity(transform);
             var entities = new List<DxfEntity>(dataBase.ModelSpace);
             List<DxfBlockTableRecord> taken = ModelAndBlocksToMerge(given);
 
-            foreach (DxfEntity entity in entities)
+            steps?.Stage(0.0, 0.2);
+
+            for (int i = 0; i < entities.Count; i++)
             {
+                steps?.At(i, entities.Count);
+                DxfEntity entity = entities[i];
+
                 // A body to be left out is not moved either.
                 if (moved && !IsLeftOut(entity, File))
                 {
@@ -140,7 +177,10 @@ namespace GeometryHelper.Dxf
             try
             {
                 File.CopiesDangling = true;
-                keeping = File.KeepAnonymousNames(dataBase.File, CheckCopies(dataBase, entities, null));
+                keeping = File.KeepAnonymousNames(dataBase.File, CheckCopies(dataBase, entities, null, steps));
+                // The last look at the token: from here this drawing is written.
+                steps?.Commit();
+                steps?.Within(0.4, 0.9);
                 File.Copies = copied;
                 File.MovesCopies = moved;
                 File.CopyTransform = moved ? transform : null;
@@ -150,7 +190,7 @@ namespace GeometryHelper.Dxf
                 least = File.HeaderOf("$EXTMIN");
                 most = File.HeaderOf("$EXTMAX");
                 before = new HashSet<DxfEntity>(ModelSpace);
-                dataBase.CloneDrawing(entities, ModelSpace);
+                dataBase.CloneDrawing(entities, ModelSpace, steps);
             }
             finally
             {
@@ -184,8 +224,12 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                foreach (DxfEntity copy in copies)
+                steps?.Within(0.9, 1.0);
+
+                for (int i = 0; i < copies.Count; i++)
                 {
+                    steps?.At(i, copies.Count);
+                    DxfEntity copy = copies[i];
                     copy.TransformBy(transform);
 
                     if (copy is DxfDimension || copy is DxfLeader)
@@ -219,7 +263,7 @@ namespace GeometryHelper.Dxf
         /// Makes a block of another drawing's model space, as AutoCAD's <c>Insert(blockName, dataBase,
         /// preserveSourceDatabase)</c>: a new block of the name given, its origin the other drawing's base point
         /// (<c>$INSBASE</c>) and its units the other drawing's (<c>$INSUNITS</c>, from R2007), holding a copy of every entity of
-        /// that model space, as <see cref="WblockCloneObjects"/> copies entities together; and the records of the tables, the
+        /// that model space, as <see cref="WblockCloneObjects(System.Collections.Generic.IEnumerable{DxfEntity}, DxfBlockTableRecord)"/> copies entities together; and the records of the tables, the
         /// named blocks and the styles of multilines merged as <see cref="Insert(GeoTransform3, DxfDatabase, bool)"/> merges
         /// them. Each group of that model space comes into the block as an anonymous group, as AutoCAD brings it. An INSERT of
         /// the block then places the drawing, as AutoCAD's INSERT of a drawing file does.
@@ -243,7 +287,42 @@ namespace GeometryHelper.Dxf
         /// not is refused too, as the other <c>Insert</c> refuses it, before anything is written; and so is the new block where
         /// an INSERT of this drawing gives its name and it would come to insert itself through that INSERT: this drawing's P
         /// holding an INSERT of NEWB and the other's model space an INSERT of P, NEWB is not made.</exception>
-        public DxfBlockTableRecord Insert(string blockName, DxfDatabase dataBase, bool preserveSourceDatabase)
+        public DxfBlockTableRecord Insert(string blockName, DxfDatabase dataBase, bool preserveSourceDatabase) =>
+            InsertAsBlock(blockName, dataBase, null);
+
+        /// <summary>
+        /// Makes a block of another drawing's model space as <see cref="Insert(string, DxfDatabase, bool)"/> does, telling how
+        /// far it has got and giving it up when a token says so.
+        /// </summary>
+        /// <remarks>
+        /// The token is looked at while the entities are checked, before anything is written into this drawing: stopped then,
+        /// this drawing saves byte for byte as before the call. Once it is being written the call runs to its end.
+        /// </remarks>
+        /// <param name="blockName">The name of the new block.</param>
+        /// <param name="dataBase">The drawing to insert, another than this one.</param>
+        /// <param name="preserveSourceDatabase">Whether the other drawing is to be kept as it was: here it always is.</param>
+        /// <param name="progress">Told how far the insert has got, as
+        /// <see cref="WblockCloneObjects(IEnumerable{DxfEntity}, DxfBlockTableRecord, IProgress{double}, CancellationToken)"/>
+        /// tells it; null tells no one.</param>
+        /// <param name="stop">What stops the insert.</param>
+        /// <returns>The new block.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the name or the drawing is null.</exception>
+        /// <exception cref="ArgumentException">Thrown as by the overload without a token; nothing is written then.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is stopped before anything was written.</exception>
+        public DxfBlockTableRecord Insert(
+            string blockName,
+            DxfDatabase dataBase,
+            bool preserveSourceDatabase,
+            IProgress<double> progress,
+            CancellationToken stop
+        )
+        {
+            DxfBlockTableRecord made = null;
+            Stoppable(progress, stop, steps => made = InsertAsBlock(blockName, dataBase, steps));
+            return made;
+        }
+
+        private DxfBlockTableRecord InsertAsBlock(string blockName, DxfDatabase dataBase, ProgressSteps steps)
         {
             CopyWarnings = new string[0];
 
@@ -305,7 +384,8 @@ namespace GeometryHelper.Dxf
                         BlockTable.Add(made);
                         return made;
                     },
-                    out _
+                    out _,
+                    steps
                 );
                 File.Losses.Copied(given, taken);
                 done = true;
@@ -339,7 +419,8 @@ namespace GeometryHelper.Dxf
             DxfFile.MlineStyleCopies styles,
             Action checkedFirst,
             Func<DxfBlockTableRecord> block,
-            out DxfFile.InsertCopies copied
+            out DxfFile.InsertCopies copied,
+            ProgressSteps steps = null
         )
         {
             DxfBlockTableRecord made;
@@ -350,13 +431,16 @@ namespace GeometryHelper.Dxf
             try
             {
                 File.CopiesDangling = true;
-                keeping = File.KeepAnonymousNames(dataBase.File, CheckCopies(dataBase, entities, blockName));
+                keeping = File.KeepAnonymousNames(dataBase.File, CheckCopies(dataBase, entities, blockName, steps));
+                // The last look at the token: from here this drawing is written.
+                steps?.Commit();
                 checkedFirst?.Invoke();
+                steps?.Within(0.4, 0.9);
                 File.Copies = copied;
                 File.MlineStyles = styles;
                 MergeTables(dataBase);
                 made = block();
-                dataBase.CloneDrawing(entities, made);
+                dataBase.CloneDrawing(entities, made, steps);
             }
             finally
             {
@@ -413,12 +497,17 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Checks that this drawing can hold a copy of each entity of the other's model space and of its named blocks to be
-        /// merged, as <see cref="WblockCloneObjects"/> checks its copies, before anything is written; and that no block merged
+        /// merged, as <see cref="WblockCloneObjects(System.Collections.Generic.IEnumerable{DxfEntity}, DxfBlockTableRecord)"/> checks its copies, before anything is written; and that no block merged
         /// or brought by a copy would come to insert itself once all are written, nor the new block of a name given
         /// (<paramref name="made"/>) through the INSERTs of model space it is to hold, as <see cref="DxfFile.CheckRounds"/>
         /// walks them. Gives the blocks of the other drawing to be merged and brought.
         /// </summary>
-        private List<DxfFileBlock> CheckCopies(DxfDatabase source, List<DxfEntity> entities, string made)
+        private List<DxfFileBlock> CheckCopies(
+            DxfDatabase source,
+            List<DxfEntity> entities,
+            string made,
+            ProgressSteps steps = null
+        )
         {
             string looped = SelfInserted(source);
 
@@ -453,8 +542,12 @@ namespace GeometryHelper.Dxf
             var checkedBlocks = new HashSet<DxfFileBlock>();
             var placed = new List<string>();
 
+            steps?.Stage(0.2, 0.4);
+
             for (int i = 0; i < all.Count; i++)
             {
+                steps?.At(i, all.Count);
+
                 // A body this drawing cannot be given is left out of the insert, not checked.
                 if (
                     all[i] is DxfUnknownEntity body

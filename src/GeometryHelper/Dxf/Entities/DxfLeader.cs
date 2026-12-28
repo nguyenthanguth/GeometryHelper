@@ -858,7 +858,7 @@ namespace GeometryHelper.Dxf
         /// and makes group 73 that of no annotation. The leader is put among the reactors of the annotation (102
         /// <c>{ACAD_REACTORS</c>), and taken out of those of the one it pointed to before, as AutoCAD keeps it. A copy added to
         /// another drawing points to none, its <see cref="AnnoType"/> <see cref="DxfAnnotationType.NoAnnotation"/>, unless it is
-        /// copied with its annotation by <see cref="DxfDatabase.WblockCloneObjects"/>, which points it to the annotation's copy.
+        /// copied with its annotation by <see cref="DxfDatabase.WblockCloneObjects(System.Collections.Generic.IEnumerable{DxfEntity}, DxfBlockTableRecord)"/>, which points it to the annotation's copy.
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the entity set is not an MTEXT, a TOLERANCE or an INSERT, or is not of
         /// the leader's drawing.</exception>
