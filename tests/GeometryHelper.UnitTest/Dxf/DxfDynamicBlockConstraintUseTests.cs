@@ -526,7 +526,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void A_distance_below_nought_is_refused_whatever_the_value_set_lists()
+        public void A_distance_below_nought_leaves_the_parameter_whatever_the_value_set_lists()
         {
             var db = new DxfDatabase("AC1032");
             DxfBlockTableRecord block = Block(db, "Listed");
@@ -542,10 +542,117 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             DxfBlockReference reference = Insert(db, "Listed");
 
-            Assert.Throws<ArgumentOutOfRangeException>(() => Set(reference, "Width", -50));
+            // AutoCAD 2021 took a value below nought without a word and left the parameter as it was (check C47).
+            Set(reference, "Width", -50);
             Assert.Equal("L 0,0 100,0", Shown(reference));
             Set(reference, "Width", 0);
             Assert.Equal("L 0,0 50,0", Shown(reference));
+        }
+
+        /// <summary>A line from the origin along x, its start fixed, Width over it with the value set given.</summary>
+        private static DxfBlockReference Ruler(DxfDatabase db, double own, DxfBlockParameterValueSet set)
+        {
+            DxfBlockTableRecord block = Block(db, "Ruler");
+            DxfLine line = Line(block, 0, 0, own, 0);
+            block.AddGeometricConstraint(DxfGeometricConstraintType.Fix, DxfConstraintReference.StartOf(line));
+            block.AddGeometricConstraint(DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(line));
+            block.AddHorizontalConstraintParameter(
+                "Width",
+                string.Empty,
+                DxfConstraintReference.StartOf(line),
+                DxfConstraintReference.EndOf(line),
+                5,
+                set
+            );
+            return Insert(db, "Ruler");
+        }
+
+        /// <summary>
+        /// AutoCAD 2021 counts the steps of a constraint parameter from the block's own distance and takes a value above the
+        /// maximum to the greatest step within it, as it does a linear one's: 1 800 values of 300 blocks at random (check C47).
+        /// </summary>
+        [Theory]
+        [InlineData(115, 100, 198.61, 15, 198.611, 190)]
+        [InlineData(115, 100, 198.61, 15, 300, 190)]
+        [InlineData(115, 100, 198.61, 15, 198.6, 205)]
+        [InlineData(25, 5, 92.2, 10, 92.201, 85)]
+        [InlineData(10, 0, 60, 10, 0.577, 0)]
+        [InlineData(33.64, 0, 269.12, 33.64, 0, 0)]
+        [InlineData(132.01, 102.01, 192.01, 15, 0, 102.01)]
+        public void ADistanceOfSteps_IsTakenAsAutoCadTakesIt(
+            double own,
+            double minimum,
+            double maximum,
+            double step,
+            double asked,
+            double taken
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockReference reference = Ruler(db, own, DxfBlockParameterValueSet.Increments(minimum, maximum, step));
+
+            Set(reference, "Width", asked);
+
+            DxfDynamicBlockReferenceProperty width = reference.DynamicBlockReferencePropertyCollection.Single(p =>
+                p.PropertyName == "Width"
+            );
+            Assert.Equal(taken, (double)width.Value, 9);
+        }
+
+        [Theory]
+        [InlineData(100)]
+        [InlineData(153.26)]
+        [InlineData(-100)]
+        public void ADistanceOfNoughtIsTaken_AndTheBlockIsSetAgainFromIt(double own)
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockReference reference = Ruler(db, own, null);
+
+            Set(reference, "Width", 0);
+            Assert.Equal("L 0,0 0,0", Shown(reference));
+            Set(reference, "Width", -10);
+            Assert.Equal("L 0,0 0,0", Shown(reference));
+            Set(reference, "Width", 40);
+            Assert.Equal(own < 0 ? "L 0,0 -40,0" : "L 0,0 40,0", Shown(reference));
+        }
+
+        // A rectangle whose sides are no round numbers: with the solver's noise of 1E-13 a side of no length lay no one way, and
+        // the second distance of nought was refused (C47 review: 4 of 300 rectangles at random, and every one of this size).
+        [Theory]
+        [InlineData("Width", "Height")]
+        [InlineData("Height", "Width")]
+        public void BothDistancesOfARectangleAtNought_AreTaken_AndTheBlockComesBack(string first, string second)
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db, "Odd");
+            DxfPolyline outline = Square(block, -15.96, 22.36, 110.25, 22.36, 110.25, 84.14, -15.96, 84.14);
+            block.AddHorizontalConstraintParameter("Width", string.Empty, At(outline, 0), At(outline, 1), -20);
+            block.AddVerticalConstraintParameter("Height", string.Empty, At(outline, 1), At(outline, 2), -20);
+            DxfBlockReference reference = Insert(db, "Odd");
+            string own = Shown(reference);
+
+            Set(reference, first, 0);
+            Set(reference, second, 0);
+            Assert.Equal("P -15.96,22.36 -15.96,22.36 -15.96,22.36 -15.96,22.36", Shown(reference));
+            Set(reference, "Width", 126.21);
+            Set(reference, "Height", 61.78);
+
+            Assert.Equal(own, Shown(reference));
+        }
+
+        [Fact]
+        public void ARadiusOfNought_IsStillRefused()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db, "Round");
+            var circle = new DxfCircle(new GeoPoint3(0, 0, 0), GeoVector3.ZAxis, 10);
+            block.AppendEntity(circle);
+            block.AddRadialConstraintParameter("R1", string.Empty, DxfConstraintReference.Object(circle), 5);
+            DxfBlockReference reference = Insert(db, "Round");
+            string before = db.ToText();
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => Set(reference, "R1", 0));
+            Assert.Equal(before, db.ToText());
         }
     }
 }

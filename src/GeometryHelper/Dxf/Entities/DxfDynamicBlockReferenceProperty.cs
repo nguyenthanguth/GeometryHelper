@@ -123,7 +123,8 @@ namespace GeometryHelper.Dxf
         /// before and in two sessions alike (plugin D25b); and is kept as given where the parameter has no set. A distance of
         /// an XY or a polar parameter is taken so too. A distance or a position of an INSERT
         /// scaled by 2 is twice the block's, as it is read. A linear distance below nought is refused, and nought is taken
-        /// unless a scale action follows the parameter; a flipped one standing at nought is not set again until flipped back.
+        /// unless a scale action follows the parameter. A constraint distance below nought leaves the parameter as it was, and
+        /// nought is taken but for a radius and a diameter, as AutoCAD 2021 took them (check C47); a flipped one standing at nought is not set again until flipped back.
         /// An XY distance below nought leaves the parameter as it was; one of its distances that is nought is set by a value
         /// below nought alone, taken without its sign, and left by one above. A polar distance of nought leaves it too, and one below nought turns it by half a turn and is taken
         /// without its sign: -30 set on a Reach of 90 at no angle reads 30 at pi. All as AutoCAD 2021 did (check G40). An
@@ -211,7 +212,7 @@ namespace GeometryHelper.Dxf
         /// parameter, not the label of a row of a lookup's table, or not a string for a user parameter of text.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a linear distance is below nought, a linear distance a scale
         /// action follows or a polar distance, taken to the value set, is not above the point tolerance of
-        /// <see cref="Tolerance.Default"/>, a constraint distance is not above it, a flip state is neither 0 nor 1, or a row is not one of the block
+        /// <see cref="Tolerance.Default"/>, a radius or a diameter is not above it, a flip state is neither 0 nor 1, or a row is not one of the block
         /// properties table's, as AutoCAD 2021 refused -1 and the row after the last (eInvalidInput).</exception>
         /// <exception cref="InvalidOperationException">Thrown when the property is read only, or its INSERT is erased, in no
         /// drawing, or scaled unlike along its axes, which AutoCAD does not take as a dynamic block's.</exception>

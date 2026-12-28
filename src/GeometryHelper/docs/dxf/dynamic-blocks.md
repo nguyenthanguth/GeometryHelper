@@ -309,7 +309,9 @@ flipped parameter standing at nought is not set again until it is flipped back, 
 there. An XY distance below nought leaves the parameter as it was; one that is nought is set again by a value below
 nought alone, -30 giving 30, and left by one above. A polar distance of
 nought leaves it too, and one below nought turns it by half a turn: -30 on a Reach of 90 reads 30 at the angle pi. A
-distance of a constraint parameter of nought or less is refused.
+radius or a diameter of nought is refused; a constraint distance below nought leaves the parameter as it was, and one of
+nought is taken, as AutoCAD 2021 takes them. A value set takes a constraint distance as it takes a linear one: to the
+nearest step of an increment from the block's own distance, and above the maximum to the greatest step within it.
 
 Setting Width takes under a millisecond, and on
 each of 1 000 INSERTs of a drawing under half a second, or about 4 seconds in a block held by 2D constraints; setting it

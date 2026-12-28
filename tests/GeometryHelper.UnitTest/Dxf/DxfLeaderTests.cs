@@ -33,7 +33,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal(Bits(new GeoPoint3(600, 0, 0)), Bits(leader.FirstVertex));
                 Assert.Equal(Bits(new GeoPoint3(618, 30, 0)), Bits(leader.LastVertex));
                 Assert.True(leader.HasArrowHead);
-                Assert.True(leader.HasHookLine);
+                // Its record has no 75: ezdxf reads a hook line there, AutoCAD 2021 none (check C47).
+                Assert.False(leader.HasHookLine);
                 Assert.True(leader.IsSplined);
                 Assert.Equal(DxfAnnotationType.MText, leader.AnnoType);
                 Assert.Equal(2.5, leader.AnnoHeight);
