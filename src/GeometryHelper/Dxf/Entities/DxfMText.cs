@@ -3774,6 +3774,9 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // Where the groups Set is given wait for one writing of them all; null where each is written as it is given.
+        private List<KeyValuePair<int, string>> _gathered;
+
         /// <summary>
         /// Sets groups of the MTEXT itself, as <see cref="SetOwn"/> does; then, where the MTEXT is in columns, the values its
         /// columns repeat, its attachment, direction, location, width and height in the embedded object or the height in the
@@ -3783,6 +3786,12 @@ namespace GeometryHelper.Dxf
         {
             if (groups.Length == 0)
             {
+                return;
+            }
+
+            if (_gathered != null)
+            {
+                _gathered.AddRange(groups);
                 return;
             }
 
@@ -4156,41 +4165,65 @@ namespace GeometryHelper.Dxf
 
                 if (!isDefault)
                 {
-                    if (held.Has(MTextContext.AtX) && held.Has(MTextContext.AtY))
+                    // The sizes are written once, not by property: of 1 717 objects taken out of annotation at 1:2, the 303
+                    // MTEXTs in columns wrote their columns again at each.
+                    // MTEXTs of linked columns are moved by what each property changes, so theirs are written one by one.
+                    _gathered = ColumnTexts().Count == 0 ? new List<KeyValuePair<int, string>>() : null;
+                    KeyValuePair<int, string>[] gathered;
+
+                    try
                     {
-                        Location = new GeoPoint3(
-                            numbers[MTextContext.AtX],
-                            numbers[MTextContext.AtY],
-                            held.Value(MTextContext.AtZ, Location.Z)
-                        );
+                        if (held.Has(MTextContext.AtX) && held.Has(MTextContext.AtY))
+                        {
+                            Location = new GeoPoint3(
+                                numbers[MTextContext.AtX],
+                                numbers[MTextContext.AtY],
+                                held.Value(MTextContext.AtZ, Location.Z)
+                            );
+                        }
+
+                        if (held.Has(MTextContext.AlongX) && held.Has(MTextContext.AlongY))
+                        {
+                            Direction = new GeoVector3(
+                                numbers[MTextContext.AlongX],
+                                numbers[MTextContext.AlongY],
+                                held.Value(MTextContext.AlongZ, 0.0)
+                            );
+                        }
+
+                        if (held.Has(MTextContext.Attached))
+                        {
+                            Attachment = (DxfAttachmentPoint)(int)numbers[MTextContext.Attached];
+                        }
+
+                        TextHeight *= factor;
+
+                        if (!columned)
+                        {
+                            WrapWidth = held.Value(MTextContext.Wide, WrapWidth);
+                            double high = held.Value(MTextContext.High, 0.0);
+                            high = high > 0.0 ? high : defined * factor;
+
+                            if (high > 0.0)
+                            {
+                                Height = high;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        gathered = _gathered?.ToArray() ?? new KeyValuePair<int, string>[0];
+                        _gathered = null;
                     }
 
-                    if (held.Has(MTextContext.AlongX) && held.Has(MTextContext.AlongY))
-                    {
-                        Direction = new GeoVector3(
-                            numbers[MTextContext.AlongX],
-                            numbers[MTextContext.AlongY],
-                            held.Value(MTextContext.AlongZ, 0.0)
-                        );
-                    }
-
-                    if (held.Has(MTextContext.Attached))
-                    {
-                        Attachment = (DxfAttachmentPoint)(int)numbers[MTextContext.Attached];
-                    }
-
-                    TextHeight *= factor;
-
+                    // Columns written below are written with these.
                     if (!columned)
                     {
-                        WrapWidth = held.Value(MTextContext.Wide, WrapWidth);
-                        double high = held.Value(MTextContext.High, 0.0);
-                        high = high > 0.0 ? high : defined * factor;
-
-                        if (high > 0.0)
-                        {
-                            Height = high;
-                        }
+                        Set(gathered);
+                    }
+                    else if (gathered.Length > 0)
+                    {
+                        SetOwn(gathered);
                     }
                 }
 

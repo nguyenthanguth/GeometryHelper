@@ -50,7 +50,7 @@ namespace GeometryHelper.Dwg
             table.Handle(343);
             double[] direction = table.At(11) ? table.Point(11) : new[] { 1.0, 0.0, 0.0 };
             table.Int(90);
-            DwgTableContent content = TableContentOf(table, style);
+            DwgTableContent content = TableContentOf(table, style, false);
             _data.RawChar(version);
             _handles.Handle(4, 0);
             _data.BitLong(0);
@@ -93,7 +93,7 @@ namespace GeometryHelper.Dwg
         /// (173, 175, 176) giving the merged ranges and its CELL_VALUE its content; rows by the cell style of their place,
         /// the first the title and the second the header unless the table style suppresses them.
         /// </summary>
-        private DwgTableContent TableContentOf(Cursor table, ulong style)
+        private DwgTableContent TableContentOf(Cursor table, ulong style, bool whole)
         {
             int rows = table.Count(91);
             int columns = table.Count(92);
@@ -197,7 +197,7 @@ namespace GeometryHelper.Dwg
                 TableOverrides(content, flags, own);
             }
 
-            if (kept != null)
+            if (kept != null && whole)
             {
                 TakeWholeCells(content, kept);
             }
@@ -1102,7 +1102,7 @@ namespace GeometryHelper.Dwg
                 groups.Int(280);
                 ulong style = groups.Handle(342);
                 groups.SkipTo(91);
-                content = TableContentOf(groups, style);
+                content = TableContentOf(groups, style, true);
                 _record = own;
             }
 
@@ -1137,13 +1137,6 @@ namespace GeometryHelper.Dwg
                     if (at < items.Count)
                     {
                         cell.Items.AddRange(items[at++]);
-                    }
-
-                    // A content with the words of attributes is one the reader leaves out whole: they are written only where
-                    // the drawing's own had them, and so was left out already.
-                    if (_record.LeftContent == null)
-                    {
-                        cell.Contents.ForEach(one => one.Attributes.Clear());
                     }
                 }
             }
@@ -2562,7 +2555,7 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// The content of a TABLECONTENT from its DXF, the mirror of the reader's: its columns, rows, cells with their values,
         /// formats and custom data, its own cell style, merged ranges and table style. Null where it holds what no test drawing
-        /// has shown (attributes of a block, a cell's geometry) or its groups are not of that order.
+        /// has shown (a cell's geometry with that of its contents) or its groups are not of that order.
         /// </summary>
         private static DwgTableContent ContentOfDxf(DwgRecord record)
         {
@@ -2683,9 +2676,16 @@ namespace GeometryHelper.Dwg
                     content.Handle = g.Handle(340);
                 }
 
-                if (g.Int(91) != 0)
+                int attributes = g.Count(91);
+
+                for (int j = 0; j < attributes; j++)
                 {
-                    throw new FormatException("The attributes of a block content are not read.");
+                    if (!g.At(330))
+                    {
+                        throw new FormatException("The table content is not in the order of AutoCAD's DXF.");
+                    }
+
+                    content.Attributes.Add(new object[] { g.Handle(330), g.Words(301), g.Int(92) });
                 }
 
                 Need(g, 309);
