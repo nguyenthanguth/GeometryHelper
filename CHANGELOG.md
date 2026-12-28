@@ -6,6 +6,32 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **NEW.** `DxfSpline.GetGripPoints`, `MoveGripPointsAt`, `GetStretchPoints` and `MoveStretchPointsAt`, as AutoCAD 2021's:
+  of a spline of fit points its fit points, of a periodic spline of control points those of one period (four for the cubic
+  of the knots 0, 30, 45, 55 and 80, which has seven control points clamped), and a periodic spline stays periodic when one
+  is moved, saved to a DXF or a DWG (AUDIT 0).
+- **NEW.** `WblockCloneObjects` and both `Insert`s of a drawing take an `IProgress<double>` and a `CancellationToken`. A
+  stop is heard while the copies are made and checked, the drawing copied into left byte for byte as it was; once it is
+  being written the call runs to its end (of 100 000 lines into a new drawing, the first 0.4 of the work can be stopped).
+- **CHANGED.** A periodic spline of fit points edited by `SetFitPointAt`, `InsertFitPointAt`, `RemoveFitPointAt` or a
+  grip is now a closed spline that is not periodic, its tangents the derivative at the seam of the periodic curve, as
+  AutoCAD 2021 makes it (control points to 1E-6 over 14 splines, every grip). Its seam is one point to `SetFitPointAt` and
+  `RemoveFitPointAt`; `TransformBy` leaves it periodic.
+- **CHANGED.** A closed spline of fit points that is not periodic, a point of its seam moved or a point put before the
+  first or after the last, is left open, as AutoCAD 2021 leaves it: it put one fit point more in to close it again, and
+  made the spline periodic where the seam was smooth.
+- **FIXED.** A periodic spline of two points of degree 1, as one fitted through two points, was read by `Open` and `Parse`
+  as not periodic, where AutoCAD 2021 reads it periodic.
+- **FIXED.** A drawing holding a periodic spline was copied whole and read anew for every save of a DXF and every
+  `ToText`: of 100 000 lines and one such spline 140 ms, now 6, as long as with none. Where a periodic spline stands in
+  the file alone is written anew; the header's extents are those of the drawing, which may differ from before in the last
+  digit of a number.
+- **FIXED.** `JoinEntity` and `JoinEntities` given very many pieces whose ends lie at one point (lines of no length, a line
+  drawn over and over) took time along the square of their count: 80 000 lines of no length took 26 seconds, now 0.13.
+  The answer is the same, to the bit.
+- **FIXED.** Before each save to a version without multiline attributes, each step of an undo list among them, every record
+  was looked at for one: 20 steps in 200 000 lines took 75 ms on .NET 10, now 42.
+
 ## 15.1.0 (2026-12-29)
 
 - **FIXED.** A hole that touches its outline at the middle of a side, a corner on the side to within rounding (4E-8 for

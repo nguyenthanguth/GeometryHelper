@@ -373,8 +373,11 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            fit.Insert(index, point);
-            Refit(fit, nameof(point));
+            bool seamed = SeamTwice(fit);
+
+            // Before the first point of a periodic spline is after it: AutoCAD 2021 put the point of index 0 and of 1 there.
+            fit.Insert(index == 0 && seamed && IsPeriodic ? 1 : index, point);
+            Refit(fit, seamed, nameof(point));
         }
 
         /// <summary>Takes a fit point out, as AutoCAD's <c>RemoveFitPointAt</c>, and fits the spline through the others anew.</summary>
@@ -395,11 +398,41 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            fit.RemoveAt(index);
-            Refit(fit, nameof(index));
+            bool seamed = SeamTwice(fit);
+
+            if (seamed && (index == 0 || index == fit.Count - 1))
+            {
+                if (fit.Count <= 3)
+                {
+                    throw new InvalidOperationException(
+                        "A closed spline through two points and back keeps its seam, or it has no length."
+                    );
+                }
+
+                // The seam is one point: the next begins the spline, and ends it.
+                fit.RemoveAt(fit.Count - 1);
+                fit.RemoveAt(0);
+                fit.Add(fit[0]);
+            }
+            else
+            {
+                fit.RemoveAt(index);
+            }
+
+            Refit(fit, seamed, nameof(index));
         }
 
-        /// <summary>Moves a fit point, as AutoCAD's <c>SetFitPointAt</c>, and fits the spline through the points anew; a point set where it is changes nothing.</summary>
+        /// <summary>
+        /// Moves a fit point, as AutoCAD's <c>SetFitPointAt</c>, and fits the spline through the points anew; a point set where it is changes nothing.
+        /// </summary>
+        /// <remarks>
+        /// A periodic spline does not stay one when its fit points are edited, here, by <see cref="InsertFitPointAt"/>,
+        /// <see cref="RemoveFitPointAt"/> or by its grips, as AutoCAD 2021's does not: it becomes a closed spline of fit points,
+        /// its two tangents the derivative at the seam of the periodic curve through the points, so that a point moved leaves the
+        /// same curve a periodic fit would give. Of the periodic cubic through (0, 0), (30, 0), (30, 15), (20, 15), (8, 22) and
+        /// (0, 0) again, the point 1 set at (30, 5) gives the tangents (0.4475, -0.96). Its first and last fit point, the seam,
+        /// move together. Edited again it keeps those tangents, and a point of its seam moved alone leaves it open.
+        /// </remarks>
         /// <param name="index">The index of the point, from nought.</param>
         /// <param name="point">Where it is to be, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of the index.</exception>
@@ -415,9 +448,181 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            fit[index] = point;
-            Refit(fit, nameof(point));
+            bool seamed = SeamTwice(fit);
+
+            if (seamed && IsPeriodic && (index == 0 || index == fit.Count - 1))
+            {
+                fit[0] = fit[fit.Count - 1] = point;
+            }
+            else
+            {
+                fit[index] = point;
+            }
+
+            Refit(fit, seamed, nameof(point));
         }
+
+        /// <summary>Whether the fit points of a closed spline end at its start: the seam, one point given twice.</summary>
+        private bool SeamTwice(List<GeoPoint3> fit) =>
+            fit.Count > 2 && fit[0].IsEqualTo(fit[fit.Count - 1], Tolerance.Default) && Closed;
+
+        #region Grips and stretch points
+
+        /// <summary>
+        /// Gets the grips of the spline, as AutoCAD 2021's <c>GetGripPoints</c> gives them: its fit points where it has fit
+        /// data; else its control points, of a periodic spline those of one period, not the clamped ones of
+        /// <see cref="ControlPoints"/>. The periodic cubic of the points (0, 0), (10, 0), (15, 8) and (10, 16) with the knots 0,
+        /// 30, 45, 55 and 80 has these four for grips, and 7 control points.
+        /// </summary>
+        /// <returns>The points, in the world, a new list on each call.</returns>
+        public IReadOnlyList<GeoPoint3> GetGripPoints()
+        {
+            if (HasFitData)
+            {
+                return FitPoints;
+            }
+
+            return TryPeriod(out _, out List<GeoPoint3> period, out _) ? period : ControlPoints;
+        }
+
+        /// <summary>
+        /// Moves grips of <see cref="GetGripPoints"/> by an offset, as AutoCAD 2021's <c>MoveGripPointsAt</c> does. A periodic
+        /// spline of control points stays periodic, its knots and weights kept, whichever point moves: a point of its period
+        /// moved, the curve is that of the moved period, its seam closed. A spline of fit points is fitted anew through them
+        /// once. A periodic one stops being periodic, as <see cref="SetFitPointAt"/> says, each grip moving its own point: with
+        /// the grip 0 alone moved, the point left at the seam stays a fit point and the moved one closes the spline after it. Of
+        /// a closed spline of fit points not periodic a grip of the seam moved alone leaves it open.
+        /// </summary>
+        /// <param name="indices">Which grips, from nought; one given twice is moved once.</param>
+        /// <param name="offset">How far they move.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the indices are null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no grip of an index.</exception>
+        /// <exception cref="ArgumentException">Thrown when the offset is not of finite numbers, or the fit points moved make no
+        /// spline.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
+        public void MoveGripPointsAt(IReadOnlyList<int> indices, GeoVector3 offset)
+        {
+            if (indices == null)
+            {
+                throw new ArgumentNullException(nameof(indices));
+            }
+
+            if (!offset.IsValid)
+            {
+                throw new ArgumentException(
+                    "An offset has to be of finite numbers: " + offset + " is not.",
+                    nameof(offset)
+                );
+            }
+
+            bool fitted = HasFitData;
+            List<double> knots = null;
+            List<GeoPoint3> grips = null;
+            List<double> weights = null;
+            bool periodic = !fitted && TryPeriod(out knots, out grips, out weights);
+            bool seamed = false;
+
+            if (!periodic)
+            {
+                grips = new List<GeoPoint3>(fitted ? FitPoints : ControlPoints);
+            }
+
+            var moved = new bool[grips.Count];
+
+            foreach (int index in indices)
+            {
+                CheckIndex(grips, index);
+                moved[index] = true;
+            }
+
+            if (Array.IndexOf(moved, true) < 0 || offset.Length == 0.0)
+            {
+                return;
+            }
+
+            seamed = fitted && SeamTwice(grips);
+
+            for (int i = 0; i < grips.Count; i++)
+            {
+                if (moved[i])
+                {
+                    grips[i] = grips[i] + offset;
+                }
+            }
+
+            if (fitted)
+            {
+                Refit(grips, seamed, nameof(offset));
+            }
+            else if (periodic)
+            {
+                int degree = Degree;
+                DxfNurbsEdit.ClampPeriodic(
+                    degree,
+                    knots,
+                    DxfNurbsEdit.Homogeneous(grips, weights),
+                    out _,
+                    out List<double[]> pw
+                );
+                DxfNurbsEdit.Split(pw, out List<GeoPoint3> points, out _);
+                WritePoints(10, ControlCodes, Rewritten(points), 73);
+                SettlePlane(points);
+            }
+            else
+            {
+                ControlPoints = grips;
+            }
+        }
+
+        /// <summary>Gets the points AutoCAD 2021's STRETCH takes the spline by, as its <c>GetStretchPoints</c>: its grips (<see cref="GetGripPoints"/>).</summary>
+        /// <returns>The points, in the world, a new list on each call.</returns>
+        public IReadOnlyList<GeoPoint3> GetStretchPoints() => GetGripPoints();
+
+        /// <summary>
+        /// Moves points of <see cref="GetStretchPoints"/> by an offset, as AutoCAD 2021's <c>MoveStretchPointsAt</c> does: as
+        /// <see cref="MoveGripPointsAt"/>, but that every point of a periodic spline of fit points moves it whole, and it stays
+        /// periodic.
+        /// </summary>
+        /// <param name="indices">Which points, from nought.</param>
+        /// <param name="offset">How far they move.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the indices are null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of an index.</exception>
+        /// <exception cref="ArgumentException">Thrown as <see cref="MoveGripPointsAt"/> throws it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
+        public void MoveStretchPointsAt(IReadOnlyList<int> indices, GeoVector3 offset)
+        {
+            if (indices != null && offset.IsValid && HasFitData && IsPeriodic)
+            {
+                int count = NumFitPoints;
+                var every = new HashSet<int>(indices);
+
+                if (every.Count == count && every.All(i => i >= 0 && i < count))
+                {
+                    TransformBy(GeoTransform3.Translation(offset));
+                    return;
+                }
+            }
+
+            MoveGripPointsAt(indices, offset);
+        }
+
+        /// <summary>The knots, points and weights of one period of a periodic spline of control points; false for another.</summary>
+        private bool TryPeriod(out List<double> knots, out List<GeoPoint3> points, out List<double> weights)
+        {
+            knots = null;
+            points = null;
+            weights = null;
+
+            if (!IsPeriodic || !Nurbs().TryPeriodicForm(out knots, out points, out weights))
+            {
+                return false;
+            }
+
+            weights = RecordRational ? weights : null;
+            return true;
+        }
+
+        #endregion
 
         /// <summary>
         /// Brings the fit data up to the control points, as AutoCAD 2021's <c>UpdateFitData</c> does: it takes them out, the
@@ -1389,26 +1594,88 @@ namespace GeometryHelper.Dxf
             return new List<GeoPoint3>(FitPoints);
         }
 
-        /// <summary>Fits the spline anew through fit points, its other fit data kept; parameters of its own are taken by the chord.</summary>
-        private void Refit(List<GeoPoint3> fit, string parameter)
+        /// <summary>
+        /// Fits the spline anew through fit points, its other fit data kept; parameters of its own are taken by the chord.
+        /// <paramref name="seamed"/> says that the points edited ended at their start (<see cref="SeamTwice"/>).
+        /// </summary>
+        private void Refit(List<GeoPoint3> fit, bool seamed, string parameter)
         {
             DxfFitData data = FitData;
             DxfKnotParameterizationEnum parameters =
                 data.KnotParam == DxfKnotParameterizationEnum.CustomParameterization
                     ? DxfKnotParameterizationEnum.Chord
                     : data.KnotParam;
-            WriteFit(
-                fit,
-                data.Degree,
-                data.FitTolerance,
-                data.TangentsExist,
-                data.StartTangent,
-                data.EndTangent,
-                data.Periodic || Closed,
-                data.Periodic,
-                parameters,
-                parameter
+            bool closed = data.Periodic || Closed;
+            bool tangents = data.TangentsExist;
+            GeoVector3 start = data.StartTangent;
+            GeoVector3 end = data.EndTangent;
+
+            if (IsPeriodic)
+            {
+                // Closed through its first point again, with the seam of the periodic curve for its tangents.
+                tangents = TrySeamTangent(fit, parameters, out start);
+                end = start;
+            }
+            else if (seamed && !fit[0].IsEqualTo(fit[fit.Count - 1], Tolerance.Default))
+            {
+                closed = false;
+            }
+
+            WriteFit(fit, data.Degree, data.FitTolerance, tangents, start, end, closed, false, parameters, parameter);
+        }
+
+        /// <summary>
+        /// The derivative at its start of the periodic cubic through fit points, the last left out where it is the first; false
+        /// where they make none, as two points do.
+        /// </summary>
+        private static bool TrySeamTangent(
+            List<GeoPoint3> fit,
+            DxfKnotParameterizationEnum parameters,
+            out GeoVector3 tangent
+        )
+        {
+            tangent = default(GeoVector3);
+            var ring = new List<GeoPoint3>(fit);
+
+            if (ring.Count > 2 && ring[0].IsEqualTo(ring[ring.Count - 1], Tolerance.Default))
+            {
+                ring.RemoveAt(ring.Count - 1);
+            }
+
+            foreach (GeoPoint3 point in ring)
+            {
+                if (!point.IsValid)
+                {
+                    return false;
+                }
+            }
+
+            if (
+                ring.Count < 3
+                || Distinct(ring) < ring.Count
+                || !DxfNurbsEdit.InterpolatePeriodic(
+                    ring,
+                    3,
+                    parameters,
+                    out List<double> period,
+                    out List<GeoPoint3> polygon
+                )
+            )
+            {
+                return false;
+            }
+
+            DxfNurbsEdit.ClampPeriodic(
+                3,
+                period,
+                DxfNurbsEdit.Homogeneous(polygon, null),
+                out List<double> knots,
+                out List<double[]> pw
             );
+            DxfNurbsEdit.Split(pw, out List<GeoPoint3> points, out _);
+            var nurbs = new DxfNurbs(3, knots, points, null);
+            nurbs.Evaluate(nurbs.Start, out _, out tangent, out _);
+            return true;
         }
 
         /// <summary>

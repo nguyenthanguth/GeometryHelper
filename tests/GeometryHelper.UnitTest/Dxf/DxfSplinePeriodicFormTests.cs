@@ -45,7 +45,7 @@ namespace GeometryHelper.UnitTest.Dxf
             P3(28.3766233766233, 11.22377622377622),
         };
 
-        private static string Drawing(
+        internal static string Drawing(
             int flags,
             int degree,
             double[] knots,
@@ -121,6 +121,54 @@ namespace GeometryHelper.UnitTest.Dxf
                     points[i].DistanceTo(data.GetControlPoints()[i]) < 1e-9,
                     $"point {i} is {data.GetControlPoints()[i]}, not {points[i]}"
                 );
+            }
+        }
+
+        [Fact]
+        public void ThePeriodicFormOfTwoPointsOfDegree1_IsReadAsPeriodic_AsAutoCadReadsIt()
+        {
+            // AutoCAD 2021 reads it periodic and closed, two control points and the knots 0, 30 and 60, starting at the
+            // second of them, (30, 0), and at (0, 0) at the parameter 30 (G50).
+            DxfSpline spline = Read(Drawing(2051, 1, new[] { 0.0, 30, 60 }, new[] { P3(0, 0), P3(30, 0) }));
+
+            Assert.True(spline.IsPeriodic);
+            Assert.True(spline.Closed);
+            AssertNurbs(spline, new[] { 0.0, 0, 30, 60, 60 }, new[] { P3(30, 0), P3(0, 0), P3(30, 0) });
+        }
+
+        [Theory]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(5)]
+        public void APeriodicSplineOfFitPointsReadByParse_AndWrittenAgain_IsPeriodicStill(int count)
+        {
+            // What a program that reads a drawing's text with Parse and gives a text back does: the periodic flag stays.
+            var made = new DxfDatabase("AC1032");
+            var fit = new[] { P3(0, 0), P3(30, 0), P3(30, 15), P3(20, 15), P3(8, 22) }.Take(count).ToArray();
+            var spline = new DxfSpline(
+                1,
+                false,
+                false,
+                false,
+                new[] { fit[0], fit[1] },
+                new[] { 0.0, 0, 1, 1 },
+                null,
+                1E-10,
+                1E-10
+            );
+            made.ModelSpace.AppendEntity(spline);
+            spline.FitData = new DxfFitData(fit, 3, 0.0) { Periodic = true };
+            Assert.True(spline.IsPeriodic);
+
+            DxfDatabase read = DxfDatabase.Parse(made.ToText());
+            DxfSpline client = read.ModelSpace.OfType<DxfSpline>().Single();
+            DxfSpline server = DxfDatabase.ParseState(read.ToText()).ModelSpace.OfType<DxfSpline>().Single();
+
+            foreach (DxfSpline one in new[] { client, server })
+            {
+                Assert.True(one.IsPeriodic);
+                Assert.Equal(spline.NumFitPoints, one.NumFitPoints);
+                Assert.Equal(spline.NumControlPoints, one.NumControlPoints);
             }
         }
 

@@ -6645,7 +6645,7 @@ namespace GeometryHelper.Dxf
         /// a block its drawing has not, as a drawing read from a file may hold, is copied as it is, naming it, and said in one
         /// Debug line of <see cref="GeometryHelperLog"/>: the other drawing's M holding INSERTs of Z and K, which it has not,
         /// an INSERT of M copied in says that two INSERTs name a block their drawing has not, K and Z.
-        /// <see cref="DxfDatabase.WblockCloneObjects"/> copies entities together, what points from one to another kept.
+        /// <see cref="DxfDatabase.WblockCloneObjects(System.Collections.Generic.IEnumerable{DxfEntity}, DxfBlockTableRecord)"/> copies entities together, what points from one to another kept.
         /// </para>
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the entity is null.</exception>

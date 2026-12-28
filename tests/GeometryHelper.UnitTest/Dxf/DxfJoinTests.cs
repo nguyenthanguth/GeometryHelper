@@ -1033,6 +1033,33 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(Bits(new GeoPoint3(Far + 20, Far + 0.5, 0)), Bits(polyline.EndPoint));
         }
 
+        [Theory]
+        [InlineData(0.0)]
+        [InlineData(1.0)]
+        public void EightyThousandPiecesAtOnePoint_AreEachFoundWithoutPassingOverTheOthers(double length)
+        {
+            // Lines of no length at the end of the source are each taken; a line drawn 80 000 times over the one before it
+            // is taken once and left out after. Both are found at one point, in one cell of the index of their ends.
+            const int Count = 80000;
+            var many = new DxfEntity[Count];
+
+            for (int i = 0; i < Count; i++)
+            {
+                many[i] = Line(1, 0, 1 + length, 0);
+            }
+
+            DxfPolyline source = Light(0, 0, 1, 0);
+            var watch = Stopwatch.StartNew();
+
+            IReadOnlyList<int> joined = source.JoinEntities(many);
+
+            watch.Stop();
+            Assert.Equal(length == 0.0 ? Count : 1, joined.Count);
+            Assert.Equal(0, joined[0]);
+            Assert.Equal(length == 0.0 ? 2 : 3, source.NumberOfVertices);
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(8), watch.Elapsed.ToString());
+        }
+
         [Fact]
         public void TenThousandSegmentsInAnyOrder_EitherWay_AreChainedIntoAPolyline_AndASpline()
         {

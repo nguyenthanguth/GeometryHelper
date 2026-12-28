@@ -1296,9 +1296,70 @@ namespace GeometryHelper.Dxf
         // Whether a HATCH has the groups of a gradient, read without making an item of any record.
         internal bool HasGradient() => RecordsOfType(IsEntitySection, t => t == "HATCH").Any(r => HasGroupCode(r, 450));
 
-        internal bool HasEmbeddedMTextAttribute() =>
-            RecordsOfType(IsEntitySection, DxfVersionConverter.IsMTextAttributeEntity)
-                .Any(r => HasGroupCode(r, DxfVersionConverter.EmbeddedMTextGroupCode));
+        // Asked before each save to a version that lacks it, each step of an undo list among them, so the records as read are
+        // looked into once, the bytes read never changing, and after that only those written anew: a step of 200 000 lines
+        // took 1.1 ms here for 0.4 ms of its own.
+        internal bool HasEmbeddedMTextAttribute()
+        {
+            EndBulkPlace();
+            _readWithMText = _readWithMText ?? ReadWithEmbeddedMText();
+
+            foreach (Section section in _sections)
+            {
+                if (!IsEntitySection(section.Name))
+                {
+                    continue;
+                }
+
+                foreach (int i in _readWithMText)
+                {
+                    if (i >= section.First && i <= section.Last && _slots?[i] == null)
+                    {
+                        return true;
+                    }
+                }
+
+                for (int i = section.First; _slots != null && i <= section.Last; i++)
+                {
+                    List<Piece> slot = _slots[i];
+
+                    for (int p = 0; slot != null && p < slot.Count; p++)
+                    {
+                        foreach (Rec record in slot[p].Records)
+                        {
+                            if (HasEmbeddedMText(record))
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private int[] _readWithMText;
+
+        // The records as read that hold an embedded MTEXT, of every section.
+        private int[] ReadWithEmbeddedMText()
+        {
+            var found = new List<int>();
+
+            for (int i = 0; i < _types.Length; i++)
+            {
+                if (HasEmbeddedMText(Original(i)))
+                {
+                    found.Add(i);
+                }
+            }
+
+            return found.ToArray();
+        }
+
+        private static bool HasEmbeddedMText(Rec record) =>
+            DxfVersionConverter.IsMTextAttributeEntity(record.Type)
+            && HasGroupCode(record, DxfVersionConverter.EmbeddedMTextGroupCode);
 
         /// <summary>
         /// The handle and the type of each 3DSOLID, BODY and REGION in BLOCKS and ENTITIES that holds no ACIS data: no line of

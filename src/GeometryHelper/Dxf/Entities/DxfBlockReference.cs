@@ -1548,7 +1548,7 @@ namespace GeometryHelper.Dxf
         /// Makes the INSERT of a dynamic block place a block of its own name that draws what it draws now, as AutoCAD's
         /// <c>ConvertToStaticBlock(newBlockName)</c>: a new block of that name, its origin and units those of the block it
         /// places, the anonymous copy AutoCAD made for it (<see cref="AnonymousBlockTableRecord"/>) or the dynamic block itself,
-        /// holding copies of that block's entities, as <see cref="DxfDatabase.WblockCloneObjects"/> copies them; the INSERT's
+        /// holding copies of that block's entities, as <see cref="DxfDatabase.WblockCloneObjects(System.Collections.Generic.IEnumerable{DxfEntity}, DxfBlockTableRecord)"/> copies them; the INSERT's
         /// 2 named it, and the entry <c>AcDbBlockRepresentation</c> of its extension dictionary, which ties it to the dynamic
         /// block, taken out. The INSERT is then no dynamic block's, its attributes kept as they are; the anonymous block stays
         /// for the other INSERTs that place it.

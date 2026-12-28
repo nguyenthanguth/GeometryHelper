@@ -128,7 +128,9 @@ rotation, and AutoCAD boxes it as its own. A sweep along a closed ellipse or spl
 by any other angle and also scaled, or mirrored in any other plane and scaled, is drawn and measured right, but AutoCAD
 gives it an empty box (`GeometricExtents` all 0). A solid swept along a helix or a spline of open ends can then have a box
 too small: one along a helix of radius 40 and height 120, turned by 0.7 about (1, 2, 3) and scaled 2.5, is boxed 146 wide
-in x where it is 313. Scaled alone, or turned or mirrored alone, it has its box.
+in x where it is 313. Scaled alone, or turned or mirrored alone, it has its box. AutoCAD boxes the same solid right once its swept surface is
+replaced by the spline surface that approximates it, as AutoCAD's own `ACISOUT` replaces it; the library keeps the swept
+surface.
 
 ### Exploding
 
