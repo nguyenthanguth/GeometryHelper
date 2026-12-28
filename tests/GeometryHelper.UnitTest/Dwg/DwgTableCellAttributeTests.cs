@@ -84,6 +84,37 @@ namespace GeometryHelper.UnitTest.Dwg
             HoldsAll(Read(Written(db, "AC1032")));
         }
 
+        // The content names the attribute definition by its handle before the words, in the DXF of the DWG written too.
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1018")]
+        public void TheContentOfAWrittenDwg_NamesTheAttributeDefinition(string version)
+        {
+            DxfDatabase db = Read(Written(Attributed(), version));
+
+            string[] lines = db.ToText().Split('\n').Select(line => line.Trim()).ToArray();
+            int words = Array.IndexOf(
+                lines,
+                "word",
+                Array.IndexOf(lines, "TABLECONTENT", Array.IndexOf(lines, "OBJECTS"))
+            );
+            Assert.Equal("330", lines[words - 3]);
+            Assert.NotEqual("0", lines[words - 2]);
+        }
+
+        // A DWG the library wrote, read again and edited: its table held the two contents where AutoCAD 2021 holds a block
+        // cell, so that the content made anew lost the second.
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1024")]
+        public void ADwgWrittenReadAndEditedAgain_KeepsThem(string version)
+        {
+            DxfDatabase db = Read(Written(Attributed(), version));
+            db.ModelSpace.OfType<DxfTable>().First().SetTextString(0, 0, "AGAIN");
+
+            HoldsAll(Read(Written(db, version)));
+        }
+
         // A block cell the library puts into a table that has a TABLECONTENT of its own: the DWG made its content of the
         // table's groups and left the words out.
         [Fact]

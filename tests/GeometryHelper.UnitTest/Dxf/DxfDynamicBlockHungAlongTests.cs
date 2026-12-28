@@ -77,6 +77,74 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<NotSupportedException>(() => block.SetDimensionalConstraint("d1", "d1", null, "99.9"));
         }
 
+        // A box 100 by 60 with a Fix and one level distance along its bottom, set 130, a line 35 long on from a bottom corner.
+        // AutoCAD 2021 kept the line's far end (AF1 to AF3), on the block itself as on an INSERT: the corner the right one, or
+        // the Fix on the measured point that stays. AF6 is the measured line itself.
+        [Theory]
+        [InlineData("AF1", "130", "L 130 0 135 0")]
+        [InlineData("AF2", "130", "L 0 0 -35 0")]
+        [InlineData("AF3", "130", "L -30 0 -35 0")]
+        [InlineData("AF6", "185", "L -135 0 50 0")]
+        public void ALineAtAMeasuredCornerWithAFix_ThatKeepsItsFarEnd_IsSet(string name, string value, string expected)
+        {
+            DxfDatabase db = Fixture("alongfix");
+            DxfBlockReference reference = Placed(db, name);
+            Property(reference).Value = double.Parse(value, CultureInfo.InvariantCulture);
+            AssertHolds(reference.BlockTableRecord, expected);
+
+            DxfBlockTableRecord block = Fixture("alongfix").BlockTable[name];
+            block.SetDimensionalConstraint("d1", "d1", null, value);
+            AssertHolds(block, expected);
+        }
+
+        // On from the left bottom corner with the Fix on a side, AutoCAD 2021 took the far end by what the moving point moved.
+        [Theory]
+        [InlineData("AF4")]
+        [InlineData("AF5")]
+        public void ALineAtTheLeftMeasuredCornerWithAFixOfASide_IsRefused(string name)
+        {
+            DxfBlockReference reference = Placed(Fixture("alongfix"), name);
+            Assert.Throws<NotSupportedException>(() => Property(reference).Value = 130.0);
+
+            DxfBlockTableRecord block = Fixture("alongfix").BlockTable[name];
+            Assert.Throws<NotSupportedException>(() => block.SetDimensionalConstraint("d1", "d1", null, "130"));
+        }
+
+        // Far from nought, a level line is taken as near it (AM1 on from the corner that moves, AM2 from the one that stays),
+        // and an upright polyline drawn to its corner two segments in line and bent (AM5) as AutoCAD 2021 takes it.
+        [Theory]
+        [InlineData("AM1", "130", "P 99970 70060 99935 70060")]
+        [InlineData("AM2", "130", "L 100100 70060 100105 70060")]
+        [InlineData("AM5", "90", "P 118 65 100 65 100 45 100 60")]
+        public void ALineAutoCadTakesAlongFarOutOrDrawnToItsCorner_IsSet(string name, string value, string expected)
+        {
+            DxfBlockReference reference = Placed(Fixture("alongmore"), name);
+            Property(reference).Value = double.Parse(value, CultureInfo.InvariantCulture);
+            AssertHolds(reference.BlockTableRecord, expected);
+        }
+
+        // AutoCAD 2021 left as they were a triangle of a polyline on from the corner that stays (AM3), and an upright polyline
+        // drawn from it two segments in line and bent (AM4): the value is refused rather than the far vertices moved.
+        [Theory]
+        [InlineData("AM3", 130.0)]
+        [InlineData("AM4", 90.0)]
+        public void ALoopOrAnUprightChainFromACornerThatStays_IsNotMoved(string name, double value)
+        {
+            DxfBlockReference reference = Placed(Fixture("alongmore"), name);
+            Assert.Throws<NotSupportedException>(() => Property(reference).Value = value);
+        }
+
+        private static void AssertHolds(DxfBlockTableRecord block, string line)
+        {
+            double[] wanted = line.Split(' ')
+                .Skip(1)
+                .Select(w => Convert.ToDouble(w, CultureInfo.InvariantCulture))
+                .ToArray();
+            Assert.Contains(block.Where(e => e.Visible).Select(Numbers), found =>
+                found != null && wanted.Select((w, i) => Math.Abs(found[i + 1] - w)).All(off => off < 1E-5)
+            );
+        }
+
         private static DxfBlockReference Placed(DxfDatabase db, string name)
         {
             db.BlockTable[name].ConvertDimensionalConstraint("d1");
@@ -88,12 +156,12 @@ namespace GeometryHelper.UnitTest.Dxf
         private static DxfDynamicBlockReferenceProperty Property(DxfBlockReference reference) =>
             reference.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "d1");
 
-        private static DxfDatabase Fixture()
+        private static DxfDatabase Fixture(string name = "along")
         {
             System.Reflection.Assembly assembly = typeof(DxfDynamicBlockHungAlongTests).Assembly;
             string found = assembly
                 .GetManifestResourceNames()
-                .Single(n => n.EndsWith(".Dxf.Data.Constraints.along.dxf.gz", StringComparison.Ordinal));
+                .Single(n => n.EndsWith(".Dxf.Data.Constraints." + name + ".dxf.gz", StringComparison.Ordinal));
 
             using (Stream packed = assembly.GetManifestResourceStream(found))
             using (var unpack = new GZipStream(packed, CompressionMode.Decompress))

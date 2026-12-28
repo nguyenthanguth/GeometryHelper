@@ -1953,6 +1953,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Sets where a cell's content stands, as AutoCAD's <c>SetAlignment(row, col, align)</c>: the cell's own (170), its flag
         /// 1 set in its 177 (91 from R2007 on). The block AutoCAD drew the table with is not drawn anew.
+        /// In a DXF of R2000 or R2004 AutoCAD 2021 took the alignment from elsewhere, so that it does not show there; a
+        /// DWG shows it.
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>
@@ -2090,6 +2092,8 @@ namespace GeometryHelper.Dxf
         /// Sets the colour of a cell's background, as AutoCAD's <c>SetBackgroundColor(row, col, color)</c>: the cell's own (63, of
         /// the index, its flag 0x04) and the background filled (its own 283 of 0, its flag 0x02), as AutoCAD 2021 writes a cell
         /// given a colour: <c>91 6</c>, <c>63 3</c>, <c>283 0</c>. The block AutoCAD drew the table with is not drawn anew.
+        /// In a DXF of R2000 or R2004 AutoCAD 2021 took the fill from elsewhere, so that it does not show there; a
+        /// DWG shows it.
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>

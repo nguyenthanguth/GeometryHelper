@@ -50,7 +50,7 @@ namespace GeometryHelper.Dwg
             table.Handle(343);
             double[] direction = table.At(11) ? table.Point(11) : new[] { 1.0, 0.0, 0.0 };
             table.Int(90);
-            DwgTableContent content = TableContentOf(table, style);
+            DwgTableContent content = TableContentOf(table, style, false);
             _data.RawChar(version);
             _handles.Handle(4, 0);
             _data.BitLong(0);
@@ -93,7 +93,7 @@ namespace GeometryHelper.Dwg
         /// (173, 175, 176) giving the merged ranges and its CELL_VALUE its content; rows by the cell style of their place,
         /// the first the title and the second the header unless the table style suppresses them.
         /// </summary>
-        private DwgTableContent TableContentOf(Cursor table, ulong style)
+        private DwgTableContent TableContentOf(Cursor table, ulong style, bool whole)
         {
             int rows = table.Count(91);
             int columns = table.Count(92);
@@ -197,7 +197,7 @@ namespace GeometryHelper.Dwg
                 TableOverrides(content, flags, own);
             }
 
-            if (kept != null)
+            if (kept != null && whole)
             {
                 TakeWholeCells(content, kept);
             }
@@ -1102,7 +1102,7 @@ namespace GeometryHelper.Dwg
                 groups.Int(280);
                 ulong style = groups.Handle(342);
                 groups.SkipTo(91);
-                content = TableContentOf(groups, style);
+                content = TableContentOf(groups, style, true);
                 _record = own;
             }
 
@@ -2680,7 +2680,11 @@ namespace GeometryHelper.Dwg
 
                 for (int j = 0; j < attributes; j++)
                 {
-                    Need(g, 330);
+                    if (!g.At(330))
+                    {
+                        throw new FormatException("The table content is not in the order of AutoCAD's DXF.");
+                    }
+
                     content.Attributes.Add(new object[] { g.Handle(330), g.Words(301), g.Int(92) });
                 }
 

@@ -3925,7 +3925,7 @@ namespace GeometryHelper.Dxf
 
                     bool measured = Length(corner, moves) <= Moved || Length(corner, stays) <= Moved;
 
-                    if (Math.Max(Math.Abs(corner[0] + _about[0]), Math.Abs(corner[1] + _about[1])) > Distant)
+                    if (FarAndTurned(corner, Chord(hung, start)))
                     {
                         continue;
                     }
@@ -4484,10 +4484,7 @@ namespace GeometryHelper.Dxf
             KeyValuePair<Node, int> odd = on.Find(h =>
             {
                 double[] chord = Chord(h.Key.Owner, start);
-                return (left || h.Key.PointType == 1)
-                    && Math.Abs(chord[0]) > Moved
-                    && Math.Abs(chord[1]) > Moved
-                    && Math.Max(Math.Abs(corner[0] + _about[0]), Math.Abs(corner[1] + _about[1])) > Distant;
+                return (left || h.Key.PointType == 1) && FarAndTurned(corner, chord);
             });
 
             if (odd.Key != null)
@@ -4495,11 +4492,13 @@ namespace GeometryHelper.Dxf
                 throw Undecided(odd.Key.Owner);
             }
 
-            // Nor far from nought, where a box of 140 by 50 drawn 100 000 from it kept such a line, nor with a Fix in the block
-            // (see RefuseFixedEnds).
+            // Nor far from nought where more than one segment hangs there: AutoCAD 2021 kept an upright polyline of three at
+            // the corner of a box 140 by 50 drawn 100 000 from it, and took a single level or upright line as near nought.
+            // Nor with a Fix in the block (see RefuseFixedEnds).
             if (
                 !left
-                || Math.Max(Math.Abs(corner[0] + _about[0]), Math.Abs(corner[1] + _about[1])) > Distant
+                || hung.Count > 1
+                    && Math.Max(Math.Abs(corner[0] + _about[0]), Math.Abs(corner[1] + _about[1])) > Distant
                 || _rules.Exists(r => r.Class == "AcFixedConstraint")
                 || Length(corner, moves) <= Moved
                 || Length(corner, stays) <= Moved
@@ -4512,7 +4511,6 @@ namespace GeometryHelper.Dxf
             // From a corner that moves, what is hung there askew goes too, as it always did.
             bool moving = Length(Point(corners[0].Key, solved), corner) > Moved;
             var carried = (moving ? corners : on).Select(h => h.Key.Owner).Distinct().ToList();
-            int seeds = carried.Count;
 
             for (int i = 0; i < carried.Count; i++)
             {
@@ -4593,16 +4591,35 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            // Lines that lead back to the corner were not taken.
-            if (
-                carried
-                    .Skip(seeds)
-                    .Any(c =>
-                        Length(Place(c, 0, start), corner) <= Moved || Length(Place(c, 1, start), corner) <= Moved
-                    )
-            )
+            // Lines that lead round in a loop from a corner that stays were not taken: a triangle of a polyline AutoCAD
+            // 2021 left as it was.
+            if (!moving && Loops(hung, start))
             {
                 return false;
+            }
+
+            // Nor, upright, a polyline drawn from the corner two segments in a line and then bent: AutoCAD 2021 left its far
+            // vertices, where it took one drawn to the corner, and a level one either way.
+            if (Math.Abs(by[0]) <= Moved && on.Exists(h => Bent(h.Key.Owner)))
+            {
+                return false;
+            }
+
+            bool Bent(Node first)
+            {
+                if (!IsSegment(first) || Length(Place(first, 0, start), corner) > Moved)
+                {
+                    return false;
+                }
+
+                List<Node> From(Node one) =>
+                    hung.FindAll(two =>
+                        two != one && IsSegment(two) && Length(Place(two, 0, start), Place(one, 1, start)) <= Moved
+                    );
+
+                bool InLine(Node one) => Math.Abs(Chord(one, start)[0]) <= Moved;
+
+                return From(first).Exists(next => InLine(next) && From(next).Exists(last => !InLine(last)));
             }
 
             foreach (Node line in hung)
@@ -4628,6 +4645,53 @@ namespace GeometryHelper.Dxf
             }
 
             return true;
+        }
+
+        /// <summary>Whether a line that is neither level nor upright is hung more than <see cref="Distant"/> from nought.</summary>
+        private bool FarAndTurned(double[] corner, double[] chord) =>
+            Math.Abs(chord[0]) > Moved
+            && Math.Abs(chord[1]) > Moved
+            && Math.Max(Math.Abs(corner[0] + _about[0]), Math.Abs(corner[1] + _about[1])) > Distant;
+
+        /// <summary>Whether the lines, taken by where they end, lead round in a loop.</summary>
+        private bool Loops(List<Node> lines, double[] start)
+        {
+            var points = new List<double[]>();
+            var group = new List<int>();
+
+            int Root(double[] at)
+            {
+                int i = points.FindIndex(p => Length(p, at) <= Moved);
+
+                if (i < 0)
+                {
+                    i = points.Count;
+                    points.Add(at);
+                    group.Add(i);
+                }
+
+                while (group[i] != i)
+                {
+                    i = group[i];
+                }
+
+                return i;
+            }
+
+            foreach (Node line in lines)
+            {
+                int one = Root(Place(line, 0, start)),
+                    two = Root(Place(line, 1, start));
+
+                if (one == two)
+                {
+                    return true;
+                }
+
+                group[one] = two;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -4671,9 +4735,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Refuses, in a block with a Fix, a line that runs on from a corner along the way the one distance moves its point,
-        /// its far end free, where that point is the first of the two: AutoCAD 2021 took
-        /// some such ends and left others (see <see cref="Taken"/>), at a measured corner too.
+        /// Refuses, in a block with a Fix, a line that runs on from a measured corner along the way the one distance moves its
+        /// point, its far end free, where that point is the first of the two and the corner is the left one, or the lower
+        /// where neither is left: AutoCAD 2021 took such a far end by what the point moved (see <see cref="Taken"/>), whether
+        /// its corner is the one that moves or the one that stays. At the right corner, and with a Fix of the point that
+        /// stays itself, it left the far end where the lines say: a box 100 by 60 set 130, on the block itself as on an INSERT.
         /// </summary>
         private void RefuseFixedEnds(double[] start, double[] solved)
         {
@@ -4685,6 +4751,18 @@ namespace GeometryHelper.Dxf
             {
                 return;
             }
+
+            if (
+                _rules.Exists(r =>
+                    r.Class == "AcFixedConstraint"
+                    && r.Links.Exists(n => n?.Kind == Kind.Point && Length(Point(n, start), stays) <= Moved)
+                )
+            )
+            {
+                return;
+            }
+
+            double[] low = Leftward(moves, stays) ? moves : stays;
 
             foreach (Node line in _shapes)
             {
@@ -4704,11 +4782,7 @@ namespace GeometryHelper.Dxf
                 {
                     double[] at = Place(line, end, start);
 
-                    if (
-                        FreeEnd(line, 1 - end)
-                        && (Length(at, moves) <= Moved || Length(at, stays) <= Moved)
-                        && !FreeEnd(line, end)
-                    )
+                    if (FreeEnd(line, 1 - end) && Length(at, low) <= Moved && !FreeEnd(line, end))
                     {
                         throw Undecided(line);
                     }
