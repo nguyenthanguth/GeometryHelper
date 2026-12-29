@@ -152,6 +152,55 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// Gets the margin of one side of a cell style's content, as AutoCAD's <c>Margin</c>: what the style's CELLSTYLEMAP holds
+        /// for it, else the style's <see cref="HorizontalCellMargin"/> (left and right) or <see cref="VerticalCellMargin"/>.
+        /// </summary>
+        /// <param name="margin">The side, one of them.</param>
+        /// <param name="cellStyle">The name of the cell style: Title, Header, Data, or one a user made.</param>
+        /// <returns>The margin.</returns>
+        /// <exception cref="ArgumentException">Thrown when not exactly one side is asked for, or the style has no cell style of the name.</exception>
+        public double Margin(DxfCellMargins margin, string cellStyle)
+        {
+            int side = DxfTable.SideOf(margin);
+            return MapMargin(cellStyle, side) ?? (side == 1 || side == 3 ? HorizontalCellMargin : VerticalCellMargin);
+        }
+
+        /// <summary>
+        /// Sets margins of a cell style, as AutoCAD's <c>SetMargin</c>: in the style's CELLSTYLEMAP; the left of Data is the
+        /// style's <see cref="HorizontalCellMargin"/> too, and the top of Data its <see cref="VerticalCellMargin"/>, as AutoCAD
+        /// 2021 has them.
+        /// </summary>
+        /// <param name="margins">The sides, one or more.</param>
+        /// <param name="value">The margin, nought or more.</param>
+        /// <param name="cellStyle">The name of the cell style.</param>
+        /// <exception cref="ArgumentException">Thrown when no side is given or one AutoCAD has none of, or the style has no cell style of the name.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the margin is not a finite number of nought or more.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased, or keeps no CELLSTYLEMAP, as one in no drawing or in a drawing before R2007 (AC1021) does not.</exception>
+        public void SetMargin(DxfCellMargins margins, double value, string cellStyle)
+        {
+            Guard.Argument(
+                margins != 0 && (margins & ~(DxfCellMargins)15) == 0,
+                nameof(margins),
+                "A side of a cell is top (1), left (2), bottom (4) or right (8)."
+            );
+            Guard.NonNegative(value, nameof(value), "A cell's margin has to be a finite number of nought or more.");
+            SetMapMargins(cellStyle, margins, DxfTable.AsReal(value));
+
+            if (string.Equals(cellStyle, "Data", StringComparison.OrdinalIgnoreCase))
+            {
+                if ((margins & DxfCellMargins.Left) != 0)
+                {
+                    Change(m => m.SetHead(40, DxfTable.AsReal(value)));
+                }
+
+                if ((margins & DxfCellMargins.Top) != 0)
+                {
+                    Change(m => m.SetHead(41, DxfTable.AsReal(value)));
+                }
+            }
+        }
+
         /// <summary>Gets or sets whether a table of the style leaves its title out (the second 280), as AutoCAD's <c>IsTitleSuppressed</c>.</summary>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
         public bool IsTitleSuppressed

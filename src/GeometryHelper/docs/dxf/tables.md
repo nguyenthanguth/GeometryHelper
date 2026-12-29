@@ -761,3 +761,10 @@ AutoCAD's does. A drawing before R2007 (AC1021)
 cannot be given breaks. A table of
 AutoCAD's Standard style has no footer rows, so `RepeatBottomLabels` is kept for AutoCAD and repeats nothing here.
 
+
+## Titles, margins and line breaks set
+
+`table.IsTitleSuppressed = true` writes the table's own flag and the kinds of its rows. A title shown over a style that
+leaves titles out needs the TABLECONTENT of a drawing of R2007 or later, and is refused before. `HorizontalCellMargin`,
+`VerticalCellMargin` and `SetMargin(row, column, DxfCellMargins.Left, 2.5)` set margins; AutoCAD 2021, and the library's
+picture, draw words by the left and top margins alone. `SetTextString` keeps a line break.

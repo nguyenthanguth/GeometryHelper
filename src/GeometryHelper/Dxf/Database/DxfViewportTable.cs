@@ -14,8 +14,9 @@ namespace GeometryHelper.Dxf
     /// named as it was saved.
     /// </summary>
     /// <remarks>
-    /// The records are read and changed in place; no public <c>Add</c> is exposed yet, while saving <c>*Active</c>
-    /// settings on a drawing without one creates the default <c>*Active</c> record internally.
+    /// The records are read and changed in place, and a record made in code is added with <see cref="DxfSymbolTable.Add"/>:
+    /// the tiles of one configuration share its name, so two records of one name are taken, as AutoCAD 2021 takes them.
+    /// Saving <c>*Active</c> settings on a drawing without one creates the default <c>*Active</c> record.
     /// </remarks>
     public sealed class DxfViewportTable : DxfSymbolTable, IEnumerable<DxfViewportTableRecord>
     {
@@ -57,10 +58,30 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private protected override void AddRecord(DxfSymbolTableRecord record) =>
-            throw new InvalidOperationException(
-                "The VPORT table is read and changed in place: no viewport is added to it yet."
-            );
+        // The *Active viewports are named with a * no other record's name may have.
+        private protected override bool IsAnonymousName(string name) =>
+            string.Equals(name, "*Active", StringComparison.OrdinalIgnoreCase);
+
+        private protected override bool SharesNames => true;
+
+        private protected override void AddRecord(DxfSymbolTableRecord record)
+        {
+            if (!(record is DxfViewportTableRecord viewport))
+            {
+                throw new ArgumentException(
+                    "The VPORT table takes a DxfViewportTableRecord, and was given a " + record.GetType().Name + ".",
+                    "value"
+                );
+            }
+
+            // A drawing with no VPORT table is given one, with the *Active every drawing of AutoCAD's has.
+            if (_file.TableItem("VPORT") == null)
+            {
+                EnsureActive();
+            }
+
+            viewport.AddTo(_file);
+        }
 
         /// <summary>
         /// Returns the first <c>*Active</c> viewport record, creating the <c>VPORT</c> table (and <c>TABLES</c> section
@@ -235,8 +256,400 @@ namespace GeometryHelper.Dxf
             }
         );
 
+        // The groups of a viewport made in code, until it is added to the VPORT table.
+        private readonly Dictionary<int, string> _made;
+
+        /// <summary>
+        /// Initializes a viewport made in code, as AutoCAD's <c>new ViewportTableRecord()</c>, to be given its
+        /// <see cref="DxfSymbolTableRecord.Name"/> and added to the <see cref="DxfViewportTable"/>: the whole screen, from
+        /// (0, 0) to (1, 1), looking down Z at the origin with a lens of 50, 1 high and 1 wide, the UCS icon on, the snap 1
+        /// by 1, not shown.
+        /// </summary>
+        /// <remarks>A configuration of two tiles side by side is two records of one name, the left from (0, 0) to (0.5, 1), the right from (0.5, 0) to (1, 1).</remarks>
+        public DxfViewportTableRecord()
+        {
+            _made = new Dictionary<int, string>();
+
+            foreach (KeyValuePair<int, string> group in DefaultActiveGroups.Concat(DefaultActiveGroupsR2000))
+            {
+                _made[group.Key] = group.Value;
+            }
+
+            // As AutoCAD 2021's new record, rather than the *Active of a new drawing.
+            foreach (int code in new[] { 14, 24 })
+            {
+                _made[code] = "1";
+            }
+
+            foreach (int code in new[] { 15, 25 })
+            {
+                _made[code] = "0";
+            }
+
+            _made[40] = "1";
+            _made[72] = "100";
+            _made[74] = "1";
+        }
+
         private DxfViewportTableRecord(DxfItem item)
             : base(item) { }
+
+        /// <summary>Gets or sets where the tile's lower left corner is on the screen (groups 10, 20), from (0, 0) to (1, 1), as AutoCAD's <c>LowerLeftCorner</c>.</summary>
+        /// <exception cref="ArgumentException">Thrown when a coordinate set is not from 0 to 1, which AutoCAD's AUDIT takes out.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public GeoPoint2 LowerLeftCorner
+        {
+            get => new GeoPoint2(Real(10, 0.0), Real(20, 0.0));
+            set
+            {
+                CheckCorner(value);
+                SetPoint(10, 20, value, LowerLeftCorner);
+            }
+        }
+
+        /// <summary>Gets or sets where the tile's upper right corner is on the screen (groups 11, 21), as AutoCAD's <c>UpperRightCorner</c>.</summary>
+        /// <exception cref="ArgumentException">Thrown when a coordinate set is not from 0 to 1, which AutoCAD's AUDIT takes out.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public GeoPoint2 UpperRightCorner
+        {
+            get => new GeoPoint2(Real(11, 1.0), Real(21, 1.0));
+            set
+            {
+                CheckCorner(value);
+                SetPoint(11, 21, value, UpperRightCorner);
+            }
+        }
+
+        /// <summary>Gets or sets the point at the centre of what the viewport shows (groups 12, 22), as AutoCAD's <c>CenterPoint</c>, in display coordinates.</summary>
+        /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public GeoPoint2 CenterPoint
+        {
+            get => new GeoPoint2(Real(12, 0.0), Real(22, 0.0));
+            set => SetPoint(12, 22, value, CenterPoint);
+        }
+
+        /// <summary>Gets or sets the height of what the viewport shows (group 40), as AutoCAD's <c>Height</c>; its <see cref="Width"/> is kept.</summary>
+        /// <exception cref="ArgumentException">Thrown when the height set is not a finite number above nought.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public double Height
+        {
+            get => Real(40, 1.0);
+            set
+            {
+                CheckSize(value);
+
+                if (!Same(value, Height))
+                {
+                    // The record holds the width over the height (41), written anew so that the width stays.
+                    double width = Width;
+                    SetValues(
+                        new KeyValuePair<int, string>(40, Numbers.Exact(value)),
+                        new KeyValuePair<int, string>(41, Numbers.Exact(width / value))
+                    );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the width of what the viewport shows, as AutoCAD's <c>Width</c>: the record holds it over the height
+        /// (group 41), so a viewport 10 high and 30 wide writes 3.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when the width set is not a finite number above nought.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public double Width
+        {
+            get => Real(41, 1.0) * Height;
+            set
+            {
+                CheckSize(value);
+
+                if (!Same(value, Width))
+                {
+                    SetValues(new KeyValuePair<int, string>(41, Numbers.Exact(value / Height)));
+                }
+            }
+        }
+
+        /// <summary>Gets or sets the target the viewport looks at (groups 17, 27, 37), as AutoCAD's <c>Target</c>, in world coordinates.</summary>
+        /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public GeoPoint3 Target
+        {
+            get => new GeoPoint3(Real(17, 0.0), Real(27, 0.0), Real(37, 0.0));
+            set
+            {
+                if (!value.IsValid)
+                {
+                    throw new ArgumentException(
+                        "A point has to be of finite numbers: " + value + " is not.",
+                        nameof(value)
+                    );
+                }
+
+                if (!(Same(value.X, Target.X) && Same(value.Y, Target.Y) && Same(value.Z, Target.Z)))
+                {
+                    SetTriple(17, value.X, value.Y, value.Z);
+                }
+            }
+        }
+
+        /// <summary>Gets or sets the direction the viewport looks from towards its target (groups 16, 26, 36), as AutoCAD's <c>ViewDirection</c>; Z where the record gives none.</summary>
+        /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public GeoVector3 ViewDirection
+        {
+            get => new GeoVector3(Real(16, 0.0), Real(26, 0.0), Real(36, 1.0));
+            set
+            {
+                CheckDirection(value);
+
+                if (
+                    !(
+                        Same(value.X, ViewDirection.X)
+                        && Same(value.Y, ViewDirection.Y)
+                        && Same(value.Z, ViewDirection.Z)
+                    )
+                )
+                {
+                    SetTriple(16, value.X, value.Y, value.Z);
+                }
+            }
+        }
+
+        /// <summary>Gets or sets the twist of the view about its direction (group 51, written in degrees), as AutoCAD's <c>ViewTwist</c>, in radians.</summary>
+        /// <exception cref="ArgumentException">Thrown when the angle set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public double ViewTwist
+        {
+            get => Real(51, 0.0) * Math.PI / 180.0;
+            set
+            {
+                double degrees = value * 180.0 / Math.PI;
+                Guard.Argument(Guard.IsFinite(degrees), nameof(value), "A view's twist is a finite number of radians.");
+
+                if (!Same(value, ViewTwist))
+                {
+                    SetValues(new KeyValuePair<int, string>(51, Numbers.Exact(degrees + 0.0)));
+                }
+            }
+        }
+
+        /// <summary>Gets or sets whether a plan view of the UCS follows a change of it (bit 8 of group 71), as AutoCAD's <c>UcsFollowMode</c> and UCSFOLLOW.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public bool UcsFollowMode
+        {
+            get => (Whole(71, 0) & 8) != 0;
+            set => SetMode(8, value);
+        }
+
+        /// <summary>Gets or sets the length of the lens of a perspective view (group 42), as AutoCAD's <c>LensLength</c>, in millimetres; 50 where the record gives none.</summary>
+        /// <exception cref="ArgumentException">Thrown when the length set is not a finite number above nought.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public double LensLength
+        {
+            get => Real(42, 50.0);
+            set
+            {
+                if (!(Guard.IsFinite(value) && value > 0.0))
+                {
+                    throw new ArgumentException(
+                        "A lens has a length, a finite number above nought: "
+                            + value.ToString("R", CultureInfo.InvariantCulture)
+                            + " is not.",
+                        nameof(value)
+                    );
+                }
+
+                SetReal(42, value, LensLength);
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets how far the front clipping plane stands from the target towards the eye (group 43), as AutoCAD's
+        /// <c>FrontClipDistance</c>; nought where the record gives none. It clips where <see cref="FrontClipEnabled"/> is on.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when the distance set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public double FrontClipDistance
+        {
+            get => Real(43, 0.0);
+            set
+            {
+                Guard.Argument(Guard.IsFinite(value), nameof(value), "A clipping plane's distance is a finite number.");
+                SetReal(43, value, FrontClipDistance);
+            }
+        }
+
+        /// <summary>Gets or sets how far the back clipping plane stands from the target (group 44), as AutoCAD's <c>BackClipDistance</c>; nought where the record gives none.</summary>
+        /// <exception cref="ArgumentException">Thrown when the distance set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public double BackClipDistance
+        {
+            get => Real(44, 0.0);
+            set
+            {
+                Guard.Argument(Guard.IsFinite(value), nameof(value), "A clipping plane's distance is a finite number.");
+                SetReal(44, value, BackClipDistance);
+            }
+        }
+
+        /// <summary>Gets or sets whether the view is a perspective one (bit 1 of group 71), as AutoCAD's <c>PerspectiveEnabled</c> and VIEWMODE 1.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public bool PerspectiveEnabled
+        {
+            get => (Whole(71, 0) & 1) != 0;
+            set => SetMode(1, value);
+        }
+
+        /// <summary>Gets or sets whether the view is clipped at the front (bit 2 of group 71), as AutoCAD's <c>FrontClipEnabled</c> and VIEWMODE 2.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public bool FrontClipEnabled
+        {
+            get => (Whole(71, 0) & 2) != 0;
+            set => SetMode(2, value);
+        }
+
+        /// <summary>Gets or sets whether the view is clipped at the back (bit 4 of group 71), as AutoCAD's <c>BackClipEnabled</c> and VIEWMODE 4.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public bool BackClipEnabled
+        {
+            get => (Whole(71, 0) & 4) != 0;
+            set => SetMode(4, value);
+        }
+
+        /// <summary>
+        /// Gets or sets whether the front clipping plane is at the eye, its distance not read (bit 16 of group 71 off), as
+        /// AutoCAD's <c>FrontClipAtEye</c> and VIEWMODE 16; true where the record gives none.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
+        public bool FrontClipAtEye
+        {
+            get => (Whole(71, 0) & 16) == 0;
+            set => SetMode(16, !value);
+        }
+
+        private void SetMode(int bit, bool on)
+        {
+            int now = Whole(71, 0);
+            int then = on ? now | bit : now & ~bit;
+
+            if (then != now)
+            {
+                SetValues(new KeyValuePair<int, string>(71, then.ToString(CultureInfo.InvariantCulture)));
+            }
+        }
+
+        private void SetReal(int code, double value, double now)
+        {
+            if (!Same(value, now))
+            {
+                SetValues(new KeyValuePair<int, string>(code, Numbers.Exact(value + 0.0)));
+            }
+        }
+
+        private static void CheckDirection(GeoVector3 value)
+        {
+            if (!(Guard.IsFinite(value.X) && Guard.IsFinite(value.Y) && Guard.IsFinite(value.Z)) || value.Length <= 0.0)
+            {
+                throw new ArgumentException(
+                    "A view looks along a direction of finite numbers and some length: " + value + " is not one.",
+                    nameof(value)
+                );
+            }
+        }
+
+        // AUDIT sets a tile with a corner off the screen to the whole of it: "Tilemode Viewport Corners Invalid".
+        private static void CheckCorner(GeoPoint2 corner)
+        {
+            if (!(corner.X >= 0.0 && corner.X <= 1.0 && corner.Y >= 0.0 && corner.Y <= 1.0))
+            {
+                throw new ArgumentException(
+                    "A tile's corner is on the screen, from (0, 0) to (1, 1): " + corner + " is not.",
+                    "value"
+                );
+            }
+        }
+
+        private static void CheckSize(double value)
+        {
+            if (!(Guard.IsFinite(value) && value > 0.0))
+            {
+                throw new ArgumentException(
+                    "A view's height and width are finite numbers above nought: "
+                        + value.ToString("R", CultureInfo.InvariantCulture)
+                        + " is not.",
+                    nameof(value)
+                );
+            }
+        }
+
+        private void SetPoint(int codeX, int codeY, GeoPoint2 value, GeoPoint2 now)
+        {
+            if (!(Guard.IsFinite(value.X) && Guard.IsFinite(value.Y)))
+            {
+                throw new ArgumentException(
+                    "A point has to be of finite numbers: " + value + " is not.",
+                    nameof(value)
+                );
+            }
+
+            if (!(Same(value.X, now.X) && Same(value.Y, now.Y)))
+            {
+                SetValues(
+                    new KeyValuePair<int, string>(codeX, Numbers.Exact(value.X + 0.0)),
+                    new KeyValuePair<int, string>(codeY, Numbers.Exact(value.Y + 0.0))
+                );
+            }
+        }
+
+        private void SetTriple(int code, double x, double y, double z) =>
+            SetValues(
+                new KeyValuePair<int, string>(code, Numbers.Exact(x + 0.0)),
+                new KeyValuePair<int, string>(code + 10, Numbers.Exact(y + 0.0)),
+                new KeyValuePair<int, string>(code + 20, Numbers.Exact(z + 0.0))
+            );
+
+        /// <summary>Writes the viewport made in code into a file's VPORT table, and stands for its record from then on.</summary>
+        internal void AddTo(DxfFile file)
+        {
+            if (!(LowerLeftCorner.X < UpperRightCorner.X && LowerLeftCorner.Y < UpperRightCorner.Y))
+            {
+                throw new ArgumentException(
+                    "A tile's lower left corner is below and left of its upper right one: "
+                        + LowerLeftCorner
+                        + " and "
+                        + UpperRightCorner
+                        + " are not.",
+                    "value"
+                );
+            }
+
+            bool since2000 = file.Supports(1015);
+            bool since2007 = file.Supports(1021);
+            DxfItem item = file.AddTableRecord("VPORT", "AcDbViewportTableRecord", b =>
+            {
+                b.Group(2, Name);
+                b.Group(70, "0");
+
+                foreach (int code in Order.Skip(4))
+                {
+                    bool later = code == 281 || code == 65 || code == 79 || code == 146 || (code >= 110 && code < 140);
+
+                    if ((since2000 || !later) && (since2007 || (code != 60 && code != 61)) && _made.ContainsKey(code))
+                    {
+                        b.Group(code, _made[code]);
+                    }
+                }
+            });
+
+            if (item == null)
+            {
+                throw new InvalidOperationException("The file has no VPORT table to add the viewport " + Name + " to.");
+            }
+
+            Bind(item);
+        }
 
         /// <summary>
         /// Gets or sets whether the UCS icon is shown (bit 1 of group 74), as AutoCAD's <c>IconEnabled</c> and bit 1 of
@@ -436,7 +849,7 @@ namespace GeometryHelper.Dxf
 
             if (value != now)
             {
-                Item.File.Requires(1021, name, "R2007 (AC1021)");
+                Item?.File.Requires(1021, name, "R2007 (AC1021)");
                 SetWhole(code, value, now);
             }
         }
@@ -499,6 +912,16 @@ namespace GeometryHelper.Dxf
 
         private void SetValues(params KeyValuePair<int, string>[] values)
         {
+            if (Item == null)
+            {
+                foreach (KeyValuePair<int, string> value in values)
+                {
+                    _made[value.Key] = value.Value;
+                }
+
+                return;
+            }
+
             if (IsErased)
             {
                 throw new InvalidOperationException("The viewport " + Name + " is erased, and is not changed.");
@@ -507,20 +930,19 @@ namespace GeometryHelper.Dxf
             Item.File.SetValues(Item, values, Order, false);
         }
 
+        // The text of a group of the record, or of a viewport not yet added.
+        private string Value(int code) =>
+            Item != null ? Item.File.ValueOf(Item, code)
+            : _made.TryGetValue(code, out string made) ? made
+            : null;
+
         private int Whole(int code, int fallback) =>
-            int.TryParse(
-                Item.File.ValueOf(Item, code)?.Trim(),
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out int value
-            )
+            int.TryParse(Value(code)?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
                 ? value
                 : fallback;
 
         private double Real(int code, double fallback) =>
-            Numbers.TryRead(Item.File.ValueOf(Item, code), out double value) && Guard.IsFinite(value)
-                ? value
-                : fallback;
+            Numbers.TryRead(Value(code), out double value) && Guard.IsFinite(value) ? value : fallback;
 
         private static bool Same(double a, double b) =>
             BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);

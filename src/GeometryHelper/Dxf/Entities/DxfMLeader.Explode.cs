@@ -208,11 +208,12 @@ namespace GeometryHelper.Dxf
 
                     if (run * lineSize > 0.0 && run > 2.0 * lineSize)
                     {
-                        DxfBlockTableRecord block = arrows.TryGetValue(
-                            Whole(Text(line.Groups, 91), 0),
-                            out string handle
-                        )
-                            ? Block(database, handle, "the arrow of a leader line")
+                        string ownArrow = Own(own, ArrowFlag, 341);
+                        DxfBlockTableRecord block =
+                            (Whole(Text(own, 93), 0) & ArrowFlag) != 0
+                                ? (ownArrow == null ? null : Block(database, ownArrow, "the arrow of a leader line"))
+                            : arrows.TryGetValue(Whole(Text(line.Groups, 91), 0), out string handle)
+                                ? Block(database, handle, "the arrow of a leader line")
                             : arrow;
                         head = Arrowhead(vertices[0], direction, lineSize, normal, block);
                         string name = block?.Name.TrimStart('_');

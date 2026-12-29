@@ -39,6 +39,7 @@ namespace GeometryHelper.Dxf
         private const int LinetypeFlag = 4;
         private const int LineWeightFlag = 8;
         private const int ArrowSizeFlag = 16;
+        private const int ArrowFlag = 32;
 
         // What the MULTILEADER overrides of its style, by the bit of its 90: where its own value is (after its context data,
         // or in the head of the context data), its code there and the style's.
@@ -321,6 +322,90 @@ namespace GeometryHelper.Dxf
             Put(groups, code, text, LineOrder);
             Put(groups, 93, flags.ToString(CultureInfo.InvariantCulture), LineOrder);
             Write(rec);
+        }
+
+        /// <summary>
+        /// Gets the linetype of a leader line, as AutoCAD's <c>GetLeaderLineTypeId</c>: its own (group 340 of the line) where it
+        /// overrides the multileader's (bit 4 of its 93), else ByBlock, as AutoCAD 2021 reads a line of no linetype of its own
+        /// whatever the <see cref="LeaderLineLinetype"/> it is drawn in.
+        /// </summary>
+        /// <param name="leaderLineIndex">The index of the line.</param>
+        /// <returns>The linetype; null where the MULTILEADER is in no drawing and none was given.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
+        public DxfLinetypeTableRecord GetLeaderLineLinetype(int leaderLineIndex)
+        {
+            string own = LineOwn(Read(), leaderLineIndex, LinetypeFlag, 340);
+            DxfDatabase database = Naming();
+            return own != null ? RecordByHandle(own, database?.LinetypeTable) as DxfLinetypeTableRecord
+                : database != null && database.LinetypeTable.Has("ByBlock") ? database.LinetypeTable["ByBlock"]
+                : null;
+        }
+
+        /// <summary>
+        /// Gives a leader line a linetype of its own, as AutoCAD's <c>SetLeaderLineTypeId</c>: its group 340 written and bit 4 of
+        /// its flags (93) set, from R2010; <see cref="Explode"/> draws the line in it.
+        /// </summary>
+        /// <param name="leaderLineIndex">The index of the line.</param>
+        /// <param name="linetype">The linetype, of the MULTILEADER's drawing.</param>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
+        /// <exception cref="ArgumentNullException">Thrown when the linetype is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the linetype is not of the MULTILEADER's drawing.</exception>
+        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024), or when the MULTILEADER is erased.</exception>
+        public void SetLeaderLineLinetype(int leaderLineIndex, DxfLinetypeTableRecord linetype)
+        {
+            if (linetype == null)
+            {
+                throw new ArgumentNullException(nameof(linetype));
+            }
+
+            FindLine(Read(), leaderLineIndex, out _);
+            CheckOwnRecord(linetype, "The linetype of a leader line is one of the MULTILEADER's drawing.");
+            SetLineOwn(leaderLineIndex, 340, linetype.Handle, LinetypeFlag);
+        }
+
+        /// <summary>
+        /// Gets the block drawn as a leader line's arrow, as AutoCAD's <c>GetArrowSymbolId</c>: its own (group 341 of the line)
+        /// where it overrides the multileader's (bit 32 of its 93), else that the record gives the line (94 and 345), else
+        /// <see cref="ArrowSymbol"/>; null for AutoCAD's closed filled arrow.
+        /// </summary>
+        /// <param name="leaderLineIndex">The index of the line.</param>
+        /// <returns>The block, or null.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
+        public DxfBlockTableRecord GetArrowSymbol(int leaderLineIndex)
+        {
+            Rec rec = Read();
+            List<KeyValuePair<int, string>> line = FindLine(rec, leaderLineIndex, out _).Groups;
+
+            if ((Whole(Text(line, 93), 0) & ArrowFlag) != 0)
+            {
+                return RecordByHandle(Text(line, 341), Naming()?.BlockTable) as DxfBlockTableRecord;
+            }
+
+            return Arrows(rec.After).TryGetValue(leaderLineIndex, out string handle)
+                ? RecordByHandle(handle, Naming()?.BlockTable) as DxfBlockTableRecord
+                : ArrowSymbol;
+        }
+
+        /// <summary>
+        /// Gives a leader line an arrow of its own, as AutoCAD's <c>SetArrowSymbolId</c>: its group 341 written and bit 32 of its
+        /// flags (93) set, from R2010; null, AutoCAD's closed filled arrow, sets the flag and writes no 341, as AutoCAD 2021
+        /// writes it.
+        /// </summary>
+        /// <param name="leaderLineIndex">The index of the line.</param>
+        /// <param name="arrow">The block, of the MULTILEADER's drawing, or null.</param>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
+        /// <exception cref="ArgumentException">Thrown when the block is not of the MULTILEADER's drawing.</exception>
+        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024), or when the MULTILEADER is erased.</exception>
+        public void SetArrowSymbol(int leaderLineIndex, DxfBlockTableRecord arrow)
+        {
+            FindLine(Read(), leaderLineIndex, out _);
+
+            if (arrow != null)
+            {
+                CheckOwnRecord(arrow, "The arrow of a leader line is a block of the MULTILEADER's drawing.");
+            }
+
+            SetLineOwn(leaderLineIndex, 341, arrow?.Handle, ArrowFlag);
         }
 
         #endregion

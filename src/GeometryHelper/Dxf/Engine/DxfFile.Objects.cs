@@ -1072,6 +1072,13 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether the file holds objects of the OBJECTS section: from R13 on, with such a section.</summary>
         internal bool HoldsObjects => Style.Markers && ObjectsEnd() >= 0;
 
+        /// <summary>Whether a record's bytes hold a list of reactors at all, told without reading its groups.</summary>
+        internal bool HoldsReactors(DxfItem item)
+        {
+            Rec head = RecordsOf(item)[0];
+            return ContainsBytes(head.Bytes, head.Start, head.End, AcadReactorsBytes);
+        }
+
         /// <summary>The handles of the list of reactors of a record (330 in <c>{ACAD_REACTORS</c>), in its order; none where it has none.</summary>
         internal List<string> ReactorsOf(DxfItem item)
         {

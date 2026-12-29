@@ -24,13 +24,13 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         /// <summary>A rectangle 100 by 50, one closed polyline, its sides level and upright, Width and Height on it.</summary>
-        private static DxfBlockTableRecord Rectangle(DxfDatabase db, out DxfPolyline rectangle)
+        private static DxfBlockTableRecord Rectangle(DxfDatabase db, out DxfPolyline rectangle, double wide = 100)
         {
             DxfBlockTableRecord block = Block(db, "R");
             rectangle = new DxfPolyline { Closed = true };
             rectangle.AddVertexAt(0, new GeoPoint2(0, 0), 0, 0, 0);
-            rectangle.AddVertexAt(1, new GeoPoint2(100, 0), 0, 0, 0);
-            rectangle.AddVertexAt(2, new GeoPoint2(100, 50), 0, 0, 0);
+            rectangle.AddVertexAt(1, new GeoPoint2(wide, 0), 0, 0, 0);
+            rectangle.AddVertexAt(2, new GeoPoint2(wide, 50), 0, 0, 0);
             rectangle.AddVertexAt(3, new GeoPoint2(0, 50), 0, 0, 0);
             block.AppendEntity(rectangle);
 
@@ -533,5 +533,55 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfDynamicBlockWriter.SetGripCount(Table(), 1);
             Assert.Single(DxfDynamicBlockWriter.GripsOf(Table()));
         }
+
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ADynamicBlockGivenAnotherDrawingsDefinition_IsSetByIt_AndItsInsertsStayItsOwn(string version)
+        {
+            var db = new DxfDatabase(version);
+            DxfBlockTableRecord own = Rectangle(db, out _);
+            DxfBlockReference insert = Insert(db, "R");
+            string handle = own.Handle;
+            var other = new DxfDatabase(version);
+            DxfBlockTableRecord source = Rectangle(other, out _, 150);
+            source.Comments = "wider";
+
+            own.RedefineDynamicBlock(source);
+
+            Assert.Equal(handle, own.Handle);
+            Assert.True(own.IsDynamicBlock);
+            Assert.Equal("wider", own.Comments);
+            Assert.Same(own, insert.BlockTableRecord);
+            Assert.Equal(150.0, Width(insert), 9);
+
+            foreach (bool dwg in new[] { false, true })
+            {
+                DxfDatabase read = Reopen(db, dwg, version);
+                DxfBlockReference again = read.ModelSpace.OfType<DxfBlockReference>().Single();
+                Assert.Equal(150.0, Width(again), 9);
+                Set(again, "Width", 300);
+                Assert.Contains("300,50", Shown(again), StringComparison.Ordinal);
+            }
+
+            Set(insert, "Width", 250);
+            Assert.Contains("250,50", Shown(insert), StringComparison.Ordinal);
+            Assert.Throws<InvalidOperationException>(() => own.RedefineDynamicBlock(source));
+        }
+
+        [Fact]
+        public void ABlockNotDynamic_OrOfThisDrawing_IsNotRedefined()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord own = Rectangle(db, out _);
+            DxfBlockTableRecord plain = Block(new DxfDatabase("AC1032"), "R");
+
+            Assert.Throws<ArgumentException>(() => own.RedefineDynamicBlock(plain));
+            Assert.Throws<ArgumentException>(() => own.RedefineDynamicBlock(own));
+            Assert.Throws<ArgumentNullException>(() => own.RedefineDynamicBlock(null));
+        }
+
+        private static double Width(DxfBlockReference insert) =>
+            (double)insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Width").Value;
     }
 }

@@ -294,6 +294,7 @@ namespace GeometryHelper.Dwg
                     {
                         // The groups give a line's colour, weight and showing, and nothing of its style or linetype.
                         TakeLineStyles(cell.Style, was.Style);
+                        TakeMargins(cell.Style, was.Style);
                     }
 
                     // The link to data is not in the groups of R2007; a field's looks are the content format it kept.
@@ -2327,6 +2328,19 @@ namespace GeometryHelper.Dwg
                 }
 
                 TakeLineStyles(row.Style, kept);
+            }
+        }
+
+        // A cell's own margins are in the TABLECONTENT alone, not in the groups of R2007: kept with their override flags.
+        private static void TakeMargins(DwgCellStyle style, DwgCellStyle was)
+        {
+            const int Sides = 0x3C00;
+
+            if (was != null && was.HasData && (was.MarginFlags & 1) != 0 && (was.Overrides & Sides) != 0)
+            {
+                style.MarginFlags = was.MarginFlags;
+                style.Margins = (double[])was.Margins.Clone();
+                style.Overrides |= was.Overrides & Sides;
             }
         }
 

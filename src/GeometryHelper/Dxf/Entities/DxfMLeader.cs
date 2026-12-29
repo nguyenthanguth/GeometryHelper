@@ -66,6 +66,15 @@ namespace GeometryHelper.Dxf
         // Whether the words were last given in no drawing, where no font measured them for the base point of the content.
         private bool wordsInMemory;
 
+        // The drawing of the block, linetype or text style given to a MULTILEADER in no drawing, which it is to be added to.
+        private DxfDatabase given;
+
+        // Whether it is being added to a drawing now, its block to be placed as one in a drawing.
+        private bool adding;
+
+        // Whether the block is met as AutoCAD 2021 meets it in a multileader of no drawing: at its base, its doglegs of no length.
+        private bool InNoDrawing => given != null && !IsResident && !adding;
+
         /// <summary>
         /// Initializes a MULTILEADER of no content and no leaders, its plane the floor, as AutoCAD's <c>new MLeader()</c>, on layer
         /// 0 in no file, its content type the words (172 of 2) though it holds none, as AutoCAD 2021 makes one (check D38b): added
@@ -95,7 +104,8 @@ namespace GeometryHelper.Dxf
         /// <see cref="BlockContent"/>, and a feature control frame is not written by the library.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfContentType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the content set is not held, or the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the content set is not held by a MULTILEADER in a drawing, which
+        /// in none takes the type before its content, as AutoCAD 2021 does, or the MULTILEADER is erased.</exception>
         public DxfContentType ContentType
         {
             get => (DxfContentType)Whole(Text(Read().After, 172), 2);
@@ -125,7 +135,8 @@ namespace GeometryHelper.Dxf
                             ? HasSection(ctx, 290, MTextCodes)
                             : value == DxfContentType.BlockContent && HasSection(ctx, 296, BlockCodes);
 
-                    if (!held)
+                    // AutoCAD 2021 takes the type before the content in a multileader of no drawing, as its samples set it.
+                    if (!held && IsResident)
                     {
                         throw new InvalidOperationException(
                             "The MULTILEADER holds no " + value + ": give it words by MText or a block by BlockContent."
@@ -765,6 +776,11 @@ namespace GeometryHelper.Dxf
         /// block, and the base point then put where a leader from the left meets the block, as AutoCAD 2021 keeps it, which
         /// <see cref="BlockScale"/> and <see cref="BlockRotation"/> keep the block met at. The values of the block's attributes
         /// are given by <see cref="SetBlockAttribute"/>.
+        /// <para>A MULTILEADER in no drawing takes a block of the drawing it is to be added to, as AutoCAD 2021 takes one, and is
+        /// placed when it is added as AutoCAD places it: a leader's dogleg drawn on from where it lands, the block where that
+        /// leader meets it, the <see cref="BlockPosition"/> given passed over; with no leader, where the block was met at its
+        /// base at the position given. The box of lines from (-10, -5) to (20, 15) given (100, 50, 0) and no leader stands at
+        /// (92.5, 45, 0); with a line landed at (60, 40, 0) and a dogleg of 0.36, at (55.36, 35, 0).</para>
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the block set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the block set is not of the MULTILEADER's drawing, or is model or paper space.</exception>
@@ -789,14 +805,14 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                if (value.Handle == null || BlockByHandle(value.Handle) != value || value.IsLayout)
+                const string Message = "The content of a MULTILEADER is a block of its own drawing, not a layout.";
+
+                if (value.IsLayout)
                 {
-                    throw new ArgumentException(
-                        "The content of a MULTILEADER is a block of its own drawing, not a layout.",
-                        nameof(value)
-                    );
+                    throw new ArgumentException(Message, nameof(value));
                 }
 
+                CheckOwnRecord(value, Message);
                 Rec rec = Read();
                 Ctx ctx = Context(rec);
                 bool had = HasSection(ctx, 296, BlockCodes);
@@ -812,10 +828,12 @@ namespace GeometryHelper.Dxf
                 Put(ctx.Head, 341, value.Handle, ContextOrder, from, to);
                 SetTop(rec, 344, value.Handle, 19);
 
-                // The base point of the content where a leader from the left meets the block, as AutoCAD 2021 keeps it.
+                // The base point of the content where a leader from the left meets the block, as AutoCAD 2021 keeps it, and
+                // the leaders there already landed at the block anew, as it lands them.
                 if (!had && BlockMeets(rec, ctx, -double.MaxValue, out _, out GeoPoint3 left))
                 {
                     PutPoint(ctx.Head, 10, left, ContextOrder);
+                    Landed(rec, ctx);
                 }
 
                 Write(rec);
@@ -1301,12 +1319,9 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                if (value != null && (value.Handle == null || BlockByHandle(value.Handle) != value))
+                if (value != null)
                 {
-                    throw new ArgumentException(
-                        "The arrow of a MULTILEADER is a block of its own drawing.",
-                        nameof(value)
-                    );
+                    CheckOwnRecord(value, "The arrow of a MULTILEADER is a block of its own drawing.");
                 }
 
                 Rec rec = Read();
@@ -1548,6 +1563,101 @@ namespace GeometryHelper.Dxf
         #endregion
 
         #region The leader lines' look
+
+        /// <summary>
+        /// Gets or sets the linetype of the leader lines (group 341), as AutoCAD's <c>LeaderLineTypeId</c> gives its id; null
+        /// where the record names none of the drawing.
+        /// </summary>
+        /// <value>Set, a linetype of the MULTILEADER's drawing (in no drawing, of the one it is to be added to), its handle written and bit 2 of the overrides set.</value>
+        /// <exception cref="ArgumentNullException">Thrown when the linetype set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the linetype is not of the MULTILEADER's drawing.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
+        public DxfLinetypeTableRecord LeaderLineLinetype
+        {
+            get => RecordByHandle(Text(Read().After, 341), Naming()?.LinetypeTable) as DxfLinetypeTableRecord;
+            set
+            {
+                if (value == null)
+                {
+                    throw new ArgumentNullException(nameof(value));
+                }
+
+                CheckOwnRecord(value, "The linetype of a MULTILEADER is one of its own drawing.");
+                Rec rec = Read();
+                SetTop(rec, 341, value.Handle, -1);
+                SetBit(rec, 2);
+                Write(rec);
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the text style of the words (groups 343, and 340 of the words), as AutoCAD's <c>TextStyleId</c> gives its
+        /// id; null where the record names none of the drawing.
+        /// </summary>
+        /// <value>
+        /// Set, a text style of the MULTILEADER's drawing (in no drawing, of the one it is to be added to), written in both,
+        /// bit 11 of the overrides set; words the drawing's fonts measure move to where its font would meet them, as AutoCAD
+        /// 2021 moves them.
+        /// </value>
+        /// <exception cref="ArgumentNullException">Thrown when the text style set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the text style is not of the MULTILEADER's drawing.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
+        public DxfTextStyleTableRecord TextStyle
+        {
+            get => RecordByHandle(Text(Read().After, 343), Naming()?.TextStyleTable) as DxfTextStyleTableRecord;
+            set
+            {
+                if (value == null)
+                {
+                    throw new ArgumentNullException(nameof(value));
+                }
+
+                CheckOwnRecord(value, "The text style of a MULTILEADER is one of its own drawing.");
+                Rec rec = Read();
+                string was = Text(rec.After, 343)?.Trim();
+                SetTop(rec, 343, value.Handle, -1);
+                SetBit(rec, 11);
+                Ctx ctx = Context(rec);
+                Section(ctx.Head, 290, MTextCodes, out int from, out int to);
+
+                if (from >= 0)
+                {
+                    Put(ctx.Head, 340, value.Handle, ContextOrder, from, to);
+
+                    if (IsResident)
+                    {
+                        Restyled(rec, ctx, was, Database());
+                    }
+                    else
+                    {
+                        wordsTextStyle = value.Name;
+                    }
+                }
+
+                Write(rec);
+            }
+        }
+
+        /// <summary>The record of a table of the drawing the MULTILEADER reads them in that has a handle; null where none has.</summary>
+        private static DxfSymbolTableRecord RecordByHandle(string handle, DxfSymbolTable table)
+        {
+            handle = handle?.Trim();
+
+            if (table == null || handle == null || handle == "0")
+            {
+                return null;
+            }
+
+            foreach (DxfSymbolTableRecord record in table)
+            {
+                if (DxfDatabase.SameHandle(record.Handle, handle))
+                {
+                    return record;
+                }
+            }
+
+            return null;
+        }
 
         /// <summary>Gets or sets the colour of the leader lines (group 91), as AutoCAD's <c>LeaderLineColor</c>; BYBLOCK where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>

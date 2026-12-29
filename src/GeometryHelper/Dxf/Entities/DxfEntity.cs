@@ -1847,11 +1847,34 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            // What may be a leader's note, and the leaders that point at it, read before it goes.
+            DxfDatabase database = Item.File.Database;
+            IReadOnlyList<string> reactors =
+                database != null
+                && (this is DxfMText || this is DxfBlockReference || this is DxfTolerance)
+                && Item.File.HoldsReactors(Item)
+                    ? GetPersistentReactorIds()
+                    : null;
+            string handle = reactors == null || reactors.Count == 0 ? null : Handle;
+
             if (!Item.File.Erase(Item))
             {
                 throw new InvalidOperationException(
                     "The " + Item.Type + " " + (Handle ?? string.Empty) + " is erased already."
                 );
+            }
+
+            for (int i = 0; reactors != null && i < reactors.Count; i++)
+            {
+                if (
+                    database.TryGetObject(reactors[i], out DxfDBObject found)
+                    && found is DxfLeader leader
+                    && !leader.IsErased
+                    && DxfDatabase.SameHandle(leader.AnnotationHandle, handle)
+                )
+                {
+                    leader.ForgetNoteSize();
+                }
             }
         }
 

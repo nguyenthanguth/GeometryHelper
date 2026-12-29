@@ -101,3 +101,11 @@ INSERT is set out under [Editing rules](rules.md#editing-rules).
 - [Dynamic blocks](dynamic-blocks.md): parameters, actions and their values on an INSERT.
 - [Editing rules and what the model does not do](rules.md): how an INSERT moves and explodes.
 - [The drawing, its tables and layouts](drawing.md): the block table.
+
+## Placing a block and leaving its attributes
+
+The placing setters of an INSERT take its ATTRIBs along. Inside `LeaveAttributes` they stay, as AutoCAD's properties
+leave them: `insert.LeaveAttributes(() => insert.Position = new GeoPoint3(400, 10, 0))`.
+
+`own.RedefineDynamicBlock(source)` gives a dynamic block the definition of another drawing's, its record and INSERTs
+kept. An INSERT that holds a state of the old definition (an anonymous block) makes it refuse: `ResetBlock` it first.
