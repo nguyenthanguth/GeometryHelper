@@ -856,7 +856,13 @@ namespace GeometryHelper.Dxf
         /// The values the 2D constraints of model or paper space hold of an entity moved, turned, mirrored or scaled alike in
         /// their plane move with it, as AutoCAD 2021 writes them. The library solves no constraint: an object moved without
         /// the others it is tied to leaves the constraints unmet, which AutoCAD drops when it opens such a DXF and keeps of
-        /// a DWG.
+        /// a DWG. A Fix goes with its entity, so that it stays met; AutoCAD 2021 keeps the point a Fix holds where it was,
+        /// even when all the objects are moved through its API.
+        /// </para>
+        /// <para>
+        /// An entity taken out of the plane of its constraints, a line moved 5 in z or a circle tilted, loses them when the
+        /// drawing is saved, as at AutoCAD 2021's MOVE: with them a dimensional constraint's dimension, and what no constraint
+        /// is left on. Moving it back before the save does not bring them back. A line tilted about itself stays in the plane.
         /// </para>
         /// </summary>
         /// <param name="transform">The transformation.</param>
