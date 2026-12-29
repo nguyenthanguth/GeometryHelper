@@ -8333,6 +8333,11 @@ namespace GeometryHelper.Dxf
                 {
                     return Text(head, start, end).Trim();
                 }
+                else if (code == 100 && head.Type == "ACAD_TABLE" && Text(head, start, end).Trim() != "AcDbEntity")
+                {
+                    // A table's dictionary stands before its own groups, whose cells are megabytes to walk for one that has none.
+                    break;
+                }
             }
 
             return null;

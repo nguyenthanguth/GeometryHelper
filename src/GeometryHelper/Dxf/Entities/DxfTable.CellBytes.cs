@@ -14,6 +14,107 @@ namespace GeometryHelper.Dxf
         // Appended): a name no other entity of the drawing has, as it was made a moment ago.
         private string _freshPicture;
 
+        // The record the layout's groups outside its cells are those of: the writing of a cell (SpliceCell) writes none of them,
+        // so that the head and the table's own part are read of the layout with no cell put into it.
+        private byte[] _outsideBytes;
+        private int _outsideStart;
+        private int _outsideEnd;
+
+        // The cells that span others (175, 176), by their place in the record's order, each its width in the high half and its
+        // height in the low: kept up with every cell written, null until a merge range is read and after any other writing.
+        private SortedDictionary<int, long> _spanned;
+
+        /// <summary>Keeps a layout as that of the record as it stands.</summary>
+        private void Keep(Layout layout, DxfFile.Rec record)
+        {
+            if (!IsOutside(record))
+            {
+                _spanned = null;
+            }
+
+            _layout = layout;
+            _layoutBytes = record.Bytes;
+            _layoutStart = record.Start;
+            _layoutEnd = record.End;
+            OutsideOf(record);
+        }
+
+        private void OutsideOf(DxfFile.Rec record)
+        {
+            _outsideBytes = record.Bytes;
+            _outsideStart = record.Start;
+            _outsideEnd = record.End;
+        }
+
+        private bool IsOutside(DxfFile.Rec record) =>
+            _layout != null
+            && ReferenceEquals(_outsideBytes, record.Bytes)
+            && _outsideStart == record.Start
+            && _outsideEnd == record.End;
+
+        /// <summary>
+        /// The layout for what it holds outside its cells (the numbers of rows and columns, their sizes, the point, the style and
+        /// the table's own part), which the writing of a cell does not change: not read anew for cells written since, nor are
+        /// the cells kept apart put into the record. Its cells may be those of before; else as <see cref="Read"/>.
+        /// </summary>
+        private Layout Outside()
+        {
+            DxfFile file = Item.File;
+            DxfFile.PendingCells pending = file.PendingOf(Item);
+            return IsOutside(pending != null ? pending.Base : file.RecordAt(Item, 0)) ? _layout : Read();
+        }
+
+        /// <summary>
+        /// The cells for a read of one or two of them: the layout's where it is of the record as it stands; else each read from
+        /// its own bytes where those are known (<see cref="AloneCells"/>), so that a read after a write costs one cell, not the
+        /// table.
+        /// </summary>
+        private ICells ReadCells()
+        {
+            if (Item.File.PendingOf(Item) == null && HeldLayout(Item.File.RecordAt(Item, 0)))
+            {
+                return _layout;
+            }
+
+            CellBytes cells = AloneCells(out DxfFile.PendingCells pending);
+
+            // Many reads with no write between them, as a drawing of the table makes: the layout, read once, costs each nothing.
+            return cells == null || ++_aloneReads > 64 + cells.From.Length / 64
+                ? (ICells)Read()
+                : new AloneCellSource(this, cells, pending);
+        }
+
+        // The cells read from their own bytes since the last write of a cell.
+        private int _aloneReads;
+
+        private SortedDictionary<int, long> Spanned()
+        {
+            if (_spanned == null)
+            {
+                int[] spans = Read().Spans();
+                _spanned = new SortedDictionary<int, long>();
+
+                for (int k = 0; 2 * k < spans.Length; k++)
+                {
+                    Span(k, spans[2 * k], spans[2 * k + 1]);
+                }
+            }
+
+            return _spanned;
+        }
+
+        private void Span(int index, int width, int height)
+        {
+            if (width > 1 || height > 1)
+            {
+                _spanned[index] = ((long)width << 32) | (uint)height;
+            }
+            else
+            {
+                _spanned.Remove(index);
+            }
+        }
+
         /// <summary>
         /// The places of the cells in the bytes of a record: where each cell begins, counted from the record's start, the next
         /// cell's place being where it ends, and one place more where the last cell ends and the table's own part begins, as
@@ -288,6 +389,13 @@ namespace GeometryHelper.Dxf
         private void SpliceCell(CellBytes cells, int index, List<KeyValuePair<int, string>> groups)
         {
             cells.Edged = null;
+            _aloneReads = 0;
+
+            if (_spanned != null)
+            {
+                new CellView(new DxfDimGroups(groups), 0, groups.Count).Spans(out int width, out int height);
+                Span(index, width, height);
+            }
 
             if (cells.Edges != null)
             {
@@ -311,7 +419,9 @@ namespace GeometryHelper.Dxf
                     // Whether the layout read last is that of the record the cells are written into: the cells are then noted.
                     DxfFile.Rec held = file.RecordAt(Item, 0);
                     _noting = HeldLayout(held) || HeldPatched(held);
-                    pending = file.BeginPending(Item, cells.From, (settled, from) => Settled(cells, settled, from));
+                    pending = file.BeginPending(Item, cells.From, (settled, from) =>
+                        Settled(cells, held, settled, from)
+                    );
                     cells.Pending = pending;
                 }
 
@@ -330,6 +440,7 @@ namespace GeometryHelper.Dxf
 
             DxfFile.Rec before = file.RecordAt(Item, 0);
             bool layoutHeld = HeldLayout(before) || HeldPatched(before);
+            bool outside = IsOutside(before);
             int shift =
                 file.SpliceRecord(Item, 0, cells.From[index], cells.From[index + 1], groups, false)
                 - (cells.From[index + 1] - cells.From[index]);
@@ -348,6 +459,11 @@ namespace GeometryHelper.Dxf
 
             cells.Held(record);
             NoteWritten(record);
+
+            if (outside)
+            {
+                OutsideOf(record);
+            }
 
             // The layout read before, if it is of the record as it stood: the cell's groups are noted, to be put into it when it
             // is next read, so that reading it does not read every group of the record again, and a run of cells written with no
@@ -477,8 +593,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The cells written are put in the record: the places of the cells, and the record, are those they now stand in.</summary>
-        private void Settled(CellBytes cells, DxfFile.Rec record, int[] from)
+        private void Settled(CellBytes cells, DxfFile.Rec counted, DxfFile.Rec record, int[] from)
         {
+            if (IsOutside(counted))
+            {
+                OutsideOf(record);
+            }
+
             Array.Copy(from, cells.From, from.Length);
             cells.Pending = null;
             cells.Held(record);

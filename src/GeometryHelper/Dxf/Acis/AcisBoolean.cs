@@ -286,11 +286,6 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>The union of bodies in one plane; null where nothing is left.</summary>
-        /// <exception cref="ArgumentException">Thrown when the bodies do not lie in one plane.</exception>
-        internal static AcisBody Unite(IReadOnlyList<AcisBody> bodies, Tolerance tolerance) =>
-            Run(bodies, Array.Empty<AcisBody>(), Kind.Union, tolerance);
-
         /// <summary>The bodies less the tools, the bodies taken as their union first; null where nothing is left.</summary>
         /// <exception cref="ArgumentException">Thrown when the bodies and tools do not lie in one plane.</exception>
         internal static AcisBody Subtract(
@@ -315,11 +310,12 @@ namespace GeometryHelper.Dxf
             IReadOnlyList<AcisBody> bodies,
             IReadOnlyList<AcisBody> tools,
             Kind kind,
-            Tolerance tolerance
+            Tolerance tolerance,
+            Frame planed = null
         )
         {
             AcisFace first = bodies.SelectMany(b => b.Faces).First();
-            var frame = new Frame(first.Origin, first.Normal);
+            Frame frame = planed ?? new Frame(first.Origin, first.Normal);
             double point = tolerance.EqualPoint;
 
             foreach (AcisBody body in bodies.Concat(tools))
@@ -1042,6 +1038,11 @@ namespace GeometryHelper.Dxf
                     chord = Spanning(sources, ring[i], ring[(i + 1) % n], frame, point, out forward);
                 }
 
+                if (chord < 0)
+                {
+                    chord = Straight(sources, ring[i], ring[(i + 1) % n], frame, point, out forward);
+                }
+
                 if (chord >= 0)
                 {
                     pieces[i].Curve = sources.Chords[chord].Curve;
@@ -1224,6 +1225,46 @@ namespace GeometryHelper.Dxf
             GeoPoint2 a = sources.Chords[chord].A;
             GeoPoint2 b = sources.Chords[chord].B;
             forward = (v.X - u.X) * (b.X - a.X) + (v.Y - u.Y) * (b.Y - a.Y) >= 0.0;
+            return chord;
+        }
+
+        // A side over two lines that run on straight, which the booleans make one side of: the line its middle lies on, where both
+        // its ends are on that line run on. A box whose bottom is two lines, united with a circle, ended its arc 0.00004 short
+        // of the bottom without it, at the chord's point.
+        private static int Straight(
+            Sources sources,
+            GeoPoint2 u,
+            GeoPoint2 v,
+            Frame frame,
+            double tolerance,
+            out bool forward
+        )
+        {
+            var middle = new GeoPoint2(0.5 * (u.X + v.X), 0.5 * (u.Y + v.Y));
+            int chord = sources.Find(middle, middle, tolerance, out _);
+            forward = true;
+
+            if (chord < 0 || !sources.Curves[sources.Chords[chord].Curve].IsLine)
+            {
+                return -1;
+            }
+
+            GeoPoint2 a = sources.Chords[chord].A;
+            GeoPoint2 b = sources.Chords[chord].B;
+            double dx = b.X - a.X;
+            double dy = b.Y - a.Y;
+            double length = Math.Sqrt(dx * dx + dy * dy);
+
+            if (
+                !(length > tolerance)
+                || Math.Abs((u.X - a.X) * dy - (u.Y - a.Y) * dx) > tolerance * length
+                || Math.Abs((v.X - a.X) * dy - (v.Y - a.Y) * dx) > tolerance * length
+            )
+            {
+                return -1;
+            }
+
+            forward = (v.X - u.X) * dx + (v.Y - u.Y) * dy >= 0.0;
             return chord;
         }
 

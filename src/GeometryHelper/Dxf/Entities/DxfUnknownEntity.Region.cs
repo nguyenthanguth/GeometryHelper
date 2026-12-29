@@ -19,6 +19,12 @@ namespace GeometryHelper.Dxf
         private string _madeFor;
         private bool _copied;
 
+        // The body the data of a region of a drawing holds, as it was read or written last, and what stood for that data then
+        // (DxfFile.AcisStamp): read anew only once the data is another.
+        private AcisBody _body;
+        private object _bodyStamp;
+        private bool _bodyBinary;
+
         /// <summary>
         /// Makes a REGION of a shape, for a drawing: its ACIS data written as AutoCAD 2021 writes it for the drawing's version,
         /// SAT text in the groups of the entity for R2000 to R2010 (version 400 of ACIS for R2000, ASM 208, 212 and 215 for R2004,
@@ -86,6 +92,20 @@ namespace GeometryHelper.Dxf
             string date = null
         )
         {
+            // An empty region is data of no body: in the text form no line at all, in the binary form the header alone.
+            if (body == null)
+            {
+                if (format.Binary)
+                {
+                    groups.Add(new DxfTypedValue(290, "1"));
+                    groups.Add(new DxfTypedValue(2, Guid.NewGuid().ToString("B")));
+                    return AcisWriter.Sab(AcisBody.NoRecords(format), format, date ?? CDate(DateTime.Now));
+                }
+
+                groups.Add(new DxfTypedValue(70, "1"));
+                return null;
+            }
+
             // The data of a spline is a text between braces, which the binary form and each version lay out their own way: it is
             // written as the text of R2010 and turned into the one asked for, as a body of AutoCAD's is turned.
             bool splines = body.Faces.Any(f => f.Loops.Any(l => l.Curves.Any(c => c.IsSpline)));
@@ -192,8 +212,35 @@ namespace GeometryHelper.Dxf
                 return _madeShape;
             }
 
-            AcisBody body = ReadBody();
-            return body == null ? null : new DxfRegionShape(body);
+            if (!IsResident)
+            {
+                AcisBody apart = ReadBody();
+                return apart == null ? null : new DxfRegionShape(apart);
+            }
+
+            if (_bodyStamp != null && ReferenceEquals(BodyStamp(_bodyBinary), _bodyStamp))
+            {
+                return new DxfRegionShape(_body);
+            }
+
+            AcisBody body = ReadBody(out bool binary);
+
+            if (body == null)
+            {
+                return null;
+            }
+
+            Keep(body, binary);
+            return new DxfRegionShape(body);
+        }
+
+        private object BodyStamp(bool binary) => Item.File.AcisStamp(Item, binary ? Handle : null);
+
+        private void Keep(AcisBody body, bool binary)
+        {
+            _body = body;
+            _bodyBinary = binary;
+            _bodyStamp = BodyStamp(binary);
         }
 
         /// <summary>
@@ -201,23 +248,20 @@ namespace GeometryHelper.Dxf
         /// leaves the first region of a union: the ACIS data is written anew for the drawing's version, in the SAT groups or in
         /// the record of the data store the region already has.
         /// </summary>
-        /// <param name="shape">The shape: a box 40 by 30 united with a circle of radius 10 on its right edge, area 1 357.08.</param>
-        /// <exception cref="ArgumentNullException">Thrown when the shape is null.</exception>
+        /// <param name="shape">The shape: a box 40 by 30 united with a circle of radius 10 on its right edge, area 1 357.08.
+        /// Null leaves the region empty, as AutoCAD 2021 leaves the region a union has taken in: a REGION still, with no body,
+        /// whose <see cref="GetRegionShape"/> is null. A save of a drawing before R2013, which keeps no record of the data store
+        /// for it, leaves such a region out, as it does every body of no data.</param>
         /// <exception cref="InvalidOperationException">Thrown when the entity is not a REGION.</exception>
         /// <exception cref="NotSupportedException">Thrown when the region's drawing is of a version before R2000, whose regions are not written.</exception>
         public void SetRegionShape(DxfRegionShape shape)
         {
-            if (shape == null)
-            {
-                throw new ArgumentNullException(nameof(shape));
-            }
-
             if (DxfName != "REGION")
             {
                 throw new InvalidOperationException("Only a REGION has a shape: this is a " + DxfName + ".");
             }
 
-            WriteRegion(shape.Body, FormatToWrite(), false);
+            WriteRegion(shape?.Body, FormatToWrite(), false);
         }
 
         private AcisFormat FormatToWrite()
@@ -309,6 +353,19 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The body of the ACIS data of the entity, null where it holds none that is readable.</summary>
         private AcisBody ReadBody() => ReadAcis(AcisReader.FromSab, AcisReader.FromSat);
+
+        private AcisBody ReadBody(out bool binary)
+        {
+            List<string> lines = SatLines(out binary);
+
+            if (binary)
+            {
+                byte[] sab = SabOfRegion();
+                return sab == null ? null : AcisReader.FromSab(sab);
+            }
+
+            return lines.Count == 0 ? null : AcisReader.FromSat(lines);
+        }
 
         /// <summary>
         /// The lines, arcs and points AutoCAD writes for a REGION, a 3DSOLID, a BODY or a surface saved as R12, read from the ACIS data of the entity:
@@ -581,6 +638,62 @@ namespace GeometryHelper.Dxf
                     + " has no ACIS data the library can move: none at all, or a body that is sheared or written before AutoCAD 2000."
             );
 
+        // Leaves the data of a body of lines and arcs to be made when it is next read or saved, where the region's data is the
+        // one it read or wrote last, so that its form is known: 500 boxes united one by one wrote 125,000 faces, and write 501.
+        // A spline's data may not be writable, which is said at once. False where it has to be written now.
+        private bool Deferred(AcisBody body, AcisFormat format)
+        {
+            if (
+                !IsResident
+                || _bodyStamp == null
+                || _bodyBinary != format.Binary
+                || !ReferenceEquals(BodyStamp(_bodyBinary), _bodyStamp)
+                || HasSpline(body)
+            )
+            {
+                return false;
+            }
+
+            DxfFile file = Item.File;
+            Action<DxfFile.Rec> settled = made => _bodyStamp = made.Bytes;
+
+            if (format.Binary)
+            {
+                string date = CDate(DateTime.Now);
+                Func<byte[]> sab = () => RegionData(body, format, new List<DxfTypedValue>(), date);
+
+                if (!file.DeferAcisData(Item, Handle, sab, settled))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                Func<List<KeyValuePair<int, string>>> lines = () =>
+                {
+                    var groups = new List<DxfTypedValue>();
+                    RegionData(body, format, groups);
+                    return groups
+                        .Where(g => g.TypeCode == 1 || g.TypeCode == 3)
+                        .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                        .ToList();
+                };
+
+                if (!file.DeferAcisLines(Item, lines, settled))
+                {
+                    return false;
+                }
+            }
+
+            _madeShape = null;
+            _bodyStamp = null;
+            KeepWritten(body, format);
+            return true;
+        }
+
+        private static bool HasSpline(AcisBody body) =>
+            body == null || body.Faces.Any(f => f.Loops.Any(l => l.Curves.Any(c => c.IsSpline)));
+
         /// <summary>
         /// Writes the ACIS data of a body in the place of the entity's own, in a format of the drawing it is, or is made for. Where
         /// <paramref name="again"/> is false the data is of the version the entity has already (its GUID stays); where it is true
@@ -588,6 +701,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void WriteRegion(AcisBody body, AcisFormat format, bool again)
         {
+            if (!again && Deferred(body, format))
+            {
+                return;
+            }
+
+            _bodyStamp = null;
             var written = new List<DxfTypedValue>();
             byte[] sab = RegionData(body, format, written);
             _madeShape = null;
@@ -627,6 +746,7 @@ namespace GeometryHelper.Dxf
 
                 if (hasBinary)
                 {
+                    KeepWritten(body, format);
                     return;
                 }
             }
@@ -644,6 +764,39 @@ namespace GeometryHelper.Dxf
             }
 
             ReplaceGroups(0, rewriteAll ? new[] { 1, 2, 3, 70, 290 } : new[] { 1, 3 }, groups.ToArray());
+            KeepWritten(body, format);
+        }
+
+        // The body just written, kept in place of a reading of it, where the data reads as the body: not one of splines, whose
+        // data is written from another form, nor one of a curve that ends beside where the next starts, as a union can leave
+        // two a few ten thousandths apart: the data holds one vertex there.
+        private void KeepWritten(AcisBody body, AcisFormat format)
+        {
+            if (IsResident && body != null && ReadsAsItIs(body))
+            {
+                Keep(body, format.Binary);
+            }
+        }
+
+        private static bool ReadsAsItIs(AcisBody body)
+        {
+            foreach (AcisFace face in body.Faces)
+            {
+                foreach (AcisLoop loop in face.Loops)
+                {
+                    IReadOnlyList<AcisCurve> curves = loop.Curves;
+
+                    for (int i = 0; i < curves.Count; i++)
+                    {
+                        if (curves[i].IsSpline || curves[i].End.DistanceTo(curves[(i + 1) % curves.Count].Start) > 1E-9)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+
+            return true;
         }
 
         /// <summary>A copy of a REGION keeps the data of the original, in a drawing of the version it came from: a record of its own for R2013 and R2018 (the copy's data is carried with it until it is added), a GUID of its own.</summary>

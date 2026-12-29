@@ -86,6 +86,10 @@ namespace GeometryHelper.Dxf
         // Whether the table's style leaves the title and the header out, kept as the margins are.
         private FlagsRead _styleFlags;
 
+        // The normal as it was read of the record of a layout.
+        private Layout _normalOf;
+        private GeoVector3 _normal;
+
         // The table of a drawing this one in no file was copied from, whose style gives it what a scaling makes its own.
         private DxfTable _copiedFrom;
 
@@ -123,17 +127,17 @@ namespace GeometryHelper.Dxf
         #region The table
 
         /// <summary>Gets the number of rows (group 91 of the table's head), as AutoCAD's <c>NumRows</c>.</summary>
-        public int NumRows => Read().Rows;
+        public int NumRows => Outside().Rows;
 
         /// <summary>Gets the number of columns (group 92 of the table's head), as AutoCAD's <c>NumColumns</c>.</summary>
-        public int NumColumns => Read().Columns;
+        public int NumColumns => Outside().Columns;
 
         /// <summary>Gets the height of the table, its rows' heights together, as AutoCAD's <c>Height</c>: 26 for rows 10, 8 and 8 high.</summary>
         public double Height
         {
             get
             {
-                Layout layout = Read();
+                Layout layout = Outside();
                 double sum = 0.0;
 
                 foreach (int at in layout.RowAt)
@@ -150,7 +154,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                Layout layout = Read();
+                Layout layout = Outside();
                 double sum = 0.0;
 
                 foreach (int at in layout.ColumnAt)
@@ -170,7 +174,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfDimGroups g = Own();
+                DxfDimGroups g = Outside().Groups;
                 return OcsToWorld(Normal, g.Point(10, g.Base, Origin));
             }
         }
@@ -180,14 +184,29 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfDimGroups g = Own();
+                DxfDimGroups g = Outside().Groups;
                 GeoPoint3 d = g.Point(11, g.Sub, new GeoPoint3(1.0, 0.0, 0.0));
                 return new GeoVector3(d.X, d.Y, d.Z);
             }
         }
 
         /// <summary>Gets the normal of the plane the table lies in (groups 210, 220, 230), as AutoCAD's <c>Normal</c>; (0, 0, 1) where the record gives none.</summary>
-        public GeoVector3 Normal => GetNormal();
+        public GeoVector3 Normal
+        {
+            get
+            {
+                // A table gives its 210 rarely, and it is looked for to the record's end: once for a layout.
+                Layout layout = Outside();
+
+                if (!ReferenceEquals(layout, _normalOf))
+                {
+                    _normal = GetNormal();
+                    _normalOf = layout;
+                }
+
+                return _normal;
+            }
+        }
 
         /// <summary>
         /// Gets the anonymous block AutoCAD drew the table with (group 2), as AutoCAD's <c>BlockTableRecord</c> gives its id:
@@ -197,7 +216,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfDimGroups g = Own();
+                DxfDimGroups g = Outside().Groups;
                 string name = DxfReader.NameOf(g.Text(2, g.Base) ?? string.Empty);
                 DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
                 return name.Length == 0 || database == null || !database.BlockTable.Has(name)
@@ -214,7 +233,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfDimGroups g = Own();
+                DxfDimGroups g = Outside().Groups;
                 string handle = g.Text(342, g.Sub)?.Trim();
                 return handle == null || !IsResident ? null : StyleName(Item.File, handle);
             }
@@ -301,7 +320,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the row is not one of the table's.</exception>
         public double RowHeight(int row)
         {
-            Layout layout = Read();
+            Layout layout = Outside();
             CheckIndex(row, layout.RowAt.Count, nameof(row), "row");
             return Real(layout.Groups, layout.RowAt[row]);
         }
@@ -312,7 +331,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the column is not one of the table's.</exception>
         public double ColumnWidth(int col)
         {
-            Layout layout = Read();
+            Layout layout = Outside();
             CheckIndex(col, layout.ColumnAt.Count, nameof(col), "column");
             return Real(layout.Groups, layout.ColumnAt[col]);
         }
@@ -522,27 +541,29 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         public DxfCellRange GetMergeRange(int row, int column)
         {
-            Layout layout = Read();
-            layout.CellOf(row, column);
-            int[] spans = layout.Spans();
+            Layout layout = Outside();
+            CheckCell(row, column, layout.Rows, layout.Columns, layout.CellStart.Count);
 
-            for (int r = 0; r <= row; r++)
+            // The cells that span others, in their order: the first whose block reaches the cell asked for is its own.
+            foreach (KeyValuePair<int, long> spanned in Spanned())
             {
-                for (int c = 0; c <= column; c++)
+                int r = spanned.Key / layout.Columns;
+                int c = spanned.Key % layout.Columns;
+
+                if (r > row)
                 {
-                    int width = spans[2 * (r * layout.Columns + c)];
-                    int height = spans[2 * (r * layout.Columns + c) + 1];
+                    break;
+                }
 
-                    if (width > 1 || height > 1)
+                if (c <= column)
+                {
+                    // A stale merge may reach past the table: the block ends at its last row and column.
+                    int bottom = LastOfSpan(r, (int)spanned.Value, layout.Rows);
+                    int right = LastOfSpan(c, (int)(spanned.Value >> 32), layout.Columns);
+
+                    if (row <= bottom && column <= right)
                     {
-                        // A stale merge may reach past the table: the block ends at its last row and column.
-                        int bottom = LastOfSpan(r, height, layout.Rows);
-                        int right = LastOfSpan(c, width, layout.Columns);
-
-                        if (row <= bottom && column <= right)
-                        {
-                            return new DxfCellRange(this, r, c, bottom, right);
-                        }
+                        return new DxfCellRange(this, r, c, bottom, right);
                     }
                 }
             }
@@ -845,7 +866,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfDimGroups g = Own();
+                DxfDimGroups g = Outside().Groups;
                 string handle = g.Text(342, g.Sub)?.Trim();
                 DxfItem style = handle == null || !IsResident ? null : Item.File.ObjectItem(handle);
                 return style == null ? null : OfObject(style);
@@ -1692,7 +1713,7 @@ namespace GeometryHelper.Dxf
             DxfFile file = Item.File;
 
             // The record as read and kept (Read), not parsed anew: a style is looked for once a cell of 400 rows is set.
-            DxfDimGroups own = Read().Groups;
+            DxfDimGroups own = Outside().Groups;
             string handle = own.Text(342, own.Sub)?.Trim();
             DxfItem style = handle == null ? null : file.ObjectItem(handle);
 
@@ -2015,10 +2036,7 @@ namespace GeometryHelper.Dxf
                 || _layoutEnd != record.End
             )
             {
-                _layout = Patched(record) ?? new Layout(Own());
-                _layoutBytes = record.Bytes;
-                _layoutStart = record.Start;
-                _layoutEnd = record.End;
+                Keep(Patched(record) ?? new Layout(Own()), record);
             }
 
             return _layout;
@@ -2087,7 +2105,13 @@ namespace GeometryHelper.Dxf
         /// <summary>The table's layout read anew, to be changed and written, the rows AutoCAD merges on load merged first (<see cref="MergeAsLoaded"/>).</summary>
         private Layout ReadToWrite() => MergeAsLoaded() ?? new Layout(Own());
 
-        private CellView Cell(int row, int col) => Read().CellOf(row, col);
+        /// <summary>A cell to be read: of the layout where that is of the record as it stands, else read from its own bytes where they are known (<see cref="ReadCells"/>).</summary>
+        private CellView Cell(int row, int col)
+        {
+            ICells cells = ReadCells();
+            CheckCell(row, col, cells.Rows, cells.Columns, cells.Count);
+            return cells.CellAt(row, col);
+        }
 
         private CellView CellToWrite(int row, int col) => ReadToWrite().CellOf(row, col);
 
@@ -2102,7 +2126,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>A whole number of the table's own after its cells; the fallback where it has none.</summary>
-        private int TableWhole(int code, int fallback) => TableWhole(Read(), code, fallback);
+        private int TableWhole(int code, int fallback) => TableWhole(Outside(), code, fallback);
 
         /// <summary>A whole number of the table's own after its cells, in a layout of its record; the fallback where it has none.</summary>
         private static int TableWhole(Layout layout, int code, int fallback)
@@ -2121,7 +2145,7 @@ namespace GeometryHelper.Dxf
         /// where there is none there, the last of its head after its flags (93 to 96) and before its heights, where AutoCAD 2021
         /// writes them: its flow (70) of a table it mirrored, its margins (40, 41), its title and header left out (280, 281).
         /// </summary>
-        private string TableText(int code) => TableText(Read(), code);
+        private string TableText(int code) => TableText(Outside(), code);
 
         /// <summary>The text of such a group in a layout of the table's record.</summary>
         private static string TableText(Layout layout, int code)

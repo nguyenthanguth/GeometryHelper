@@ -2185,7 +2185,7 @@ namespace GeometryHelper.Dxf
                 type == DxfRowType.TitleRow ? 0
                 : type == DxfRowType.HeaderRow ? 1
                 : 2;
-            string fill = OwnText(Read(), RowLooks[283] + rowKind) ?? StyleLooks()[rowKind][3];
+            string fill = OwnText(Outside(), RowLooks[283] + rowKind) ?? StyleLooks()[rowKind][3];
             return fill.Trim() == "0";
         }
 

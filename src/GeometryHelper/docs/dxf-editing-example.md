@@ -176,6 +176,9 @@ sheet.UneraseObjects(new DxfEntity[] { copy });
 Console.WriteLine(copy.IsErased + " " + (copy.Handle == handle));
 ```
 
+An XRECORD or a dictionary that was erased comes back the same way, under its name in the dictionary it was erased from
+(`UneraseObjects(new DxfDBObject[] { record })`); a dictionary comes back empty, as AutoCAD 2021 gives it back.
+
 `UneraseObjects` is AutoCAD's OOPS: the entity comes back with its own handle where it stood in the block it was erased from,
 listed again by the GROUPs that listed it and held again by the reactor lists of what it was tied to (an associative
 hatch by its boundary), with the extension dictionary and the other objects that went with it written again, whether the

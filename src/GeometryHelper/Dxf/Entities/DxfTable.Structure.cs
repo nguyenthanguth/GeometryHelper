@@ -2545,11 +2545,8 @@ namespace GeometryHelper.Dxf
                     // The layout read is the list just written, as the record now holds it, in a list of its own: the next reading of
                     // the table does not parse the record again (as the lines of a row written one by one keep it, SetLines).
                     DxfFile.Rec record = Item.File.RecordAt(Item, 0);
-                    _layout = new Layout(new DxfDimGroups(g, new List<KeyValuePair<int, string>>(g.List)));
+                    Keep(new Layout(new DxfDimGroups(g, new List<KeyValuePair<int, string>>(g.List))), record);
                     _pending.Clear();
-                    _layoutBytes = record.Bytes;
-                    _layoutStart = record.Start;
-                    _layoutEnd = record.End;
                 }
 
                 EraseFields(held);
@@ -2725,11 +2722,8 @@ namespace GeometryHelper.Dxf
             var read = new Layout(
                 new DxfDimGroups(layout.Groups, copy ? new List<KeyValuePair<int, string>>(list) : list)
             );
-            _layout = read;
+            Keep(read, now);
             _pending.Clear();
-            _layoutBytes = now.Bytes;
-            _layoutStart = now.Start;
-            _layoutEnd = now.End;
 
             // The last cell ends where the layout says: a group after the cells that its flags take for its own moves it.
             _cellBytes =

@@ -285,7 +285,7 @@ namespace GeometryHelper.Dxf
         /// returned scope lives: the pictures of 2 000 dimensions drawn anew, ten entities a block. The blocks added in code
         /// share one list of records, so that each entity put in alone moves all that stand after its block; held, they go in
         /// in one pass. What the drawing gives and saves is the same, byte for byte, as with no scope, whatever is done inside it:
-        /// entities appended, erased, brought back by <see cref="UneraseObjects"/>, moved, ordered, cloned, inserted or purged,
+        /// entities appended, erased, brought back by <see cref="UneraseObjects(IEnumerable{DxfEntity})"/>, moved, ordered, cloned, inserted or purged,
         /// blocks added, renamed or erased, the drawing read, audited or saved, so that a caller need not end the scope for
         /// any of them. A scope inside another does nothing. The drawing is for one thread while the scope lives, as a read
         /// may then put what is held in place.
