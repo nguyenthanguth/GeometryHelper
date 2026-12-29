@@ -31,6 +31,11 @@ namespace GeometryHelper.Dxf
     /// The library does not read the source: updating a link, its source files and their paths, AutoCAD's <c>Update</c>,
     /// <c>GetSourceFiles</c> and <c>RepathSourceFiles</c>, are AutoCAD's data adapters' work, and are not here.
     /// </para>
+    /// <para>
+    /// An erased link reads as it stood, its data adapter, connection string, options and last update among them; it is not
+    /// valid (<see cref="IsValid"/>), fills no table (<see cref="GetTargets"/>) and is not renamed, though the name it has may
+    /// be set.
+    /// </para>
     /// </remarks>
     public sealed class DxfDataLink : DxfDBObject
     {

@@ -1352,6 +1352,9 @@ namespace GeometryHelper.Dwg
                 case "SPATIAL_FILTER":
                     ReadSpatialFilter();
                     return true;
+                case "LAYER_FILTER":
+                    ReadLayerFilter();
+                    return true;
                 case "ACDB_DYNAMICBLOCKPURGEPREVENTER_VERSION":
                     ReadDynamicBlockPurgePreventer();
                     return true;

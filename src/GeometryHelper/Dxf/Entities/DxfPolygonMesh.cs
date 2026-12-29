@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -203,8 +204,21 @@ namespace GeometryHelper.Dxf
                 case DxfPolyMeshType.QuadSurfaceMesh:
                 case DxfPolyMeshType.CubicSurfaceMesh:
                 case DxfPolyMeshType.BezierSurfaceMesh:
-                    int u = MSurfaceDensity >= 2 ? MSurfaceDensity : DxfPolylineFit.Header(Item, "$SURFU", 6);
-                    int v = NSurfaceDensity >= 2 ? NSurfaceDensity : DxfPolylineFit.Header(Item, "$SURFV", 6);
+                    // A smoothed mesh records the points of its surface, one more than the spans along an open direction.
+                    bool recorded =
+                        (GetInt(70, 0) & 4) != 0
+                        && DxfFollowers.Vertices(Item).Count(p => (DxfFollowers.Whole(p.Value, 70, 0) & 8) != 0)
+                            == MSurfaceDensity * NSurfaceDensity;
+                    int u =
+                        MSurfaceDensity >= 2
+                            ? MSurfaceDensity - (recorded && !IsMClosed ? 1 : 0)
+                            : DxfPolylineFit.Header(Item, "$SURFU", 6);
+                    int v =
+                        NSurfaceDensity >= 2
+                            ? NSurfaceDensity - (recorded && !IsNClosed ? 1 : 0)
+                            : DxfPolylineFit.Header(Item, "$SURFV", 6);
+                    u = Math.Max(u, 2);
+                    v = Math.Max(v, 2);
                     SurfaceFit(newVal, u, v);
                     break;
 
@@ -285,7 +299,9 @@ namespace GeometryHelper.Dxf
         /// each point's group 70, each keeping its handle), and the points of the surface added after them (flag 8), a grid of
         /// <paramref name="surfU"/> spans by <paramref name="surfV"/> spread evenly from end to end of an open direction and
         /// round a closed one, as AutoCAD's PEDIT makes it: an open mesh smoothed at 6 and 6 is given 7 rows of 7 points, 49, one
-        /// closed both ways 6 of 6; flag 4 of the mesh's group 70, its densities in groups 73 and 74 and the surface in 75. A quadratic
+        /// closed both ways 6 of 6; flag 4 of the mesh's group 70, the rows and the points of a row of the surface in groups 73 and
+        /// 74 (7 and 7 for that open grid) and the surface in 75, the points of the surface standing after the first point of the
+        /// grid, as AutoCAD 2021 writes them. A quadratic
         /// or cubic surface is the uniform B-spline on the grid of that degree each way (one less than the rows or points where
         /// they are fewer), clamped to the edges of an open direction; a Bezier surface the Bernstein one of the whole grid, which
         /// AutoCAD takes up to 11 by 11. A smoothed mesh is straightened first. The reader reads a smoothed mesh as the grid of its
@@ -430,7 +446,9 @@ namespace GeometryHelper.Dxf
             }
 
             SetGroupsAtMany(changes, VertexOrder);
-            int place = RecordCount > 1 && RecordType(RecordCount - 1) == "SEQEND" ? RecordCount - 1 : RecordCount;
+
+            // The points of the surface follow the first of the frame, as AutoCAD keeps them.
+            int place = vertices[0].Key + 1;
 
             foreach (DxfPolygonMeshVertex vertex in made)
             {
@@ -439,8 +457,9 @@ namespace GeometryHelper.Dxf
 
             SetGroups(
                 new KeyValuePair<int, string>(70, (GetInt(70, 0) | 4).ToString(CultureInfo.InvariantCulture)),
-                new KeyValuePair<int, string>(73, surfU.ToString(CultureInfo.InvariantCulture)),
-                new KeyValuePair<int, string>(74, surfV.ToString(CultureInfo.InvariantCulture)),
+                // AutoCAD records the rows and the points of a row of the surface, 7 and 7 for an open grid at 6 and 6.
+                new KeyValuePair<int, string>(73, rows.ToString(CultureInfo.InvariantCulture)),
+                new KeyValuePair<int, string>(74, points.ToString(CultureInfo.InvariantCulture)),
                 new KeyValuePair<int, string>(75, ((int)surfType).ToString(CultureInfo.InvariantCulture))
             );
         }

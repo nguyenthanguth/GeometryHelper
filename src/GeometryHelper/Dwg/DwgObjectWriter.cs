@@ -474,6 +474,8 @@ namespace GeometryHelper.Dwg
                     return WriteRasterVariables;
                 case "SPATIAL_FILTER":
                     return WriteSpatialFilter;
+                case "LAYER_FILTER":
+                    return WriteLayerFilter;
                 case "WIPEOUTVARIABLES":
                     return () => _data.BitShort(_record.Of("AcDbWipeoutVariables").Int(70, 1));
                 case "ACDB_DYNAMICBLOCKPURGEPREVENTER_VERSION":

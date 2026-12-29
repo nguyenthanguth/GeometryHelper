@@ -399,8 +399,28 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The text style of a TEXT, MTEXT, ATTRIB or ATTDEF of a DXF that names none (no group 7): the first record of the
+        /// STYLE table, those of shape files left out, as AutoCAD 2021 reads one; Standard where the table has none.
+        /// </summary>
+        internal string FirstTextStyle()
+        {
+            foreach (DxfItem style in TableItems("STYLE"))
+            {
+                string name = DxfReader.NameOf(ValueOf(style, 2) ?? string.Empty);
+
+                if (name.Length > 0)
+                {
+                    return name;
+                }
+            }
+
+            return "Standard";
+        }
+
+        /// <summary>
         /// Writes a text style name (group 7) into each TEXT, MTEXT, ATTDEF and ATTRIB that has none, and into the MTEXT an
-        /// attribute of several lines holds embedded: what named Standard by naming nothing, when Standard is renamed.
+        /// attribute of several lines holds embedded: what named a style by naming nothing, as Standard when it is renamed, and
+        /// the first style of a drawing read where that is not Standard.
         /// </summary>
         internal void NameUnnamedStyles(string name)
         {

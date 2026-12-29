@@ -140,9 +140,11 @@ namespace GeometryHelper.Dxf
         /// <value>
         /// Set, the file's name; a line break is written <c>^J</c>, as AutoCAD 2021 writes one. Another file takes the style's
         /// typeface (<see cref="Font"/>) away: a style of Arial given romans.shx would else still be drawn in Arial, and AutoCAD
-        /// 2021's <c>FileName</c> takes it away so. Given another TrueType file AutoCAD names that file's typeface (times.ttf:
-        /// Times New Roman), which is not read here: the style keeps the file alone. A name that differs in case alone is the
-        /// same file, and the big font (<see cref="BigFontFileName"/>) leaves the typeface.
+        /// 2021's <c>FileName</c> takes it away so. A TrueType file (.ttf) gives the style its own typeface, as AutoCAD 2021
+        /// names it (times.ttf: Times New Roman, 1071 18; arialbd.ttf: Arial bold), where the drawing's
+        /// <see cref="DxfDatabase.FontSearchPath"/> finds the file, at once for a style of the drawing and, for one made in code,
+        /// as it is added; where it does not, or the style is of no drawing, the style keeps the file alone. A name that differs
+        /// in case alone is the same file, and the big font (<see cref="BigFontFileName"/>) leaves the typeface.
         /// </value>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
         public string FileName
@@ -153,9 +155,14 @@ namespace GeometryHelper.Dxf
                 string was = FileName;
                 SetText(3, value, ref _fileName, was);
 
-                if (!string.Equals(was, value, StringComparison.OrdinalIgnoreCase) && Font.TypeFace.Length > 0)
+                if (!string.Equals(was, value, StringComparison.OrdinalIgnoreCase))
                 {
-                    Font = DxfFontDescriptor.Of(string.Empty, 0);
+                    DxfFontDescriptor face = FaceOfTrueType(value, Item?.File);
+
+                    if (face.TypeFace.Length > 0 || Font.TypeFace.Length > 0)
+                    {
+                        Font = face.TypeFace.Length > 0 ? face : DxfFontDescriptor.Of(string.Empty, 0);
+                    }
                 }
             }
         }
@@ -537,6 +544,28 @@ namespace GeometryHelper.Dxf
             {
                 IsShapeFile = true;
             }
+
+            if (Font.TypeFace.Length == 0 && !_shapeFile)
+            {
+                DxfFontDescriptor face = FaceOfTrueType(_fileName, file);
+
+                if (face.TypeFace.Length > 0)
+                {
+                    Font = face;
+                }
+            }
+        }
+
+        // The typeface of a .ttf file the drawing's fonts find, as AutoCAD 2021 gives it a style of the file; empty for another
+        // file (a .ttc gives none there either), one not found, or where the drawing has no folders of fonts.
+        private static DxfFontDescriptor FaceOfTrueType(string fileName, DxfFile file)
+        {
+            string name = (fileName ?? string.Empty).Trim();
+            DxfFonts fonts = file?.Database?.Fonts;
+
+            return fonts != null && name.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)
+                ? fonts.DescriptorOf(name)
+                : default;
         }
 
         /// <summary>

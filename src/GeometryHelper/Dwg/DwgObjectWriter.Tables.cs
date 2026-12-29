@@ -813,7 +813,9 @@ namespace GeometryHelper.Dwg
 
             for (int code = 340; code <= (R2007Plus ? 347 : 344); code++)
             {
-                H(5, style.Handle(code));
+                // A style that names no text style (340) is of Standard, as AutoCAD reads one.
+                ulong held = style.Handle(code);
+                H(5, held == 0 && code == 340 ? _drawing.HandleOf("STYLE", "Standard") : held);
             }
         }
     }

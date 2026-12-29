@@ -544,7 +544,9 @@ namespace GeometryHelper.UnitTest.Dxf
             line.Erase();
 
             Assert.Throws<InvalidOperationException>(() => line.GetTransformedCopy(GeoTransform3.Identity));
-            Assert.Throws<InvalidOperationException>(() => line.GetOffsetCurves(1.0));
+
+            // AutoCAD 2021 offsets an erased line as any other (probed in accoreconsole, G60).
+            Assert.Single(line.GetOffsetCurves(1.0));
         }
 
         [Fact]

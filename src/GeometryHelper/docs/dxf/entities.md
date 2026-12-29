@@ -169,9 +169,11 @@ turns at the vertices either side, so that on (0, 0), (100, 0), (100, 50), (0, 8
 degrees, not the 63.43 of the circle through it and its neighbours; a segment whose tangent at either end is within a
 millionth of a radian of its line stays straight, with no vertex added, and two vertices on one point split the curve in
 two there. A polygon mesh is smoothed with `SurfaceFit` (of SURFTYPE, SURFU and SURFV, spans each way, so that an open
-mesh smoothed at 6 and 6 is given 7 rows of 7 points, as AutoCAD 2021's PEDIT makes them), each straightened by
+mesh smoothed at 6 and 6 is given 7 rows of 7 points, `MSurfaceDensity` and `NSurfaceDensity` 7, standing after the first
+point of the grid, as AutoCAD 2021's PEDIT makes them), each straightened by
 `Straighten` or `ConvertToPolyType` / `ConvertToPolyMeshType`; the vertices of the frame keep their handles. The reader reads
-a fitted polyline along the vertices the fitting made, and a smoothed mesh as its grid. Every vertex of a POLYLINE carries
+a fitted polyline along the vertices the fitting made, and a smoothed mesh as its grid (AutoCAD 2021 reports an AUDIT error,
+"Type mismatch", for a quadratic 3D polyline of its own, and reports the same for one the library fits). Every vertex of a POLYLINE carries
 the polyline's layer, linetype, colour, lineweight, linetype scale, visibility, true colour and transparency, written on it
 when it is made and when the polyline's are set, as AutoCAD keeps them (its AUDIT reports a vertex of another colour); a
 face of a polyface mesh keeps a colour of its own.

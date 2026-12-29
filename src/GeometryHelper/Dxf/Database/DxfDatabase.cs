@@ -63,6 +63,12 @@ namespace GeometryHelper.Dxf
             File = file;
             file.Database = this;
 
+            // Before anything is read of its entities, which would keep the records as they stood.
+            if (!asWritten)
+            {
+                NameTextsOfTheFirstStyle(ofDxf);
+            }
+
             // Model space and paper space stand for their records from the first: their handles, owners and extended data are
             // there whether or not the block table is read, and their entities are read when first asked for.
             _model = new DxfBlockTableRecord(file, DxfSpaceKind.Model);
@@ -82,6 +88,24 @@ namespace GeometryHelper.Dxf
                 {
                     ReadSplinesAsAutoCad(asFile);
                 }
+            }
+        }
+
+        // A text of a DXF that names no style is of the first of the STYLE table, as AutoCAD reads it. Where that is Standard,
+        // as in nearly every drawing, it is left as it is; else the style is written into each such text, so that it is read,
+        // measured, copied and saved as of that style, and a text made later that names none is still of Standard.
+        private void NameTextsOfTheFirstStyle(bool ofDxf)
+        {
+            if (!ofDxf)
+            {
+                return;
+            }
+
+            string first = File.FirstTextStyle();
+
+            if (!string.Equals(first, "Standard", StringComparison.OrdinalIgnoreCase))
+            {
+                File.NameUnnamedStyles(first);
             }
         }
 

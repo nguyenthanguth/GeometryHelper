@@ -641,6 +641,7 @@ namespace GeometryHelper.Dwg
             new[] { "DGNUNDERLAY", "AcDbDgnReference", "ObjectDBX Classes", "1153", "1", "0" },
             new[] { "DGNDEFINITION", "AcDbDgnDefinition", "ObjectDBX Classes", "1153", "0", "0" },
             new[] { "SPATIAL_FILTER", "AcDbSpatialFilter", "ObjectDBX Classes", "0", "0", "0" },
+            new[] { "LAYER_FILTER", "AcDbLayerFilter", "ObjectDBX Classes", "0", "0", "0" },
             new[] { "MATERIAL", "AcDbMaterial", "ObjectDBX Classes", "1153", "0", "0" },
             new[] { "DBCOLOR", "AcDbColor", "ObjectDBX Classes", "0", "0", "0" },
             new[] { "SCALE", "AcDbScale", "ObjectDBX Classes", "1153", "0", "0" },

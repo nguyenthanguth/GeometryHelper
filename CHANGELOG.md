@@ -6,6 +6,34 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** `UneraseObjects` brings entities back in the order they stood, whatever was erased, saved or read in
+  between: of lines a, b and c, a erased, the drawing saved, b erased, then a and b brought back one after the other,
+  came out b, a, c. AutoCAD keeps an erased entity in its place, and so does the library now.
+- **NEW.** `DxfEntity.PlotStyleNameId` and `DxfDatabase.PlotStyleNameId`, as AutoCAD's: a plot style named by its object
+  (`DxfPlotStyleDescriptor`, `DxfPlotStyleNameType`), written as the entity's 380 or 390 and as `$CEPSNTYPE` and
+  `$CEPSNID`. An entity of a drawing that plots by colour refuses it.
+- **NEW.** `DxfDatabase.ThumbnailBitmap` is set: a bitmap of 8 bits a pixel, as AutoCAD keeps a thumbnail, or null. A
+  layout's preview picture is still not read or written.
+- **NEW.** `DxfPlotSettings.SetShadePlot` and `ShadePlotId`: a shade plot by a visual style or a render preset with its
+  object (333), which a DWG now keeps too.
+- **NEW.** `new DxfSpatialFilter()`, `Define` (points, normal, height, front and back) and setters of its two matrices, as
+  AutoCAD's `SpatialFilter`; added to a dictionary by `SetAt`. A DWG keeps a LAYER_FILTER, which was left out or lost.
+- **CHANGED.** A text style given a TrueType file takes its typeface, character set and pitch, as AutoCAD 2021 sets them
+  (arial.ttf: Arial, 34), where the drawing's `FontSearchPath` finds the file.
+- **CHANGED.** `GetSplitCurves` and `GetOffsetCurves` run on an erased curve, as AutoCAD 2021's do; they threw on some
+  curves and not on others. `Clone` and `GetTransformedCopy` still refuse an erased entity.
+- **CHANGED.** `SurfaceFit` writes the surface's points after the first point of the grid and records the points each way
+  (7 and 7 at densities 6 and 6) as AutoCAD 2021 does, which then explodes the mesh into 36 faces where it gave 25.
+- **FIXED.** A smoothed polygon mesh AutoCAD wrote was read from its first records, mostly points of the surface, and not
+  from its grid: a grid reaching x = 40 read as reaching 15.
+- **FIXED.** A TEXT, MTEXT, ATTRIB or ATTDEF of a file that names no style was read as of Standard; AutoCAD 2021 reads it
+  as of the first style of the table. A dimension style with no 340 is read as of Standard.
+- **FIXED.** A record that follows an entity, an ATTRIB, written into alone (as a text style renamed writes it) was read as
+  it had been.
+- **FIXED.** An attribute written backwards (`IsMirroredInX`) made one of several lines is held as AutoCAD 2021 holds it,
+  its MTEXT on the opposite normal and along the opposite direction; made so, an attribute keeps its slant and mirroring.
+  The words of one in a style with a width factor or a slant are measured: it stood up to 16 units from where AutoCAD
+  puts it.
 - **NEW.** `DxfTable.GetMergedRanges` gives every block of merged cells once, row by row.
 - **NEW.** `DxfTable.GetToolTip`, `SetToolTip`, `GetCustomData` and `SetCustomData`, as AutoCAD 2021's: a cell's tooltip,
   and its custom data, a number or items of a key with an `int`, a `double` or a `string`. A DWG keeps them for AutoCAD;

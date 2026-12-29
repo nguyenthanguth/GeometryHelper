@@ -382,11 +382,61 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the picture of the drawing kept for previews, as AutoCAD's <c>ThumbnailBitmap</c> gives it as a bitmap: here the
-        /// bytes of the THUMBNAILIMAGE section, its groups 310 one after another, a bitmap of Windows without the file's header;
-        /// null where the file has none.
+        /// Gets or sets the picture of the drawing kept for previews, as AutoCAD's <c>ThumbnailBitmap</c> gives it as a bitmap:
+        /// here the bytes of the THUMBNAILIMAGE section, its groups 310 one after another, a bitmap of Windows without the file's
+        /// header; null where the file has none. A layout's preview picture, which AutoCAD keeps in the drawing's data store
+        /// (ACDSDATA), is not read or written.
         /// </summary>
-        public byte[] ThumbnailBitmap => File.Thumbnail();
+        /// <value>
+        /// Set, the bytes of a bitmap of 8 bits a pixel, as AutoCAD 2021 keeps every thumbnail: the 40 bytes of its
+        /// <c>BITMAPINFOHEADER</c>, its colours, 256 where the header counts none, and its rows, each a multiple of 4 bytes; a
+        /// <c>System.Drawing.Bitmap</c> of another depth is converted to <c>Format8bppIndexed</c> first. Null takes it out.
+        /// </value>
+        /// <exception cref="ArgumentException">Thrown when the bytes are not such a bitmap.</exception>
+        public byte[] ThumbnailBitmap
+        {
+            get => File.Thumbnail();
+            set
+            {
+                if (value != null)
+                {
+                    CheckThumbnail(value);
+                }
+
+                File.SetThumbnail(value);
+            }
+        }
+
+        private static void CheckThumbnail(byte[] bytes)
+        {
+            bool bitmap =
+                bytes.Length >= 40
+                && BitConverter.ToInt32(bytes, 0) == 40
+                && BitConverter.ToInt16(bytes, 12) == 1
+                && BitConverter.ToInt16(bytes, 14) == 8
+                && BitConverter.ToInt32(bytes, 16) == 0;
+
+            if (bitmap)
+            {
+                long width = BitConverter.ToInt32(bytes, 4);
+                long height = Math.Abs((long)BitConverter.ToInt32(bytes, 8));
+                long colors = BitConverter.ToUInt32(bytes, 32);
+                long rows = (width + 3) / 4 * 4 * height;
+                bitmap =
+                    width > 0
+                    && height > 0
+                    && colors <= 256
+                    && bytes.Length == 40 + (4 * (colors == 0 ? 256 : colors)) + rows;
+            }
+
+            if (!bitmap)
+            {
+                throw new ArgumentException(
+                    "A thumbnail is a bitmap of 8 bits a pixel, not compressed, as AutoCAD keeps one: its header of 40 bytes, its colours and its rows, without the header of a file.",
+                    nameof(bytes)
+                );
+            }
+        }
 
         /// <summary>The value of a variable kept out of the header: the header's of its name where a file keeps one there, else the group 1 of its DICTIONARYVAR; null where there is none.</summary>
         internal string Variable(string name)

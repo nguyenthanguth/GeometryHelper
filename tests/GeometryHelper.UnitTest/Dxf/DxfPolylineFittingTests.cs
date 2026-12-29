@@ -847,15 +847,17 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfPolyMeshType.CubicSurfaceMesh, mesh.PolyMeshType);
             // 6 spans along the open M make 7 rows, as AutoCAD's PEDIT smooths (check 14); 8 points round the closed N.
             Assert.Equal(12 + 56, points.Count);
-            Assert.Equal(6, mesh.MSurfaceDensity);
+            Assert.Equal(7, mesh.MSurfaceDensity);
             Assert.Equal(8, mesh.NSurfaceDensity);
-            Assert.Equal(grid, points.Take(12).Select(v => v.Handle).ToArray());
-            Assert.All(points.Take(12), v => Assert.Equal(DxfVertex3dType.ControlVertex, v.VertexType));
-            Assert.All(points.Skip(12), v => Assert.Equal(DxfVertex3dType.FitVertex, v.VertexType));
+            // The surface follows the first point of the frame, as AutoCAD keeps them.
+            List<DxfPolygonMeshVertex> frame = points.Take(1).Concat(points.Skip(57)).ToList();
+            Assert.Equal(grid, frame.Select(v => v.Handle).ToArray());
+            Assert.All(frame, v => Assert.Equal(DxfVertex3dType.ControlVertex, v.VertexType));
+            Assert.All(points.Skip(1).Take(56), v => Assert.Equal(DxfVertex3dType.FitVertex, v.VertexType));
 
             // Open along M from the first row to the last; the first and last rows of the surface are on those of the grid's ends.
-            Assert.Equal(0.0, points[12].Position.X, 12);
-            Assert.Equal(2.0, points[points.Count - 1].Position.X, 12);
+            Assert.Equal(0.0, points[1].Position.X, 12);
+            Assert.Equal(2.0, points[56].Position.X, 12);
             Assert.Equal(
                 8,
                 (
@@ -872,7 +874,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfPolyMeshType.SimpleMesh, mesh.PolyMeshType);
             Assert.Equal(grid, mesh.Select(v => v.Handle).ToArray());
             Assert.All(mesh, v => Assert.Equal(DxfVertex3dType.SimpleVertex, v.VertexType));
-            Assert.Equal(6, mesh.MSurfaceDensity);
+            Assert.Equal(7, mesh.MSurfaceDensity);
         }
 
         [Fact]
@@ -904,8 +906,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfPolyMeshType.BezierSurfaceMesh, mesh.PolyMeshType);
             // 3 spans each way, 4 rows of 4 points, as AutoCAD's PEDIT smooths (check 14): the patch at a third along each.
             Assert.Equal(4 + 16, points.Count);
-            Assert.True(points[4 + 5].Position.IsEqualTo(new GeoPoint3(10.0 / 3.0, 10.0 / 3.0, 4.0 / 9.0), Tight));
-            Assert.True(points[4 + 15].Position.IsEqualTo(new GeoPoint3(10, 10, 4), Tight));
+            Assert.True(points[1 + 5].Position.IsEqualTo(new GeoPoint3(10.0 / 3.0, 10.0 / 3.0, 4.0 / 9.0), Tight));
+            Assert.True(points[1 + 15].Position.IsEqualTo(new GeoPoint3(10, 10, 4), Tight));
             Assert.Throws<ArgumentOutOfRangeException>(() => mesh.SurfaceFit(DxfPolyMeshType.SimpleMesh, 3, 3));
             Assert.Throws<ArgumentOutOfRangeException>(() => mesh.SurfaceFit(DxfPolyMeshType.QuadSurfaceMesh, 1, 3));
             var big = new DxfPolygonMesh(

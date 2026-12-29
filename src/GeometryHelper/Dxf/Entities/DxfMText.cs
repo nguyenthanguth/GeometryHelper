@@ -686,6 +686,9 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>The width of the words as laid out in the font of their style, its width factor and slant left out; as <see cref="ActualWidth"/> gives it where they are not.</summary>
+        internal double PlainWidth => Layout(stacks: true, changes: true, plain: true)?.ActualWidth ?? Unmeasured(42);
+
         /// <summary>The width of the MTEXT's words where the drawing's fonts measure them as one line, shorter than the <see cref="Width"/> where it has one, as <see cref="ActualWidth"/> says; null where they do not.</summary>
         internal double? MeasuredWidth
         {
@@ -891,10 +894,14 @@ namespace GeometryHelper.Dxf
             bool strikes = false,
             bool cell = false,
             bool checkedColumns = false,
-            bool changes = false
+            bool changes = false,
+            bool plain = false
         )
         {
-            if (!TryColumnFont(out DxfFont font, out DxfFonts.Big big, cell) || (!checkedColumns && !OneColumn()))
+            if (
+                !TryColumnFont(out DxfFont font, out DxfFonts.Big big, cell || plain)
+                || (!checkedColumns && !OneColumn())
+            )
             {
                 return null;
             }
