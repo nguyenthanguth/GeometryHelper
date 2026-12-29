@@ -492,6 +492,10 @@ namespace GeometryHelper.Dxf
         /// once. A periodic one stops being periodic, as <see cref="SetFitPointAt"/> says, each grip moving its own point: with
         /// the grip 0 alone moved, the point left at the seam stays a fit point and the moved one closes the spline after it. Of
         /// a closed spline of fit points not periodic a grip of the seam moved alone leaves it open.
+        /// <para>
+        /// Of a spline by control points, not periodic, whose ends meet, several grips move each in turn, the lowest first,
+        /// and a smooth seam is kept smooth, as <see cref="SetControlPointAt"/> keeps it.
+        /// </para>
         /// </summary>
         /// <param name="indices">Which grips, from nought; one given twice is moved once.</param>
         /// <param name="offset">How far they move.</param>
@@ -567,6 +571,21 @@ namespace GeometryHelper.Dxf
                 DxfNurbsEdit.Split(pw, out List<GeoPoint3> points, out _);
                 WritePoints(10, ControlCodes, Rewritten(points), 73);
                 SettlePlane(points);
+            }
+            else if (
+                Enumerable.Range(0, moved.Length).Any(i => moved[i] && AtSeamOfEndsThatMeet(i))
+                && grips.All(p => p.IsValid)
+            )
+            {
+                IReadOnlyList<GeoPoint3> was = ControlPoints;
+                MoveAtSeam(
+                    Enumerable
+                        .Range(0, moved.Length)
+                        .Where(i => moved[i])
+                        .Select(i => new KeyValuePair<int, GeoPoint3>(i, was[i] + offset))
+                        .ToList(),
+                    nameof(offset)
+                );
             }
             else
             {

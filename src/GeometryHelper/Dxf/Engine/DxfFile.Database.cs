@@ -1987,7 +1987,9 @@ namespace GeometryHelper.Dxf
                     case "MTEXT":
                     case "ATTRIB":
                     case "ATTDEF":
-                        Need(origin, "STYLE", read.Text(7), needs, blocks);
+                        // A text that names no style is of Standard, which a drawing that renamed its own has not.
+                        string style = read.Text(7);
+                        Need(origin, "STYLE", string.IsNullOrEmpty(style) ? "Standard" : style, needs, blocks);
                         break;
                     case "DIMENSION":
                     case "ARC_DIMENSION":

@@ -6715,6 +6715,7 @@ namespace GeometryHelper.Dxf
             DxfDBObject.WriteCopiedContexts(entity.Item, carried, origin);
             (entity as DxfBlockReference)?.WriteCopiedRepresentation(set);
             entity.Appended(madeInCode);
+            entity.NameStyleWhereStandardIsGone();
             TagItself(entity, origin);
 
             // A block given an attribute definition says so (flag 2 of its BLOCK), as AutoCAD 2021 marks one, model space too,

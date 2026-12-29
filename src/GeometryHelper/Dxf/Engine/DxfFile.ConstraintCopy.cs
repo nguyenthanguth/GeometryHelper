@@ -962,6 +962,11 @@ namespace GeometryHelper.Dxf
             List<string> dependencies = graph.Dependencies.ConvertAll(d => mapped(d));
             graph.Dependencies = dependencies;
 
+            if (CopyTransform != null)
+            {
+                _placedAhead.UnionWith(dependencies);
+            }
+
             foreach (DxfConstraintGraph.Node node in graph.Nodes)
             {
                 for (int i = 0; i < node.Fields.Count; i++)

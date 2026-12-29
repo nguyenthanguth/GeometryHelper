@@ -398,6 +398,89 @@ namespace GeometryHelper.Dxf
             return written;
         }
 
+        /// <summary>
+        /// Writes a text style name (group 7) into each TEXT, MTEXT, ATTDEF and ATTRIB that has none, and into the MTEXT an
+        /// attribute of several lines holds embedded: what named Standard by naming nothing, when Standard is renamed.
+        /// </summary>
+        internal void NameUnnamedStyles(string name)
+        {
+            foreach (Section section in _sections)
+            {
+                if (section.Name != "ENTITIES" && section.Name != "BLOCKS")
+                {
+                    continue;
+                }
+
+                VisitInside(section, (Rec record, out Rec? now) =>
+                {
+                    now = null;
+
+                    if (
+                        record.Type != "TEXT"
+                        && record.Type != "MTEXT"
+                        && record.Type != "ATTDEF"
+                        && record.Type != "ATTRIB"
+                    )
+                    {
+                        return false;
+                    }
+
+                    List<Pair> pairs = PairsOf(record);
+                    int data = DataAt(record, pairs);
+
+                    // The places a group 7 goes after: the words (1) of the record, and of the MTEXT embedded past its 101.
+                    var after = new List<int>();
+                    int words = -1;
+                    bool named = false;
+
+                    for (int i = 1; i <= data; i++)
+                    {
+                        if (i == data || pairs[i].Code == 101)
+                        {
+                            if (!named && words >= 0)
+                            {
+                                after.Add(words);
+                            }
+
+                            words = -1;
+                            named = false;
+                        }
+                        else if (pairs[i].Code == 1)
+                        {
+                            words = i;
+                        }
+                        else if (pairs[i].Code == 7)
+                        {
+                            named = true;
+                        }
+                    }
+
+                    if (after.Count == 0)
+                    {
+                        return false;
+                    }
+
+                    var b = new Builder(this);
+
+                    for (int i = 0; i < pairs.Count; i++)
+                    {
+                        b.Raw(record, pairs[i]);
+
+                        if (after.Contains(i))
+                        {
+                            b.Group(7, name);
+                        }
+                    }
+
+                    now = b.Done(record.Type);
+                    return true;
+                });
+            }
+
+            ForgetReadings();
+            Edited();
+        }
+
         // What the records of the file use, counted, as the erasing of a block asks of every record: read in one walk of the file
         // when a block is first erased, and kept from then on, each record put into the file counted on and each taken out
         // counted off; null again once a record is rewritten in its place, or the code page changes, to be read again.

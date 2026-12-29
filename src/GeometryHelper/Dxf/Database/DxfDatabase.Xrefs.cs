@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace GeometryHelper.Dxf
 {
@@ -248,7 +249,39 @@ namespace GeometryHelper.Dxf
         /// drawing is this one; or when this drawing cannot hold an entity of it, or a block of it inserts itself, as
         /// <c>Insert</c> refuses them. Nothing is written then.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the block is erased.</exception>
-        public void BindXref(DxfBlockTableRecord xrefBlock, DxfDatabase xrefDatabase, bool insertBind)
+        public void BindXref(DxfBlockTableRecord xrefBlock, DxfDatabase xrefDatabase, bool insertBind) =>
+            Bind(xrefBlock, xrefDatabase, insertBind, null);
+
+        /// <summary>
+        /// Binds an external reference as <see cref="BindXref(DxfBlockTableRecord, DxfDatabase, bool)"/> does, telling how far it
+        /// has got and giving it up when a token says so.
+        /// </summary>
+        /// <remarks>
+        /// The token is looked at while the reference's drawing is copied and checked, before anything is written: stopped
+        /// then, this drawing saves byte for byte as before the call. Once it is being written it is not looked at again, and
+        /// the call runs to its end.
+        /// </remarks>
+        /// <param name="xrefBlock">The block of the external reference, of this drawing.</param>
+        /// <param name="xrefDatabase">The drawing it references, as read from its file; another than this one.</param>
+        /// <param name="insertBind">Whether the records keep their own names (Insert) rather than coming under the reference's
+        /// (Bind).</param>
+        /// <param name="progress">Told how far the binding has got, as
+        /// <see cref="WblockCloneObjects(IEnumerable{DxfEntity}, DxfBlockTableRecord, IProgress{double}, CancellationToken)"/>
+        /// tells it; null tells no one.</param>
+        /// <param name="stop">What stops the binding.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the block or the drawing is null.</exception>
+        /// <exception cref="ArgumentException">Thrown as by the overload without a token; nothing is written then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block is erased.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is stopped before anything was written.</exception>
+        public void BindXref(
+            DxfBlockTableRecord xrefBlock,
+            DxfDatabase xrefDatabase,
+            bool insertBind,
+            IProgress<double> progress,
+            CancellationToken stop
+        ) => Stoppable(progress, stop, steps => Bind(xrefBlock, xrefDatabase, insertBind, steps));
+
+        private void Bind(DxfBlockTableRecord xrefBlock, DxfDatabase xrefDatabase, bool insertBind, ProgressSteps steps)
         {
             CopyWarnings = new string[0];
 
@@ -282,6 +315,7 @@ namespace GeometryHelper.Dxf
             string name = xrefBlock.Name;
             // A copy of the reference as it holds itself, not read anew as a DXF given to be read.
             var source = new DxfDatabase(DxfFile.Parse(xrefDatabase.File.ToText()));
+            steps?.Check();
 
             // The new names of the records of each table, by their own: the reference's name, $0$ and their own, the number
             // raised past the names this drawing and the copy have; their own where inserted.
@@ -307,9 +341,14 @@ namespace GeometryHelper.Dxf
             DxfDatabase renamedOnly = source;
             source = InColoursOfThis(source);
             var entities = new List<DxfEntity>();
+            steps?.Stage(0.0, 0.2);
+            int drawn = steps == null ? 0 : source.ModelSpace.Count;
+            int seen = 0;
 
             foreach (DxfEntity entity in source.ModelSpace)
             {
+                steps?.At(seen++, drawn);
+
                 // An overlay of the drawing is not seen through it, and does not come.
                 if (
                     entity is DxfBlockReference reference
@@ -356,7 +395,8 @@ namespace GeometryHelper.Dxf
                         xrefBlock.Origin = source.Insbase;
                         return xrefBlock;
                     },
-                    out copied
+                    out copied,
+                    steps
                 );
                 done = true;
             }

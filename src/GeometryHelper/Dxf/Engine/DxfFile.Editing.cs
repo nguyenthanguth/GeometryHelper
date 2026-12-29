@@ -64,6 +64,9 @@ namespace GeometryHelper.Dxf
         // without the skipped handles reads those and not every place. The one write to _slots is in Put.
         private List<int> _editedSlots;
 
+        // The places of _slots that are not null, in the order of the file, for a save that walks those alone.
+        private List<int> _writtenInOrder;
+
         // How many changes the records have had, so that what is worked out of them all, as the layers in use, is kept until the next.
         private int _editCount;
         private Writing _writing;
@@ -839,10 +842,30 @@ namespace GeometryHelper.Dxf
             if (_slots[record] == null)
             {
                 (_editedSlots ?? (_editedSlots = new List<int>())).Add(record);
+                NoteWritten(record);
             }
 
             _slots[record] = pieces;
             _editCount++;
+        }
+
+        // Lists a place whose slot is filled among those in the order of the file: mostly past the last of them.
+        private void NoteWritten(int record)
+        {
+            List<int> order = _writtenInOrder ?? (_writtenInOrder = new List<int>());
+
+            if (order.Count == 0 || record > order[order.Count - 1])
+            {
+                order.Add(record);
+                return;
+            }
+
+            int at = order.BinarySearch(record);
+
+            if (at < 0)
+            {
+                order.Insert(~at, record);
+            }
         }
 
         /// <summary>Puts a piece before a record of the file, after what was put before it already; the list of pieces it is in.</summary>

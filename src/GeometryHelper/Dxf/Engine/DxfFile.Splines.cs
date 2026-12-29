@@ -211,10 +211,13 @@ namespace GeometryHelper.Dxf
                         written._slots =
                             _slots == null ? new List<Piece>[_starts.Length] : (List<Piece>[])_slots.Clone();
                         written._editedSlots = _editedSlots == null ? new List<int>() : new List<int>(_editedSlots);
+                        written._writtenInOrder =
+                            _writtenInOrder == null ? new List<int>() : new List<int>(_writtenInOrder);
                     }
 
                     // A save without the skipped handles writes from the places listed as written, and the rest as read.
                     written._editedSlots.Add(i);
+                    written.NoteWritten(i);
                     written._slots[i] = pieces;
                 }
             }

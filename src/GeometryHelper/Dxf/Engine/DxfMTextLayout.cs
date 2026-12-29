@@ -207,7 +207,8 @@ namespace GeometryHelper.Dxf
             DxfFonts.CellWords cell = null,
             bool columns = false,
             DxfFonts fonts = null,
-            bool slants = false
+            bool slants = false,
+            bool changes = false
         )
         {
             List<DxfFonts.Letter> letters = DxfFonts.MTextLetters(
@@ -219,7 +220,8 @@ namespace GeometryHelper.Dxf
                 cell,
                 columns,
                 fonts,
-                slants
+                slants,
+                changes
             );
 
             if (letters == null)

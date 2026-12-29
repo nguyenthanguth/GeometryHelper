@@ -1156,6 +1156,14 @@ namespace GeometryHelper.Dxf
         /// is copied with it; and leaves out the embedded MTEXT (101) of an attribute added to
         /// a drawing older than R2000 (AC1015), which has no such object, its text's part keeping the words of its group 1.
         /// </summary>
+        internal override void NameStyleWhereStandardIsGone()
+        {
+            if (CurrentStyleInPlaceOfStandard(TextValue(7)) is string current)
+            {
+                SetText(Pair(7, current));
+            }
+        }
+
         internal override void Appending(DxfBlockTableRecord owner)
         {
             if (owner.File != null && !owner.File.Supports(1015))

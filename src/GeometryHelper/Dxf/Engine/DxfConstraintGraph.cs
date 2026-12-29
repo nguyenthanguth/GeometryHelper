@@ -664,9 +664,91 @@ namespace GeometryHelper.Dxf
         /// direction, start and end, a circle and an arc its centre, normal, reference direction and ends, an ellipse its
         /// centre, major axis and ends, a helper line and a distance its direction.
         /// </summary>
-        internal void Place(Func<GeoPoint3, GeoPoint3> point, Func<GeoVector3, GeoVector3> direction, double factor)
+        internal void Place(Func<GeoPoint3, GeoPoint3> point, Func<GeoVector3, GeoVector3> direction, double factor) =>
+            Place(Nodes, point, direction, factor, false);
+
+        /// <summary>
+        /// Takes the geometry of the dependencies given by a transformation of the world, as AutoCAD 2021 writes the nodes of
+        /// objects moved: the points moved, the directions of lines and the axes of ellipses turned, the radii scaled; the
+        /// normal and the reference direction of a circle or an arc kept; the ends of a mirrored arc swapped, as its start and
+        /// its end are. False, and nothing changed, where the transformation takes the plane of the group to another or does
+        /// not scale it alike.
+        /// </summary>
+        internal bool Transform(HashSet<string> dependencies, GeoTransform3 transform)
         {
-            foreach (Node node in Nodes)
+            GeoPoint3[] plane = Plane;
+            var x = new GeoVector3(plane[1].X, plane[1].Y, plane[1].Z);
+            var y = new GeoVector3(plane[2].X, plane[2].Y, plane[2].Z);
+            GeoVector3 z = x.CrossProduct(y);
+
+            // A direction of the plane's own coordinates taken into the world, transformed, and taken back.
+            GeoVector3 Linear(GeoVector3 d)
+            {
+                GeoVector3 world = transform.Transform(x * d.X + y * d.Y + z * d.Z);
+                return new GeoVector3(world.DotProduct(x), world.DotProduct(y), world.DotProduct(z));
+            }
+
+            GeoPoint3 Point(GeoPoint3 p)
+            {
+                GeoVector3 from = plane[0] - GeoPoint3.Origin + x * p.X + y * p.Y + z * p.Z;
+                GeoVector3 to = transform.Transform(GeoPoint3.Origin + from) - plane[0];
+                return new GeoPoint3(to.DotProduct(x), to.DotProduct(y), to.DotProduct(z));
+            }
+
+            GeoVector3 along = Linear(new GeoVector3(1, 0, 0));
+            GeoVector3 up = Linear(new GeoVector3(0, 1, 0));
+            GeoVector3 normal = Linear(new GeoVector3(0, 0, 1));
+            double factor = along.Length;
+            double slack = Tolerance.Default.EqualVector * factor;
+
+            if (
+                !(factor > 0.0)
+                || !(Math.Abs(up.Length - factor) <= slack)
+                || !(Math.Abs(along.DotProduct(up)) <= slack * factor)
+                || !(Math.Abs(along.Z) <= slack)
+                || !(Math.Abs(up.Z) <= slack)
+                || !(normal.Z > 0.0 && Math.Abs(normal.Z - factor) <= slack)
+                || !(Math.Abs(Point(GeoPoint3.Origin).Z) <= Tolerance.Default.EqualPoint)
+            )
+            {
+                return false;
+            }
+
+            List<Node> moved = Nodes.FindAll(n => n.Dependency != null && dependencies.Contains(n.Dependency));
+            Place(moved, Point, d => Linear(d) * (1.0 / factor), factor, true);
+
+            // A mirror runs an arc the other way round.
+            if (along.X * up.Y - along.Y * up.X < 0.0)
+            {
+                foreach (Node node in moved)
+                {
+                    if (node.Class == "AcConstrainedArc" || node.Class == "AcConstrainedBoundedEllipse")
+                    {
+                        int end = node.Fields.FindLastIndex(f => f.Key == 11);
+                        int start = end < 0 ? -1 : node.Fields.FindLastIndex(end, f => f.Key == 10);
+
+                        if (start >= 0 && end + 2 < node.Fields.Count)
+                        {
+                            GeoPoint3 first = PointAt(node.Fields, start);
+                            SetPoint(node.Fields, start, PointAt(node.Fields, end));
+                            SetPoint(node.Fields, end, first);
+                        }
+                    }
+                }
+            }
+
+            return moved.Count > 0;
+        }
+
+        private static void Place(
+            List<Node> nodes,
+            Func<GeoPoint3, GeoPoint3> point,
+            Func<GeoVector3, GeoVector3> direction,
+            double factor,
+            bool circleAxesStay
+        )
+        {
+            foreach (Node node in nodes)
             {
                 if (node.IsRigidSet)
                 {
@@ -697,6 +779,15 @@ namespace GeometryHelper.Dxf
                             && (node.Class == "AcConstrainedArc" || node.Class == "AcConstrainedCircle")
                         );
                     bool axis = k == 1 && node.Class.EndsWith("Ellipse", StringComparison.Ordinal);
+
+                    if (
+                        circleAxesStay
+                        && vector
+                        && (node.Class == "AcConstrainedArc" || node.Class == "AcConstrainedCircle")
+                    )
+                    {
+                        continue;
+                    }
 
                     if (vector || axis)
                     {

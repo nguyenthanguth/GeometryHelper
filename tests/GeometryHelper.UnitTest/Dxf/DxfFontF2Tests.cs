@@ -320,8 +320,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 Is(3, Words("°").ActualWidth);
                 Is(7, Words("°").ActualHeight);
 
-                // A change of height after a letter is not measured (Arial "A\H2x;BC" 18.819 wide, from the ink of A on): 42 kept.
-                Assert.Equal(0.0, Words("A\\H2x;A").ActualWidth);
+                // The letters after a change of height are set on from the ink of A (Arial "A\H2x;BC" 18.819 wide in AutoCAD,
+                // DxfMTextHeightStackSizeTests): 6.1 and the A of 14 high, 12.2. Not measured until G53.
+                Is(18.3, Words("A\\H2x;A").ActualWidth);
             });
         }
 

@@ -852,6 +852,12 @@ namespace GeometryHelper.Dxf
         /// <see cref="DxfDBObject.XDataTransformBy"/> moves it: a world position (1011) moved, a displacement (1012) and a
         /// direction (1013) turned, a distance (1041) and a scale factor (1042) scaled, and made negative by a mirror. An entity
         /// with none of those keeps its extended data's bytes. Each class moves its own geometry as its page says.
+        /// <para>
+        /// The values the 2D constraints of model or paper space hold of an entity moved, turned, mirrored or scaled alike in
+        /// their plane move with it, as AutoCAD 2021 writes them. The library solves no constraint: an object moved without
+        /// the others it is tied to leaves the constraints unmet, which AutoCAD drops when it opens such a DXF and keeps of
+        /// a DWG.
+        /// </para>
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
@@ -902,6 +908,8 @@ namespace GeometryHelper.Dxf
                 item.PendingRecords = null;
                 item.CarryingFollowers = false;
             }
+
+            file.TransformConstraintNodes(item, transform);
 
             // Where the class wrote nothing of a record, its extended data is written alone.
             foreach (DxfItem.PendingData data in left ?? new List<DxfItem.PendingData>())
@@ -1211,7 +1219,8 @@ namespace GeometryHelper.Dxf
         /// from (-10, 0, 0) to (10, 0, 0) at (-2, 0, 0) and (2, 0, 0), and the line through its middle up the z axis nowhere. A
         /// chain the library has no intersection of with a shape is taken segment by segment and arc by arc, and a POINT meets
         /// a shape where it lies on it. An entity that is to run on past its ends, as the type of intersection says, is taken as
-        /// its line or circle where it is a LINE or an ARC; any other is taken as it is.
+        /// <see cref="DxfIntersect"/> says: the line from (-5, -5, 0) to (-5, 5, 0) meets the polyline (0, 0), (10, 0), (10, 10),
+        /// extended, at (-5, 0, 0).
         /// </summary>
         /// <param name="entityPointer">The other entity.</param>
         /// <param name="intersectType">Which entity runs on past its ends.</param>
@@ -1244,12 +1253,8 @@ namespace GeometryHelper.Dxf
             Tolerance tolerance = Tolerance.Default;
             var points = new List<GeoPoint3>();
 
-            List<object> ours = GetGeometry().Select(s => extendThis ? Extended(s) : s).SelectMany(Outline).ToList();
-            List<object> others = entityPointer
-                .GetGeometry()
-                .Select(s => extendOther ? Extended(s) : s)
-                .SelectMany(Outline)
-                .ToList();
+            List<object> ours = Shapes(this, extendThis);
+            List<object> others = Shapes(entityPointer, extendOther);
 
             foreach (object mine in ours)
             {
@@ -1534,6 +1539,8 @@ namespace GeometryHelper.Dxf
         {
             switch (shape)
             {
+                case GeoRay3 s:
+                    return new GeoXLine3(s.Origin, s.Direction);
                 case GeoLine3 s when s.StartPoint.DistanceTo(s.EndPoint) > 0.0:
                     return new GeoXLine3(s.StartPoint, s.Direction);
                 case GeoArc3 s:
@@ -1541,6 +1548,54 @@ namespace GeometryHelper.Dxf
                 default:
                     return shape;
             }
+        }
+
+        // The curves an entity is intersected by, run on past their ends where asked.
+        private static List<object> Shapes(DxfEntity entity, bool extended)
+        {
+            IEnumerable<object> shapes = entity.GetGeometry();
+
+            if (extended)
+            {
+                shapes =
+                    entity is DxfPolyline || entity is DxfPolyline2d || entity is DxfPolyline3d
+                        ? shapes.SelectMany(CarriedOn)
+                        : shapes.Select(Extended);
+            }
+
+            return shapes.SelectMany(Outline).ToList();
+        }
+
+        // An open polyline runs on by its end segments, as AutoCAD 2021 carries them: the first back past the start and the
+        // last on past the end, a line as its line and an arc as its circle.
+        private static IEnumerable<object> CarriedOn(object shape)
+        {
+            List<GeoEdge3> edges = shape is GeoPolyline3 lines
+                ? lines.GetEdges().Select(l => new GeoEdge3(l.StartPoint, l.EndPoint)).ToList()
+                : (shape as GeoPolylineArc3)?.GetEdges().ToList();
+
+            if (edges == null)
+            {
+                yield return Extended(shape);
+                yield break;
+            }
+
+            edges.RemoveAll(e => !(e.StartPoint.DistanceTo(e.EndPoint) > 0.0));
+            yield return shape;
+
+            if (edges.Count == 0)
+            {
+                yield break;
+            }
+
+            GeoEdge3 first = edges[0];
+            GeoEdge3 last = edges[edges.Count - 1];
+            yield return first.IsArc
+                ? Extended(first.ToArc())
+                : new GeoRay3(first.StartPoint, first.EndPoint.GetVectorTo(first.StartPoint));
+            yield return last.IsArc
+                ? Extended(last.ToArc())
+                : new GeoRay3(last.EndPoint, last.StartPoint.GetVectorTo(last.EndPoint));
         }
 
         /// <summary>
@@ -1850,6 +1905,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <exception cref="ArgumentException">Thrown where the class refuses the block.</exception>
         internal virtual void Appending(DxfBlockTableRecord owner) { }
+
+        /// <summary>
+        /// Gives a text just added to a drawing that names no style, where the drawing's Standard was renamed, the drawing's
+        /// current style, as AutoCAD gives a new text.
+        /// </summary>
+        internal virtual void NameStyleWhereStandardIsGone() { }
 
         /// <summary>
         /// Called once <see cref="DxfBlockTableRecord.AppendEntity"/> has written the entity into its block, given whether it was
@@ -2671,6 +2732,22 @@ namespace GeometryHelper.Dxf
         {
             DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
             return database?.TextStyleTable.Named(name) as DxfTextStyleTableRecord;
+        }
+
+        /// <summary>
+        /// The current text style's name where an entity names no style (<paramref name="written"/>, its group 7) and its
+        /// drawing has no style Standard, which that says; null otherwise.
+        /// </summary>
+        private protected string CurrentStyleInPlaceOfStandard(string written)
+        {
+            if (!string.IsNullOrEmpty(written) || !IsResident || TextStyleNamed("Standard") != null)
+            {
+                return null;
+            }
+
+            DxfDatabase database = Item.File.Database;
+            string current = database?.Textstyle;
+            return current != null && database.TextStyleTable.Has(current) ? current : null;
         }
 
         /// <summary>
