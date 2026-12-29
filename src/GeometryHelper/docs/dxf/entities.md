@@ -169,7 +169,8 @@ and the flag 2. `DxfDatabase` reads such a record as AutoCAD 2021 does, clamped 
 (0, 0), (30, 0), (30, 15) and (20, 15) with the knots 0, 30, 45, 55 and 80 has 7 control points and 11 knots), and writes it
 so again, and so it is in a DWG. A clamped record of a DXF loses the flag 2048 on opening, as AutoCAD reads it: that is
 how AutoCAD saves its own periodic spline to a DXF, which it reads back as not periodic. With no fit points, a record
-flagged 1024 is read with the flag 256 alone of the kinds of fit data (1064, 1067 and 3115 all as 1291 once clamped), and
+flagged 1024 is read with the flag 256 alone of the kinds of fit data (1064, 1067 and 3115 all as 1291 once clamped),
+but with 64 or 128 it keeps that kind, as AutoCAD 2021 reads its own 1096, 1097, 1160 and 1161 back; and
 the flags 8 and 16 of a DXF's spline of control points are worked out from its points where they are all in one height
 and not flagged 8, or flagged 8 and not all in one height (a spline not flagged whose plane is tilted keeps its flags).
 `Open(path)`, `Open(Stream)` and `Parse` read so, a spline with no handle too: AutoCAD's `entmake` of a clamped record
@@ -293,7 +294,8 @@ from a DXF.
 
 Fit data of the parameters `SqrtChord` or `Uniform` give the same cubics, open, closed or periodic, their knots going up by
 the square root of each chord or by 1 from point to point: through (0, 0), (40, 1), (50, 30), (10, 25) and (-20, 40) one
-step each, the knots 0 to 4 and AutoCAD 2021's control points to 3E-14. They are written as AutoCAD writes them, with no fit
+step each, the knots 0 to 4 and AutoCAD 2021's control points to 3E-14. A DXF saved of such a spline read from a DWG, which
+holds its fit points, leaves them out too: AutoCAD would fit them anew over the chord lengths. They are written as AutoCAD writes them, with no fit
 points, tangents or fit tolerance and the flag 64 (`SqrtChord`) or 128 (`Uniform`) in place of the 32 of the chord, saved
 70 1096 and 1160 (3147 and 3211 periodic), the points at their knots their fit points by the flag 1024. A spline reads its
 parameters from its group 70 as AutoCAD read them: 64 the square root, 128 one step each, 256 its own

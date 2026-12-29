@@ -194,6 +194,7 @@ namespace GeometryHelper.Dwg
                         type == "ACDBASSOC2DCONSTRAINTGROUP"
                         && (
                             !NodesAreKnown(record)
+                            || !NodesRead(record)
                             || (!R2010Plus && !HoldsRoundTripOf2007 && !_drawing.IsOfALayout(record))
                         )
                     )

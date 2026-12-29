@@ -148,7 +148,7 @@ namespace GeometryHelper.Dxf
         /// those of the splines, so that 100 000 lines and one periodic spline cost a walk of their places, and nothing of
         /// this file is changed. It is for writing the text or the bytes of, at once, before the next change.
         /// </summary>
-        internal DxfFile InPeriodicForm()
+        internal DxfFile InPeriodicForm(bool forAFile = false)
         {
             FlushToWrite();
             EndBulkPlace();
@@ -168,7 +168,7 @@ namespace GeometryHelper.Dxf
 
                     if (slot == null)
                     {
-                        if (_types[i] == "SPLINE" && TryPeriodicForm(Original(i), out Rec periodic))
+                        if (_types[i] == "SPLINE" && TryPeriodicForm(Original(i), forAFile, out Rec periodic))
                         {
                             pieces = new List<Piece> { new Piece(new List<Rec> { periodic }) };
                         }
@@ -182,7 +182,10 @@ namespace GeometryHelper.Dxf
 
                             for (int r = 0; r < records.Count; r++)
                             {
-                                if (records[r].Type == "SPLINE" && TryPeriodicForm(records[r], out Rec periodic))
+                                if (
+                                    records[r].Type == "SPLINE"
+                                    && TryPeriodicForm(records[r], forAFile, out Rec periodic)
+                                )
                                 {
                                     changed = changed ?? new List<Rec>(records);
                                     changed[r] = periodic;
@@ -219,9 +222,10 @@ namespace GeometryHelper.Dxf
             return written;
         }
 
-        // The record of a SPLINE of the flag 2048 in the periodic form, written in an entity of its own that holds the record;
-        // false where the spline is not periodic, or has fit points.
-        private bool TryPeriodicForm(Rec record, out Rec periodic)
+        // The record of a SPLINE of the flag 2048 in the periodic form, and for a file that of a fit spline whose parameters are
+        // no chord lengths without its fit points, written in an entity of its own that holds the record; false where there is
+        // nothing to write otherwise.
+        private bool TryPeriodicForm(Rec record, bool forAFile, out Rec periodic)
         {
             periodic = default;
             var walk = new GroupWalk(record);
@@ -233,14 +237,21 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                if ((Whole(record.Bytes, start, end) & 2048) == 0)
+                int flags = Whole(record.Bytes, start, end);
+
+                // 1024 with 64 or 128: see DxfSpline.WriteWithoutFitPoints.
+                bool kinds = forAFile && (flags & 1024) != 0 && (flags & (64 | 128)) != 0;
+
+                if ((flags & 2048) == 0 && !kinds)
                 {
                     return false;
                 }
 
                 DxfItem alone = Holder().Hold(new List<Rec> { record }, record.Type);
+                var spline = (DxfSpline)DxfEntity.Of(alone);
+                bool written = kinds && spline.WriteWithoutFitPoints();
 
-                if (!((DxfSpline)DxfEntity.Of(alone)).WritePeriodicForm())
+                if (!spline.WritePeriodicForm() && !written)
                 {
                     return false;
                 }

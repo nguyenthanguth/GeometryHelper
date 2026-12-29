@@ -1164,6 +1164,36 @@ namespace GeometryHelper.Dwg
             return true;
         }
 
+        /// <summary>
+        /// Whether the actions a network names are all written. A network of model or paper space lists only the others where
+        /// one is a group of constraints, as a save as DXF of another version does: the writer lists what is written, and the
+        /// other groups, the variables and the arrays of the drawing stay with it. One of a block definition is kept whole.
+        /// </summary>
+        private bool NetworkIsWhole(DwgRecord record)
+        {
+            bool past = false;
+            bool layout = _drawing.IsOfALayout(record);
+
+            foreach (KeyValuePair<int, string> group in record.Body)
+            {
+                if (group.Key == 100)
+                {
+                    past |= group.Value.Trim() == "AcDbAssocNetwork";
+                }
+                else if (past && group.Key == 360)
+                {
+                    ulong action = DwgRecord.Hex(group.Value);
+
+                    if (!IsWritten(action) && !(layout && _drawing.Find(action)?.Type == "ACDBASSOC2DCONSTRAINTGROUP"))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>Whether the graph, network, parameter or network object <paramref name="record"/> has to be left out for what it needs and lacks.</summary>
         private bool IsLeftOut(DwgRecord record)
         {
@@ -1181,7 +1211,7 @@ namespace GeometryHelper.Dwg
                 case "DIMASSOC":
                     return !TiesWrittenObjects(record);
                 case "ACDBASSOCNETWORK":
-                    return !PointersAreWritten(record, 360, "AcDbAssocNetwork") || !IsWritten(record.Owner);
+                    return !NetworkIsWhole(record) || !IsWritten(record.Owner);
                 case "ACDBASSOCACTION":
                     return !PointersAreWritten(record, 360, "AcDbAssocAction") || !IsWritten(record.Owner);
                 case "BLOCKHORIZONTALCONSTRAINTPARAMETER":

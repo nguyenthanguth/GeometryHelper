@@ -338,6 +338,111 @@ namespace GeometryHelper.Dwg
             !record.Body.Exists(group => group.Key == 1 && !DxfConstraintNodes.IsKnown(group.Value.Trim()));
 
         /// <summary>
+        /// Whether every node of the constraint group <paramref name="record"/> holds, group for group, what the layout of its
+        /// class says. One with a group missing or a length past its values would be written as a drawing AutoCAD refuses, or,
+        /// with a spline said to have 2 147 483 647 knots, not at all: all the memory there is was taken.
+        /// </summary>
+        private static bool NodesRead(DwgRecord record)
+        {
+            List<KeyValuePair<int, string>> groups = record.Body.FindAll(group => group.Key != 100);
+            bool version2 = groups.Count > 0 && DwgRecord.Int(groups[0].Value) >= 2;
+            int first = groups.FindIndex(group => group.Key == 1);
+
+            if (first < 1 || groups[first - 1].Key != 90)
+            {
+                // No nodes at all.
+                return first < 0;
+            }
+
+            int count = DwgRecord.Int(groups[first - 1].Value);
+            int at = first;
+            var kinds = new List<string>();
+
+            if (version2)
+            {
+                // The directory: class and identifier of every node, which then follow without their class.
+                for (; at + 1 < groups.Count && groups[at].Key == 1 && groups[at + 1].Key == 90; at += 2)
+                {
+                    kinds.Add(groups[at].Value.Trim());
+                }
+
+                if (kinds.Count != count)
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                string kind;
+
+                if (version2)
+                {
+                    kind = kinds[i];
+
+                    if (!Next(90))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    if (at >= groups.Count || groups[at].Key != 1)
+                    {
+                        return false;
+                    }
+
+                    kind = groups[at++].Value.Trim();
+
+                    if (!Next(330) || !Next(90) || !Next(70))
+                    {
+                        return false;
+                    }
+                }
+
+                // The identifiers it names; the version 2 has its byte after them, the version 1 before.
+                if (!Next(90))
+                {
+                    return false;
+                }
+
+                for (int named = DwgRecord.Int(groups[at - 1].Value); named > 0; named--)
+                {
+                    if (!Next(90))
+                    {
+                        return false;
+                    }
+                }
+
+                if (version2 && !Next(70))
+                {
+                    return false;
+                }
+
+                foreach (int code in DxfConstraintNodes.FieldCodes(kind, version2, () => groups[at - 1].Value))
+                {
+                    if (!Next(code))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return version2 || at >= groups.Count || groups[at].Key != 1;
+
+            bool Next(int code)
+            {
+                if (at >= groups.Count || groups[at].Key != code)
+                {
+                    return false;
+                }
+
+                at++;
+                return true;
+            }
+        }
+
+        /// <summary>
         /// A group of constraints: its number and flag, its plane, the actions it owns that are written, in the order the groups
         /// give (AutoCAD keeps them in an order of its own, no rule of their handles: a group read from a DWG and written again is
         /// AutoCAD's own bytes, which the ascending order this once wrote was not), and its nodes. Before R2013 the

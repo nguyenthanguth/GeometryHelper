@@ -290,7 +290,33 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                graph.Cut(touched.Stays.Contains, !Scales(transform));
+                // A block the drawing copied into has already is not brought, and the object its path names in it is not there:
+                // what is tied through it stays behind.
+                bool lost = false;
+
+                bool Reached(string dependency)
+                {
+                    bool there =
+                        ReferenceEquals(origin, this)
+                        || !(read.ObjectItem(dependency) is DxfItem item)
+                        || read.TailOf(item, 0)
+                            .All(g =>
+                                g.TypeCode != 332
+                                || !TryHex(g.Value.Trim(), out ulong on)
+                                || on == 0
+                                || entities.ContainsKey(on)
+                                || Copies != null && Copies.Entities.ContainsKey(on)
+                            );
+                    lost |= !there;
+                    return there;
+                }
+
+                graph.Cut(d => touched.Stays.Contains(d) && Reached(d), !Scales(transform));
+
+                if (lost)
+                {
+                    Losses?.Constraints(1);
+                }
 
                 if (graph.Nodes.Count == 0)
                 {
@@ -698,6 +724,12 @@ namespace GeometryHelper.Dxf
                     return DxfEntity.Of(entity).Handle;
                 }
 
+                // An object in a block a drawing inserted whole brought: what its path goes through.
+                if (Copies != null && TryHex(key, out ulong was) && Copies.Entities.TryGetValue(was, out string there))
+                {
+                    return there;
+                }
+
                 // A variable read within the drawing.
                 return ReferenceEquals(origin, this) ? key : "0";
             }
@@ -719,7 +751,7 @@ namespace GeometryHelper.Dxf
                     {
                         groups[i] = new KeyValuePair<int, string>(5, HandleOfObject(pair.Value));
                     }
-                    else if (code == 330 || code == 340 || code == 350 || code == 360)
+                    else if (code == 330 || code == 332 || code == 340 || code == 350 || code == 360)
                     {
                         groups[i] = new KeyValuePair<int, string>(code, Mapped(groups[i].Value));
                     }
@@ -1006,15 +1038,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfConstraintGraph.Node node in graph.Nodes)
             {
-                if (node.IsPoint || node.Datum >= 0)
-                {
-                    int at = node.Fields.FindLastIndex(f => f.Key == 90);
-                    int other = DxfConstraintGraph.Whole(node.Fields[at].Value);
-                    node.Fields[at] = Number(90, ids.TryGetValue(other, out int moved) ? moved : other);
-                }
-
-                node.Links = node.Links.ConvertAll(l => ids[l]);
-                node.Id = ids[node.Id];
+                node.Renumber(ids);
                 held.Nodes.Add(node);
             }
 

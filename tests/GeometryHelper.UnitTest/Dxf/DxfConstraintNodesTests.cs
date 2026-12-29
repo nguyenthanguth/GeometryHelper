@@ -113,6 +113,84 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(1, leftOut[Group]);
         }
 
+        // The knots of the first node, a spline's, said to be more than they are: 2 147 483 647 of them took all the memory
+        // there is, and fewer wrote a DWG AutoCAD refused.
+        [Theory]
+        [InlineData("2147483647", "AC1032")]
+        [InlineData("1000", "AC1032")]
+        [InlineData("2", "AC1032")]
+        [InlineData("1000", "AC1027")]
+        public void ASplineNodeOfMoreOrFewerKnotsThanItHolds_IsLeftOutWithItsGroupInADwg(string length, string version)
+        {
+            string[] lines = Sample("nodes-2018").ToText().Replace("\r", string.Empty).Split('\n');
+            // A code line and its value line in turn, from the first node in the directory of the group, a spline, on.
+            int at = Array.IndexOf(lines, "AcConstrainedSpline") + 1;
+
+            // The knot tolerance is the first real past it, and the length of the knots follows it.
+            while (lines[at].Trim() != "40")
+            {
+                at += 2;
+            }
+
+            Assert.Equal("90", lines[at + 2].Trim());
+            lines[at + 3] = length;
+
+            DwgWriter.ToDwg(DxfDatabase.Parse(string.Join("\n", lines)), version, out IDictionary<string, int> leftOut);
+
+            Assert.Equal(1, leftOut[Group]);
+        }
+
+        // One group of a node gone: the DWG the writer made of what was left held other values in its place.
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ANodeWithAGroupMissing_IsLeftOutWithItsGroupInADwg(string version)
+        {
+            var lines = Sample("nodes-2010").ToText().Replace("\r", string.Empty).Split('\n').ToList();
+            int at = lines.IndexOf("AcConstrainedRigidSet");
+
+            while (lines[at + 1].Trim() != "290")
+            {
+                at++;
+            }
+
+            lines.RemoveRange(at + 1, 2);
+
+            DwgWriter.ToDwg(DxfDatabase.Parse(string.Join("\n", lines)), version, out IDictionary<string, int> leftOut);
+
+            Assert.Equal(1, leftOut[Group]);
+        }
+
+        // The network of model space stays, with what else it lists, when one of its groups cannot be written: it was left
+        // out whole, and every constraint, variable and array of the drawing with it.
+        [Fact]
+        public void AGroupLeftOutOfADwg_DoesNotTakeTheNetworkWithIt()
+        {
+            string text = Sample("nodes-2018").ToText().Replace("AcG2SmoothConstraint", "AcNormalConstraint");
+
+            byte[] dwg = DwgWriter.ToDwg(DxfDatabase.Parse(text), "AC1032", out IDictionary<string, int> leftOut);
+
+            Assert.DoesNotContain("ACDBASSOCNETWORK", leftOut.Keys);
+            Assert.NotEmpty(Records(DwgReader.Open(new MemoryStream(dwg)).ToText(), "ACDBASSOCNETWORK"));
+        }
+
+        [Fact]
+        public void AGroupLeftOutOfASave_StaysInTheDrawing()
+        {
+            DxfDatabase drawing = DxfDatabase.Parse(
+                Sample("nodes-2018").ToText().Replace("AcG2SmoothConstraint", "AcNormalConstraint")
+            );
+            string before = drawing.ToText();
+
+            drawing.Save(new MemoryStream(), "AC1024");
+            DwgWriter.ToDwg(drawing, "AC1032", out IDictionary<string, int> first);
+            DwgWriter.ToDwg(drawing, "AC1032", out IDictionary<string, int> second);
+
+            Assert.Equal(before, drawing.ToText());
+            Assert.Equal(1, first[Group]);
+            Assert.Equal(first, second);
+        }
+
         // The geometry dependencies of a text, each from its first subclass on as one string, in order.
         private static List<string> Dependencies(string text) =>
             Records(text, "ACDBASSOCGEOMDEPENDENCY")

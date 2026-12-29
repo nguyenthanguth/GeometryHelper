@@ -12,9 +12,19 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   written in both layouts and to DWG as AutoCAD writes them, and read from its DWG files.
 - **FIXED.** A dependency on an object in a block (a constraint on the insert of a block) lost its path in a DWG: AutoCAD
   opened the drawing, and nothing tied to the block followed it.
-- **CHANGED.** A save as DXF of the other layout (before AutoCAD 2013 or from it on) of a group of constraints with a node
-  of a class the library does not know, or one that does not read as its layout, leaves the group out and says so, where it
-  wrote a drawing AutoCAD refused whole.
+- **CHANGED.** A save as DXF of the other layout (before AutoCAD 2013 or from it on), or as a DWG, of a group of
+  constraints with a node of a class the library does not know, or one that does not read as its layout, leaves the group
+  out and says so, where it wrote a drawing AutoCAD refused whole (a spline's node said to have 2 147 483 647 knots took all
+  the memory there was). The other groups of model and paper space, the variables and the arrays stay: a DWG of the
+  drawing's own version left the whole network out with the one group.
+- **FIXED.** `CloneWithConstraints` and `Insert` of a constrained spline, block or smooth constraint: copied into the group
+  they came from, the identifiers these name were not renumbered (AUDIT 1, and a copy's line jumped to the original), and
+  the block's constraint was not brought at all. A constraint on a block inserted into another drawing kept no path to the
+  block's object; where that drawing has a block of the name already, the constraint is now left behind and said.
+- **FIXED.** A fit spline fitted over the square roots of the chords or one step each (70 1096 and 1160, closed 1097 and
+  1161): read from a DXF, a save turned it into 1289, its kind of parameters lost; read from a DWG, its DXF held the fit
+  points, from which AutoCAD 2021 fits another curve over the chord lengths. Both are now written as AutoCAD writes them,
+  control points and knots without fit points (48 closed and 6 open splines: AutoCAD's control points and flags).
 - **NEW.** `DxfSpline.GetGripPoints`, `MoveGripPointsAt`, `GetStretchPoints` and `MoveStretchPointsAt`, as AutoCAD 2021's:
   of a spline of fit points its fit points, of a periodic spline of control points those of one period (four for the cubic
   of the knots 0, 30, 45, 55 and 80, which has seven control points clamped), and a periodic spline stays periodic when one

@@ -449,8 +449,9 @@ call.
   (AutoCAD 2021's own 113 sample drawings do not), and so it is neither read nor written until a drawing of AutoCAD's own
   shows how it lays it out.
 - Objects: the other objects of classes, and a group of constraints with a node of a class the library does not know
-  (ACDBASSOC2DCONSTRAINTGROUP; the classes above are known), which a save as DWG, or as a DXF of the other layout (before
-  AutoCAD 2013 or from it on), leaves out with what it owns, and says. The group is read from a DWG of AutoCAD 2007 to 2010 (the layout of
+  (ACDBASSOC2DCONSTRAINTGROUP; the classes above are known), or with a node that does not hold what its class's layout
+  says, which a save as DWG, or as a DXF of the other layout (before AutoCAD 2013 or from it on), leaves out with what it
+  owns, and says; the other groups of model and paper space stay. The group is read from a DWG of AutoCAD 2007 to 2010 (the layout of
   version 1) and from one of AutoCAD 2013 and 2018 (version 2, see above), and written to R2018 in the layout of version 2
   (written in the layout of 2010 into a DWG of R2018 it was erased by AutoCAD when it opened the file, with the dependencies it
   owned, and the file was refused with `ErrorStatus` 53, a filer error, for the network that listed it). A dynamic block whose

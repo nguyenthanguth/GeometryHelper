@@ -71,7 +71,12 @@ namespace GeometryHelper.Dxf
             {
                 // With no fit points the kinds of fit data go, and a record of fit points at the knots (1024) has the flag
                 // 256 alone: AutoCAD reads 1064, 1067 and 3115 alike as 1291.
-                flags = flags & ~FitKinds | ((flags & FitByKnots) != 0 ? FitAtKnots : 0);
+                // Parameters by the square root of the chords or one step each stay said, as AutoCAD 2021 writes such a closed
+                // spline, 70 1097 and 1161, and reads it back as it is.
+                bool said = (flags & FitByKnots) != 0 && (flags & (FitBySquareRoot | FitByStep)) != 0;
+                flags = said
+                    ? flags & ~(FitMade | FitAtKnots)
+                    : flags & ~FitKinds | ((flags & FitByKnots) != 0 ? FitAtKnots : 0);
             }
 
             // A record that makes no spline keeps its flag 8: there is no curve to say of.
@@ -89,6 +94,38 @@ namespace GeometryHelper.Dxf
             }
 
             return periodicForm;
+        }
+
+        /// <summary>
+        /// Takes the fit points and the tangents out of a spline fitted with parameters that are no chord lengths (70 1024
+        /// with 64, their square roots, or 128, one step each), as AutoCAD 2021 writes one to a DXF: its control points and
+        /// knots alone, the flags kept, and it reads it back as fitted that way. Given the fit points, it fits them anew over
+        /// the chord lengths: of an open spline through five points so read from its DXF, the control points differed.
+        /// False, nothing written, where the record has no fit points or no curve without them.
+        /// </summary>
+        internal bool WriteWithoutFitPoints()
+        {
+            Reading runs = Runs();
+
+            if (
+                runs.Fit.Count == 0
+                || runs.Points.Count == 0
+                || runs.Knots.Count != runs.Points.Count + GetInt(71, 3) + 1
+            )
+            {
+                return false;
+            }
+
+            WritePoints(11, FitCodes, new List<List<KeyValuePair<int, string>>>(), 74);
+            SetGroups(
+                new KeyValuePair<int, string>(12, null),
+                new KeyValuePair<int, string>(22, null),
+                new KeyValuePair<int, string>(32, null),
+                new KeyValuePair<int, string>(13, null),
+                new KeyValuePair<int, string>(23, null),
+                new KeyValuePair<int, string>(33, null)
+            );
+            return true;
         }
 
         /// <summary>
