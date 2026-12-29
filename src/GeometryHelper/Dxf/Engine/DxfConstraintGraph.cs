@@ -35,6 +35,94 @@ namespace GeometryHelper.Dxf
 
             internal bool IsGeometry => Class.StartsWith("AcConstrained", StringComparison.Ordinal) && !IsPoint;
 
+            /// <summary>The geometry of a block, held as one: it has no dependency of its own, its members name it.</summary>
+            internal bool IsRigidSet => Class == "AcConstrainedRigidSet";
+
+            /// <summary>
+            /// Where the node names the node it belongs to: the rigid set of a curve or a point (the 90 past its dependency),
+            /// the constraint made of others of one of its parts (its first 90); -1 where it names none.
+            /// </summary>
+            internal int HolderAt
+            {
+                get
+                {
+                    int at = Class.StartsWith("AcConstrained", StringComparison.Ordinal) ? 1 : 0;
+
+                    // The datum line of a horizontal or vertical constraint is the last 90, not this one.
+                    return
+                        at < Fields.Count
+                        && Fields[at].Key == 90
+                        && Whole(Fields[at].Value) > 0
+                        && (Datum < 0 || Fields.FindLastIndex(f => f.Key == 90) != at)
+                        ? at
+                        : -1;
+                }
+            }
+
+            /// <summary>The node it belongs to (<see cref="HolderAt"/>); -1 where none.</summary>
+            internal int Holder => HolderAt < 0 ? -1 : Whole(Fields[HolderAt].Value);
+
+            /// <summary>
+            /// Where the count of the nodes a node lists past its links stands, the identifiers after it: the implicit points
+            /// of a spline, the members of a rigid set, the parts of a smooth constraint; -1 for other classes.
+            /// </summary>
+            internal int ListAt
+            {
+                get
+                {
+                    if (Class != "AcConstrainedSpline" && !IsRigidSet && Class != "AcG2SmoothConstraint")
+                    {
+                        return -1;
+                    }
+
+                    // The count and the identifiers are the groups 90 the node ends in.
+                    int first = Fields.FindLastIndex(f => f.Key != 90) + 1;
+                    return first < Fields.Count && Whole(Fields[first].Value) == Fields.Count - first - 1 ? first : -1;
+                }
+            }
+
+            /// <summary>Lists these nodes in place of those listed (<see cref="ListAt"/>).</summary>
+            internal void SetList(List<int> ids)
+            {
+                int at = ListAt;
+
+                if (at >= 0)
+                {
+                    Fields.RemoveRange(at, Fields.Count - at);
+                    Fields.Add(Pair(90, ids.Count));
+                    Fields.AddRange(ids.Select(i => Pair(90, i)));
+                }
+            }
+
+            /// <summary>The nodes listed (<see cref="ListAt"/>).</summary>
+            internal List<int> List =>
+                ListAt < 0 ? new List<int>() : Fields.Skip(ListAt + 1).Select(f => Whole(f.Value)).ToList();
+
+            /// <summary>Gives every identifier the node holds, its own, its links and those its class names, the one the map gives.</summary>
+            internal void Renumber(Dictionary<int, int> ids)
+            {
+                int Now(int id) => ids.TryGetValue(id, out int moved) ? moved : id;
+
+                if (IsPoint || Datum >= 0)
+                {
+                    int at = Fields.FindLastIndex(f => f.Key == 90);
+                    Fields[at] = Pair(90, Now(Whole(Fields[at].Value)));
+                }
+
+                if (HolderAt >= 0)
+                {
+                    Fields[HolderAt] = Pair(90, Now(Holder));
+                }
+
+                if (ListAt >= 0)
+                {
+                    SetList(List.ConvertAll(Now));
+                }
+
+                Links = Links.ConvertAll(Now);
+                Id = Now(Id);
+            }
+
             internal bool IsDimensional =>
                 Class == "AcDistanceConstraint"
                 || Class == "AcAngleConstraint"
@@ -136,6 +224,51 @@ namespace GeometryHelper.Dxf
                 for (int i = 0; i < 3; i++)
                 {
                     SetPoint(Head, at + i * 3, value[i]);
+                }
+            }
+        }
+
+        // The matrix of a rigid set, 4 by 4 by rows, moved with its members: its first three columns are directions, the
+        // fourth the place, as AutoCAD 2021 copies one 300 along Y with 300 in that column.
+        private static void PlaceMatrix(
+            Node node,
+            Func<GeoPoint3, GeoPoint3> point,
+            Func<GeoVector3, GeoVector3> direction,
+            double factor
+        )
+        {
+            int first = node.Fields.FindIndex(f => f.Key == 40);
+
+            if (first < 0 || first + 12 > node.Fields.Count)
+            {
+                return;
+            }
+
+            for (int column = 0; column < 4; column++)
+            {
+                var was = new double[3];
+
+                for (int row = 0; row < 3; row++)
+                {
+                    was[row] = Numbers.Parse(node.Fields[first + 4 * row + column].Value);
+                }
+
+                double[] now;
+
+                if (column == 3)
+                {
+                    GeoPoint3 moved = point(new GeoPoint3(was[0], was[1], was[2]));
+                    now = new[] { moved.X, moved.Y, moved.Z };
+                }
+                else
+                {
+                    GeoVector3 turned = direction(new GeoVector3(was[0], was[1], was[2])) * factor;
+                    now = new[] { turned.X, turned.Y, turned.Z };
+                }
+
+                for (int row = 0; row < 3; row++)
+                {
+                    node.Fields[first + 4 * row + column] = new KeyValuePair<int, string>(40, Numbers.Exact(now[row]));
                 }
             }
         }
@@ -279,6 +412,22 @@ namespace GeometryHelper.Dxf
                 return groups[p + 2 + links].Key == 70;
             }
 
+            // Past the groups the class of a node gives it from p on; -1 where they are not there.
+            int End(int p, string kind)
+            {
+                foreach (int code in DxfConstraintNodes.FieldCodes(kind, true, () => groups[p - 1].Value))
+                {
+                    if (p >= groups.Count || groups[p].Key != code)
+                    {
+                        return -1;
+                    }
+
+                    p++;
+                }
+
+                return p;
+            }
+
             for (int k = 0; k < listed.Count; k++)
             {
                 if (!Opens(at, listed[k].Key, out int links))
@@ -291,11 +440,18 @@ namespace GeometryHelper.Dxf
 
                 if (k + 1 < listed.Count)
                 {
-                    end = data;
+                    // A node ends where what its class holds ends. A rigid set ends in the identifiers of its members, which a
+                    // search for where the next node opens takes for that node: members 1, 3 and 5 before the node 3.
+                    end = End(data, listed[k].Value);
 
-                    while (end < groups.Count && !Opens(end, listed[k + 1].Key, out _))
+                    if (end < 0 || !Opens(end, listed[k + 1].Key, out _))
                     {
-                        end++;
+                        end = data;
+
+                        while (end < groups.Count && !Opens(end, listed[k + 1].Key, out _))
+                        {
+                            end++;
+                        }
                     }
                 }
 
@@ -371,7 +527,7 @@ namespace GeometryHelper.Dxf
             Dictionary<int, Node> byId = Nodes.ToDictionary(n => n.Id);
             var dead = new HashSet<int>(
                 Nodes
-                    .Where(n => n.IsGeometry && !n.IsHelper && !(n.Dependency is string d && stays(d)))
+                    .Where(n => n.IsGeometry && !n.IsHelper && !n.IsRigidSet && !(n.Dependency is string d && stays(d)))
                     .Select(n => n.Id)
             );
             dead.UnionWith(Nodes.Where(n => n.IsPoint && dead.Contains(n.Owner)).Select(n => n.Id).ToList());
@@ -399,12 +555,39 @@ namespace GeometryHelper.Dxf
             );
 
             bool Real(Node n) => !n.IsGeometry && !n.IsPoint && !Structural(n);
+
+            // A constraint made of others goes with any part of it that lost what it ties, and takes the other parts along;
+            // what ties a constraint that went, a parameter of a point on it, goes too.
+            for (bool more = true; more; )
+            {
+                more = false;
+
+                foreach (Node node in Nodes.Where(n => Real(n) && !dead.Contains(n.Id)))
+                {
+                    bool gone =
+                        node.Links.Any(dead.Contains)
+                        || (node.Holder >= 0 && dead.Contains(node.Holder))
+                        || node.List.Any(dead.Contains);
+
+                    if (gone && (!node.IsDimensional || dimensional))
+                    {
+                        dead.Add(node.Id);
+                        more = true;
+
+                        if (node.Holder >= 0)
+                        {
+                            more |= dead.Add(node.Holder);
+                        }
+                    }
+                }
+            }
             var live = Nodes
                 .Where(n =>
                     Real(n)
                     && (dimensional || !n.IsDimensional)
                     && (goes == null || !n.Values.Any(goes))
                     && !n.Links.Any(dead.Contains)
+                    && !dead.Contains(n.Id)
                     && !(n.Datum >= 0 && dead.Contains(n.Datum))
                 )
                 .ToList();
@@ -452,11 +635,20 @@ namespace GeometryHelper.Dxf
             kept.UnionWith(Nodes.Where(n => n.IsPoint && kept.Contains(n.Owner)).Select(n => n.Id).ToList());
             kept.UnionWith(Nodes.Where(n => Structural(n) && n.Links.All(kept.Contains)).Select(n => n.Id).ToList());
 
+            // A rigid set stays with the members that do.
+            kept.UnionWith(
+                Nodes
+                    .Where(n => kept.Contains(n.Id) && n.Holder >= 0)
+                    .Select(n => n.Holder)
+                    .Where(byId.ContainsKey)
+                    .ToList()
+            );
             Nodes.RemoveAll(n => !kept.Contains(n.Id));
 
             foreach (Node node in Nodes)
             {
                 node.Links.RemoveAll(l => !kept.Contains(l));
+                node.SetList(node.List.FindAll(kept.Contains));
             }
 
             var needed = new HashSet<string>(
@@ -476,6 +668,12 @@ namespace GeometryHelper.Dxf
         {
             foreach (Node node in Nodes)
             {
+                if (node.IsRigidSet)
+                {
+                    PlaceMatrix(node, point, direction, factor);
+                    continue;
+                }
+
                 var at = new List<int>();
 
                 for (int i = 0; i + 2 < node.Fields.Count; i++)
@@ -492,7 +690,7 @@ namespace GeometryHelper.Dxf
                     GeoPoint3 was = PointAt(node.Fields, at[k]);
                     bool vector =
                         !node.IsGeometry
-                        || (k > 0 && node.IsHelper)
+                        || (k > 0 && (node.IsHelper || node.Class == "AcConstrainedLine"))
                         || (k == 1 && node.Class == "AcConstrainedBoundedLine")
                         || (
                             (k == 1 || k == 2)

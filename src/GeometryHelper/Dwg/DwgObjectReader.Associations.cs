@@ -152,11 +152,44 @@ namespace GeometryHelper.Dwg
 
             _object.Add(90, _data.BitLong());
             _object.Add(330, H());
-            _object.Add(290, _data.Bit() ? 1 : 0);
+            bool path = _data.Bit();
+            _object.Add(290, path ? 1 : 0);
+
+            if (path)
+            {
+                ReadDependentPath();
+            }
+
             _object.Add(330, H());
             _object.Add(330, H());
             _object.Add(360, H());
             _object.Add(90, _data.BitLong());
+        }
+
+        /// <summary>
+        /// The path of a dependency on an object in a block (290 1), as one on the insert of a block or on an attribute of it
+        /// has it: its class (<c>AcDbImpBlockRefPathObjectId</c>, the one met), a number, the count of the objects on the way,
+        /// and for each its two bytes and its pointer.
+        /// </summary>
+        private void ReadDependentPath()
+        {
+            byte[] name = T();
+
+            if (!Is(name, "AcDbImpBlockRefPathObjectId"))
+            {
+                throw new FormatException("A dependency names what it depends on in a way the reader does not know.");
+            }
+
+            _object.Add(1, name);
+            _object.Add(90, _data.BitLong());
+            int count = Count(_data.BitLong());
+            _object.Add(91, count);
+            for (int i = 0; i < count; i++)
+            {
+                _object.Add(281, _data.RawChar());
+                _object.Add(280, _data.RawChar());
+                _object.Add(332, H());
+            }
         }
 
         /// <summary>
@@ -372,9 +405,16 @@ namespace GeometryHelper.Dwg
                     _object.Add(90, _data.BitLong());
                     _object.AddPoint(10, _data.Point3());
                     _object.AddPoint(10, _data.Point3());
-                    _object.Add(290, _data.Bit() ? 1 : 0);
+                    bool ray = _data.Bit();
+                    _object.Add(290, ray ? 1 : 0);
                     _object.AddPoint(10, _data.Point3());
-                    _object.AddPoint(11, _data.Point3());
+
+                    // A ray has its start alone.
+                    if (!ray)
+                    {
+                        _object.AddPoint(11, _data.Point3());
+                    }
+
                     break;
                 case "AcConstrainedArc":
                     _object.Add(330, H());
@@ -423,6 +463,28 @@ namespace GeometryHelper.Dwg
                     }
 
                     break;
+                case "AcConstrainedSpline":
+                    ReadConstrainedSpline();
+                    break;
+                case "AcConstrainedRigidSet":
+                    _object.Add(330, H());
+                    _object.Add(90, _data.BitLong());
+                    _object.Add(290, _data.Bit() ? 1 : 0);
+
+                    for (int i = 0; i < 16; i++)
+                    {
+                        _object.Add(40, _data.BitDouble());
+                    }
+
+                    ReadConstraintNumbers();
+                    break;
+                case "AcG2SmoothConstraint":
+                    _object.Add(90, _data.BitLong());
+                    _object.Add(290, _data.Bit() ? 1 : 0);
+                    _object.Add(290, _data.Bit() ? 1 : 0);
+                    ReadConstraintNumbers();
+                    break;
+                case "AcConstrainedLine":
                 case "AcConstrainedDatumLine":
                 case "AcConstrained2PointsConstructionLine":
                     _object.Add(330, H());
@@ -442,6 +504,7 @@ namespace GeometryHelper.Dwg
                 case "AcEqualLengthConstraint":
                 case "AcEqualRadiusConstraint":
                 case "AcFixedConstraint":
+                case "AcEqualCurvatureConstraint":
                 case "AcHorizontalConstraint":
                 case "AcVerticalConstraint":
                 case "AcSymmetricConstraint":
@@ -480,6 +543,43 @@ namespace GeometryHelper.Dwg
                 default:
                     throw new FormatException("A constraint group holds a node of a class the reader does not know.");
             }
+        }
+
+        /// <summary>
+        /// What a spline's node holds: the pointer, a number, two flags, the degree and the knot tolerance, then the knots,
+        /// the weights and the control points, each with its length, its physical length and what it grows by, and the
+        /// identifiers of its implicit points.
+        /// </summary>
+        private void ReadConstrainedSpline()
+        {
+            _object.Add(330, H());
+            _object.Add(90, _data.BitLong());
+            _object.Add(70, _data.Bit() ? 1 : 0);
+            _object.Add(70, _data.Bit() ? 1 : 0);
+            _object.Add(90, _data.BitLong());
+            _object.Add(40, _data.BitDouble());
+
+            for (int array = 0; array < 3; array++)
+            {
+                int length = Count(_data.BitLong());
+                _object.Add(90, length);
+                _object.Add(90, _data.BitLong());
+                _object.Add(90, _data.BitLong());
+
+                for (int i = 0; i < length; i++)
+                {
+                    if (array < 2)
+                    {
+                        _object.Add(40, _data.BitDouble());
+                    }
+                    else
+                    {
+                        _object.AddPoint(10, _data.Point3());
+                    }
+                }
+            }
+
+            ReadConstraintNumbers();
         }
 
         /// <summary>

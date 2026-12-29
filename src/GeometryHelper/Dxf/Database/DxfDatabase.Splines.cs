@@ -53,6 +53,6 @@ namespace GeometryHelper.Dxf
         /// The file with each periodic spline in the periodic form, the one AutoCAD 2021 reads as periodic from a DXF; null
         /// where there is none. A drawing keeps such a spline clamped at its seam, as a DWG holds it.
         /// </summary>
-        internal DxfFile WithPeriodicSplines(DxfFile file) => file.InPeriodicForm();
+        internal DxfFile WithPeriodicSplines(DxfFile file) => file.InPeriodicForm(true);
     }
 }

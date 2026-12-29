@@ -198,15 +198,68 @@ namespace GeometryHelper.Dwg
 
             _data.BitLong(Whole(groups, ref at, 90));
             ulong first = DwgRecord.Hex(Take(groups, ref at, 330, "0"));
-            _data.Bit(Whole(groups, ref at, 290) != 0);
+            bool path = Whole(groups, ref at, 290) != 0;
+            _data.Bit(path);
+            List<ulong> way = path ? WriteDependentPath(groups, ref at) : null;
             ulong second = DwgRecord.Hex(Take(groups, ref at, 330, "0"));
             ulong third = DwgRecord.Hex(Take(groups, ref at, 330, "0"));
             ulong body = DwgRecord.Hex(Take(groups, ref at, 360, "0"));
             _data.BitLong(Whole(groups, ref at, 90));
             H(4, first);
+
+            foreach (ulong step in way ?? new List<ulong>())
+            {
+                H(4, step);
+            }
+
             H(4, second);
             H(4, third);
             H(3, body);
+        }
+
+        /// <summary>
+        /// The data of the path of a dependency on an object in a block (<c>DwgObjectReader.ReadDependentPath</c>); the pointers
+        /// of the objects on the way come back, which go into the handle stream after that of the object depended on.
+        /// </summary>
+        private List<ulong> WriteDependentPath(List<KeyValuePair<int, string>> groups, ref int at)
+        {
+            T(Take(groups, ref at, 1));
+            _data.BitLong(Whole(groups, ref at, 90));
+            int count = WholeCount(groups, ref at, 91);
+            _data.BitLong(count);
+
+            var way = new List<ulong>();
+
+            for (int i = 0; i < count && at < groups.Count; i++)
+            {
+                _data.RawChar(Whole(groups, ref at, 281));
+                _data.RawChar(Whole(groups, ref at, 280));
+                way.Add(DwgRecord.Hex(Take(groups, ref at, 332, "0")));
+            }
+
+            return way;
+        }
+
+        /// <summary>
+        /// Whether the dependency <paramref name="record"/> names what it depends on in a way the writer knows: by itself, or
+        /// by the path to an object in a block.
+        /// </summary>
+        private static bool DependentPathIsKnown(DwgRecord record)
+        {
+            int at = record.Body.FindIndex(group => group.Key == 100 && group.Value.Trim() == "AcDbAssocDependency");
+
+            for (int i = at + 1; at >= 0 && i + 2 < record.Body.Count; i++)
+            {
+                // The pointer to the object, the flag of a path and its class where there is one.
+                if (record.Body[i].Key == 330)
+                {
+                    return record.Body[i + 1].Key != 290
+                        || record.Body[i + 1].Value.Trim() == "0"
+                        || record.Body[i + 2].Value.Trim() == "AcDbImpBlockRefPathObjectId";
+                }
+            }
+
+            return true;
         }
 
         private void WriteAssocDependency()
@@ -283,6 +336,111 @@ namespace GeometryHelper.Dwg
         /// <summary>Whether every node of the constraint group <paramref name="record"/> is of a class the writer knows.</summary>
         private static bool NodesAreKnown(DwgRecord record) =>
             !record.Body.Exists(group => group.Key == 1 && !DxfConstraintNodes.IsKnown(group.Value.Trim()));
+
+        /// <summary>
+        /// Whether every node of the constraint group <paramref name="record"/> holds, group for group, what the layout of its
+        /// class says. One with a group missing or a length past its values would be written as a drawing AutoCAD refuses, or,
+        /// with a spline said to have 2 147 483 647 knots, not at all: all the memory there is was taken.
+        /// </summary>
+        private static bool NodesRead(DwgRecord record)
+        {
+            List<KeyValuePair<int, string>> groups = record.Body.FindAll(group => group.Key != 100);
+            bool version2 = groups.Count > 0 && DwgRecord.Int(groups[0].Value) >= 2;
+            int first = groups.FindIndex(group => group.Key == 1);
+
+            if (first < 1 || groups[first - 1].Key != 90)
+            {
+                // No nodes at all.
+                return first < 0;
+            }
+
+            int count = DwgRecord.Int(groups[first - 1].Value);
+            int at = first;
+            var kinds = new List<string>();
+
+            if (version2)
+            {
+                // The directory: class and identifier of every node, which then follow without their class.
+                for (; at + 1 < groups.Count && groups[at].Key == 1 && groups[at + 1].Key == 90; at += 2)
+                {
+                    kinds.Add(groups[at].Value.Trim());
+                }
+
+                if (kinds.Count != count)
+                {
+                    return false;
+                }
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                string kind;
+
+                if (version2)
+                {
+                    kind = kinds[i];
+
+                    if (!Next(90))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    if (at >= groups.Count || groups[at].Key != 1)
+                    {
+                        return false;
+                    }
+
+                    kind = groups[at++].Value.Trim();
+
+                    if (!Next(330) || !Next(90) || !Next(70))
+                    {
+                        return false;
+                    }
+                }
+
+                // The identifiers it names; the version 2 has its byte after them, the version 1 before.
+                if (!Next(90))
+                {
+                    return false;
+                }
+
+                for (int named = DwgRecord.Int(groups[at - 1].Value); named > 0; named--)
+                {
+                    if (!Next(90))
+                    {
+                        return false;
+                    }
+                }
+
+                if (version2 && !Next(70))
+                {
+                    return false;
+                }
+
+                foreach (int code in DxfConstraintNodes.FieldCodes(kind, version2, () => groups[at - 1].Value))
+                {
+                    if (!Next(code))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return version2 || at >= groups.Count || groups[at].Key != 1;
+
+            bool Next(int code)
+            {
+                if (at >= groups.Count || groups[at].Key != code)
+                {
+                    return false;
+                }
+
+                at++;
+                return true;
+            }
+        }
 
         /// <summary>
         /// A group of constraints: its number and flag, its plane, the actions it owns that are written, in the order the groups
@@ -446,9 +604,16 @@ namespace GeometryHelper.Dwg
                     _data.BitLong(Whole(groups, ref at, 90));
                     _data.Point3(Point(groups, ref at, 10));
                     _data.Point3(Point(groups, ref at, 10));
-                    _data.Bit(Whole(groups, ref at, 290) != 0);
+                    bool ray = Whole(groups, ref at, 290) != 0;
+                    _data.Bit(ray);
                     _data.Point3(Point(groups, ref at, 10));
-                    _data.Point3(Point(groups, ref at, 11));
+
+                    // A ray has its start alone.
+                    if (!ray)
+                    {
+                        _data.Point3(Point(groups, ref at, 11));
+                    }
+
                     break;
                 case "AcConstrainedArc":
                 case "AcConstrainedCircle":
@@ -487,6 +652,28 @@ namespace GeometryHelper.Dwg
                     }
 
                     break;
+                case "AcConstrainedSpline":
+                    WriteConstrainedSpline(groups, ref at);
+                    break;
+                case "AcConstrainedRigidSet":
+                    H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+                    _data.BitLong(Whole(groups, ref at, 90));
+                    _data.Bit(Whole(groups, ref at, 290) != 0);
+
+                    for (int i = 0; i < 16; i++)
+                    {
+                        _data.BitDouble(Real(groups, ref at, 40));
+                    }
+
+                    WriteConstraintNumbers(groups, ref at);
+                    break;
+                case "AcG2SmoothConstraint":
+                    _data.BitLong(Whole(groups, ref at, 90));
+                    _data.Bit(Whole(groups, ref at, 290) != 0);
+                    _data.Bit(Whole(groups, ref at, 290) != 0);
+                    WriteConstraintNumbers(groups, ref at);
+                    break;
+                case "AcConstrainedLine":
                 case "AcConstrainedDatumLine":
                 case "AcConstrained2PointsConstructionLine":
                     H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
@@ -523,6 +710,43 @@ namespace GeometryHelper.Dwg
 
                     break;
             }
+        }
+
+        /// <summary>
+        /// The groups of a spline's node: the pointer, a number, two flags, the degree and the knot tolerance, then the
+        /// knots, the weights and the control points, each with its length, its physical length and what it grows by, and the
+        /// identifiers of its implicit points.
+        /// </summary>
+        private void WriteConstrainedSpline(List<KeyValuePair<int, string>> groups, ref int at)
+        {
+            H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+            _data.BitLong(Whole(groups, ref at, 90));
+            _data.Bit(Whole(groups, ref at, 70) != 0);
+            _data.Bit(Whole(groups, ref at, 70) != 0);
+            _data.BitLong(Whole(groups, ref at, 90));
+            _data.BitDouble(Real(groups, ref at, 40));
+
+            for (int array = 0; array < 3; array++)
+            {
+                int length = WholeCount(groups, ref at, 90);
+                _data.BitLong(length);
+                _data.BitLong(Whole(groups, ref at, 90));
+                _data.BitLong(Whole(groups, ref at, 90));
+
+                for (int i = 0; i < length; i++)
+                {
+                    if (array < 2)
+                    {
+                        _data.BitDouble(Real(groups, ref at, 40));
+                    }
+                    else
+                    {
+                        _data.Point3(Point(groups, ref at, 10));
+                    }
+                }
+            }
+
+            WriteConstraintNumbers(groups, ref at);
         }
 
         /// <summary>A node of a constraint group, taken from the groups of either layout of its DXF.</summary>
@@ -580,17 +804,14 @@ namespace GeometryHelper.Dwg
                     TakeConstraintNumbers(node, groups, ref at);
                     node.Byte = Whole(groups, ref at, 70);
 
-                    foreach (int code in DxfConstraintNodes.FieldCodes(node.Kind, true))
-                    {
-                        if (
-                            node.Fields.Count > 0
-                            && DxfConstraintNodes.Ends(
-                                node.Kind,
-                                code,
-                                node.Fields[node.Fields.Count - 1].Key,
-                                node.Fields[node.Fields.Count - 1].Value
-                            )
+                    foreach (
+                        int code in DxfConstraintNodes.FieldCodes(node.Kind, true, () =>
+                            node.Fields[node.Fields.Count - 1].Value
                         )
+                    )
+                    {
+                        // A length read from broken groups stops where they do.
+                        if (at >= groups.Count)
                         {
                             break;
                         }

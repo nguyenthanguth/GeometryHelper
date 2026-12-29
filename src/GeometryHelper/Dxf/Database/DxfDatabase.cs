@@ -1205,7 +1205,7 @@ namespace GeometryHelper.Dxf
         /// text written to a file by hand may also lack what AutoCAD 2021 opens a file with, where the file read lacked it:
         /// <see cref="Save(string)"/> puts that in, this does not.
         /// </remarks>
-        public string ToText() => (WithPeriodicSplines(File) ?? File).ToText();
+        public string ToText() => (File.InPeriodicForm() ?? File).ToText();
 
         #endregion
 

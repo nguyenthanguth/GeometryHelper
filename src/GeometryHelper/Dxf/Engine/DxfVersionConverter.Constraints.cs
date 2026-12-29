@@ -42,7 +42,9 @@ namespace GeometryHelper.Dxf
         /// 2021 writes it there: the action at version 1, without the four numbers the version 2 of R2013 and R2018 adds after
         /// its three, and a constraint group in its first layout (see <see cref="GroupDown"/>). The parameters and values an
         /// action of a surface or of an array holds there go into its body (see <see cref="ParametersDown"/>). An action that
-        /// is not at the version 2 is left as it is.
+        /// is not at the version 2 is left as it is. A constraint group that cannot be given the other layout, one with a node
+        /// of a class the library does not know, is left out with what it owns and said, since AutoCAD 2021 discards a whole
+        /// drawing that holds the wrong one.
         /// </summary>
         private void ActionDown(Record record)
         {
@@ -102,6 +104,7 @@ namespace GeometryHelper.Dxf
 
                 if (own == null)
                 {
+                    Drop(record, _left);
                     return;
                 }
             }
@@ -135,8 +138,8 @@ namespace GeometryHelper.Dxf
         /// their class) the layout of the version 1 that AutoCAD 2010 and 2007 write: the count of the nodes, then each node by
         /// identifier with its class (1), its group (330, this record's handle), its identifier, byte and the identifiers it
         /// names, and what its class holds, a circle and an arc with three reals where the version 2 has four (the fourth is
-        /// not kept). A group that does not read as the version 2, or holds a node of a class the library does not know, is left
-        /// as it is (null). <paramref name="start"/> is where the group's own groups begin, past the action; the groups from there on come back.
+        /// not kept). A group that does not read as the version 2, or holds a node of a class the library does not know, is not
+        /// given that layout (null). <paramref name="start"/> is where the group's own groups begin, past the action; the groups from there on come back.
         /// </summary>
         private List<Group> GroupDown(Record record, int start)
         {
@@ -222,20 +225,12 @@ namespace GeometryHelper.Dxf
 
                 node.Byte = groups[at++];
 
-                foreach (int code in DxfConstraintNodes.FieldCodes(node.Kind, true))
-                {
-                    if (
-                        DxfConstraintNodes.Ends(
-                            node.Kind,
-                            code,
-                            node.Fields.Count > 0 ? node.Fields[node.Fields.Count - 1].Code : 0,
-                            node.Fields.Count > 0 ? node.Fields[node.Fields.Count - 1].Value : null
-                        )
+                foreach (
+                    int code in DxfConstraintNodes.FieldCodes(node.Kind, true, () =>
+                        node.Fields[node.Fields.Count - 1].Value
                     )
-                    {
-                        break;
-                    }
-
+                )
+                {
                     if (at >= groups.Count || groups[at].Code != code)
                     {
                         return null;
@@ -605,6 +600,7 @@ namespace GeometryHelper.Dxf
 
                 if (own == null)
                 {
+                    Drop(record, _left);
                     return;
                 }
             }
@@ -636,7 +632,7 @@ namespace GeometryHelper.Dxf
         /// two numbers and a flag (0), the count of the nodes, a directory of every node as class and identifier, then the
         /// nodes in that order without their class, each with its identifier, the identifiers it names, its byte and what its
         /// class holds, a circle and an arc with a fourth real (0) after their three. A group that does not read as the version
-        /// 1, or holds a node of a class the library does not know, is left as it is (null). <paramref name="start"/> is
+        /// 1, or holds a node of a class the library does not know, is not given that layout (null). <paramref name="start"/> is
         /// where the group's own groups begin, past the action's three numbers; the groups from there on come back, without the
         /// four numbers the version 2 of an action adds, which the caller puts first.
         /// </summary>
@@ -722,20 +718,12 @@ namespace GeometryHelper.Dxf
                     node.Numbers.Add(groups[at++]);
                 }
 
-                foreach (int code in DxfConstraintNodes.FieldCodes(kind, false))
-                {
-                    if (
-                        DxfConstraintNodes.Ends(
-                            kind,
-                            code,
-                            node.Fields.Count > 0 ? node.Fields[node.Fields.Count - 1].Code : 0,
-                            node.Fields.Count > 0 ? node.Fields[node.Fields.Count - 1].Value : null
-                        )
+                foreach (
+                    int code in DxfConstraintNodes.FieldCodes(kind, false, () =>
+                        node.Fields[node.Fields.Count - 1].Value
                     )
-                    {
-                        break;
-                    }
-
+                )
+                {
                     if (at >= groups.Count || groups[at].Code != code)
                     {
                         return null;

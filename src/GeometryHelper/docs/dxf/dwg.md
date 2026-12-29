@@ -199,7 +199,12 @@ ACDBASSOCGEOMDEPENDENCY, ACDBASSOCVALUEDEPENDENCY) with their bodies (ASSOCDIMDE
 the groups of 2D constraints (ACDBASSOC2DCONSTRAINTGROUP, with the 22 classes of node of the samples and the three more of a group of two concentric curves and an ellipse: points, lines, arcs, ellipses,
 circles and the constraints between them; and the two a constraint on an ellipse, an elliptical arc or a text adds, the
 helper parameter (`AcHelpParameter`: the parameter on the curve and a flag) and the constrained point
-(`AcConstrainedPoint`: its dependency, a number and the point)). No source gives their layouts; each was read from AutoCAD 2021's own DWG bytes
+(`AcConstrainedPoint`: its dependency, a number and the point)). Five more come with a constraint in model space, read from
+AutoCAD 2021's own drawings the same way: a spline (`AcConstrainedSpline`: its degree, knots, weights, control points and
+the identifiers of its implicit points), a block or an attribute (`AcConstrainedRigidSet`: a matrix of 4 by 4), an xline or
+a ray (`AcConstrainedLine`) and a smooth constraint (`AcG2SmoothConstraint`, `AcEqualCurvatureConstraint`); a ray that is a
+line of the group has its start alone, and a dependency on an object in a block holds its path. Their groups are saved to a
+DXF of either layout and to a DWG as AutoCAD writes them. No source gives their layouts; each was read from AutoCAD 2021's own DWG bytes
 against its DXF of the same drawing. All 18 graphs are read from a DWG of AutoCAD 2010, which is how the samples are saved:
 the 1 789 objects of these types equal AutoCAD's DXF group for group, but for the order of what a group owns (the actions of
 a group come in the file in an order of its own, no order of their handles, which the reader gives; AutoCAD's DXF lists them in
@@ -443,8 +448,10 @@ call.
   entity of a class the list above does not name. No drawing on the machine the reader was checked on holds a proxy
   (AutoCAD 2021's own 113 sample drawings do not), and so it is neither read nor written until a drawing of AutoCAD's own
   shows how it lays it out.
-- Objects: the other objects of classes, and the data of a dynamic block with a group of a class of 2D constraint node outside
-  the 22 of the samples (ACDBASSOC2DCONSTRAINTGROUP). The group is read from a DWG of AutoCAD 2007 to 2010 (the layout of
+- Objects: the other objects of classes, and a group of constraints with a node of a class the library does not know
+  (ACDBASSOC2DCONSTRAINTGROUP; the classes above are known), or with a node that does not hold what its class's layout
+  says, which a save as DWG, or as a DXF of the other layout (before AutoCAD 2013 or from it on), leaves out with what it
+  owns, and says; the other groups of model and paper space stay. The group is read from a DWG of AutoCAD 2007 to 2010 (the layout of
   version 1) and from one of AutoCAD 2013 and 2018 (version 2, see above), and written to R2018 in the layout of version 2
   (written in the layout of 2010 into a DWG of R2018 it was erased by AutoCAD when it opened the file, with the dependencies it
   owned, and the file was refused with `ErrorStatus` 53, a filer error, for the network that listed it). A dynamic block whose

@@ -194,9 +194,11 @@ namespace GeometryHelper.Dwg
                         type == "ACDBASSOC2DCONSTRAINTGROUP"
                         && (
                             !NodesAreKnown(record)
+                            || !NodesRead(record)
                             || (!R2010Plus && !HoldsRoundTripOf2007 && !_drawing.IsOfALayout(record))
                         )
                     )
+                    || (type.EndsWith("DEPENDENCY", StringComparison.Ordinal) && !DependentPathIsKnown(record))
                     || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
                     || (type == "ACDBASSOCGEOMDEPENDENCY" && R2013Plus && !EdgeNameIsKnown(record))
                     || (IsSurface(type) && (!HasAcisData(record) || !SurfaceDataIsWritable(record)))
