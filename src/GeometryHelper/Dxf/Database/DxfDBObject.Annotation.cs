@@ -80,9 +80,11 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the value set is <see cref="DxfAnnotativeStates.NotApplicable"/>, or not one of the enumeration.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on an object that is never annotative, as AutoCAD answers
-        /// eNotApplicable; on an object in no file or erased; true on a style or an entity in a file older than R2007 (AC1021); or
-        /// true on an entity when the drawing's list has no scale named as CANNOSCALE says.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when set on an object that is never annotative, as AutoCAD answers eNotApplicable; on an object in no
+        /// file; on an erased record, object or block, or a vertex or an attribute that was erased on its own; true on
+        /// a style or an entity in a file older than R2007 (AC1021); or true on an entity when the drawing's list has
+        /// no scale named as CANNOSCALE says.</exception>
         /// <exception cref="NotSupportedException">Thrown when set true on a dimension, a tolerance or an attribute,
         /// which AutoCAD lays out again at each scale (the presenter makes a dimension annotative by laying its picture out
         /// itself); set on an INSERT (annotative as its block is); or set false on a
@@ -171,8 +173,10 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
+                // AutoCAD 2021 makes an erased entity annotative and not; an erased record or block is refused.
                 DxfFile file = InFile(
-                    value == DxfAnnotativeStates.True ? "be made annotative" : "be made not annotative"
+                    value == DxfAnnotativeStates.True ? "be made annotative" : "be made not annotative",
+                    kind == AnnotationKind.Entity && DxfFile.IsErasedEntity(_item)
                 );
 
                 if (value == DxfAnnotativeStates.True && kind == AnnotationKind.Entity)

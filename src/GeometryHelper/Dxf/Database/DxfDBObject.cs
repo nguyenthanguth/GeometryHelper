@@ -103,9 +103,9 @@ namespace GeometryHelper.Dxf
         /// Gets whether the object has been erased from its file: it is read still, as it was, but is no longer saved. An erased
         /// object of the OBJECTS section and an erased record of a table are not changed; an erased entity is written, as
         /// AutoCAD 2021 writes one opened erased, and <see cref="DxfDatabase.UneraseObjects(IEnumerable{DxfEntity})"/> brings it
-        /// back as written: a LINE 10 long erased, given colour 3 and brought back is that LINE in green. What takes records
-        /// out of an erased entity or puts them in (a vertex of a polyline, an attribute of an INSERT) is refused, as are the
-        /// cells of an erased table.
+        /// back as written: a LINE 10 long erased, given colour 3 and brought back is that LINE in green. An erased POLYLINE
+        /// takes vertices and a type. Refused are: an attribute put into an erased INSERT, a vertex or an attribute erased on its
+        /// own, a vertex or a face of an erased mesh, and the cells of an erased table.
         /// </summary>
         public bool IsErased => _item != null && _item.IsRemoved;
 
@@ -143,8 +143,10 @@ namespace GeometryHelper.Dxf
         /// its reactors, as AutoCAD 2021 writes it for a LINE, a layer, a block, a table of the drawing and an object of the
         /// OBJECTS section alike. Nothing where it has one.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the object is in no file, is erased, or its file is one of R12,
-        /// which has no OBJECTS section, or writes no handles.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the object is in no file; is an erased record or object, or a vertex or an attribute that was
+        /// erased on its own; or its file is one of R12, which has no OBJECTS section, or writes no
+        /// handles.</exception>
         public void CreateExtensionDictionary()
         {
             if (ExtensionDictionary != null)
@@ -604,7 +606,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the object is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when an erased record or object is changed, or a vertex or an attribute that was erased on its
+        /// own.</exception>
         public void XDataTransformBy(GeoTransform3 transform)
         {
             if (transform == null)
@@ -963,8 +967,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the groups set do not begin with a 1001, have a code outside 1000 to
         /// 1071, name an application with no name, or give data of more than 16 383 <c>xdsize</c> units in one
         /// setting.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the object is erased, or is model or paper space of a file
-        /// that has no record of it, as one of R12 with no block of it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the object is model or paper space of a file that has no record of it, as one of R12 with no
+        /// block of it; an erased record or object; or a vertex or an attribute that was erased on its own.</exception>
         public IReadOnlyList<DxfTypedValue> XData
         {
             get
@@ -1164,7 +1169,9 @@ namespace GeometryHelper.Dxf
         /// <returns>Whether the object has a style it is set from, as AutoCAD answers: true for a table, and for a dimension, a
         /// leader and a multileader of a style its drawing has (for a copy in no file, the drawing it was copied from); false,
         /// and nothing changed, for one of a style its drawing has not, or in no drawing, and for every other object.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the object has overrides to take away and is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the object has overrides to take away and is an erased table, record or object, or a vertex or
+        /// an attribute that was erased on its own.</exception>
         public virtual bool SetFromStyle() => false;
 
         /// <summary>

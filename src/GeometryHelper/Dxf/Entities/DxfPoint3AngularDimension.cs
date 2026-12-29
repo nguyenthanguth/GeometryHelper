@@ -60,7 +60,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the vertex of the angle (groups 15, 25, 35), as AutoCAD's <c>CenterPoint</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 CenterPoint
         {
             get => SubPoint(15);
@@ -69,7 +68,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point of the first leg (groups 13, 23, 33), as AutoCAD's <c>XLine1Point</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 XLine1Point
         {
             get => SubPoint(13);
@@ -78,7 +76,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point of the second leg (groups 14, 24, 34), as AutoCAD's <c>XLine2Point</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 XLine2Point
         {
             get => SubPoint(14);
@@ -87,7 +84,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets a point of the dimension's arc (groups 10, 20, 30), as AutoCAD's <c>ArcPoint</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 ArcPoint
         {
             get => DefinitionPoint;

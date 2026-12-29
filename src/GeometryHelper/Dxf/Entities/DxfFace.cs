@@ -108,7 +108,6 @@ namespace GeometryHelper.Dxf
         /// <param name="point">Where it is to be.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the face is erased.</exception>
         public void SetVertexAt(short index, GeoPoint3 point)
         {
             Corner(index);
@@ -128,7 +127,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Draws an edge of the face, as AutoCAD's <c>MakeEdgeVisibleAt</c>: its flag of group 70 taken off.</summary>
         /// <param name="index">The edge, from 0 to 3.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the face is erased.</exception>
         public void MakeEdgeVisibleAt(short index)
         {
             Corner(index);
@@ -138,7 +136,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Hides an edge of the face, as AutoCAD's <c>MakeEdgeInvisibleAt</c>: its flag of group 70 set.</summary>
         /// <param name="index">The edge, from 0 to 3.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the face is erased.</exception>
         public void MakeEdgeInvisibleAt(short index)
         {
             Corner(index);
@@ -259,7 +256,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the face is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

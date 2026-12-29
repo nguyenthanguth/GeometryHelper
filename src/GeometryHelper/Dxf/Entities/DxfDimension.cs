@@ -195,7 +195,6 @@ namespace GeometryHelper.Dxf
         /// where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public string DimensionText
         {
             get => DxfReader.Decode(DxfReader.Carets(Own().Text(1, Own().Base) ?? string.Empty));
@@ -291,7 +290,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the text moved there, the dimension then no longer at its default place (flag 128 of group 70 set), as AutoCAD
         /// sets it; the place the text has changes nothing.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 TextPosition
         {
             get => OcsToWorld(Normal, Own().Point(11, Own().Base, Origin));
@@ -317,7 +315,6 @@ namespace GeometryHelper.Dxf
         /// Gets or sets whether the text stands where the style puts it (flag 128 of group 70 not set), as AutoCAD's
         /// <c>UsingDefaultTextPosition</c>.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool UsingDefaultTextPosition
         {
             get => (Kind & 128) == 0;
@@ -375,7 +372,6 @@ namespace GeometryHelper.Dxf
         /// <c>TextRotation</c>: in radians; nought where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double TextRotation
         {
             get => Own().Real(53, Own().Base, 0.0) * (Math.PI / 180.0);
@@ -388,7 +384,6 @@ namespace GeometryHelper.Dxf
         /// nought where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double HorizontalRotation
         {
             get => Own().Real(51, Own().Base, 0.0) * (Math.PI / 180.0);
@@ -404,7 +399,6 @@ namespace GeometryHelper.Dxf
         /// do the directions its angles 50 and 51 give, each as the angle of the same direction in the new system; the explicit
         /// text rotation (53) is kept as it is.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -457,7 +451,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the points the file writes in the system of the normal (the text's, the block's, an arc point) given that
         /// third coordinate.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the elevation set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Elevation
         {
             get => Own().Point(11, Own().Base, Origin).Z;
@@ -513,7 +506,7 @@ namespace GeometryHelper.Dxf
         /// <see cref="DxfAttachmentPoint.MiddleCenter"/> where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the attachment set is not one of 1 to 9.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public DxfAttachmentPoint TextAttachment
         {
             get => (DxfAttachmentPoint)Own().Whole(71, Own().Base, 5);
@@ -543,7 +536,7 @@ namespace GeometryHelper.Dxf
         /// R2000 on); <see cref="DxfLineSpacingStyle.AtLeast"/> where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the style set is not one of <see cref="DxfLineSpacingStyle"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public DxfLineSpacingStyle TextLineSpacingStyle
         {
             get => Own().Whole(72, Own().Base, 1) == 2 ? DxfLineSpacingStyle.Exactly : DxfLineSpacingStyle.AtLeast;
@@ -563,7 +556,7 @@ namespace GeometryHelper.Dxf
         /// AcDbDimension, from R2000 on): 1.5 spaces them half again as far; 1 where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is not from 0.25 to 4, as AutoCAD takes it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public double TextLineSpacingFactor
         {
             get => Own().Real(41, Own().Base, 1.0);
@@ -602,7 +595,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the block set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the block set is a layout, in no drawing, or of another drawing than the
         /// dimension's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public DxfBlockTableRecord DimBlock
         {
             get
@@ -710,7 +702,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the name of a style of the drawing's <see cref="DxfDatabase.DimStyleTable"/>, as the table spells it.</value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the drawing has no style of the name.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public string DimensionStyleName
         {
             get
@@ -759,7 +750,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the style set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the style set is of another drawing than the dimension's, or in none.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public DxfDimStyleTableRecord DimensionStyle
         {
             get
@@ -795,7 +785,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, written into the override of <see cref="Dimpost"/>, its suffix kept.</value>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public string Prefix
         {
             get => Before(Dimpost, "<>");
@@ -813,7 +802,6 @@ namespace GeometryHelper.Dxf
         /// after its <c>&lt;&gt;</c>, " mm" of <c>Ø&lt;&gt; mm</c>, or the whole of one that has none.
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public string Suffix
         {
             get => After(Dimpost, "<>");
@@ -828,7 +816,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets what is written before the measurement in alternate units, as AutoCAD's <c>AlternatePrefix</c>: of <see cref="Dimapost"/>, what comes before its <c>[]</c>.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public string AlternatePrefix
         {
             get => Before(Dimapost, "[]");
@@ -843,7 +830,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets what is written after the measurement in alternate units, as AutoCAD's <c>AlternateSuffix</c>: of <see cref="Dimapost"/>, what comes after its <c>[]</c>.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public string AlternateSuffix
         {
             get => After(Dimapost, "[]");
@@ -857,7 +843,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether leading zeros of decimal lengths are left out (flag 4 of <see cref="Dimzin"/>), as AutoCAD's <c>SuppressLeadingZeros</c>: .5 for 0.5.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool SuppressLeadingZeros
         {
             get => (Dimzin & 4) != 0;
@@ -865,7 +850,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether trailing zeros of decimal lengths are left out (flag 8 of <see cref="Dimzin"/>), as AutoCAD's <c>SuppressTrailingZeros</c>: 12.5 for 12.50.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool SuppressTrailingZeros
         {
             get => (Dimzin & 8) != 0;
@@ -873,7 +857,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether nought feet are left out (<see cref="Dimzin"/> of 0 or 3), as AutoCAD's <c>SuppressZeroFeet</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool SuppressZeroFeet
         {
             get => Feet(Dimzin);
@@ -881,7 +864,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether nought inches are left out (<see cref="Dimzin"/> of 0 or 2), as AutoCAD's <c>SuppressZeroInches</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool SuppressZeroInches
         {
             get => Inches(Dimzin);
@@ -889,7 +871,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether leading zeros of alternate units are left out (flag 4 of <see cref="Dimaltz"/>), as AutoCAD's <c>AltSuppressLeadingZeros</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool AltSuppressLeadingZeros
         {
             get => (Dimaltz & 4) != 0;
@@ -897,7 +879,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether trailing zeros of alternate units are left out (flag 8 of <see cref="Dimaltz"/>), as AutoCAD's <c>AltSuppressTrailingZeros</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool AltSuppressTrailingZeros
         {
             get => (Dimaltz & 8) != 0;
@@ -905,7 +887,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether nought feet of alternate units are left out, as AutoCAD's <c>AltSuppressZeroFeet</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool AltSuppressZeroFeet
         {
             get => Feet(Dimaltz);
@@ -913,7 +895,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether nought inches of alternate units are left out, as AutoCAD's <c>AltSuppressZeroInches</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool AltSuppressZeroInches
         {
             get => Inches(Dimaltz);
@@ -921,7 +903,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether leading zeros of tolerances are left out (flag 4 of <see cref="Dimtzin"/>), as AutoCAD's <c>ToleranceSuppressLeadingZeros</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool ToleranceSuppressLeadingZeros
         {
             get => (Dimtzin & 4) != 0;
@@ -929,7 +911,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether trailing zeros of tolerances are left out (flag 8 of <see cref="Dimtzin"/>), as AutoCAD's <c>ToleranceSuppressTrailingZeros</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool ToleranceSuppressTrailingZeros
         {
             get => (Dimtzin & 8) != 0;
@@ -937,7 +919,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether nought feet of tolerances are left out, as AutoCAD's <c>ToleranceSuppressZeroFeet</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool ToleranceSuppressZeroFeet
         {
             get => Feet(Dimtzin);
@@ -945,7 +927,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether nought inches of tolerances are left out, as AutoCAD's <c>ToleranceSuppressZeroInches</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool ToleranceSuppressZeroInches
         {
             get => Inches(Dimtzin);
@@ -953,7 +935,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether leading zeros of tolerances in alternate units are left out (flag 4 of <see cref="Dimalttz"/>), as AutoCAD's <c>AltToleranceSuppressLeadingZeros</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool AltToleranceSuppressLeadingZeros
         {
             get => (Dimalttz & 4) != 0;
@@ -961,7 +943,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether trailing zeros of tolerances in alternate units are left out (flag 8 of <see cref="Dimalttz"/>), as AutoCAD's <c>AltToleranceSuppressTrailingZeros</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool AltToleranceSuppressTrailingZeros
         {
             get => (Dimalttz & 8) != 0;
@@ -969,7 +951,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether nought feet of tolerances in alternate units are left out, as AutoCAD's <c>AltToleranceSuppressZeroFeet</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool AltToleranceSuppressZeroFeet
         {
             get => Feet(Dimalttz);
@@ -977,7 +959,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether nought inches of tolerances in alternate units are left out, as AutoCAD's <c>AltToleranceSuppressZeroInches</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool AltToleranceSuppressZeroInches
         {
             get => Inches(Dimalttz);
@@ -985,7 +967,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether leading zeros of angles are left out (flag 1 of <see cref="Dimazin"/>), as AutoCAD's <c>SuppressAngularLeadingZeros</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool SuppressAngularLeadingZeros
         {
             get => (Dimazin & 1) != 0;
@@ -993,7 +975,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether trailing zeros of angles are left out (flag 2 of <see cref="Dimazin"/>), as AutoCAD's <c>SuppressAngularTrailingZeros</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool SuppressAngularTrailingZeros
         {
             get => (Dimazin & 2) != 0;
@@ -1021,7 +1003,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the text style of the text, as AutoCAD's <c>TextStyleId</c> gives its id: the style's <see cref="DxfDimStyleTableRecord.Dimtxsty"/> or the dimension's override of it (340); null where neither names one.</summary>
         /// <exception cref="ArgumentException">Thrown when the style set is of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public DxfTextStyleTableRecord TextStyle
         {
             get => (DxfTextStyleTableRecord)Get(V("Dimtxsty"));
@@ -1030,7 +1012,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimadec"/>, as AutoCAD's <c>Dimadec</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimadec
         {
             get => (int)Get(V("Dimadec"));
@@ -1038,7 +1020,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimalt"/>, as AutoCAD's <c>Dimalt</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimalt
         {
             get => (bool)Get(V("Dimalt"));
@@ -1047,7 +1028,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltd"/>, as AutoCAD's <c>Dimaltd</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public int Dimaltd
         {
             get => (int)Get(V("Dimaltd"));
@@ -1056,7 +1036,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltf"/>, as AutoCAD's <c>Dimaltf</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimaltf
         {
             get => (double)Get(V("Dimaltf"));
@@ -1065,7 +1044,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltrnd"/>, as AutoCAD's <c>Dimaltrnd</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public double Dimaltrnd
         {
             get => (double)Get(V("Dimaltrnd"));
@@ -1074,7 +1053,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimalttd"/>, as AutoCAD's <c>Dimalttd</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimalttd
         {
             get => (int)Get(V("Dimalttd"));
@@ -1083,7 +1062,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimalttz"/>, as AutoCAD's <c>Dimalttz</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimalttz
         {
             get => (int)Get(V("Dimalttz"));
@@ -1092,7 +1071,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltu"/>, as AutoCAD's <c>Dimaltu</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 1 to 8.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimaltu
         {
             get => (int)Get(V("Dimaltu"));
@@ -1101,7 +1080,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltz"/>, as AutoCAD's <c>Dimaltz</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimaltz
         {
             get => (int)Get(V("Dimaltz"));
@@ -1111,7 +1090,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimapost"/>, as AutoCAD's <c>Dimapost</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public string Dimapost
         {
             get => (string)Get(V("Dimapost"));
@@ -1120,7 +1098,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimarcsym"/>, as AutoCAD's <c>Dimarcsym</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimarcsym
         {
             get => (int)Get(V("Dimarcsym"));
@@ -1129,7 +1107,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimasz"/>, as AutoCAD's <c>Dimasz</c>: its override, else its style's; 4.5 where it overrides the style's 2.5 with 4.5 (1070 41, 1040 4.5).</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimasz
         {
             get => (double)Get(V("Dimasz"));
@@ -1137,7 +1114,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimatfit"/>, as AutoCAD's <c>Dimatfit</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimatfit
         {
             get => (int)Get(V("Dimatfit"));
@@ -1146,7 +1123,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaunit"/>, as AutoCAD's <c>Dimaunit</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 4.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimaunit
         {
             get => (int)Get(V("Dimaunit"));
@@ -1155,7 +1132,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimazin"/>, as AutoCAD's <c>Dimazin</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimazin
         {
             get => (int)Get(V("Dimazin"));
@@ -1164,7 +1141,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimblk"/>, as AutoCAD's <c>Dimblk</c>: its override (1005 the block's handle, or 1000 its name in a file of R12), else its style's; null for the closed filled arrowhead.</summary>
         /// <exception cref="ArgumentException">Thrown when the block set is a layout, or of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public DxfBlockTableRecord Dimblk
         {
             get => (DxfBlockTableRecord)Get(V("Dimblk"));
@@ -1173,7 +1149,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimblk1"/>, as AutoCAD's <c>Dimblk1</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentException">Thrown when the block set is a layout, or of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public DxfBlockTableRecord Dimblk1
         {
             get => (DxfBlockTableRecord)Get(V("Dimblk1"));
@@ -1182,7 +1157,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimblk2"/>, as AutoCAD's <c>Dimblk2</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentException">Thrown when the block set is a layout, or of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public DxfBlockTableRecord Dimblk2
         {
             get => (DxfBlockTableRecord)Get(V("Dimblk2"));
@@ -1191,7 +1165,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimcen"/>, as AutoCAD's <c>Dimcen</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimcen
         {
             get => (double)Get(V("Dimcen"));
@@ -1201,7 +1174,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimclrd"/>, as AutoCAD's <c>Dimclrd</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is a true colour.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public DxfColor Dimclrd
         {
             get => (DxfColor)Get(V("Dimclrd"));
@@ -1211,7 +1183,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimclre"/>, as AutoCAD's <c>Dimclre</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is a true colour.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public DxfColor Dimclre
         {
             get => (DxfColor)Get(V("Dimclre"));
@@ -1221,7 +1192,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimclrt"/>, as AutoCAD's <c>Dimclrt</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is a true colour.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public DxfColor Dimclrt
         {
             get => (DxfColor)Get(V("Dimclrt"));
@@ -1230,7 +1200,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimdec"/>, as AutoCAD's <c>Dimdec</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimdec
         {
             get => (int)Get(V("Dimdec"));
@@ -1239,7 +1209,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimdle"/>, as AutoCAD's <c>Dimdle</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimdle
         {
             get => (double)Get(V("Dimdle"));
@@ -1248,7 +1217,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimdli"/>, as AutoCAD's <c>Dimdli</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimdli
         {
             get => (double)Get(V("Dimdli"));
@@ -1256,7 +1224,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimdsep"/>, as AutoCAD's <c>Dimdsep</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public char Dimdsep
         {
             get => (char)Get(V("Dimdsep"));
@@ -1265,7 +1233,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimexe"/>, as AutoCAD's <c>Dimexe</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimexe
         {
             get => (double)Get(V("Dimexe"));
@@ -1274,7 +1241,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimexo"/>, as AutoCAD's <c>Dimexo</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimexo
         {
             get => (double)Get(V("Dimexo"));
@@ -1283,7 +1249,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimfrac"/>, as AutoCAD's <c>Dimfrac</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimfrac
         {
             get => (int)Get(V("Dimfrac"));
@@ -1292,7 +1258,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimfxlen"/>, as AutoCAD's <c>Dimfxlen</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2007.</exception>
         public double Dimfxlen
         {
             get => (double)Get(V("Dimfxlen"));
@@ -1300,7 +1266,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.DimfxlenOn"/>, as AutoCAD's <c>DimfxlenOn</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2007.</exception>
         public bool DimfxlenOn
         {
             get => (bool)Get(V("DimfxlenOn"));
@@ -1309,7 +1275,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimgap"/>, as AutoCAD's <c>Dimgap</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimgap
         {
             get => (double)Get(V("Dimgap"));
@@ -1318,7 +1283,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimjogang"/> in radians, as AutoCAD's <c>Dimjogang</c>: its override (in radians, as AutoCAD keeps it), else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2007.</exception>
         public double Dimjogang
         {
             get => (double)Get(V("Dimjogang"));
@@ -1327,7 +1292,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimjust"/>, as AutoCAD's <c>Dimjust</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 4.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimjust
         {
             get => (int)Get(V("Dimjust"));
@@ -1336,7 +1301,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimldrblk"/>, as AutoCAD's <c>Dimldrblk</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentException">Thrown when the block set is a layout, or of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public DxfBlockTableRecord Dimldrblk
         {
             get => (DxfBlockTableRecord)Get(V("Dimldrblk"));
@@ -1345,7 +1310,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimlfac"/>, as AutoCAD's <c>Dimlfac</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimlfac
         {
             get => (double)Get(V("Dimlfac"));
@@ -1353,7 +1317,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimlim"/>, as AutoCAD's <c>Dimlim</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimlim
         {
             get => (bool)Get(V("Dimlim"));
@@ -1362,7 +1325,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimltex1"/>, as AutoCAD's <c>Dimltex1</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentException">Thrown when the linetype set is of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2007.</exception>
         public DxfLinetypeTableRecord Dimltex1
         {
             get => (DxfLinetypeTableRecord)Get(V("Dimltex1"));
@@ -1371,7 +1334,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimltex2"/>, as AutoCAD's <c>Dimltex2</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentException">Thrown when the linetype set is of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2007.</exception>
         public DxfLinetypeTableRecord Dimltex2
         {
             get => (DxfLinetypeTableRecord)Get(V("Dimltex2"));
@@ -1380,7 +1343,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimltype"/>, as AutoCAD's <c>Dimltype</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentException">Thrown when the linetype set is of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2007.</exception>
         public DxfLinetypeTableRecord Dimltype
         {
             get => (DxfLinetypeTableRecord)Get(V("Dimltype"));
@@ -1389,7 +1352,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimlunit"/>, as AutoCAD's <c>Dimlunit</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 1 to 6.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimlunit
         {
             get => (int)Get(V("Dimlunit"));
@@ -1398,7 +1361,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimlwd"/>, as AutoCAD's <c>Dimlwd</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the weight set is not one of AutoCAD's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public DxfLineWeight Dimlwd
         {
             get => (DxfLineWeight)Get(V("Dimlwd"));
@@ -1407,7 +1370,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimlwe"/>, as AutoCAD's <c>Dimlwe</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the weight set is not one of AutoCAD's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public DxfLineWeight Dimlwe
         {
             get => (DxfLineWeight)Get(V("Dimlwe"));
@@ -1417,7 +1380,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimpost"/>, as AutoCAD's <c>Dimpost</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public string Dimpost
         {
             get => (string)Get(V("Dimpost"));
@@ -1426,7 +1388,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimrnd"/>, as AutoCAD's <c>Dimrnd</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimrnd
         {
             get => (double)Get(V("Dimrnd"));
@@ -1434,7 +1395,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimsah"/>, as AutoCAD's <c>Dimsah</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimsah
         {
             get => (bool)Get(V("Dimsah"));
@@ -1443,7 +1403,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimscale"/>, as AutoCAD's <c>Dimscale</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimscale
         {
             get => (double)Get(V("Dimscale"));
@@ -1451,7 +1410,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimsd1"/>, as AutoCAD's <c>Dimsd1</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool Dimsd1
         {
             get => (bool)Get(V("Dimsd1"));
@@ -1459,7 +1418,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimsd2"/>, as AutoCAD's <c>Dimsd2</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool Dimsd2
         {
             get => (bool)Get(V("Dimsd2"));
@@ -1467,7 +1426,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimse1"/>, as AutoCAD's <c>Dimse1</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimse1
         {
             get => (bool)Get(V("Dimse1"));
@@ -1475,7 +1433,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimse2"/>, as AutoCAD's <c>Dimse2</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimse2
         {
             get => (bool)Get(V("Dimse2"));
@@ -1483,7 +1440,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimsoxd"/>, as AutoCAD's <c>Dimsoxd</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimsoxd
         {
             get => (bool)Get(V("Dimsoxd"));
@@ -1492,7 +1448,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtad"/>, as AutoCAD's <c>Dimtad</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 4.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public int Dimtad
         {
             get => (int)Get(V("Dimtad"));
@@ -1501,7 +1456,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtdec"/>, as AutoCAD's <c>Dimtdec</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimtdec
         {
             get => (int)Get(V("Dimtdec"));
@@ -1510,7 +1465,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtfac"/>, as AutoCAD's <c>Dimtfac</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimtfac
         {
             get => (double)Get(V("Dimtfac"));
@@ -1519,7 +1473,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtfill"/>, as AutoCAD's <c>Dimtfill</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2007.</exception>
         public int Dimtfill
         {
             get => (int)Get(V("Dimtfill"));
@@ -1529,7 +1483,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtfillclr"/>, as AutoCAD's <c>Dimtfillclr</c>: its override (1070 70), else its style's.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is a true colour.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2007.</exception>
         public DxfColor Dimtfillclr
         {
             get => (DxfColor)Get(V("Dimtfillclr"));
@@ -1537,7 +1491,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtih"/>, as AutoCAD's <c>Dimtih</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimtih
         {
             get => (bool)Get(V("Dimtih"));
@@ -1545,7 +1498,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtix"/>, as AutoCAD's <c>Dimtix</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimtix
         {
             get => (bool)Get(V("Dimtix"));
@@ -1554,7 +1506,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtm"/>, as AutoCAD's <c>Dimtm</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimtm
         {
             get => (double)Get(V("Dimtm"));
@@ -1562,7 +1513,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtmove"/>, as AutoCAD's <c>Dimtmove</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimtmove
         {
             get => (int)Get(V("Dimtmove"));
@@ -1570,7 +1521,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtofl"/>, as AutoCAD's <c>Dimtofl</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimtofl
         {
             get => (bool)Get(V("Dimtofl"));
@@ -1578,7 +1528,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtoh"/>, as AutoCAD's <c>Dimtoh</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimtoh
         {
             get => (bool)Get(V("Dimtoh"));
@@ -1586,7 +1535,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtol"/>, as AutoCAD's <c>Dimtol</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool Dimtol
         {
             get => (bool)Get(V("Dimtol"));
@@ -1595,7 +1543,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtolj"/>, as AutoCAD's <c>Dimtolj</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimtolj
         {
             get => (int)Get(V("Dimtolj"));
@@ -1604,7 +1552,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtp"/>, as AutoCAD's <c>Dimtp</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimtp
         {
             get => (double)Get(V("Dimtp"));
@@ -1613,7 +1560,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtsz"/>, as AutoCAD's <c>Dimtsz</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimtsz
         {
             get => (double)Get(V("Dimtsz"));
@@ -1622,7 +1568,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtvp"/>, as AutoCAD's <c>Dimtvp</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimtvp
         {
             get => (double)Get(V("Dimtvp"));
@@ -1631,7 +1576,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtxt"/>, as AutoCAD's <c>Dimtxt</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimtxt
         {
             get => (double)Get(V("Dimtxt"));
@@ -1639,7 +1583,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtxtdirection"/>, as AutoCAD's <c>Dimtxtdirection</c>: its override (1070 294), else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2010.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2010.</exception>
         public bool Dimtxtdirection
         {
             get => (bool)Get(V("Dimtxtdirection"));
@@ -1648,7 +1592,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltmzf"/>, as AutoCAD's <c>Dimaltmzf</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010 (AC1024), or the dimension is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010
+        /// (AC1024).</exception>
         public double Dimaltmzf
         {
             get => (double)Get(V("Dimaltmzf"));
@@ -1658,7 +1603,8 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltmzs"/>, as AutoCAD's <c>Dimaltmzs</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010 (AC1024), or the dimension is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010
+        /// (AC1024).</exception>
         public string Dimaltmzs
         {
             get => (string)Get(V("Dimaltmzs"));
@@ -1667,7 +1613,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimmzf"/>, as AutoCAD's <c>Dimmzf</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010 (AC1024), or the dimension is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010
+        /// (AC1024).</exception>
         public double Dimmzf
         {
             get => (double)Get(V("Dimmzf"));
@@ -1677,7 +1624,8 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimmzs"/>, as AutoCAD's <c>Dimmzs</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010 (AC1024), or the dimension is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010
+        /// (AC1024).</exception>
         public string Dimmzs
         {
             get => (string)Get(V("Dimmzs"));
@@ -1686,7 +1634,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtaln"/>, DIMTALN, how tolerances are lined up, as AutoCAD's <c>ToleranceAlignment</c>: 0 at their signs, 1 at their decimal separators (<c>\S+0.2~.-0.1;</c> where 0 writes <c>\S+0.2^ -0.1;</c>): its own, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not 0 or 1.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimtaln
         {
             get => (int)Get(DxfDimVariable.Alignment);
@@ -1695,7 +1643,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtzin"/>, as AutoCAD's <c>Dimtzin</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public int Dimtzin
         {
             get => (int)Get(V("Dimtzin"));
@@ -1703,7 +1651,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimupt"/>, as AutoCAD's <c>Dimupt</c>: its override, else its style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its file is older than R2000.</exception>
         public bool Dimupt
         {
             get => (bool)Get(V("Dimupt"));
@@ -1712,7 +1660,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimzin"/>, as AutoCAD's <c>Dimzin</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public int Dimzin
         {
             get => (int)Get(V("Dimzin"));
@@ -1752,8 +1699,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the record is null, or holds a null text or colour.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a value of the record is not finite or not a valid lineweight.</exception>
         /// <exception cref="ArgumentException">Thrown when a block, linetype or text style of the record is of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or the record holds a value other than
-        /// AutoCAD's own of a variable the dimension's file is too old to hold.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the record holds a value other than AutoCAD's own of a variable the dimension's file is too old
+        /// to hold.</exception>
         public void SetDimstyleData(DxfDimStyleTableRecord style)
         {
             foreach (
@@ -1779,7 +1727,6 @@ namespace GeometryHelper.Dxf
         /// <returns>Whether the dimension's drawing (for a copy in no file, the drawing it was copied from) has the dimension
         /// style it names (<see cref="DimensionStyleName"/>); false, and nothing changed, where it has not, or the dimension is
         /// in none.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension has overrides and is erased.</exception>
         public override bool SetFromStyle()
         {
             DxfDatabase database = (IsResident || Item.File.IsDetached ? Item.File.NamingDrawing : null)?.Database;
@@ -1872,7 +1819,6 @@ namespace GeometryHelper.Dxf
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation takes the plane of the dimension to no plane.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

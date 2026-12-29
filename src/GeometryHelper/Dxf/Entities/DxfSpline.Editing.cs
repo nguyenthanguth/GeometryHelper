@@ -30,7 +30,6 @@ namespace GeometryHelper.Dxf
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the data set does not make a spline, as <see cref="SetNurbsData"/> says.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the degree set is below 1, a number is not finite, or a tolerance is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a spline that is erased.</exception>
         public DxfNurbsData NurbsData
         {
             get
@@ -129,7 +128,6 @@ namespace GeometryHelper.Dxf
         /// or the points are all one.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the degree is outside 1 to 10, or the tolerance below nought.</exception>
         /// <exception cref="NotSupportedException">Thrown for parameters of the program's own (CustomParameterization), which the library does not fit by.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a spline that is erased.</exception>
         public DxfFitData FitData
         {
             get
@@ -230,7 +228,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="newDegree">The degree, above the spline's, at most 25; the spline's own changes nothing.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the degree is below the spline's or above 25.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a
+        /// spline.</exception>
         public void ElevateDegree(int newDegree)
         {
             Clamped(out int p, out List<double> u, out List<double[]> pw);
@@ -267,7 +266,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the knot is outside the domain or stands as many times as
         /// the degree already, or a number is not finite, or the weight not above nought.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a
+        /// spline.</exception>
         public void InsertControlPointAt(double knotParam, GeoPoint3 controlPoint, double weight)
         {
             Guard.Finite(knotParam, nameof(knotParam), "A knot has to be a finite number.");
@@ -312,8 +312,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="index">The index of the point, from nought.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has as few points as its degree and one, which it
-        /// keeps, has no data that make a spline, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the spline has as few points as its degree and one, which it keeps, or has no data that make a
+        /// spline.</exception>
         public void RemoveControlPointAt(int index)
         {
             Clamped(out int p, out List<double> u, out List<double[]> pw);
@@ -357,7 +358,7 @@ namespace GeometryHelper.Dxf
         /// <param name="point">The point, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is below nought or above the count.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no fit points, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no fit points.</exception>
         public void InsertFitPointAt(int index, GeoPoint3 point)
         {
             List<GeoPoint3> fit = FitList();
@@ -383,7 +384,8 @@ namespace GeometryHelper.Dxf
         /// <summary>Takes a fit point out, as AutoCAD's <c>RemoveFitPointAt</c>, and fits the spline through the others anew.</summary>
         /// <param name="index">The index of the point, from nought.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no fit points, or two, which it keeps, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the spline has no fit points, or two, which it keeps.</exception>
         public void RemoveFitPointAt(int index)
         {
             List<GeoPoint3> fit = FitList();
@@ -437,7 +439,7 @@ namespace GeometryHelper.Dxf
         /// <param name="point">Where it is to be, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no fit points, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no fit points.</exception>
         public void SetFitPointAt(int index, GeoPoint3 point)
         {
             List<GeoPoint3> fit = FitList();
@@ -503,7 +505,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no grip of an index.</exception>
         /// <exception cref="ArgumentException">Thrown when the offset is not of finite numbers, or the fit points moved make no
         /// spline.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
         public void MoveGripPointsAt(IReadOnlyList<int> indices, GeoVector3 offset)
         {
             if (indices == null)
@@ -607,7 +608,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the indices are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of an index.</exception>
         /// <exception cref="ArgumentException">Thrown as <see cref="MoveGripPointsAt"/> throws it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
         public void MoveStretchPointsAt(IReadOnlyList<int> indices, GeoVector3 offset)
         {
             if (indices != null && offset.IsValid && HasFitData && IsPeriodic)
@@ -649,7 +649,8 @@ namespace GeometryHelper.Dxf
         /// its cubic through five points, nor on its cubic of 5 control points, and saved both 70 8 (its D32 run); fit points of
         /// the curve at its knots, which AutoCAD fits anew when it reads them, would not give the curve back.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a
+        /// spline.</exception>
         public void UpdateFitData()
         {
             Nurbs();
@@ -668,7 +669,8 @@ namespace GeometryHelper.Dxf
         /// <param name="deriv">The derivative it is to have there, by the parameter, as <see cref="GetFirstDerivative(double)"/> gives one.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter is past either end.</exception>
         /// <exception cref="ArgumentException">Thrown when the point or the derivative is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a
+        /// spline.</exception>
         public void ModifyPositionAndTangent(double param, GeoPoint3 point, GeoVector3 deriv)
         {
             if (!point.IsValid || !deriv.IsValid)
@@ -787,7 +789,8 @@ namespace GeometryHelper.Dxf
         /// <param name="degree">The degree, from 1 to 10.</param>
         /// <param name="numCtrlPts">The count of control points, the degree and one at least.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the degree is outside 1 to 10, or the count below the degree and one.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a spline, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline has no data that make a
+        /// spline.</exception>
         public void Rebuild(int degree, int numCtrlPts)
         {
             if (degree < 1 || degree > MostDegree)
@@ -1281,7 +1284,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="newParameter">The knot value to reach, below the start or above the end.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter lies on the spline, or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is closed, which has no end, has no data that make a spline, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the spline is closed, which has no end, or has no data that make a spline.</exception>
         public override void Extend(double newParameter)
         {
             Guard.Finite(newParameter, nameof(newParameter), "A parameter has to be a finite number.");
@@ -1318,7 +1322,8 @@ namespace GeometryHelper.Dxf
         /// <param name="extendStart">Whether the start is moved back, else the end on.</param>
         /// <param name="toPoint">The point, within the point tolerance of the spline run on past that end.</param>
         /// <exception cref="ArgumentException">Thrown when the point is not on the spline run on, or is on the spline itself.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is closed, has no data that make a spline, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the spline is closed, or has no data that make a spline.</exception>
         public override void Extend(bool extendStart, GeoPoint3 toPoint)
         {
             if (!toPoint.IsValid)

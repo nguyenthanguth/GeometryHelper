@@ -284,7 +284,7 @@ namespace GeometryHelper.UnitTest.Dxf
             ellipse.Erase();
 
             Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "6E");
-            // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
             ellipse.RadiusRatio = 0.5;
             Assert.Equal(0.5, ellipse.RadiusRatio, 9);
         }

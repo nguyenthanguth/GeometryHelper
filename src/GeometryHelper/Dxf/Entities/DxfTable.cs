@@ -626,6 +626,57 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gets every block of merged cells of the table once, row by row by the top left cell: each the range
+        /// <see cref="GetMergeRange(int, int)"/> gives of its top left. A table of a title over three columns and the cells
+        /// (1, 0) and (2, 0) merged gives (0, 0) to (0, 2) and (1, 0) to (2, 0). Empty for a table with no merged cells.
+        /// </summary>
+        /// <remarks>
+        /// The blocks are read once: asking <see cref="GetMergeRange(int, int)"/> of every cell to find them answers each block
+        /// as often as it has cells.
+        /// </remarks>
+        /// <returns>The ranges.</returns>
+        public IReadOnlyList<DxfCellRange> GetMergedRanges()
+        {
+            Layout layout = Outside();
+            int rows = layout.Rows;
+            int columns = layout.Columns;
+            var ranges = new List<DxfCellRange>();
+
+            // The cells some block before reaches: a spanning cell among them is part of that block, as GetMergeRange reads it.
+            var reached = new bool[rows * columns];
+
+            foreach (KeyValuePair<int, long> spanned in Spanned())
+            {
+                int top = spanned.Key / columns;
+                int left = spanned.Key % columns;
+
+                if (top >= rows)
+                {
+                    break;
+                }
+
+                bool own = !reached[spanned.Key];
+                int bottom = LastOfSpan(top, (int)spanned.Value, rows);
+                int right = LastOfSpan(left, (int)(spanned.Value >> 32), columns);
+
+                for (int r = top; r <= bottom; r++)
+                {
+                    for (int c = left; c <= right; c++)
+                    {
+                        reached[r * columns + c] = true;
+                    }
+                }
+
+                if (own && (bottom > top || right > left))
+                {
+                    ranges.Add(new DxfCellRange(this, top, left, bottom, right));
+                }
+            }
+
+            return ranges;
+        }
+
+        /// <summary>
         /// The last row or column of a span of cells (175, 176) from <paramref name="first"/>: cut at the last of the
         /// <paramref name="count"/> the table has, a span below one being one.
         /// </summary>
@@ -861,6 +912,74 @@ namespace GeometryHelper.Dxf
         {
             CheckContent(contentIndex);
             return BlockScale(row, column);
+        }
+
+        /// <summary>
+        /// Gets the box the table fills, as AutoCAD's <c>GeometricExtents</c>: of a table read with the block it is drawn with,
+        /// the box of that; of one with none, as one made in code, the box of its grid, from its point along its direction by the
+        /// widths of its columns and down (up where its rows flow up) by the heights of its rows, piece by piece where it is
+        /// broken. Three rows of 9 and three columns of 30 from (10, 20) reach (10, -7) to (100, 20), as AutoCAD 2021 gives it.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the table has no block to measure and no rows or columns of a size.</exception>
+        public override GeoAabb3 GeometricExtents
+        {
+            get
+            {
+                if (GetGeometry().Count > 0)
+                {
+                    return base.GeometricExtents;
+                }
+
+                Layout layout = Read();
+                double width = 0.0;
+
+                for (int c = 0; c < layout.ColumnAt.Count; c++)
+                {
+                    width += Real(layout.Groups, layout.ColumnAt[c]);
+                }
+
+                GeoVector3 along = DxfOcsTransform.Normalized(Direction);
+                GeoVector3 down = DxfOcsTransform.Normalized(
+                    Normal.CrossProduct(along).Multiply(FlowDirection == DxfFlowDirection.BottomToTop ? 1.0 : -1.0)
+                );
+
+                // The title and header rows a later piece repeats stand above the rows of every piece.
+                IReadOnlyList<DxfTableBreakPiece> pieces = GetBreakPieces();
+                double labels = 0.0;
+
+                for (int r = 0; pieces.Count > 0 && r < pieces[0].FirstRow && r < layout.RowAt.Count; r++)
+                {
+                    labels += Real(layout.Groups, layout.RowAt[r]);
+                }
+
+                var corners = new List<GeoPoint3>();
+
+                foreach (DxfTableBreakPiece piece in pieces)
+                {
+                    double height = labels;
+
+                    for (int r = piece.FirstRow; r <= piece.LastRow && r < layout.RowAt.Count; r++)
+                    {
+                        height += Real(layout.Groups, layout.RowAt[r]);
+                    }
+
+                    GeoPoint3 origin = Position.Add(piece.Offset);
+                    corners.Add(origin);
+                    corners.Add(origin.Add(along.Multiply(width)));
+                    corners.Add(origin.Add(down.Multiply(height)));
+                    corners.Add(origin.Add(along.Multiply(width)).Add(down.Multiply(height)));
+                }
+
+                if (!(width > 0.0) || corners.Count == 0)
+                {
+                    return base.GeometricExtents;
+                }
+
+                return new GeoAabb3(
+                    new GeoPoint3(corners.Min(p => p.X), corners.Min(p => p.Y), corners.Min(p => p.Z)),
+                    new GeoPoint3(corners.Max(p => p.X), corners.Max(p => p.Y), corners.Max(p => p.Z))
+                );
+            }
         }
 
         /// <summary>

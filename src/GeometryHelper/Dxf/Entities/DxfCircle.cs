@@ -66,7 +66,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a point in world coordinates, written in the system of the normal.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public GeoPoint3 Center
         {
             get => OcsToWorld(GetNormal(), GetPoint(10, Origin));
@@ -82,7 +81,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the radius of the circle (group 40), as AutoCAD's <c>Radius</c>; 1 where the record gives none.</summary>
         /// <value>Set, a finite number, nought or more.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius set is below nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public double Radius
         {
             get => GetDouble(40, 1.0);
@@ -99,7 +97,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -112,7 +109,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number; nought takes the group out.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the thickness set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public double Thickness
         {
             get => GetThickness();
@@ -122,7 +118,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the diameter of the circle, twice its <see cref="Radius"/>, as AutoCAD's <c>Diameter</c>.</summary>
         /// <value>Set, a finite number, nought or more; the radius is set to half of it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the diameter set is below nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public double Diameter
         {
             get => 2.0 * Radius;
@@ -138,7 +133,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the length round the circle, 2 pi times its <see cref="Radius"/>, as AutoCAD's <c>Circumference</c>.</summary>
         /// <value>Set, a finite number, nought or more; the radius is set to it over 2 pi.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is below nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public double Circumference
         {
             get => Turn * Radius;
@@ -363,7 +357,6 @@ namespace GeometryHelper.Dxf
         /// Turns the circle to run the other way, as AutoCAD's <c>ReverseCurve</c>: its normal turned over, its centre kept
         /// where it is in the world.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public override void ReverseCurve() => SetNormalKeepingCentre(GetNormal().Negate());
 
         /// <summary>Refuses, as AutoCAD does: a circle is closed and has no end to be extended.</summary>
@@ -485,7 +478,6 @@ namespace GeometryHelper.Dxf
         /// <param name="geCurve">The circle, a <see cref="GeoCircle3"/> or a <see cref="GeoCircle2"/>.</param>
         /// <exception cref="ArgumentException">Thrown when the shape is not a <see cref="GeoCircle3"/> or a <see cref="GeoCircle2"/>,
         /// or not one of finite numbers and some radius.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public override void SetFromGeCurve(object geCurve)
         {
             if (geCurve is GeoCircle2 flat)
@@ -517,7 +509,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation scales the plane of the circle more one way than
         /// the other or shears it, which would make it an ellipse, as AutoCAD refuses one, or flattens it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

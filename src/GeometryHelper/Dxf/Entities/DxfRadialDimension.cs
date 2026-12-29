@@ -55,7 +55,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the centre (groups 10, 20, 30), as AutoCAD's <c>Center</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 Center
         {
             get => DefinitionPoint;
@@ -64,7 +63,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point of the circle or arc measured to (groups 15, 25, 35), as AutoCAD's <c>ChordPoint</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 ChordPoint
         {
             get => SubPoint(15);
@@ -73,7 +71,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the length of the leader to the text (group 40), as AutoCAD's <c>LeaderLength</c>; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double LeaderLength
         {
             get => SubReal(40, 0.0);

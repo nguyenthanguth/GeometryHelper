@@ -124,7 +124,6 @@ namespace GeometryHelper.Dxf
         /// length, the last corner is not the first, there are fewer than four, or they close no area, the point tolerance times
         /// the longer side of their own box, wherever they stand: a square 10 by 10 at (100 000, 100 000) closes 100. AutoCAD
         /// 2021 writes a polygon not closed as a WIPEOUT of no boundary, which it then cannot open.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the wipeout is erased.</exception>
         public void SetFrom(IReadOnlyList<GeoPoint2> points, GeoVector3 normal)
         {
             if (points == null)

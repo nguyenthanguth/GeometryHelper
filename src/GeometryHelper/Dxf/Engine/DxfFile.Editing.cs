@@ -1324,6 +1324,29 @@ namespace GeometryHelper.Dxf
         internal static bool IsErasedEntity(DxfItem item) =>
             item.Parent == null ? item.Space != null && item.Piece != null : item.Parent.IsRemoved;
 
+        /// <summary>
+        /// As <see cref="Editable"/>, for the vertices put into a 2D or 3D POLYLINE and those a change of its type makes and
+        /// takes out, which AutoCAD 2021 does to an erased one too; a mesh (flag 16 or 64 of group 70) and an INSERT's ATTRIBs
+        /// are refused as <see cref="Standing(DxfItem)"/> refuses them.
+        /// </summary>
+        private void Vertexing(DxfItem item)
+        {
+            // The flags are read of an erased one alone: a standing item is asked nothing more for each vertex it is given.
+            if (
+                item.IsRemoved
+                && item.Type == "POLYLINE"
+                && item.Parent == null
+                && !(int.TryParse(ValueOf(item, 70)?.Trim(), out int flags) && (flags & 80) != 0)
+            )
+            {
+                Editable(item);
+            }
+            else
+            {
+                Standing(item);
+            }
+        }
+
         /// <summary>As <see cref="Editable"/>, for what takes records out or puts them in, which an erased entity is refused.</summary>
         private void Standing(DxfItem item)
         {

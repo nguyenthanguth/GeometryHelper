@@ -331,7 +331,10 @@ namespace GeometryHelper.Dxf
                     break;
                 case DxfTableStyle style:
                     DxfFile styled = Resident();
-                    List<KeyValuePair<int, string>> written = style.MadeGroups(styled.Supports(1021));
+                    List<KeyValuePair<int, string>> written = style.MadeGroups(
+                        styled.Supports(1021),
+                        styled.Database.Measurement == DxfMeasurementValue.Metric
+                    );
                     newValue.Bind(Add(searchKey, "TABLESTYLE", b =>
                         {
                             b.Group(100, "AcDbTableStyle");

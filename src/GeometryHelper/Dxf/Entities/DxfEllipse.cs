@@ -78,7 +78,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the centre of the ellipse (groups 10, 20, 30), in world coordinates, as AutoCAD's <c>Center</c>; the origin where the record gives none.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public GeoPoint3 Center
         {
             get => GetPoint(10, Origin);
@@ -123,7 +122,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, above nought and up to 1.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the ratio set is not above nought and up to 1.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public double RadiusRatio
         {
             get => GetDouble(40, 1.0);
@@ -152,7 +150,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number, written as it is.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public override double StartParam
         {
             get => GetDouble(41, 0.0);
@@ -166,7 +163,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number, written as it is.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public override double EndParam
         {
             get
@@ -205,7 +201,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number of radians, written as the parameter at that angle.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public double StartAngle
         {
             get => AngleOf(GetDouble(41, 0.0), RadiusRatio);
@@ -226,7 +221,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number of radians, written as the parameter at that angle; 2 pi as 2 pi.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public double EndAngle
         {
             get => AngleOf(GetDouble(42, Turn), RadiusRatio);
@@ -310,7 +304,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number, the normal or the major axis has
         /// no length, or the major axis is not square to the normal within the vector tolerance.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the ratio is not above nought and up to 1, or an angle is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public void Set(
             GeoPoint3 center,
             GeoVector3 unitNormal,
@@ -558,7 +551,6 @@ namespace GeometryHelper.Dxf
         /// turns its minor axis over, its major axis kept, and its parameters those of its old end and start under that.
         /// The record is written once.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public override void ReverseCurve()
         {
             double start = StartParam;
@@ -581,7 +573,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter lies on the ellipse, would make it a whole turn
         /// or more, or is not a finite number.</exception>
         /// <exception cref="NotSupportedException">Thrown when the ellipse is whole, with no end to extend.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public override void Extend(double newParameter)
         {
             Guard.Finite(newParameter, nameof(newParameter), "A parameter has to be a finite number.");
@@ -627,7 +618,6 @@ namespace GeometryHelper.Dxf
         /// <param name="toPoint">The point, within the point tolerance of the whole ellipse.</param>
         /// <exception cref="ArgumentException">Thrown when the point is off the ellipse.</exception>
         /// <exception cref="NotSupportedException">Thrown when the ellipse is whole, with no end to extend.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public override void Extend(bool extendStart, GeoPoint3 toPoint)
         {
             if (IsWhole())
@@ -813,7 +803,6 @@ namespace GeometryHelper.Dxf
         /// <param name="geCurve">The ellipse, a <see cref="GeoEllipse3"/> or a <see cref="GeoEllipse2"/>.</param>
         /// <exception cref="ArgumentException">Thrown when the shape is not a <see cref="GeoEllipse3"/> or a <see cref="GeoEllipse2"/>,
         /// or not one of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public override void SetFromGeCurve(object geCurve)
         {
             if (geCurve is GeoEllipse2 flat)
@@ -860,7 +849,6 @@ namespace GeometryHelper.Dxf
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation flattens the ellipse.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

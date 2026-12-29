@@ -947,7 +947,6 @@ namespace GeometryHelper.Dxf
                 || horizontal == 3
                 || vertical < 0
                 || vertical > 3
-                || (horizontal == 4 && vertical != 0)
                 || (horizontal == 0 && vertical == 0)
             )
             {
@@ -959,7 +958,7 @@ namespace GeometryHelper.Dxf
             if (
                 line == null
                 || !line.AlignmentBox(out double left, out double right, out double bottom, out double top)
-                || (!verticalStyle && vertical == 1 && big != null && big.Font == null)
+                || (!verticalStyle && vertical == 1 && horizontal != 4 && big != null && big.Font == null)
             )
             {
                 return null;

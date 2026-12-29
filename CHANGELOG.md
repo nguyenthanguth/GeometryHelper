@@ -6,6 +6,29 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **NEW.** `DxfTable.GetMergedRanges` gives every block of merged cells once, row by row.
+- **NEW.** `DxfTable.GetToolTip`, `SetToolTip`, `GetCustomData` and `SetCustomData`, as AutoCAD 2021's: a cell's tooltip,
+  and its custom data, a number or items of a key with an `int`, a `double` or a `string`. A DWG keeps them for AutoCAD;
+  AutoCAD 2021 reads none from a DXF, its own either.
+- **NEW.** `DxfTable.GeometricExtents` of a table with no block drawn with it, as one made in code, is the box of its grid,
+  as AutoCAD 2021 gives it: three rows of 9 and three columns of 30 from (10, 20) reach (10, -7) to (100, 20). It threw
+  `InvalidOperationException`.
+- **CHANGED.** A `new DxfTableStyle()` added to a drawing of inches takes AutoCAD's Standard of inches (margins 0.06, the
+  title 0.25 and the header and data 0.18 high), where it kept those of millimetres (1.5, 6 and 4.5); what was set before
+  it is added stays.
+- **CHANGED.** `FileName` of a text style given another file takes its typeface away, as AutoCAD 2021: a style of Arial
+  given romans.shx was still drawn in Arial.
+- **CHANGED.** A tag takes a space, as AutoCAD 2021's `Tag` does (`PART NO`); it threw `ArgumentException`.
+- **FIXED.** An aligned, fitted or middle attribute made one of several lines is held as AutoCAD 2021 holds it, its MTEXT
+  centred half its width along from the first point: it was held by a corner at the second point. A centred or right one
+  on its baseline is counted from the first point by the MTEXT's width, which differs for a definition drawn as its tag.
+- **FIXED.** A text justified to its middle (horizontal mode Mid) with a vertical mode was not placed about its second
+  point, and kept a first point of an earlier place; it is placed as AutoCAD 2021's `AdjustAlignment` places it.
+- **CHANGED.** An erased entity is made annotative or not, and an erased POLYLINE takes vertices and a type, as
+  AutoCAD 2021 does; both threw `InvalidOperationException`. `SetAssociatedObjects` of an erased HATCH says that it is
+  erased, where it said to add it to a drawing first.
+- **FIXED.** The documentation of the entities' members says what they do on an erased entity: some 580 still said they
+  threw, which they have not done since the entity is written.
 - **CHANGED.** An erased entity is written, as AutoCAD 2021 writes one opened erased: colour, layer, points, text,
   extended data, an extension dictionary, `TransformBy`; `UneraseObjects` brings it back as written (a LINE erased and given
   colour 3 comes back green), where each setter threw `InvalidOperationException`. An erased record of a table or object,

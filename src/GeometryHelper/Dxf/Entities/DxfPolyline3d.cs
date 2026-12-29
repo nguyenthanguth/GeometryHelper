@@ -95,7 +95,6 @@ namespace GeometryHelper.Dxf
         /// Gets or sets whether a segment runs from the last vertex back to the first (flag 1 of group 70), as AutoCAD's
         /// <c>Closed</c>.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when set on a polyline that is erased.</exception>
         public new bool Closed
         {
             get => (GetInt(70, 0) & 1) != 0;
@@ -112,7 +111,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, the polyline converted to the type as <see cref="ConvertToPolyType"/> converts it; its own type changes nothing.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfPoly3dType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a polyline that is erased, or has too few vertices to fit.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when set on a polyline that has too few vertices to fit.</exception>
         public DxfPoly3dType PolyType
         {
             get =>
@@ -135,7 +135,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="newVal">The type.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type is not one of <see cref="DxfPoly3dType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased, or has too few vertices to fit.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline has too few vertices to
+        /// fit.</exception>
         public void ConvertToPolyType(DxfPoly3dType newVal)
         {
             switch (newVal)
@@ -162,7 +163,8 @@ namespace GeometryHelper.Dxf
         /// Fits the polyline with a spline, as AutoCAD's <c>SplineFit</c>: of the header's SPLINETYPE (5 quadratic, 6 cubic, cubic
         /// where the file gives none) and SPLINESEGS (8 where it gives none), as <see cref="SplineFit(DxfPoly3dType, int)"/> fits it.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices, or three for a closed one, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the polyline has fewer than two vertices, or three for a closed one.</exception>
         public void SplineFit()
         {
             int type = DxfPolylineFit.Header(Item, "$SPLINETYPE", 6);
@@ -183,7 +185,8 @@ namespace GeometryHelper.Dxf
         /// <param name="value">The spline, <see cref="DxfPoly3dType.QuadSplinePoly"/> or <see cref="DxfPoly3dType.CubicSplinePoly"/>.</param>
         /// <param name="segments">The segments to a span, not nought.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type is not a spline, or the segments are nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices, or three for a closed one, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the polyline has fewer than two vertices, or three for a closed one.</exception>
         public void SplineFit(DxfPoly3dType value, int segments)
         {
             if (value != DxfPoly3dType.QuadSplinePoly && value != DxfPoly3dType.CubicSplinePoly)
@@ -295,7 +298,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Appends a vertex made in code after the last, as AutoCAD's <c>AppendVertex</c>: the vertex is that of the polyline from then on.</summary>
         /// <param name="vertexToAppend">The vertex, in no polyline.</param>
         /// <exception cref="ArgumentNullException">Thrown when the vertex is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the vertex is of a polyline already, or the polyline is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex is of a polyline already.</exception>
         public void AppendVertex(DxfPolylineVertex3d vertexToAppend)
         {
             if (vertexToAppend == null)
@@ -317,7 +320,7 @@ namespace GeometryHelper.Dxf
         /// <param name="newVertex">The vertex, in no polyline.</param>
         /// <exception cref="ArgumentNullException">Thrown when the new vertex is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the vertex it is to follow is not of this polyline.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the new vertex is of a polyline already, or the polyline is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the new vertex is of a polyline already.</exception>
         public void InsertVertexAt(DxfPolylineVertex3d indexVertex, DxfPolylineVertex3d newVertex)
         {
             if (newVertex == null)
@@ -345,7 +348,6 @@ namespace GeometryHelper.Dxf
         /// are taken out, those of the frame (16) are vertices of the polyline again, and flag 4 of group 70 and its group 75 go.
         /// A polyline that is not fitted is left as it is.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public void Straighten()
         {
             List<KeyValuePair<int, IReadOnlyList<DxfTypedValue>>> vertices = DxfFollowers.Vertices(Item);
@@ -493,7 +495,6 @@ namespace GeometryHelper.Dxf
         /// a closed polyline keeping its first vertex. Each vertex record takes the point and flags of its counterpart in one
         /// writing of the polyline, every handle kept.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public override void ReverseCurve()
         {
             List<KeyValuePair<int, IReadOnlyList<DxfTypedValue>>> vertices = DxfFollowers.Vertices(Item);
@@ -531,7 +532,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)
@@ -664,8 +664,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="newParameter">The parameter, below nought or above <see cref="EndParam"/>.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter lies on the polyline, or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is closed or fitted, has fewer than two vertices or an
-        /// end segment of no length, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the polyline is closed or fitted, or has fewer than two vertices or an end segment of no length.</exception>
         public override void Extend(double newParameter)
         {
             Guard.Finite(newParameter, nameof(newParameter), "A parameter has to be a finite number.");
@@ -689,8 +689,8 @@ namespace GeometryHelper.Dxf
         /// <param name="extendStart">Whether the first vertex is moved, else the last.</param>
         /// <param name="toPoint">The point, within the point tolerance of the line through the end segment.</param>
         /// <exception cref="ArgumentException">Thrown when the point is off the line through the end segment, or on the polyline itself rather than past the end.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is closed or fitted, has fewer than two vertices or an
-        /// end segment of no length, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the polyline is closed or fitted, or has fewer than two vertices or an end segment of no length.</exception>
         public override void Extend(bool extendStart, GeoPoint3 toPoint)
         {
             List<DxfPolyVertex> v = Model(out List<int> records);
@@ -791,7 +791,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="geCurve">The chain or loop.</param>
         /// <exception cref="ArgumentException">Thrown when the shape is not one of those, or not one of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public override void SetFromGeCurve(object geCurve)
         {
             switch (geCurve)

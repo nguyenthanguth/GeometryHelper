@@ -24,7 +24,8 @@ namespace GeometryHelper.Dxf
     /// in a drawing of millimetres, and 0.25, 0.18 and 0.06 in one of inches.
     /// </para>
     /// <para>
-    /// A style made by <c>new DxfTableStyle()</c> has the values of AutoCAD's Standard in millimetres, and is added to a
+    /// A style made by <c>new DxfTableStyle()</c> has the values of AutoCAD's Standard in millimetres, those of inches once it
+    /// is added to a drawing of inches, and is added to a
     /// drawing by <see cref="DxfDBDictionary.SetAt"/> of its dictionary of table styles:
     /// <c>db.TableStyleDictionary.SetAt("GH_SCHEDULE", style)</c>. The record written is the form AutoCAD reads from R2000 on,
     /// with no map of cell styles: the title, the header and the data are its three cell styles.
@@ -45,10 +46,17 @@ namespace GeometryHelper.Dxf
 
         private Model _made;
 
+        // What was set on a style in no file, in the order it was set: made again over the Standard of inches where the style
+        // is added to a drawing of them.
+        private List<Action<Model>> _set;
+
         /// <summary>
         /// Initializes a table style in no file, of the values of AutoCAD's Standard in a drawing of millimetres: margins of 1.5,
         /// the title 6 and the header and the data 4.5 high in the text style Standard, the data top centre and the rest middle
-        /// centre, no fill, every line drawn by block; to be added to a drawing by <see cref="DxfDBDictionary.SetAt"/>.
+        /// centre, no fill, every line drawn by block; to be added to a drawing by <see cref="DxfDBDictionary.SetAt"/>. Added to
+        /// a drawing of inches (<see cref="DxfDatabase.Measurement"/> English), it takes the Standard of inches instead, margins
+        /// of 0.06, the title 0.25 and the header and the data 0.18 high, as AutoCAD 2021's <c>new TableStyle()</c> has them;
+        /// what was set before it is added stays as set.
         /// </summary>
         public DxfTableStyle()
         {
@@ -495,7 +503,17 @@ namespace GeometryHelper.Dxf
         public override string ToString() => "TABLESTYLE " + (Handle ?? string.Empty);
 
         /// <summary>The groups a style made in code is written with in a file of a version: those after its subclass marker.</summary>
-        internal List<KeyValuePair<int, string>> MadeGroups(bool valued) => _made.Groups(valued);
+        internal List<KeyValuePair<int, string>> MadeGroups(bool valued, bool metric)
+        {
+            if (metric)
+            {
+                return _made.Groups(valued);
+            }
+
+            Model inches = Model.Standard(false, true);
+            _set?.ForEach(change => change(inches));
+            return inches.Groups(valued);
+        }
 
         // The model Peek read of the record as it stood: kept while the record's bytes are the same, as every writing of a record
         // gives it new ones, and the drawing's unit the same.
@@ -579,6 +597,7 @@ namespace GeometryHelper.Dxf
             if (Item == null)
             {
                 change(_made);
+                (_set ?? (_set = new List<Action<Model>>())).Add(change);
                 return;
             }
 

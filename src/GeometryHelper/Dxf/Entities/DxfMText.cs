@@ -168,7 +168,6 @@ namespace GeometryHelper.Dxf
         /// it has, as they are written or as they read, a line break read from an escape among them, change nothing.</value>
         /// <exception cref="ArgumentNullException">Thrown when the words set are null.</exception>
         /// <exception cref="ArgumentException">Thrown when the words set have a line break in them: a new paragraph is <c>\P</c>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public string Contents
         {
             get => DxfReader.Decode(DxfReader.Carets(Written));
@@ -343,7 +342,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the point; an annotative one's written into the context it is read at, and into its record where that
         /// context is the default, whose data the record holds, as AutoCAD 2021 writes it. So for each of those properties.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public GeoPoint3 Location
         {
             get
@@ -404,7 +402,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the height; an annotative one's record given the height at its default scale, 10 for 5 at 1:1 where 1:2
         /// is the default, as AutoCAD 2021 writes it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public double TextHeight
         {
             get
@@ -452,7 +449,6 @@ namespace GeometryHelper.Dxf
         /// widths by <see cref="ColumnWidth"/>, <see cref="ColumnGutterWidth"/> and <see cref="ColumnCount"/>.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is below nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public double Width
         {
             get
@@ -564,8 +560,8 @@ namespace GeometryHelper.Dxf
         /// <value>Set, written as group 46 from R2007; before it in <c>ACAD_MTEXT_DEFINED_HEIGHT</c>, set there only on an MTEXT in
         /// columns of one height, as the first column's height is that of dynamic columns of their own heights.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is below nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or a height is set in a file older than
-        /// R2007 on an MTEXT that is not in columns of one height.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a height is set in a file older than R2007 on an MTEXT that is not in columns of one height.</exception>
         public double Height
         {
             get =>

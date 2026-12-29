@@ -109,8 +109,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when a corner is not of finite numbers, the rectangle is not along x and y
         /// to the point tolerance (its top and bottom along x, its sides along y, its upper left above and left of its lower
         /// right), or has no width or height.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased, or its binary holds no head to write the
-        /// corners into.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its binary holds no head to write the corners
+        /// into.</exception>
         public DxfRectangle3d Position3d
         {
             get
@@ -168,8 +168,9 @@ namespace GeometryHelper.Dxf
         /// measure where <see cref="LockAspect"/> is true: the picture 30 by 20 set 60 wide is 60 by 40, or 60 by 20 unlocked.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased, has no width to size, or its binary holds
-        /// no head to write the corners into.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the frame has no width to size, or its binary holds no head to write the corners
+        /// into.</exception>
         public double WcsWidth
         {
             get
@@ -189,8 +190,9 @@ namespace GeometryHelper.Dxf
         /// <see cref="LockAspect"/> is true: the picture 30 by 20 set 40 high is 60 by 40.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased, has no height to size, or its binary
-        /// holds no head to write the corners into.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the frame has no height to size, or its binary holds no head to write the corners
+        /// into.</exception>
         public double WcsHeight
         {
             get
@@ -223,8 +225,9 @@ namespace GeometryHelper.Dxf
         /// 41.79 by 15.33.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the percentage is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased, has no width to size, or its binary holds
-        /// no head to write the corners into.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the frame has no width to size, or its binary holds no head to write the corners
+        /// into.</exception>
         public double ScaleWidth
         {
             get => Scale(true);
@@ -241,8 +244,9 @@ namespace GeometryHelper.Dxf
         /// width where <see cref="LockAspect"/> is true.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the percentage is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased, has no height to size, or its binary
-        /// holds no head to write the corners into.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the frame has no height to size, or its binary holds no head to write the corners
+        /// into.</exception>
         public double ScaleHeight
         {
             get => Scale(false);
@@ -259,7 +263,6 @@ namespace GeometryHelper.Dxf
         /// record has none, as AutoCAD gives a frame read with no extended data.
         /// </summary>
         /// <value>Set, written there; the extended data AutoCAD writes for a frame is made where the record has none.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
         public bool LockAspect
         {
             get => OleData(71, 1.0) != 0.0;
@@ -273,7 +276,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, written in group 73: 0, 1 or 2, the three of AutoCAD 2021's palette.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is above 2.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
         public byte OutputQuality
         {
             get => (byte)Math.Max(0, Math.Min(255, GetInt(73, 1)));
@@ -504,9 +506,10 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the bytes are not a file of the kind the object carries (no zip, or no
         /// compound file with the stream of its kind), or a zip whose content type is another application's (a .docx for an Excel
         /// object); a zip that does not read, or names none, is taken.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased, is a static picture, is linked, or carries no
-        /// document of Excel, Word or PowerPoint (<see cref="GetEmbeddedDocument"/> gives none), or its compound file cannot be read
-        /// whole, or its binary cannot be written back.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the frame is a static picture, is linked, or carries no document of Excel, Word or PowerPoint
+        /// (<see cref="GetEmbeddedDocument"/> gives none), or its compound file cannot be read whole, or its binary
+        /// cannot be written back.</exception>
         public void SetEmbeddedDocument(byte[] document)
         {
             if (document == null)

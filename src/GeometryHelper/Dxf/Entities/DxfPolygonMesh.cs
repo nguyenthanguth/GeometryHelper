@@ -128,7 +128,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how many rows the mesh has, M (group 71), as AutoCAD's <c>MSize</c>.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a mesh that is erased.</exception>
         public short MSize
         {
             get => (short)GetInt(71, 0);
@@ -137,7 +136,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how many points each row of the mesh has, N (group 72), as AutoCAD's <c>NSize</c>.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a mesh that is erased.</exception>
         public short NSize
         {
             get => (short)GetInt(72, 0);
@@ -146,7 +144,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how many rows the smoothed surface has, M (group 73), as AutoCAD's <c>MSurfaceDensity</c>; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the density set is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a mesh that is erased.</exception>
         public short MSurfaceDensity
         {
             get => (short)GetInt(73, 0);
@@ -155,7 +152,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how many points each row of the smoothed surface has, N (group 74), as AutoCAD's <c>NSurfaceDensity</c>; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the density set is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a mesh that is erased.</exception>
         public short NSurfaceDensity
         {
             get => (short)GetInt(74, 0);
@@ -226,7 +222,6 @@ namespace GeometryHelper.Dxf
         /// their group 70) taken out, those of the grid (16) points of the mesh again, flag 4 of the mesh's group 70 and its
         /// group 75 taken out; its densities (73 and 74) kept. A mesh that is not smoothed is left as it is.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the mesh is erased.</exception>
         public void Straighten()
         {
             List<KeyValuePair<int, IReadOnlyList<DxfTypedValue>>> vertices = DxfFollowers.Vertices(Item);
@@ -600,19 +595,15 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Joins the last row to the first, as AutoCAD's <c>MakeMClosed</c>: flag 1 of group 70.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the mesh is erased.</exception>
         public void MakeMClosed() => SetFlag(1, true);
 
         /// <summary>Parts the last row from the first, as AutoCAD's <c>MakeMOpen</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the mesh is erased.</exception>
         public void MakeMOpen() => SetFlag(1, false);
 
         /// <summary>Joins the last point of each row to its first, as AutoCAD's <c>MakeNClosed</c>: flag 32 of group 70.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the mesh is erased.</exception>
         public void MakeNClosed() => SetFlag(32, true);
 
         /// <summary>Parts the last point of each row from its first, as AutoCAD's <c>MakeNOpen</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the mesh is erased.</exception>
         public void MakeNOpen() => SetFlag(32, false);
 
         /// <summary>Gets an enumerator over the points, row after row, as AutoCAD's <c>GetEnumerator</c>: each the same object while its record is there.</summary>
@@ -657,7 +648,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the mesh is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

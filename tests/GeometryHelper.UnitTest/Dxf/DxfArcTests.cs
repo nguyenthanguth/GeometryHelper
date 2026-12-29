@@ -211,7 +211,7 @@ namespace GeometryHelper.UnitTest.Dxf
             arc.Erase();
 
             Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "43");
-            // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
             arc.StartAngle = 1.0;
             Assert.Equal(1.0, arc.StartAngle, 9);
         }

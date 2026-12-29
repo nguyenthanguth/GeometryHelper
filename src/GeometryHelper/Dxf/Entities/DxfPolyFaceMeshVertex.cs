@@ -35,7 +35,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point (groups 10, 20, 30), in the world, as AutoCAD's <c>Position</c>.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a vertex that is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex was erased on its own.</exception>
         public GeoPoint3 Position
         {
             get => DxfFollowers.Point(OwnGroups(), 10, Origin);
@@ -45,7 +45,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Moves the point, as AutoCAD's <c>TransformBy</c>, in the world.</summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the vertex is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex was erased on its own.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

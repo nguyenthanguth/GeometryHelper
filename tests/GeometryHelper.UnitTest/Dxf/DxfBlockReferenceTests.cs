@@ -382,7 +382,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
                 Assert.True(bolt.IsErased);
                 Assert.True(mark.IsErased);
-                // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+                // AutoCAD 2021 writes an entity opened erased, and it stays erased.
                 mark.TextString = "x";
                 Assert.Equal("x", mark.TextString);
                 Assert.Equal(records - 3, Records(db.ToText()).Count);

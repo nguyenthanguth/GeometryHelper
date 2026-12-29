@@ -193,7 +193,6 @@ namespace GeometryHelper.Dxf
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the degree set is below 1.</exception>
         /// <exception cref="ArgumentException">Thrown when the spline has fewer control points than the degree set and one.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a spline that is erased.</exception>
         public int Degree
         {
             get => ReadsAsFit(out DxfNurbsData refit) ? refit.Degree : RecordDegree;
@@ -321,7 +320,6 @@ namespace GeometryHelper.Dxf
         /// of 70 1064) and shows it on a spline of a DWG of R2018 the library writes; it takes none from a DXF, and its own
         /// SAVEAS to DWG in the console kept none.
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when set on a spline that is erased.</exception>
         public bool DisplayCVFrame
         {
             get => (GetInt(70, 0) & ControlFrameShown) != 0;
@@ -418,7 +416,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the points set are null.</exception>
         /// <exception cref="ArgumentException">Thrown when a point set is not finite, or their count disagrees with the knots or
         /// the weights, which would leave the spline no spline.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a spline that is erased.</exception>
         public IReadOnlyList<GeoPoint3> ControlPoints
         {
             get => ReadsAsFit(out DxfNurbsData refit) ? refit.GetControlPoints() : RecordPoints;
@@ -472,7 +469,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a knot set is not finite.</exception>
         /// <exception cref="ArgumentException">Thrown when their count disagrees with the control points and the degree, or a
         /// knot is below the one before it, which would leave the spline no spline.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a spline that is erased.</exception>
         public IReadOnlyList<double> Knots
         {
             get => ReadsAsFit(out DxfNurbsData refit) ? refit.GetKnots() : RecordKnots;
@@ -503,7 +499,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the weights set are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a weight set is not above nought.</exception>
         /// <exception cref="ArgumentException">Thrown when the weights are neither none nor one to each control point.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a spline that is erased.</exception>
         public IReadOnlyList<double> Weights
         {
             get => ReadsAsFit(out _) ? new List<double>() : RecordWeights;
@@ -556,7 +551,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the degree is below 1, or a knot or weight is not finite, or a
         /// weight not above nought.</exception>
         /// <exception cref="ArgumentException">Thrown when a point is not finite, or the counts do not make a spline.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
         public void SetNurbsData(
             int degree,
             bool rational,
@@ -692,7 +686,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the tolerance the spline is fitted to its fit points within (group 44), as AutoCAD's <c>FitTolerance</c>; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance set is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a spline that is erased.</exception>
         public double FitTolerance
         {
             get => GetDouble(44, 0.0);
@@ -810,7 +803,6 @@ namespace GeometryHelper.Dxf
         /// <param name="point">Where it is to be, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
         public void SetControlPointAt(int index, GeoPoint3 point)
         {
             GeoPoint3 was = GetControlPointAt(index);
@@ -1082,7 +1074,6 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The index of the point, from nought.</param>
         /// <param name="weight">The weight, above nought.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of the index, or the weight is not above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
         public void SetWeightAt(int index, double weight)
         {
             Guard.Positive(weight, nameof(weight), "A weight has to be a finite number above nought.");
@@ -1122,7 +1113,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="param">The knot, inside the spline's domain, from <see cref="DxfCurve.StartParam"/> to <see cref="DxfCurve.EndParam"/>.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the knot is outside the domain, or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline has no control points, its data do not make a spline, or it is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the spline has no control points, or its data do not make a spline.</exception>
         public void InsertKnot(double param)
         {
             Guard.Finite(param, nameof(param), "A knot has to be a finite number.");
@@ -1242,7 +1234,6 @@ namespace GeometryHelper.Dxf
         /// purged 70 8. A spline AutoCAD reads as the cubic through its fit points (<see cref="NurbsData"/>) keeps that cubic's
         /// control points; one with no control points keeps its fit points.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
         public void PurgeFitData()
         {
             if (Points(10).Count == 0)
@@ -1690,7 +1681,6 @@ namespace GeometryHelper.Dxf
         /// points in the other order, each knot u made a + b - u of the first and last and their order turned, the tangents at
         /// the ends swapped and turned.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
         public override void ReverseCurve()
         {
             List<List<KeyValuePair<int, string>>> points = Points(10);
@@ -1802,7 +1792,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="geCurve">The spline, a <see cref="GeoSpline3"/> or a <see cref="GeoSpline2"/>.</param>
         /// <exception cref="ArgumentException">Thrown when the shape is not a <see cref="GeoSpline3"/> or a <see cref="GeoSpline2"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
         public override void SetFromGeCurve(object geCurve)
         {
             if (geCurve is GeoSpline2 flat)
@@ -1841,7 +1830,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

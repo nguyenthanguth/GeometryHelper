@@ -227,25 +227,29 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(0, Opened(db).Audit(false).Count);
         }
 
-        // What takes records out of an erased entity or puts them in, the cells of an erased table and an erased record of a
-        // table are refused, and say that they are.
+        // An INSERT erased takes no attribute, and the cells of an erased table and an erased record of a table are refused,
+        // and say that they are. An erased POLYLINE takes vertices, as AutoCAD 2021's AppendVertex does
+        // (DxfErasedPolylineRebuildTests).
         [Fact]
         public void WhatStaysRefused_SaysSo()
         {
             (DxfDatabase db, DxfEntity[] entities) = Drawing();
             var table = new DxfTable(P(0, 20), 3, 2, 9.0, 40.0);
             db.ModelSpace.AppendEntity(table);
-            var spatial = (DxfPolyline3d)entities[3];
-            spatial.Erase();
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            var insert = new DxfBlockReference(P(5, 5), block);
+            db.ModelSpace.AppendEntity(insert);
+            insert.Erase();
             table.Erase();
             var layer = new DxfLayerTableRecord { Name = "GONE" };
             db.LayerTable.Add(layer);
             layer.Erase();
 
-            var vertex = Assert.Throws<InvalidOperationException>(() =>
-                spatial.AppendVertex(new DxfPolylineVertex3d(P(9, 9)))
+            var attribute = Assert.Throws<InvalidOperationException>(() =>
+                insert.AttributeCollection.AppendAttribute(new DxfAttributeReference(P(9, 9), "v", "T", null))
             );
-            Assert.Contains("removed from its space", vertex.Message);
+            Assert.Contains("removed from its space", attribute.Message);
             Assert.Contains(
                 "erased",
                 Assert.Throws<InvalidOperationException>(() => table.SetTextString(1, 0, "a")).Message

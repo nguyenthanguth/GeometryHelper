@@ -41,7 +41,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point the ray starts from (groups 10, 20, 30), in world coordinates, as AutoCAD's <c>BasePoint</c>; the origin where the record gives none.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         public GeoPoint3 BasePoint
         {
             get => GetPoint(10, Origin);
@@ -54,7 +53,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         public GeoVector3 UnitDir
         {
             get => Raw(GetPoint(11, Up));
@@ -66,7 +64,6 @@ namespace GeometryHelper.Dxf
         /// direction is made the way from the base point to it.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when the point set is the base point, or not of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         public GeoPoint3 SecondPoint
         {
             get => BasePoint.Add(UnitDir);
@@ -81,7 +78,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point the ray starts from: its <see cref="BasePoint"/>.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         public override GeoPoint3 StartPoint
         {
             get => BasePoint;
@@ -243,7 +239,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="newParameter">The parameter, the distance from the base point, below nought.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter is nought or more, which lies on the ray, or is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         public override void Extend(double newParameter)
         {
             Guard.Finite(newParameter, nameof(newParameter), "A parameter has to be a finite number.");
@@ -265,7 +260,6 @@ namespace GeometryHelper.Dxf
         /// <param name="toPoint">The point, within the point tolerance of the line through the ray.</param>
         /// <exception cref="ArgumentException">Thrown when the point is off the line through the ray.</exception>
         /// <exception cref="NotSupportedException">Thrown when the end is to be moved: a ray has none.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         public override void Extend(bool extendStart, GeoPoint3 toPoint)
         {
             if (!extendStart)
@@ -368,7 +362,6 @@ namespace GeometryHelper.Dxf
         /// <param name="geCurve">The ray, a <see cref="GeoRay3"/> or a <see cref="GeoRay2"/>.</param>
         /// <exception cref="ArgumentException">Thrown when the shape is not a <see cref="GeoRay3"/> or a <see cref="GeoRay2"/>, or
         /// not one of finite numbers and some direction.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         public override void SetFromGeCurve(object geCurve)
         {
             if (geCurve is GeoRay2 flat)
@@ -397,7 +390,6 @@ namespace GeometryHelper.Dxf
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation takes the direction to no length.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             Moved(transform, BasePoint, UnitDir, out GeoPoint3 origin, out GeoPoint3 direction);

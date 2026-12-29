@@ -83,7 +83,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, the words; a line feed is written <c>^J</c>, as AutoCAD writes it.</value>
         /// <exception cref="ArgumentNullException">Thrown when the words set are null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
         public string Text
         {
             get => DxfReader.Decode(DxfReader.Carets(GetString(1) ?? string.Empty));
@@ -106,7 +105,6 @@ namespace GeometryHelper.Dxf
         /// left side of the first row, where a leader meets the frame; the origin where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
         public GeoPoint3 Location
         {
             get => GetPoint(10, Origin);
@@ -119,7 +117,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
         public GeoVector3 Direction
         {
             get
@@ -148,7 +145,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length.</value>
         /// <exception cref="ArgumentException">Thrown when the normal set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -162,7 +158,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the name of a style of the drawing's DIMSTYLE table, letters of either case the same, as the table names it.</value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the frame is in a drawing that has no dimension style of the name.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
         public string DimensionStyleName
         {
             get
@@ -608,7 +603,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when the transformation takes the frame's x or up to no length, or one
         /// along the other.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             GeoVector3 x = Direction;

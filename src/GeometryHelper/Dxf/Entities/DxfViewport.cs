@@ -208,7 +208,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the centre of the viewport on its sheet (groups 10, 20, 30), as AutoCAD's <c>CenterPoint</c>, in the units of paper space.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public GeoPoint3 CenterPoint
         {
             get => GetPoint(10, Origin);
@@ -217,7 +216,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the width of the viewport on its sheet (group 40), as AutoCAD's <c>Width</c>.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public double Width
         {
             get => GetDouble(40, 0.0);
@@ -226,7 +224,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the height of the viewport on its sheet (group 41), as AutoCAD's <c>Height</c>.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public double Height
         {
             get => GetDouble(41, 0.0);
@@ -248,7 +245,6 @@ namespace GeometryHelper.Dxf
         /// flag 0x20000 of group 90 clear.
         /// </summary>
         /// <value>Set off, the status 0 and the flag set; set on, the flag cleared and the status the next above those of the other viewports of its layout, as AutoCAD stacks them.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool On
         {
             get => GetInt(68, 1) != 0 && (InMview || (Flags() & 0x20000) == 0);
@@ -273,7 +269,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the view of the viewport is locked against zooming and panning (flag 0x4000 of group 90), as AutoCAD's <c>Locked</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000, which has no such flag.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when set in a file older than R2000, which has no such flag.</exception>
         public bool Locked
         {
             get => Bit(0x4000);
@@ -281,7 +278,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the viewport is clipped by another entity (flag 0x10000 of group 90, the entity group 340), as AutoCAD's <c>NonRectClipOn</c>; <see cref="ClipTo"/> and <see cref="RemoveClip"/> set it with the entity.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000.</exception>
         public bool NonRectClipOn
         {
             get => Bit(0x10000);
@@ -387,7 +384,6 @@ namespace GeometryHelper.Dxf
         /// viewport that is not clipped, and nothing where the frame is already the box.
         /// </summary>
         /// <returns>Whether the frame changed.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool FitToClip() => FitToClip(null);
 
         /// <summary>
@@ -449,7 +445,6 @@ namespace GeometryHelper.Dxf
         /// Takes the clip off the viewport, as the Delete of VPCLIP does: the boundary is erased, the link and the flag go, and the
         /// frame stays the box the boundary had. Nothing for a viewport that is not clipped.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public void RemoveClip()
         {
             DxfEntity boundary = ClipBoundary();
@@ -616,7 +611,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the centre of the view (groups 12, 22), as AutoCAD's <c>ViewCenter</c>, in the coordinates of the view about its target.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public GeoPoint2 ViewCenter
         {
             get =>
@@ -655,7 +649,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the height of model space the viewport shows (group 45), as AutoCAD's <c>ViewHeight</c>; 1 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public double ViewHeight
         {
             get => Value(45, R12Height, 1.0);
@@ -673,7 +666,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point the view looks at (groups 17, 27, 37), as AutoCAD's <c>ViewTarget</c>, in world coordinates; the origin where the record gives none.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public GeoPoint3 ViewTarget
         {
             get
@@ -713,7 +705,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written as it is given.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public GeoVector3 ViewDirection
         {
             get
@@ -760,7 +751,6 @@ namespace GeometryHelper.Dxf
         /// 30 written there turns the view by 30 radians, 1 718.87 degrees).
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public double TwistAngle
         {
             get => InMview ? R12Real(R12Twist, 0.0) : GetDouble(51, 0.0) * Math.PI / 180.0;
@@ -780,7 +770,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the length of the lens of a view in perspective (group 42), as AutoCAD's <c>LensLength</c>, in millimetres; 50 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public double LensLength
         {
             get => Value(42, R12Lens, 50.0);
@@ -798,7 +787,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how far the front clipping plane is from the target (group 43), as AutoCAD's <c>FrontClipDistance</c>.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public double FrontClipDistance
         {
             get => Value(43, R12Front, 0.0);
@@ -807,7 +795,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how far the back clipping plane is from the target (group 44), as AutoCAD's <c>BackClipDistance</c>.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public double BackClipDistance
         {
             get => Value(44, R12Back, 0.0);
@@ -815,7 +802,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the view is in perspective (flag 1 of group 90; of the view mode of R12), as AutoCAD's <c>PerspectiveOn</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool PerspectiveOn
         {
             get => Bit(0x1);
@@ -823,7 +809,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the view is clipped in front (flag 2), as AutoCAD's <c>FrontClipOn</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool FrontClipOn
         {
             get => Bit(0x2);
@@ -831,7 +816,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the view is clipped behind (flag 4), as AutoCAD's <c>BackClipOn</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool BackClipOn
         {
             get => Bit(0x4);
@@ -839,7 +823,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the front clipping plane is at the eye: flag 0x10 (front clip not at eye) clear, as AutoCAD's <c>FrontClipAtEyeOn</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool FrontClipAtEyeOn
         {
             get => !Bit(0x10);
@@ -847,7 +830,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the view follows the user coordinate system (flag 8), as AutoCAD's <c>UcsFollowModeOn</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool UcsFollowModeOn
         {
             get => Bit(0x8);
@@ -859,7 +841,6 @@ namespace GeometryHelper.Dxf
         /// <c>HiddenLinesRemoved</c>. From R2004 the two are set together: true makes <see cref="ShadePlot"/> hidden, and false
         /// makes a hidden one as displayed, for AutoCAD goes by both.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool HiddenLinesRemoved
         {
             get => Bit(0x800);
@@ -881,7 +862,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether zooming is fast (flag 0x80), as AutoCAD's <c>FastZoomOn</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool FastZoomOn
         {
             get => Bit(0x80);
@@ -890,7 +870,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how many sides a circle is drawn with when zoomed (group 72), as AutoCAD's <c>CircleSides</c>: 1 to 20 000; 100 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 1 to 20 000.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public int CircleSides
         {
             get => !InMview ? GetInt(72, 100) : (int)R12Real(R12Circle, 100.0);
@@ -959,7 +938,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="view">The view.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the view is not one of the six along an axis.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public void SetViewDirection(DxfOrthographicView view)
         {
             if (view < DxfOrthographicView.TopView || view > DxfOrthographicView.RightView)
@@ -980,7 +958,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, the view's height made the viewport's height over it, the centre of the view kept.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of no height, which has no scale.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is of no height, which has no
+        /// scale.</exception>
         public double CustomScale
         {
             get
@@ -1015,7 +994,7 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the view's height made that of the scale, as <see cref="CustomScale"/> sets it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is <see cref="DxfStandardScaleType.ScaleToFit"/>,
         /// which needs AutoCAD's extents, <see cref="DxfStandardScaleType.CustomScale"/>, or no scale of the type.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of no height.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is of no height.</exception>
         public DxfStandardScaleType StandardScale
         {
             get
@@ -1061,7 +1040,6 @@ namespace GeometryHelper.Dxf
         #region Snap and grid
 
         /// <summary>Gets or sets whether the snap is on (flag 0x100), as AutoCAD's <c>SnapOn</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool SnapOn
         {
             get => Bit(0x100);
@@ -1069,7 +1047,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the snap is isometric (flag 0x400), as AutoCAD's <c>SnapIsometric</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool SnapIsometric
         {
             get => Bit(0x400);
@@ -1081,7 +1058,6 @@ namespace GeometryHelper.Dxf
         /// (flag 0x2000 alone); both flags read as left.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not 0, 1 or 2.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public int SnapIsoPair
         {
             get
@@ -1137,7 +1113,6 @@ namespace GeometryHelper.Dxf
         /// there as 0.5235987755982988 (a 30 written there turns the snap by 30 radians).
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public double SnapAngle
         {
             get => InMview ? R12Real(R12SnapAngle, 0.0) : GetDouble(50, 0.0) * Math.PI / 180.0;
@@ -1157,7 +1132,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point the snap is laid from (groups 13, 23), as AutoCAD's <c>SnapBasePoint</c>.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public GeoPoint2 SnapBasePoint
         {
             get
@@ -1181,7 +1155,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the spacing of the snap (groups 14, 24), as AutoCAD's <c>SnapIncrement</c>; 10 by 10 where the record gives none.</summary>
         /// <exception cref="ArgumentException">Thrown when a part set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public GeoVector2 SnapIncrement
         {
             get
@@ -1204,7 +1177,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the grid is shown (flag 0x200), as AutoCAD's <c>GridOn</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool GridOn
         {
             get => Bit(0x200);
@@ -1213,7 +1185,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the spacing of the grid (groups 15, 25), as AutoCAD's <c>GridIncrement</c>; 10 by 10 where the record gives none.</summary>
         /// <exception cref="ArgumentException">Thrown when a part set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public GeoVector2 GridIncrement
         {
             get
@@ -1237,7 +1208,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how many lines of the grid one major line is drawn for (group 61, from R2007), as AutoCAD's <c>GridMajor</c>; 5 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 1 to 100.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007.</exception>
         public short GridMajor
         {
             get => (short)GetInt(61, 5);
@@ -1263,7 +1234,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the grid is kept to the limits: flag 0x40000 (grid beyond the limits) clear, as AutoCAD's <c>GridBoundToLimits</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000.</exception>
         public bool GridBoundToLimits
         {
             get => !Bit(0x40000);
@@ -1271,7 +1242,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the grid adapts to the zoom (flag 0x80000), as AutoCAD's <c>GridAdaptive</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000.</exception>
         public bool GridAdaptive
         {
             get => Bit(0x80000);
@@ -1279,7 +1250,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether an adaptive grid is kept from dividing below its spacing: flag 0x100000 (divide below the spacing) clear, as AutoCAD's <c>GridSubdivisionRestricted</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000.</exception>
         public bool GridSubdivisionRestricted
         {
             get => !Bit(0x100000);
@@ -1287,7 +1258,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the grid follows the plane of the user coordinate system (flag 0x200000), as AutoCAD's <c>GridFollow</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000.</exception>
         public bool GridFollow
         {
             get => Bit(0x200000);
@@ -1299,7 +1270,6 @@ namespace GeometryHelper.Dxf
         #region The user coordinate system
 
         /// <summary>Gets or sets whether the icon of the user coordinate system is shown (flag 0x20; bit 1 of the R12 icon setting), as AutoCAD's <c>UcsIconVisible</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool UcsIconVisible
         {
             get => Bit(0x20);
@@ -1307,7 +1277,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the icon of the user coordinate system stands at its origin (flag 0x40; bit 2 of the R12 icon setting), as AutoCAD's <c>UcsIconAtOrigin</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool UcsIconAtOrigin
         {
             get => Bit(0x40);
@@ -1315,7 +1284,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the viewport keeps a user coordinate system of its own (group 71 of 1), as AutoCAD's <c>UcsPerViewport</c>; false in a file older than R2000.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000.</exception>
         public bool UcsPerViewport
         {
             get => GetInt(71, 0) != 0;
@@ -1335,7 +1304,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, as <see cref="SetUcs(GeoPoint3, GeoVector3, GeoVector3)"/> sets it of the system's origin and axes.</value>
         /// <exception cref="ArgumentNullException">Thrown when the system set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000.</exception>
         public GeoCoordinateSystem3 Ucs
         {
             get
@@ -1385,7 +1354,8 @@ namespace GeometryHelper.Dxf
         /// <param name="x">The axis x.</param>
         /// <param name="y">The axis y, not along the axis x.</param>
         /// <exception cref="ArgumentException">Thrown when a point or axis is not of finite numbers, or the axes are of no length or along one line.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is of a file older than
+        /// R2000.</exception>
         public void SetUcs(GeoPoint3 origin, GeoVector3 x, GeoVector3 y) =>
             WriteUcs(origin, x, y, DxfOrthographicView.NonOrthoView);
 
@@ -1396,7 +1366,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="view">The view.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the view is not one of the six along an axis.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is of a file older than
+        /// R2000.</exception>
         public void SetUcs(DxfOrthographicView view)
         {
             if (view < DxfOrthographicView.TopView || view > DxfOrthographicView.RightView)
@@ -1443,7 +1414,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gives the viewport the world's coordinate system, as AutoCAD's <c>SetUcsToWorld</c>: as <see cref="SetUcs(GeoPoint3, GeoVector3, GeoVector3)"/> of the origin and the axes x and y.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is of a file older than
+        /// R2000.</exception>
         public void SetUcsToWorld() =>
             WriteUcs(
                 Origin,
@@ -1488,7 +1460,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the elevation of the user coordinate system (group 146), as AutoCAD's <c>Elevation</c>; nought in a file older than R2000.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the elevation set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000.</exception>
         public double Elevation
         {
             get => GetDouble(146, 0.0);
@@ -1574,7 +1546,7 @@ namespace GeometryHelper.Dxf
         /// <param name="layers">The layers, of the viewport's drawing.</param>
         /// <exception cref="ArgumentNullException">Thrown when the layers or one of them are null.</exception>
         /// <exception cref="ArgumentException">Thrown when a layer is not of the viewport's drawing, or is erased.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is in no drawing.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is in no drawing.</exception>
         public void FreezeLayersInViewport(IEnumerable<DxfLayerTableRecord> layers)
         {
             List<DxfLayerTableRecord> given = Layers(layers, nameof(layers));
@@ -1601,7 +1573,7 @@ namespace GeometryHelper.Dxf
         /// <param name="layers">The layers, of the viewport's drawing.</param>
         /// <exception cref="ArgumentNullException">Thrown when the layers or one of them are null.</exception>
         /// <exception cref="ArgumentException">Thrown when a layer is not of the viewport's drawing, or is erased.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is in no drawing.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is in no drawing.</exception>
         public void ThawLayersInViewport(IEnumerable<DxfLayerTableRecord> layers)
         {
             List<DxfLayerTableRecord> given = Layers(layers, nameof(layers));
@@ -1616,7 +1588,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Thaws every layer in the viewport, as AutoCAD's <c>ThawAllLayersInViewport</c>; nothing where none is frozen in it.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public void ThawAllLayersInViewport()
         {
             if (FrozenKeys().Count > 0)
@@ -1632,7 +1603,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the plot style table of the viewport (group 1), as AutoCAD's <c>PlotStyleSheet</c>; empty where it has none of its own.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name set has a line break in it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2000.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000.</exception>
         public string PlotStyleSheet
         {
             get => DxfReader.Decode(GetString(1) ?? string.Empty);
@@ -1688,7 +1659,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets how the viewport is shaded when plotted (group 170, from R2004), as AutoCAD's <c>ShadePlot</c>.</summary>
         /// <value>Set, one that needs no object: as displayed, wireframe, hidden or rendered; the others by <see cref="SetShadePlot"/>.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is a visual style or a preset of rendering, which name an object, or is none of the type.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2004.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2004.</exception>
         public DxfShadePlotType ShadePlot
         {
             get => (DxfShadePlotType)GetInt(170, 0);
@@ -1721,7 +1692,9 @@ namespace GeometryHelper.Dxf
         /// <param name="shadePlot">The visual style or preset of rendering of the drawing, for those two types; null for the others.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type is none of the type.</exception>
         /// <exception cref="ArgumentException">Thrown when a visual style or preset is given no object of the drawing, or another type is given one.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of a file older than R2004 (or older than R2007 when naming a visual style or render preset).</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the viewport is of a file older than R2004 (or older than R2007 when naming a visual style or
+        /// render preset).</exception>
         public void SetShadePlot(DxfShadePlotType type, DxfDBObject shadePlot)
         {
             if (type < DxfShadePlotType.AsDisplayed || type > DxfShadePlotType.RenderPreset)
@@ -1791,7 +1764,7 @@ namespace GeometryHelper.Dxf
         public bool PlotAsRaster => PlotOutput() == PlottedAsRaster;
 
         /// <summary>Gets or sets whether the viewport is lit by the default light (group 292, from R2007), as AutoCAD's <c>DefaultLightingOn</c>; true where the record gives none.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007.</exception>
         public bool DefaultLightingOn
         {
             get => GetInt(292, 1) != 0;
@@ -1807,7 +1780,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the default light of the viewport (group 282, from R2007), as AutoCAD's <c>DefaultLightingType</c>.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is none of the type.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007.</exception>
         public DxfDefaultLightingType DefaultLightingType
         {
             get => (DxfDefaultLightingType)GetInt(282, 0);
@@ -1834,7 +1807,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the brightness of the view (group 141, from R2007), as AutoCAD's <c>Brightness</c>: -100 to 100; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not from -100 to 100.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007.</exception>
         public double Brightness
         {
             get => GetDouble(141, 0.0);
@@ -1843,7 +1816,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the contrast of the view (group 142, from R2007), as AutoCAD's <c>Contrast</c>: -100 to 100; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not from -100 to 100.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007.</exception>
         public double Contrast
         {
             get => GetDouble(142, 0.0);
@@ -1857,7 +1830,7 @@ namespace GeometryHelper.Dxf
         /// <value>Set, a colour of the index or a true colour, written as AutoCAD writes an entity's.</value>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is not of the index or a true colour.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or set in a file older than R2007.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007.</exception>
         public DxfColor AmbientLightColor
         {
             get
