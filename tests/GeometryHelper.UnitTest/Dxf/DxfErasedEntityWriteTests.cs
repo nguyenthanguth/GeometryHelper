@@ -124,6 +124,109 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(db.LayerTable.Has("0"));
         }
 
+        // A save leaves the extension dictionary of an erased entity out; what is written into the entity after it still reaches
+        // the contexts of an annotative one, and its own entries. Written after the save, it comes back as one written standing
+        // and erased after: before, the TEXT moved 7 by 12 came back shown where it was, its context left as it stood.
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void WrittenAfterTheSaveThatLeftItsDictionaryOut_ReachesItsContextsAndEntries(string version)
+        {
+            (DxfDatabase, DxfEntity[]) Annotated()
+            {
+                var db = new DxfDatabase(version);
+                DxfObjectContextCollection scales = db.ObjectContextManager.GetContextCollection(
+                    "ACDB_ANNOTATIONSCALES"
+                );
+
+                if (scales.GetContext("1:1") == null)
+                {
+                    scales.AddContext(
+                        new DxfAnnotationScale
+                        {
+                            Name = "1:1",
+                            PaperUnits = 1,
+                            DrawingUnits = 1,
+                        }
+                    );
+                }
+
+                var text = new DxfDBText
+                {
+                    Position = P(10, 10),
+                    TextString = "ABC",
+                    Height = 2.5,
+                };
+                var words = new DxfMText
+                {
+                    Location = P(10, 30),
+                    TextHeight = 2.5,
+                    Contents = "MTX",
+                    Width = 40.0,
+                };
+                var line = new DxfLine(P(0, 0), P(10, 0));
+
+                foreach (DxfEntity entity in new DxfEntity[] { text, words, line })
+                {
+                    db.ModelSpace.AppendEntity(entity);
+                }
+
+                text.Annotative = DxfAnnotativeStates.True;
+                words.Annotative = DxfAnnotativeStates.True;
+                line.CreateExtensionDictionary();
+                line.ExtensionDictionary.SetAt("K", Record("kept"));
+                return (db, new DxfEntity[] { text, words, line });
+            }
+
+            static DxfXrecord Record(string value) => new DxfXrecord { Data = new[] { new DxfTypedValue(1, value) } };
+
+            void Move(DxfEntity[] entities)
+            {
+                foreach (DxfEntity entity in entities)
+                {
+                    entity.TransformBy(GeoTransform3.Translation(new GeoVector3(7, 12, 0)));
+                }
+
+                ((DxfMText)entities[1]).Width = 55.0;
+                entities[2].ExtensionDictionary.SetAt("L", Record("added"));
+            }
+
+            string Body(DxfDatabase db)
+            {
+                string text = Encoding.UTF8.GetString(Bytes(db));
+                return text.Substring(text.IndexOf("CLASSES", StringComparison.Ordinal));
+            }
+
+            (DxfDatabase standing, DxfEntity[] theirs) = Annotated();
+            Move(theirs);
+
+            foreach (DxfEntity entity in theirs)
+            {
+                entity.Erase();
+            }
+
+            Bytes(standing);
+            standing.UneraseObjects(theirs);
+
+            (DxfDatabase db, DxfEntity[] mine) = Annotated();
+
+            foreach (DxfEntity entity in mine)
+            {
+                entity.Erase();
+            }
+
+            Bytes(db);
+            Move(mine);
+
+            DxfDatabase without = Opened(db);
+            Assert.Empty(without.ModelSpace);
+            Assert.Equal(0, without.Audit(false).Count);
+
+            db.UneraseObjects(mine);
+            Assert.Equal(Body(standing), Body(db));
+            Assert.Equal(0, Opened(db).Audit(false).Count);
+        }
+
         // What takes records out of an erased entity or puts them in, the cells of an erased table and an erased record of a
         // table are refused, and say that they are.
         [Fact]

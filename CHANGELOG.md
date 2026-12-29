@@ -9,7 +9,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **CHANGED.** An erased entity is written, as AutoCAD 2021 writes one opened erased: colour, layer, points, text,
   extended data, an extension dictionary, `TransformBy`; `UneraseObjects` brings it back as written (a LINE erased and given
   colour 3 comes back green), where each setter threw `InvalidOperationException`. An erased record of a table or object,
-  the cells of an erased table, and what takes records out of an erased entity or puts them in are still refused.
+  the cells of an erased table, and what takes records out of an erased entity or puts them in are still refused, as are
+  making one annotative or not, the objects a HATCH follows, and its fields. What is written after a save reaches the
+  extension dictionary the save left out, so that an annotative TEXT erased, saved, moved 7 by 12 and brought back is
+  shown where it was moved to.
 - **NEW.** An XRECORD or dictionary with an extension dictionary of XRECORDs and dictionaries alone is brought back with it
   after a save; before, it was refused.
 - **FIXED.** Speed. A row's height or a column's width is written alone: one set of 2 000 rows took 8 to 12 ms and takes

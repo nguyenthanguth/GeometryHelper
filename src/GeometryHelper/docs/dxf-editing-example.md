@@ -188,7 +188,8 @@ since (`UneraseRefusal` says which), and `ForgetUnerase` lets go of what the dra
 that never does.
 
 An erased entity is still written, as AutoCAD 2021 writes one opened erased: its colour, layer, points, text, extended data
-and extension dictionary, and it comes back as written (`copy.Erase(); copy.ColorIndex = 3;`, brought back, is green). What
+and extension dictionary (also after a save, so that the contexts of an annotative entity follow it), and it comes back as
+written (`copy.Erase(); copy.ColorIndex = 3;`, brought back, is green). Making it annotative or not stays refused. What
 takes records out of it or puts them in (a vertex of a polyline, an attribute of an INSERT, a polyline's type), the cells
 of an erased table and its fields are refused, and so is every write of an erased record of a table or an erased object. An XRECORD
 or a dictionary with an extension dictionary of XRECORDs and dictionaries alone comes back with it after a save too.

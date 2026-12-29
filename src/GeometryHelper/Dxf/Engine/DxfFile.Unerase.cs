@@ -458,6 +458,39 @@ namespace GeometryHelper.Dxf
             return queue.Count > 0;
         }
 
+        /// <summary>
+        /// Writes again the extension dictionary of an erased entity, with what it holds, where a save has left it out, before
+        /// it is read: AutoCAD 2021 keeps it with the entity, so that what is written into the entity reaches it, the contexts
+        /// of an annotative one among them (a TEXT erased, saved and then moved 7 by 12 came back shown where it had stood).
+        /// The next saving leaves it out again. Nothing where nothing was left out, or <see cref="ForgetUnerase"/> let go of it.
+        /// </summary>
+        internal void StandByExtension(DxfItem item)
+        {
+            if (!item.IsRemoved || _takenObjects == null || !IsErasedEntity(item))
+            {
+                return;
+            }
+
+            string extension = ExtensionDictionaryOf(item);
+
+            if (
+                extension == null
+                || ObjectItem(extension) != null
+                || !HandleOf(RecordAt(item, 0), out ulong owner)
+                || !_takenObjects.ContainsKey(owner)
+            )
+            {
+                return;
+            }
+
+            var queue = new List<ulong> { owner };
+            var back = new HashSet<ulong>();
+            PutBackTaken(queue, back);
+            GiveBack(back);
+            PutBackPointers(back, new HashSet<ulong>());
+            _cleaned = -1;
+        }
+
         private DxfItem[] PutBackAll(IReadOnlyList<DxfItem> items)
         {
             // What the cleaning has not yet taken out is taken out first, so that every pointer it takes is kept to be put back.
@@ -525,6 +558,17 @@ namespace GeometryHelper.Dxf
                 Arrange(placed, space);
             }
 
+            PutBackPointers(back, entityHandles);
+            Edited();
+            return result;
+        }
+
+        /// <summary>
+        /// Puts the pointers the cleaning took out of lists back into the records that held them: those at the handles of
+        /// <paramref name="back"/>, and those the entities of <paramref name="entityHandles"/> held of what is in the drawing.
+        /// </summary>
+        private void PutBackPointers(HashSet<ulong> back, HashSet<ulong> entityHandles)
+        {
             // The pointers they were taken out of lists by, each put back into the record that held it: those at the entities
             // now back, and those the entities now back held of what is in the drawing.
             var byHolder = new Dictionary<ulong, List<Taken>>();
@@ -614,9 +658,6 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
-
-            Edited();
-            return result;
         }
 
         /// <summary>The pieces an unerase put among those added to a space, each with the piece of the entity that stood before it, to be put in order at once.</summary>

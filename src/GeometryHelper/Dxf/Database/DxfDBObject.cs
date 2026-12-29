@@ -129,6 +129,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
+                _item?.File.StandByExtension(_item);
                 string handle = _item == null ? null : _item.File.ExtensionDictionaryOf(_item);
                 DxfItem dictionary = handle == null ? null : _item.File.ObjectItem(handle);
                 return dictionary == null ? null : OfObject(dictionary) as DxfDBDictionary;
