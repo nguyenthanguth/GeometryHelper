@@ -139,8 +139,10 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <value>
         /// Set, the file's name; a line break is written <c>^J</c>, as AutoCAD 2021 writes one. Another file takes the style's
-        /// typeface (<see cref="Font"/>) away, as AutoCAD 2021's does: a style of Arial given romans.shx would else still be drawn
-        /// in Arial. A name that differs in case alone is the same file.
+        /// typeface (<see cref="Font"/>) away: a style of Arial given romans.shx would else still be drawn in Arial, and AutoCAD
+        /// 2021's <c>FileName</c> takes it away so. Given another TrueType file AutoCAD names that file's typeface (times.ttf:
+        /// Times New Roman), which is not read here: the style keeps the file alone. A name that differs in case alone is the
+        /// same file, and the big font (<see cref="BigFontFileName"/>) leaves the typeface.
         /// </value>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
         public string FileName

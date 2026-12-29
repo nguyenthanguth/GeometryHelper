@@ -903,7 +903,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="value">The plane.</param>
         /// <exception cref="ArgumentException">Thrown when the plane is not valid: a point not finite, or a normal of no length.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the multileader has no context data, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the multileader has no context data.</exception>
         public void SetPlane(GeoPlane3 value)
         {
             if (!value.IsValid)

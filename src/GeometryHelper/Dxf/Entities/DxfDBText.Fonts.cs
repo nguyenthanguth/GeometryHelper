@@ -269,7 +269,8 @@ namespace GeometryHelper.Dxf
                 GeoPoint3 first = TextPoint(10) ?? Origin;
                 GeoPoint3 second = TextPoint(11) ?? Origin;
 
-                if ((horizontal == 3 || horizontal == 5) && vertical == 0)
+                // AutoCAD 2021 fits such a text whatever its vertical mode says.
+                if (horizontal == 3 || horizontal == 5)
                 {
                     if (noWidth)
                     {

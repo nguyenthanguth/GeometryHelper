@@ -1842,6 +1842,14 @@ namespace GeometryHelper.Dxf
                 made.MeasuredIn = IsResident ? Item.File.Database : null;
                 wide = made.ActualWidth;
                 made.MeasuredIn = null;
+
+                // Letters that lean reach further by their height times the tangent, either way, as AutoCAD 2021 counts them.
+                double lean = Oblique;
+
+                if (wide > 0.0 && !Same(lean, 0.0))
+                {
+                    wide += Height * Math.Abs(Math.Tan(lean));
+                }
             }
 
             double high =

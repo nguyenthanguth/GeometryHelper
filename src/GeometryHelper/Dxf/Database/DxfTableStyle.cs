@@ -27,7 +27,9 @@ namespace GeometryHelper.Dxf
     /// A style made by <c>new DxfTableStyle()</c> has the values of AutoCAD's Standard in millimetres, those of inches once it
     /// is added to a drawing of inches, and is added to a
     /// drawing by <see cref="DxfDBDictionary.SetAt"/> of its dictionary of table styles:
-    /// <c>db.TableStyleDictionary.SetAt("GH_SCHEDULE", style)</c>. The record written is the form AutoCAD reads from R2000 on,
+    /// <c>db.TableStyleDictionary.SetAt("GH_SCHEDULE", style)</c>. A new <see cref="DxfDatabase"/> has no such dictionary until
+    /// its first table brings it, with the style Standard: before that it is made by
+    /// <c>db.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary())</c>. The record written is the form AutoCAD reads from R2000 on,
     /// with no map of cell styles: the title, the header and the data are its three cell styles.
     /// </para>
     /// </remarks>

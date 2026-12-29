@@ -2215,7 +2215,6 @@ namespace GeometryHelper.Dxf
         /// ACAD_FILTER with it where that holds nothing else. The extension dictionary stays, as AutoCAD leaves it. Nothing
         /// where the reference is not clipped.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the reference is erased.</exception>
         public void RemoveClip()
         {
             DxfDBDictionary extension = ExtensionDictionary;

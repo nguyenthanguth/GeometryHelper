@@ -220,6 +220,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The one xline, of the same look, in no file.</returns>
         /// <exception cref="ArgumentException">Thrown when the normal has no length or runs along the xline.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the xline is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist

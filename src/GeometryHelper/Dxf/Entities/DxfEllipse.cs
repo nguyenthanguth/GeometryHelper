@@ -652,6 +652,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The pieces, in the order of the ellipse.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameters are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a parameter is past either end.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the ellipse is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetSplitCurves(IReadOnlyList<double> parameters)
         {
             if (parameters == null)

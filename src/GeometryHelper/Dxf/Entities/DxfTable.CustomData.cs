@@ -219,25 +219,177 @@ namespace GeometryHelper.Dxf
 
             EditCellData(row, column, cell =>
             {
-                int begin = MapAt(cell, out int end);
-
-                if (begin < 0)
+                if (MapAt(cell, out _) < 0)
                 {
                     return false;
                 }
 
-                if (FindItem(cell, key, out int from, out int to))
-                {
-                    cell.RemoveRange(from, to - from);
-                    cell.InsertRange(from, item);
-                    return true;
-                }
-
-                cell.InsertRange(end, item);
-                int count = int.Parse(cell[begin + 1].Value.Trim(), CultureInfo.InvariantCulture) + 1;
-                cell[begin + 1] = new KeyValuePair<int, string>(90, count.ToString(CultureInfo.InvariantCulture));
+                PutItem(cell, key, item);
                 return true;
             });
+        }
+
+        // The tooltips and custom data of the table a copy was made of, kept until the copy is in a drawing: its cells are in
+        // the TABLE, which holds neither, and its TABLECONTENT is made anew.
+        private List<HeldData> _copiedData;
+
+        private sealed class HeldData
+        {
+            public int Row;
+            public int Column;
+            public string Tip;
+            public string Number;
+            public List<(string Key, List<KeyValuePair<int, string>> Groups)> Items;
+        }
+
+        /// <summary>The tooltips and custom data of the cells that have any; null where none has.</summary>
+        private List<HeldData> HeldCellData()
+        {
+            ContentGrid grid = ContentToRead();
+            List<HeldData> all = null;
+
+            for (int r = 0; grid != null && r < grid.Rows.Count; r++)
+            {
+                for (int c = 0; c < grid.Rows[r].Cells.Count; c++)
+                {
+                    List<KeyValuePair<int, string>> cell = grid.Rows[r].Cells[c].Groups;
+                    int tip = TipAt(cell);
+                    int number = NumberAt(cell);
+                    var items = new List<(string, List<KeyValuePair<int, string>>)>();
+                    int begin = MapAt(cell, out int end);
+
+                    for (int from = begin + 2, to; begin >= 0 && from + 1 < end; from = to)
+                    {
+                        to = cell.FindIndex(from, g => g.Key == 304 && g.Value.Trim() == "ACVALUE_END") + 1;
+
+                        if (to <= from || to > end)
+                        {
+                            break;
+                        }
+
+                        // AutoCAD's own items, the cell's checksum among them, are of the content they stand in.
+                        string key = cell[from].Value;
+
+                        if (cell[from].Key == 300 && !key.StartsWith(Reserved, StringComparison.OrdinalIgnoreCase))
+                        {
+                            items.Add((key, cell.GetRange(from, to - from)));
+                        }
+                    }
+
+                    var held = new HeldData
+                    {
+                        Row = r,
+                        Column = c,
+                        Tip = tip < 0 ? string.Empty : cell[tip].Value,
+                        Number = number < 0 ? "0" : cell[number].Value.Trim(),
+                        Items = items,
+                    };
+
+                    if (held.Tip.Length > 0 || held.Number != "0" || items.Count > 0)
+                    {
+                        (all ?? (all = new List<HeldData>())).Add(held);
+                    }
+                }
+            }
+
+            return all;
+        }
+
+        /// <summary>Takes the data a copy holds along as rows or columns go into it or out of it before it is in a drawing.</summary>
+        private void MoveHeldData(bool rowsOf, Func<int, int, int[]> lines)
+        {
+            for (int i = _copiedData.Count - 1; i >= 0; i--)
+            {
+                HeldData held = _copiedData[i];
+                int line = rowsOf ? held.Row : held.Column;
+                int[] now = lines(line, line);
+
+                if (now == null)
+                {
+                    _copiedData.RemoveAt(i);
+                    continue;
+                }
+
+                // A copy of this copy shares the items, not the place.
+                _copiedData[i] = new HeldData
+                {
+                    Row = rowsOf ? now[0] : held.Row,
+                    Column = rowsOf ? held.Column : now[0],
+                    Tip = held.Tip,
+                    Number = held.Number,
+                    Items = held.Items,
+                };
+            }
+        }
+
+        /// <summary>
+        /// Gives a copy now in a drawing the tooltips and custom data of its original, as AutoCAD 2021's deep clone keeps
+        /// them; a drawing before R2007 keeps none.
+        /// </summary>
+        private void WriteHeldData(List<HeldData> all)
+        {
+            if (!Item.File.Supports(1021))
+            {
+                return;
+            }
+
+            if (ContentItem() == null)
+            {
+                NewContent();
+            }
+
+            EditContent(false, null, grid =>
+            {
+                foreach (HeldData held in all)
+                {
+                    if (held.Row >= grid.Rows.Count || held.Column >= grid.Rows[held.Row].Cells.Count)
+                    {
+                        continue;
+                    }
+
+                    ContentGridCell cell = grid.Rows[held.Row].Cells[held.Column];
+                    List<KeyValuePair<int, string>> groups = cell.Groups;
+                    int tip = TipAt(groups);
+                    int number = NumberAt(groups);
+
+                    if (tip < 0 || number < 0 || MapAt(groups, out _) < 0)
+                    {
+                        continue;
+                    }
+
+                    Set(groups, tip, 300, held.Tip);
+                    Set(groups, number, 91, held.Number);
+
+                    foreach ((string key, List<KeyValuePair<int, string>> item) in held.Items)
+                    {
+                        PutItem(groups, DxfReader.Decode(DxfReader.Carets(key)), item);
+                    }
+
+                    cell.Dirty = true;
+                    grid.Changed = true;
+                }
+            });
+        }
+
+        // Puts an item of custom data into a cell's map, in place of the item of its key or after the last.
+        private static void PutItem(
+            List<KeyValuePair<int, string>> cell,
+            string key,
+            List<KeyValuePair<int, string>> item
+        )
+        {
+            int begin = MapAt(cell, out int end);
+
+            if (FindItem(cell, key, out int from, out int to))
+            {
+                cell.RemoveRange(from, to - from);
+                cell.InsertRange(from, item);
+                return;
+            }
+
+            cell.InsertRange(end, item);
+            int count = int.Parse(cell[begin + 1].Value.Trim(), CultureInfo.InvariantCulture) + 1;
+            cell[begin + 1] = new KeyValuePair<int, string>(90, count.ToString(CultureInfo.InvariantCulture));
         }
 
         /// <summary>The groups of a cell in the TABLECONTENT, to read; null where the table has none, or none of its size.</summary>

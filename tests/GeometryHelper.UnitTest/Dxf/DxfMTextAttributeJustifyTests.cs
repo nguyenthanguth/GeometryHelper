@@ -97,6 +97,54 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(first.Y + 2.5, text.Location.Y, 6);
         }
 
+        [Theory]
+        [InlineData(0.3)]
+        [InlineData(-0.3)]
+        public void LettersThatLean_AreAsMuchWiderAsAutoCadCountsThem(double oblique)
+        {
+            // AutoCAD 2021: centred, 2.5 high and leaning 0.3 either way, the MTEXT stands 2.5 tan 0.3 / 2 = 0.3867 further.
+            DxfAttributeDefinition definition = Made(
+                DxfTextHorizontalMode.TextCenter,
+                DxfTextVerticalMode.TextBase,
+                true
+            );
+            definition.Oblique = oblique;
+            GeoPoint3 first = definition.Position;
+            double width = WidthOfWords(2.5);
+            definition.IsMTextAttributeDefinition = true;
+
+            Assert.Equal(
+                first.X + (width + 2.5 * Math.Tan(0.3)) / 2.0,
+                definition.MTextAttributeDefinition.Location.X,
+                6
+            );
+        }
+
+        [Theory]
+        [InlineData(DxfTextHorizontalMode.TextAlign)]
+        [InlineData(DxfTextHorizontalMode.TextFit)]
+        public void AlignedOrFitted_IsFittedBetweenItsPointsWhateverItsVerticalMode(DxfTextHorizontalMode horizontal)
+        {
+            // AutoCAD 2021 gives an aligned or fitted text the same height and width factor in each vertical mode.
+            DxfAttributeDefinition expected = Made(horizontal, DxfTextVerticalMode.TextBase, true);
+
+            foreach (
+                DxfTextVerticalMode vertical in new[]
+                {
+                    DxfTextVerticalMode.TextBottom,
+                    DxfTextVerticalMode.TextVerticalMid,
+                    DxfTextVerticalMode.TextTop,
+                }
+            )
+            {
+                DxfAttributeDefinition definition = Made(horizontal, vertical, true);
+                Assert.Equal(expected.Height, definition.Height, 9);
+                Assert.Equal(expected.WidthFactor, definition.WidthFactor, 9);
+                Assert.Equal(expected.Position.X, definition.Position.X, 9);
+                Assert.Equal(expected.Position.Y, definition.Position.Y, 9);
+            }
+        }
+
         [Fact]
         public void Aligned_TheMTextStandsHalfItsWidthAlongTheTextAndAHeightUp()
         {

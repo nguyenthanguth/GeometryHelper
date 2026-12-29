@@ -343,6 +343,7 @@ namespace GeometryHelper.Dxf
         /// <value>Set, from 1 to 255: the colour of the layer from then on, a true colour (420) and the name of its book (430)
         /// taken out; the layer stays on or off as it was.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the colour set is not from 1 to 255.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the layer is erased.</exception>
         public int ColorIndex
         {
             get
@@ -397,7 +398,8 @@ namespace GeometryHelper.Dxf
         /// <value>Set, a colour of the index, which takes out a true colour, or a true colour, written with the index nearest it.</value>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is by layer, by block or another a layer does not take.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when a true colour is set in a file older than R2004 (AC1018).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when a true colour is set in a file older than R2004
+        /// (AC1018). Thrown when the layer is erased.</exception>
         public DxfColor Color
         {
             get
@@ -447,7 +449,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, from 0 to 0xFFFFFF; null takes it out.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the colour set is below 0 or above 0xFFFFFF.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2004 (AC1018), which has no true colours.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2004 (AC1018), which has
+        /// no true colours. Thrown when the layer is erased.</exception>
         public int? TrueColor
         {
             get
@@ -543,7 +546,8 @@ namespace GeometryHelper.Dxf
         /// <value>Set, one of AutoCAD's weights, the default, or by layer or by block, which AutoCAD 2021 takes of a layer
         /// too and writes as -1 and -2.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the weight set is not one of AutoCAD's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no lineweights.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has
+        /// no lineweights. Thrown when the layer is erased.</exception>
         public DxfLineWeight LineWeight
         {
             get => Item == null ? _lineWeight : (DxfLineWeight)Whole(370, -3);
@@ -585,6 +589,7 @@ namespace GeometryHelper.Dxf
         /// Gets or sets whether the layer is turned off, which the table writes as a colour below nought: its entities are not
         /// drawn, and are still regenerated.
         /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the layer is erased.</exception>
         public bool IsOff
         {
             get => Item == null ? _off : Whole(62, 7) < 0;
@@ -603,6 +608,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the layer is frozen (flag 1 of group 70): its entities are not drawn.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the layer is erased.</exception>
         public bool IsFrozen
         {
             get => Item == null ? _frozen : (Flags & 1) != 0;
@@ -620,6 +626,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the layer is locked (flag 4 of group 70): its entities are drawn and cannot be changed in AutoCAD.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the layer is erased.</exception>
         public bool IsLocked
         {
             get => Item == null ? _locked : (Flags & 4) != 0;
@@ -646,7 +653,8 @@ namespace GeometryHelper.Dxf
         /// R2000 on), matching AutoCAD 2021 and avoiding the "Invalid AcDbLayerTableRecord plot flag for DEFPOINTS layer" error
         /// on open.
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when set false in a file older than R2000 (AC1015), which plots every layer.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set false in a file older than R2000 (AC1015), which
+        /// plots every layer. Thrown when the layer is erased.</exception>
         public bool IsPlottable
         {
             get => !IsDefpoints(Name) && (Item == null ? _plotted : Whole(290, 1) != 0);

@@ -9,26 +9,33 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **NEW.** `DxfTable.GetMergedRanges` gives every block of merged cells once, row by row.
 - **NEW.** `DxfTable.GetToolTip`, `SetToolTip`, `GetCustomData` and `SetCustomData`, as AutoCAD 2021's: a cell's tooltip,
   and its custom data, a number or items of a key with an `int`, a `double` or a `string`. A DWG keeps them for AutoCAD;
-  AutoCAD 2021 reads none from a DXF, its own either.
+  AutoCAD 2021 reads none from a DXF, its own either. A copy of the table keeps them, as AutoCAD's does.
 - **NEW.** `DxfTable.GeometricExtents` of a table with no block drawn with it, as one made in code, is the box of its grid,
   as AutoCAD 2021 gives it: three rows of 9 and three columns of 30 from (10, 20) reach (10, -7) to (100, 20). It threw
   `InvalidOperationException`.
 - **CHANGED.** A `new DxfTableStyle()` added to a drawing of inches takes AutoCAD's Standard of inches (margins 0.06, the
   title 0.25 and the header and data 0.18 high), where it kept those of millimetres (1.5, 6 and 4.5); what was set before
   it is added stays.
-- **CHANGED.** `FileName` of a text style given another file takes its typeface away, as AutoCAD 2021: a style of Arial
-  given romans.shx was still drawn in Arial.
+- **CHANGED.** `FileName` of a text style given another file takes its typeface away: a style of Arial given romans.shx
+  was still drawn in Arial. AutoCAD 2021 takes it away so; given another TrueType file it names that file's typeface,
+  where here the style keeps the file alone.
 - **CHANGED.** A tag takes a space, as AutoCAD 2021's `Tag` does (`PART NO`); it threw `ArgumentException`.
 - **FIXED.** An aligned, fitted or middle attribute made one of several lines is held as AutoCAD 2021 holds it, its MTEXT
   centred half its width along from the first point: it was held by a corner at the second point. A centred or right one
-  on its baseline is counted from the first point by the MTEXT's width, which differs for a definition drawn as its tag.
+  on its baseline is counted from the first point by the MTEXT's width, which differs for a definition drawn as its tag,
+  and letters that lean add their height times the tangent of the angle to it, as AutoCAD counts them.
+- **FIXED.** A text aligned or fitted between its two points with a vertical mode set was not fitted anew when a point
+  moved, and kept the height or width of the earlier points (6.06 where AutoCAD 2021 gives 9.58); it is fitted whatever
+  the vertical mode says, as AutoCAD fits it.
+- **FIXED.** A DWG written from a drawing read lost the key of an item of custom data with a caret in it (`k^1`), of a
+  table's cell, row or column.
 - **FIXED.** A text justified to its middle (horizontal mode Mid) with a vertical mode was not placed about its second
   point, and kept a first point of an earlier place; it is placed as AutoCAD 2021's `AdjustAlignment` places it.
 - **CHANGED.** An erased entity is made annotative or not, and an erased POLYLINE takes vertices and a type, as
   AutoCAD 2021 does; both threw `InvalidOperationException`. `SetAssociatedObjects` of an erased HATCH says that it is
   erased, where it said to add it to a drawing first.
-- **FIXED.** The documentation of the entities' members says what they do on an erased entity: some 580 still said they
-  threw, which they have not done since the entity is written.
+- **FIXED.** The documentation says what members do on an erased object: some 630 still said they threw, which they have
+  not done since an erased entity is written, and some 60 that refuse an erased object did not say so.
 - **FIXED.** Data loss: a table copied (`WblockCloneObjects`, `CloneWithConstraints`, `Insert`) lost the fields and
   formulas of its cells in another drawing, shared them with the original in its own, and lost its data links. The copy
   has fields of its own, a field that reads a copied object reads the copy (none in another drawing where it was left

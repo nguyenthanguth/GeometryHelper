@@ -280,6 +280,11 @@ namespace GeometryHelper.Dxf
         {
             DxfItem content = IsResident ? ContentItem() : null;
 
+            if (_copiedData != null && lines != null)
+            {
+                MoveHeldData(rowsOf, lines);
+            }
+
             // A TABLECONTENT whose groups stand as the file writes them is read once and kept (ContentBytesOf), with where each of
             // its cells stands in the bytes: an edit is written by copying the bytes of the cells it does not change, so that it
             // costs the bytes of the record and not a reading and a writing of its 100 000 groups.

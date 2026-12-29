@@ -25,6 +25,14 @@ namespace GeometryHelper.UnitTest.Dxf
 
         private static DxfTable Only(DxfDatabase db) => db.ModelSpace.OfType<DxfTable>().Single();
 
+        // The table of a drawing read, written as a DWG and read again.
+        private static DxfTable Rewritten(DxfDatabase db)
+        {
+            var stream = new MemoryStream();
+            DwgWriter.Write(db, stream, "AC1032");
+            return Only(DwgReader.Open(new MemoryStream(stream.ToArray())));
+        }
+
         private static void Filled(DxfTable table)
         {
             table.SetToolTip(1, 1, "a tip\\Pof two");
@@ -72,6 +80,83 @@ namespace GeometryHelper.UnitTest.Dxf
             var stream = new MemoryStream();
             DwgWriter.Write(db, stream, "AC1032");
             AssertFilled(Only(DwgReader.Open(new MemoryStream(stream.ToArray()))));
+        }
+
+        [Fact]
+        public void AKeyAndWordsWithACaret_AreKeptThroughTheDxfAndTheDwg()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfTable table = Table(db);
+            table.SetToolTip(1, 1, "a^b^ c");
+            table.SetCustomData(1, 1, "k^1", "x^y");
+
+            var stream = new MemoryStream();
+            DwgWriter.Write(db, stream, "AC1032");
+
+            foreach (
+                DxfTable read in new[]
+                {
+                    Only(DxfDatabase.Parse(db.ToText())),
+                    Only(DwgReader.Open(new MemoryStream(stream.ToArray()))),
+                    Rewritten(DxfDatabase.Parse(db.ToText())),
+                    Rewritten(DwgReader.Open(new MemoryStream(stream.ToArray()))),
+                }
+            )
+            {
+                Assert.Equal("a^b^ c", read.GetToolTip(1, 1));
+                Assert.Equal("x^y", read.GetCustomData(1, 1, "k^1"));
+            }
+        }
+
+        [Theory]
+        [InlineData("wblock")]
+        [InlineData("insert")]
+        [InlineData("constraints")]
+        [InlineData("clone")]
+        public void ACopyOfTheTable_KeepsTheTooltipsAndTheCustomData(string way)
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfTable table = Table(db);
+            Filled(table);
+            var target = way == "clone" ? db : new DxfDatabase("AC1032");
+
+            if (way == "wblock")
+            {
+                db.WblockCloneObjects(new DxfEntity[] { table }, target.ModelSpace);
+            }
+            else if (way == "insert")
+            {
+                target.Insert(GeoTransform3.Identity, db, false);
+            }
+            else if (way == "constraints")
+            {
+                db.CloneWithConstraints(new DxfEntity[] { table }, target.ModelSpace, GeoTransform3.Identity, out _);
+            }
+            else
+            {
+                target.ModelSpace.AppendEntity((DxfTable)table.Clone());
+                table.SetToolTip(1, 1, "changed");
+                table.Erase();
+            }
+
+            AssertFilled(Only(target));
+            AssertFilled(Only(DxfDatabase.Parse(target.ToText())));
+        }
+
+        [Fact]
+        public void ARowPutIntoACopyInNoDrawing_TakesTheDataDownWithTheCells()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfTable table = Table(db);
+            Filled(table);
+            var copy = (DxfTable)table.Clone();
+            copy.InsertRows(1, 9.0, 1);
+            db.ModelSpace.AppendEntity(copy);
+
+            Assert.Equal("a tip\\Pof two", copy.GetToolTip(2, 1));
+            Assert.Equal(7, copy.GetCustomData(2, 1, "Num"));
+            Assert.Equal(5, copy.GetCustomData(3, 1));
+            Assert.Equal(string.Empty, copy.GetToolTip(1, 1));
         }
 
         [Fact]

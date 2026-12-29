@@ -2072,7 +2072,7 @@ namespace GeometryHelper.Dwg
                     && groups[i + 1].Value.Trim() == "DATAMAP_VALUE"
                 )
                 {
-                    string name = groups[i].Value;
+                    string name = DxfReader.Carets(groups[i].Value);
                     // The value alone, up to its ACVALUE_END: all the groups after it for each cell took a time that grew with the
                     // square of the cells.
                     int end = groups.FindIndex(i + 2, group => group.Key == 304);
@@ -2780,7 +2780,7 @@ namespace GeometryHelper.Dwg
 
             for (int i = 0; i < count; i++)
             {
-                string name = g.Text(300);
+                string name = DxfReader.Carets(g.Text(300));
                 Need(g, 301);
                 items.Add(new KeyValuePair<string, DwgCellValue>(name, ValueOf(g)));
             }

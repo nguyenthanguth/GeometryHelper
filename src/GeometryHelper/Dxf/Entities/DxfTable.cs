@@ -285,7 +285,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the table's own, or none of its own where that is its style's, as AutoCAD 2021 leaves one mirrored
         /// twice. The block the table is drawn with stays as it is until <see cref="RecomputeTableBlock"/>.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the direction set is not top to bottom or bottom to top.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public DxfFlowDirection FlowDirection
         {
             get =>
@@ -922,6 +921,8 @@ namespace GeometryHelper.Dxf
         /// the box of that; of one with none, as one made in code, the box of its grid, from its point along its direction by the
         /// widths of its columns and down (up where its rows flow up) by the heights of its rows, piece by piece where it is
         /// broken. Three rows of 9 and three columns of 30 from (10, 20) reach (10, -7) to (100, 20), as AutoCAD 2021 gives it.
+        /// The heights are those the table holds: AutoCAD, drawing a table anew, makes a row too low for its words taller, so
+        /// that its box then reaches further, as a title row of 9 it draws 11 high.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the table has no block to measure and no rows or columns of a size.</exception>
         public override GeoAabb3 GeometricExtents
@@ -1602,6 +1603,7 @@ namespace GeometryHelper.Dxf
             var source = (DxfTable)original;
             _copiedBreaks = source.IsResident && !source.MayBeBroken() ? null : source.ReadBreaks()?.OfCopy();
             _copiedFrom = source.IsResident ? source : source._copiedFrom;
+            _copiedData = source.IsResident ? source.HeldCellData() : source._copiedData?.ToList();
         }
 
         // The fields the cells of a copy named as it was appended, records of the drawing of the table it was copied from, of

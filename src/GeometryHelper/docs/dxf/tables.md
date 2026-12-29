@@ -52,7 +52,9 @@ drawing's units: the title 6 and the header and data 4.5 high, margins of 1.5, i
 that Standard (in a drawing of inches the Standard of inches, margins of 0.06, the title 0.25 and the header and data
 0.18 high, what was set on it before kept), added by `db.TableStyleDictionary.SetAt("GH_SCHEDULE", style)` with every group AutoCAD writes of a style
 (the data's cell, then the title's and the header's, each its text, fill and six lines); its map of cell styles is made
-when the drawing is saved (see [Saving tables made in code](#saving-tables-made-in-code)).
+when the drawing is saved (see [Saving tables made in code](#saving-tables-made-in-code)). A new `DxfDatabase` has no
+dictionary of table styles until its first table brings it; before that,
+`db.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary())` makes it.
 
 A style read from a drawing of R2007 or later often has that map already, and AutoCAD reads the style's looks from it, so a
 setter changes the map as well as the record, as AutoCAD's own setters do: `HorizontalCellMargin` and `VerticalCellMargin`

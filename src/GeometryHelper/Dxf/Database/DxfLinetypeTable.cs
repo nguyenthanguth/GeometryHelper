@@ -181,6 +181,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the description of the linetype (group 3), as AutoCAD's <c>AsciiDescription</c>: <c>__ __ __</c>; empty where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the description set is null.</exception>
         /// <value>Set, the description; a line break, which AutoCAD 2021 takes, is written <c>^J</c>.</value>
+        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased.</exception>
         public string AsciiDescription
         {
             get => Item == null ? _description : DxfReader.LineBreaks(Item.File.ValueOf(Item, 3) ?? string.Empty);
@@ -212,6 +213,7 @@ namespace GeometryHelper.Dxf
         /// as <see cref="AsciiDescription"/> (group 3): the one is the other.
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the description set is null.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased.</exception>
         public string Comments
         {
             get => AsciiDescription;
@@ -298,6 +300,7 @@ namespace GeometryHelper.Dxf
         /// together, 0.75 for a dash of 0.5 and a gap of 0.25; nought where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not a finite number of nought or more.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased.</exception>
         public double PatternLength
         {
             get

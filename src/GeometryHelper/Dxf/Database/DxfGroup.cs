@@ -78,7 +78,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name set is one AutoCAD does not take, or names another entry of
         /// the dictionary.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the group is in no dictionary, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the group is in no dictionary, or is erased. Thrown
+        /// when the group is in no file.</exception>
         public string Name
         {
             get => Dictionary()?.NameOf(this);
@@ -666,7 +667,8 @@ namespace GeometryHelper.Dxf
         /// <summary>Gives every entity of the group a scale of its linetype, as AutoCAD's <c>SetLinetypeScale</c>.</summary>
         /// <param name="value">The scale, a finite number above nought.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale is not a finite number above nought; nothing is written then.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the group is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the group is erased. Thrown when the group is in no
+        /// file.</exception>
         public void SetLinetypeScale(double value)
         {
             Guard.Positive(value, nameof(value), "A linetype scale has to be a finite number above nought.");
@@ -675,7 +677,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Shows or hides every entity of the group, as AutoCAD's <c>SetVisibility</c>, as <see cref="DxfEntity.Visible"/> sets it.</summary>
         /// <param name="value">Whether they are drawn.</param>
-        /// <exception cref="InvalidOperationException">Thrown when the group is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the group is erased. Thrown when the group is in no
+        /// file.</exception>
         public void SetVisibility(bool value) => Checked("be shown or hidden").ForEach(e => e.Visible = value);
 
         /// <summary>

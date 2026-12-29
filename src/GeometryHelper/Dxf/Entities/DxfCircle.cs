@@ -302,6 +302,7 @@ namespace GeometryHelper.Dxf
         /// <param name="offsetDist">The distance.</param>
         /// <returns>The one circle, of the same look, in no file.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a finite number, or takes the radius to nought or below.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurves(double offsetDist)
         {
             Guard.Finite(offsetDist, nameof(offsetDist), "An offset has to be a finite number.");
@@ -333,6 +334,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The one circle, of the same look, in no file.</returns>
         /// <exception cref="ArgumentException">Thrown when the normal is not along the circle's within the vector tolerance.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a finite number, or takes the radius to nought or below.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist

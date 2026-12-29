@@ -225,8 +225,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name set on a record of a file is one AutoCAD does not take, or
         /// that of another record of its table.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a record of a file of a kind not renamed yet, or on
-        /// one AutoCAD does not rename, as layer 0, the text style Standard or the linetype Continuous.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set on a record of a file of a kind not renamed yet,
+        /// or on one AutoCAD does not rename, as layer 0, the text style Standard or the linetype Continuous. Thrown
+        /// when set on an erased record.</exception>
         public virtual string Name
         {
             get => Item == null ? _name : DxfReader.NameOf(Item.File.ValueOf(Item, 2) ?? string.Empty);
