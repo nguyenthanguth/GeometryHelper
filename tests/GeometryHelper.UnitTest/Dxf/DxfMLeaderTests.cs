@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -723,5 +725,296 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         #endregion
+
+        // A block of the line from (-10, -5) to (20, 15) and an attribute TAG, in a drawing of the probes of G55.
+        private static DxfBlockTableRecord Probe(out DxfDatabase db)
+        {
+            db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(-10, -5, 0), new GeoPoint3(20, 15, 0)));
+            block.AppendEntity(
+                new DxfAttributeDefinition
+                {
+                    Position = new GeoPoint3(1, 2, 0),
+                    Tag = "TAG",
+                    TextString = "val",
+                    Height = 2,
+                }
+            );
+            return block;
+        }
+
+        private static void Line(DxfMLeader m, GeoPoint3 arrow, GeoPoint3 landing)
+        {
+            int line = m.AddLeaderLine(m.AddLeader());
+            m.AddFirstVertex(line, arrow);
+            m.AddLastVertex(line, landing);
+        }
+
+        private static void Content(DxfMLeader m, DxfBlockTableRecord block)
+        {
+            m.ContentType = DxfContentType.BlockContent;
+            m.BlockContent = block;
+            m.BlockPosition = new GeoPoint3(100, 50, 0);
+        }
+
+        private static void Near(GeoPoint3 expected, GeoPoint3 actual) =>
+            Assert.True(expected.DistanceTo(actual) < 1E-6, "Expected " + expected + ", actual " + actual);
+
+        /// <summary>
+        /// The MULTILEADERs of probes N1 to N6 of G55, each made in no drawing as AutoCAD 2021's samples make one, with its
+        /// dogleg of 0.36, then added: where AutoCAD 2021 put the block and the line's end.
+        /// </summary>
+        [Theory]
+        [InlineData(1, 55.36, 35, 60, 40)]
+        [InlineData(2, 92.86, 45, 97.5, 50)]
+        [InlineData(3, 63.491417703982712, 40, 60, 40)]
+        [InlineData(4, 92.5, 45, double.NaN, double.NaN)]
+        [InlineData(5, 125.36, 35, 130, 40)]
+        [InlineData(6, 155.36, 85, 160, 90)]
+        public void ABlockGivenInNoDrawing_IsPlacedAsAutoCadPlacesItWhenAdded(
+            int probe,
+            double x,
+            double y,
+            double endX,
+            double endY
+        )
+        {
+            DxfBlockTableRecord block = Probe(out DxfDatabase db);
+            var m = new DxfMLeader { DoglegLength = 0.36, LandingGap = 0.09 };
+            var arrow = GeoPoint3.Origin;
+            var landing = new GeoPoint3(60, 40, 0);
+
+            switch (probe)
+            {
+                case 1:
+                    Content(m, block);
+                    Line(m, arrow, landing);
+                    break;
+                case 2:
+                    Line(m, arrow, landing);
+                    Content(m, block);
+                    break;
+                case 3:
+                    Content(m, block);
+                    m.BlockScale = new GeoVector3(2, 2, 2);
+                    m.BlockRotation = 0.5;
+                    m.BlockColor = DxfColor.OfIndex(3);
+                    m.BlockConnectionType = DxfBlockConnectionType.ConnectBase;
+                    Line(m, arrow, landing);
+                    break;
+                case 4:
+                    Content(m, block);
+                    break;
+                case 5:
+                    Content(m, block);
+                    Line(m, new GeoPoint3(150, 0, 0), new GeoPoint3(130, 40, 0));
+                    break;
+                default:
+                    m.ContentType = DxfContentType.BlockContent;
+                    m.BlockContent = block;
+                    Line(m, arrow, landing);
+                    m.BlockPosition = new GeoPoint3(100, 50, 0);
+                    break;
+            }
+
+            Assert.Same(block, m.BlockContent);
+            db.ModelSpace.AppendEntity(m);
+
+            Near(new GeoPoint3(x, y, 0), m.BlockPosition);
+            Assert.Same(block, m.BlockContent);
+            Assert.Equal(DxfContentType.BlockContent, m.ContentType);
+
+            if (!double.IsNaN(endX))
+            {
+                Near(new GeoPoint3(endX, endY, 0), m.GetLastVertex(m.GetLeaderLineIndexes(m.GetLeaderIndexes()[0])[0]));
+            }
+
+            foreach (
+                DxfDatabase read in new[]
+                {
+                    Opened(Saved(db)),
+                    DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, "AC1032", out _))),
+                }
+            )
+            {
+                DxfMLeader again = read.ModelSpace.OfType<DxfMLeader>().Single();
+                Near(new GeoPoint3(x, y, 0), again.BlockPosition);
+                Assert.Equal("B", again.BlockContent.Name);
+            }
+        }
+
+        [Fact]
+        public void ABlockOfAnotherDrawing_GivenInNoDrawing_IsRefusedWhenTheMultileaderIsAdded()
+        {
+            DxfBlockTableRecord block = Probe(out _);
+            var m = new DxfMLeader { ContentType = DxfContentType.BlockContent, BlockContent = block };
+            DxfBlockTableRecord other = Probe(out DxfDatabase db);
+
+            Assert.Throws<ArgumentException>(() => m.BlockContent = other);
+            Assert.Throws<ArgumentException>(() => db.ModelSpace.AppendEntity(m));
+            Assert.Empty(db.ModelSpace);
+        }
+
+        [Fact]
+        public void ABlockTypeTakenInNoDrawing_WithNoBlockGiven_IsAddedSo_AsAutoCad2021AddsOne()
+        {
+            // AutoCAD 2021 (review of G55): new MLeader, ContentType BlockContent, appended: it reads BlockContent, its
+            // record 172 of 1 and no block, and it is read so again from the DXF.
+            var db = new DxfDatabase("AC1032");
+            var m = new DxfMLeader { ContentType = DxfContentType.BlockContent };
+
+            db.ModelSpace.AppendEntity(m);
+
+            Assert.Equal(DxfContentType.BlockContent, m.ContentType);
+            Assert.Null(m.BlockContent);
+            Assert.Empty(m.Explode());
+        }
+
+        [Fact]
+        public void ACopyInNoDrawing_ReadsTheBlockTheLinetypeAndTheStyleOfItsOriginal()
+        {
+            DxfBlockTableRecord block = Probe(out DxfDatabase db);
+            var given = new DxfMLeader { BlockContent = block };
+            given.LeaderLineLinetype = db.LinetypeTable["ByBlock"];
+            var resident = new DxfMLeader();
+            db.ModelSpace.AppendEntity(resident);
+            resident.BlockContent = block;
+
+            var ofGiven = (DxfMLeader)given.Clone();
+            var ofResident = (DxfMLeader)resident.Clone();
+
+            Assert.Same(block, ofGiven.BlockContent);
+            Assert.Same(db.LinetypeTable["ByBlock"], ofGiven.LeaderLineLinetype);
+            Assert.Same(block, ofResident.BlockContent);
+            db.ModelSpace.AppendEntity(ofGiven);
+            db.ModelSpace.AppendEntity(ofResident);
+            Assert.Same(block, ofGiven.BlockContent);
+            Assert.Same(block, ofResident.BlockContent);
+        }
+
+        [Fact]
+        public void ABlockGivenAfterTheLines_LandsThemOnIt()
+        {
+            // AutoCAD 2021's probe R2: lines to (60, 40), then the block given at (100, 50): the line ends at (104.64, 55).
+            DxfBlockTableRecord block = Probe(out DxfDatabase db);
+            var m = new DxfMLeader();
+            db.ModelSpace.AppendEntity(m);
+            m.DoglegLength = 0.36;
+            Line(m, GeoPoint3.Origin, new GeoPoint3(60, 40, 0));
+
+            m.BlockContent = block;
+            m.BlockPosition = new GeoPoint3(100, 50, 0);
+
+            Near(new GeoPoint3(100, 50, 0), m.BlockPosition);
+            Near(new GeoPoint3(104.64, 55, 0), m.GetLastVertex(0));
+        }
+
+        [Fact]
+        public void ATextStyleAndALinetypeOfTheDrawing_AreSetOnAMultileader_InNoDrawingToo()
+        {
+            DxfDatabase db = new DxfDatabase("AC1032");
+            var style = new DxfTextStyleTableRecord { Name = "Notes", FileName = "txt.shx" };
+            db.TextStyleTable.Add(style);
+            var dashed = new DxfLinetypeTableRecord { Name = "Dash" };
+            db.LinetypeTable.Add(dashed);
+
+            foreach (bool added in new[] { true, false })
+            {
+                var m = new DxfMLeader();
+
+                if (added)
+                {
+                    db.ModelSpace.AppendEntity(m);
+                }
+
+                m.MText = new DxfMText
+                {
+                    Contents = "ABC",
+                    Location = new GeoPoint3(100, 50, 0),
+                    TextHeight = 4,
+                };
+                Line(m, GeoPoint3.Origin, new GeoPoint3(60, 40, 0));
+                m.TextStyle = style;
+                m.LeaderLineLinetype = dashed;
+
+                if (!added)
+                {
+                    db.ModelSpace.AppendEntity(m);
+                }
+
+                Assert.Same(style, m.TextStyle);
+                Assert.Equal("Notes", m.MText.TextStyleName);
+                Assert.Same(dashed, m.LeaderLineLinetype);
+                Assert.Equal("ByBlock", m.GetLeaderLineLinetype(0).Name);
+            }
+
+            foreach (
+                DxfDatabase read in new[]
+                {
+                    Opened(Saved(db)),
+                    DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, "AC1032", out _))),
+                }
+            )
+            {
+                foreach (DxfMLeader again in read.ModelSpace.OfType<DxfMLeader>())
+                {
+                    Assert.Equal("Notes", again.TextStyle.Name);
+                    Assert.Equal("Dash", again.LeaderLineLinetype.Name);
+                }
+            }
+        }
+
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ALeaderLinesOwnLinetypeAndArrow_AreKeptAndDrawn(string version)
+        {
+            var db = new DxfDatabase(version);
+            var dashed = new DxfLinetypeTableRecord { Name = "Dash" };
+            db.LinetypeTable.Add(dashed);
+            var arrow = new DxfBlockTableRecord { Name = "Arrow" };
+            db.BlockTable.Add(arrow);
+            arrow.AppendEntity(new DxfLine(new GeoPoint3(-1, 0, 0), new GeoPoint3(0, 0, 0)));
+            var m = new DxfMLeader();
+            db.ModelSpace.AppendEntity(m);
+            m.MText = new DxfMText
+            {
+                Contents = "K",
+                Location = new GeoPoint3(100, 50, 0),
+                TextHeight = 4,
+            };
+            Line(m, GeoPoint3.Origin, new GeoPoint3(60, 40, 0));
+            int second = m.AddLeaderLine(m.GetLeaderIndexes()[0]);
+            m.AddFirstVertex(second, new GeoPoint3(0, 30, 0));
+
+            m.SetLeaderLineLinetype(second, dashed);
+            m.SetArrowSymbol(second, arrow);
+
+            Assert.Same(dashed, m.GetLeaderLineLinetype(second));
+            Assert.Same(arrow, m.GetArrowSymbol(second));
+            Assert.Null(m.GetArrowSymbol(0));
+            Assert.Contains(m.Explode(), e => e is DxfBlockReference r && r.BlockTableRecord.Name == "Arrow");
+            Assert.Contains(m.Explode(), e => e.Linetype == "Dash");
+            Assert.Throws<ArgumentOutOfRangeException>(() => m.SetArrowSymbol(9, arrow));
+            Assert.Throws<ArgumentNullException>(() => m.SetLeaderLineLinetype(0, null));
+
+            foreach (
+                DxfDatabase read in new[]
+                {
+                    Opened(Saved(db)),
+                    DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version, out _))),
+                }
+            )
+            {
+                DxfMLeader again = read.ModelSpace.OfType<DxfMLeader>().Single();
+                Assert.Equal("Dash", again.GetLeaderLineLinetype(second).Name);
+                Assert.Equal("Arrow", again.GetArrowSymbol(second).Name);
+            }
+
+            m.SetArrowSymbol(second, null);
+            Assert.Null(m.GetArrowSymbol(second));
+        }
     }
 }

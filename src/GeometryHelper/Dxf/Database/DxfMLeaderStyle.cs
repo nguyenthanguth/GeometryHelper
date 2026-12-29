@@ -103,12 +103,46 @@ namespace GeometryHelper.Dxf
             : base(item) { }
 
         /// <summary>
-        /// Gets the name of the style, as AutoCAD's <c>Name</c>: the name of its entry in the dictionary that owns it, as
+        /// Gets or sets the name of the style, as AutoCAD's <c>Name</c>: the name of its entry in the dictionary that owns it, as
         /// <c>Standard</c>; for a style in no file, the name of the style of the multileader it was given the values of; null
         /// where it has none.
         /// </summary>
+        /// <value>Set, the entry renamed; for a style in no file, the name it reads until it is added under its own entry's.</value>
+        /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the name set is one AutoCAD does not take, or another entry's.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased, or in a file whose dictionary does not name it.</exception>
         public string Name
         {
+            set
+            {
+                if (value == null)
+                {
+                    throw new ArgumentNullException(nameof(value));
+                }
+
+                DxfSymbolTable.CheckName(value, nameof(value));
+
+                if (Item == null)
+                {
+                    _madeName = value;
+                    return;
+                }
+
+                InFile("be renamed");
+                string name = Name;
+
+                if (
+                    name == null
+                    || !IsResident
+                    || !Item.File.Database.TryGetObject(OwnerHandle, out DxfDBObject owner)
+                    || !(owner is DxfDBDictionary dictionary)
+                )
+                {
+                    throw new InvalidOperationException("The style is named by no dictionary, and is not renamed.");
+                }
+
+                dictionary.SetName(name, value);
+            }
             get
             {
                 if (Item == null)
@@ -393,8 +427,39 @@ namespace GeometryHelper.Dxf
                 );
         }
 
-        /// <summary>Gets how the words are lined up (group 176), as AutoCAD's <c>TextAlignmentType</c>; on the left where the record gives none.</summary>
-        public DxfTextAlignmentType TextAlignmentType => (DxfTextAlignmentType)Whole(Text(176), 0);
+        /// <summary>Gets or sets how the words are lined up (group 176), as AutoCAD's <c>TextAlignmentType</c>; on the left where the record gives none.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfTextAlignmentType"/>.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        public DxfTextAlignmentType TextAlignmentType
+        {
+            get => (DxfTextAlignmentType)Whole(Text(176), 0);
+            set =>
+                SetWhole(
+                    176,
+                    (int)value,
+                    0,
+                    2,
+                    "The words are lined up on the left (0), the middle (1) or the right (2)."
+                );
+        }
+
+        /// <summary>Gets or sets whether a leader's head or tail is drawn first (group 172), as AutoCAD's <c>DrawLeaderOrderType</c>; the head where the record gives none.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the order set is not one of <see cref="DxfDrawLeaderOrderType"/>.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        public DxfDrawLeaderOrderType DrawLeaderOrderType
+        {
+            get => (DxfDrawLeaderOrderType)Whole(Text(172), 0);
+            set => SetWhole(172, (int)value, 0, 1, "A leader's head is drawn first (0), or its tail (1).");
+        }
+
+        /// <summary>Gets or sets whether the content or the leaders are drawn first (group 171), as AutoCAD's <c>DrawMLeaderOrderType</c>; the leaders where the record gives none.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the order set is not one of <see cref="DxfDrawMLeaderOrderType"/>.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        public DxfDrawMLeaderOrderType DrawMLeaderOrderType
+        {
+            get => (DxfDrawMLeaderOrderType)Whole(Text(171), 1);
+            set => SetWhole(171, (int)value, 0, 1, "The content is drawn first (0), or the leaders (1).");
+        }
 
         /// <summary>
         /// Gets or sets the text style of the words (group 342), as AutoCAD's <c>TextStyleId</c> gives its id; null where the
@@ -517,11 +582,34 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets whether the block is turned as <see cref="BlockRotation"/> says (group 294), as AutoCAD's <c>EnableBlockRotation</c>; true where the record gives none.</summary>
-        public bool EnableBlockRotation => Whole(Text(294), 1) != 0;
+        /// <summary>Gets or sets whether the block is turned as <see cref="BlockRotation"/> says (group 294), as AutoCAD's <c>EnableBlockRotation</c>; true where the record gives none.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        public bool EnableBlockRotation
+        {
+            get => Whole(Text(294), 1) != 0;
+            set => Set(294, value ? "1" : "0");
+        }
 
-        /// <summary>Gets how far the block is turned (group 141), as AutoCAD's <c>BlockRotation</c>, in radians; nought where the record gives none.</summary>
-        public double BlockRotation => Num(Text(141), 0.0);
+        /// <summary>Gets or sets whether the block is scaled as <see cref="BlockScale"/> says (group 293), as AutoCAD's <c>EnableBlockScale</c>; true where the record gives none.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        public bool EnableBlockScale
+        {
+            get => Whole(Text(293), 1) != 0;
+            set => Set(293, value ? "1" : "0");
+        }
+
+        /// <summary>Gets or sets how far the block is turned (group 141), as AutoCAD's <c>BlockRotation</c>, in radians; nought where the record gives none.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        public double BlockRotation
+        {
+            get => Num(Text(141), 0.0);
+            set
+            {
+                Guard.Finite(value, nameof(value), "An angle has to be a finite number.");
+                Set(141, DxfTable.AsReal(value));
+            }
+        }
 
         /// <summary>Gets or sets where the leaders meet the block (group 177), as AutoCAD's <c>BlockConnectionType</c>; at its box where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfBlockConnectionType"/>.</exception>

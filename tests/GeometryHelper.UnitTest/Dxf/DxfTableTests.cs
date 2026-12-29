@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -138,7 +140,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal("Parts", read.TextString(0, 0));
                 Assert.Equal(DxfCellAlignment.MiddleCenter, read.Alignment(1, 0));
                 Refused<InvalidOperationException>(() => read.SetTextString(2, 1, "x"), "holds a block");
-                Refused<ArgumentException>(() => read.SetTextString(0, 0, "a\nb"), "one line");
+                // A line break is kept, as AutoCAD 2021 keeps a cell's text "a\nb" (^J), probe of G55: it was refused.
 
                 // The block AutoCAD drew the table with is left as it was.
                 Assert.Equal(
@@ -490,6 +492,277 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             T refused = Assert.Throws<T>(action);
             Assert.Contains(part, refused.Message, StringComparison.Ordinal);
+        }
+
+        private static DxfTable Plain(DxfDatabase db)
+        {
+            var table = new DxfTable(new GeoPoint3(0, 0, 0), 4, 3, 5, 20);
+            db.ModelSpace.AppendEntity(table);
+            return table;
+        }
+
+        private static DxfDatabase[] Reads(DxfDatabase db, string version) =>
+            new[]
+            {
+                db,
+                DxfDatabase.Parse(db.ToText()),
+                DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version, out _))),
+            };
+
+        [Theory]
+        [InlineData("AC1015", false)]
+        [InlineData("AC1024", false)]
+        [InlineData("AC1032", false)]
+        [InlineData("AC1032", true)]
+        [InlineData("AC1024", true)]
+        public void ATablesTitleAndHeader_AreLeftOutAndShown_OverItsStyle(string version, bool styleOut)
+        {
+            var db = new DxfDatabase(version);
+            var style = new DxfTableStyle();
+
+            if (db.TableStyleDictionary == null)
+            {
+                db.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary());
+            }
+
+            db.TableStyleDictionary.SetAt("S", style);
+            style.IsTitleSuppressed = styleOut;
+            DxfTable table = Plain(db);
+            table.TableStyle = style;
+            bool[] values = { !styleOut, styleOut, !styleOut };
+
+            foreach (bool value in values)
+            {
+                table.IsTitleSuppressed = value;
+                Assert.Equal(value, table.IsTitleSuppressed);
+
+                foreach (DxfDatabase read in Reads(db, version))
+                {
+                    Assert.Equal(value, Table(read).IsTitleSuppressed);
+                    Assert.Equal(value ? DxfRowType.HeaderRow : DxfRowType.TitleRow, Table(read).RowType(0));
+                }
+            }
+
+            table.IsHeaderSuppressed = true;
+            Assert.True(table.IsHeaderSuppressed);
+            Assert.Equal(DxfRowType.DataRow, table.RowType(1));
+            table.IsHeaderSuppressed = false;
+            Assert.False(table.IsHeaderSuppressed);
+        }
+
+        [Fact]
+        public void ATitleShownOverItsStyle_IsRefusedWhereNoTableContentHoldsIt()
+        {
+            var db = new DxfDatabase("AC1015");
+            db.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary());
+            var style = new DxfTableStyle();
+            db.TableStyleDictionary.SetAt("S", style);
+            style.IsTitleSuppressed = true;
+            DxfTable table = Plain(db);
+            table.TableStyle = style;
+
+            Assert.Throws<InvalidOperationException>(() => table.IsTitleSuppressed = false);
+            Assert.True(table.IsTitleSuppressed);
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ATablesMargins_AreItsOwn_AndComeBack(string version)
+        {
+            var db = new DxfDatabase(version);
+            DxfTable table = Plain(db);
+            table.SetTextString(1, 0, "x");
+            table.SetAlignment(1, 0, DxfCellAlignment.TopLeft);
+
+            table.HorizontalCellMargin = 3;
+            table.VerticalCellMargin = 1.25;
+
+            foreach (DxfDatabase read in Reads(db, version))
+            {
+                Assert.Equal(3, Table(read).HorizontalCellMargin);
+                Assert.Equal(1.25, Table(read).VerticalCellMargin);
+            }
+
+            table.RecomputeTableBlock();
+            Assert.Contains(table.BlockTableRecord.OfType<DxfMText>(), m => Math.Abs(m.Location.X - 3) < 1E-9);
+            Assert.Throws<ArgumentOutOfRangeException>(() => table.HorizontalCellMargin = -1);
+        }
+
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ACellsMargins_AreItsOwn_SideBySide_AsAutoCad2021KeepsThem(string version)
+        {
+            var db = new DxfDatabase(version);
+            DxfTable table = Plain(db);
+            table.SetTextString(1, 1, "x");
+            table.SetAlignment(1, 1, DxfCellAlignment.TopLeft);
+            double right = table.GetMargin(1, 1, DxfCellMargins.Right);
+
+            table.SetMargin(1, 1, DxfCellMargins.Left, 2.5);
+            table.SetMargin(1, 1, DxfCellMargins.Top, 0.75);
+            table.SetMargin(2, 2, DxfCellMargins.Right | DxfCellMargins.Bottom, 0.5);
+
+            foreach (DxfDatabase read in Reads(db, version))
+            {
+                DxfTable again = Table(read);
+                Assert.Equal(2.5, again.GetMargin(1, 1, DxfCellMargins.Left));
+                Assert.Equal(0.75, again.GetMargin(1, 1, DxfCellMargins.Top));
+                Assert.Equal(right, again.GetMargin(1, 1, DxfCellMargins.Right));
+                Assert.Equal(0.5, again.GetMargin(2, 2, DxfCellMargins.Right));
+                Assert.Equal(0.5, again.GetMargin(2, 2, DxfCellMargins.Bottom));
+                Assert.Equal(right, again.GetMargin(2, 2, DxfCellMargins.Left));
+            }
+
+            // Drawn as AutoCAD 2021 draws it: the left margin from the sides, the top one from above and below.
+            table.SetMargin(1, 1, DxfCellMargins.Right, 9);
+            table.RecomputeTableBlock();
+            DxfMText x = table.BlockTableRecord.OfType<DxfMText>().Single(m => m.Contents == "x");
+            Assert.Equal(20 + 2.5, x.Location.X, 9);
+            Assert.Throws<ArgumentException>(() => table.GetMargin(1, 1, DxfCellMargins.Top | DxfCellMargins.Left));
+            Assert.Throws<ArgumentException>(() => table.SetMargin(1, 1, 0, 1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => table.SetMargin(9, 1, DxfCellMargins.Top, 1));
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        public void ALineBreakInACellsText_IsKept_AsAutoCad2021KeepsIt(string version)
+        {
+            var db = new DxfDatabase(version);
+            DxfTable table = Plain(db);
+
+            table.SetTextString(1, 0, "a\nb");
+            table.SetTextString(1, 1, "c\r\nd");
+            table.SetTextString(1, 2, "\ni\rj");
+
+            foreach (DxfDatabase read in Reads(db, version))
+            {
+                Assert.Equal("a\nb", Table(read).TextString(1, 0));
+                Assert.Equal("c\r\nd", Table(read).TextString(1, 1));
+                Assert.Equal("\ni\rj", Table(read).TextString(1, 2));
+            }
+
+            Assert.Contains("a^Jb", db.ToText(), StringComparison.Ordinal);
+            table.RecomputeTableBlock();
+            Assert.Contains(table.BlockTableRecord.OfType<DxfMText>(), m => m.Contents == "a\nb");
+        }
+
+        [Fact]
+        public void AnEmptyCellsValue_IsFlagged7_AsAutoCad2021WritesIt()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfTable table = Plain(db);
+            table.SetTextString(1, 0, "x");
+            table.SetTextString(1, 1, "y");
+            table.SetTextString(1, 1, "");
+
+            string text = db.ToText().Replace("\r\n", "\n");
+
+            Assert.DoesNotContain("CELL_VALUE\n 93\n        3\n", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("CELL_VALUE\n 93\n3\n", text, StringComparison.Ordinal);
+        }
+
+        private static DxfDatabase ThroughDwg(DxfDatabase db, string version)
+        {
+            using (var stream = new MemoryStream())
+            {
+                DwgWriter.Write(db, stream, version);
+                stream.Position = 0;
+                return DwgReader.Open(stream);
+            }
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        public void ATableGivenATitleOfItsOwnBeforeItIsAdded_NamesItsStyleInItsHead(string version)
+        {
+            var db = new DxfDatabase(version);
+            var table = new DxfTable(GeoPoint3.Origin, 3, 2, 8, 30) { IsTitleSuppressed = true };
+            db.ModelSpace.AppendEntity(table);
+
+            // The table's own 280 after its flags was taken for the version's 280, and the style (342) put after it.
+            string text = db.ToText().Replace("\r\n", "\n");
+            int at = text.LastIndexOf("\nAcDbTable\n", StringComparison.Ordinal);
+            int style = text.IndexOf("\n342\n", at, StringComparison.Ordinal);
+            int direction = text.IndexOf("\n 11\n", at, StringComparison.Ordinal);
+            Assert.InRange(style, 0, direction);
+
+            DxfTable again = Table(ThroughDwg(db, version));
+            Assert.Equal("Standard", again.TableStyleName);
+            Assert.True(again.IsTitleSuppressed);
+        }
+
+        [Fact]
+        public void ATablesOwnMargin_GoesIntoATableContentMadeAfterIt()
+        {
+            var db = new DxfDatabase("AC1032");
+            var table = new DxfTable(GeoPoint3.Origin, 4, 2, 8, 30);
+            db.ModelSpace.AppendEntity(table);
+            table.HorizontalCellMargin = 45;
+
+            table.SetMargin(1, 0, DxfCellMargins.Top, 2.5);
+
+            // A DWG's table is read by its TABLECONTENT alone, as AutoCAD reads any.
+            DxfTable again = Table(ThroughDwg(db, "AC1032"));
+            Assert.Equal(45, again.HorizontalCellMargin);
+            Assert.Equal(2.5, again.GetMargin(1, 0, DxfCellMargins.Top));
+        }
+
+        [Fact]
+        public void ATitleShownOverItsStyle_IsKeptInADwgOfR2007()
+        {
+            var db = new DxfDatabase("AC1021");
+            var table = new DxfTable(GeoPoint3.Origin, 4, 2, 8, 30);
+            db.ModelSpace.AppendEntity(table);
+            ((DxfTableStyle)db.TableStyleDictionary["Standard"]).IsTitleSuppressed = true;
+
+            table.IsTitleSuppressed = false;
+
+            Assert.False(Table(ThroughDwg(db, "AC1021")).IsTitleSuppressed);
+        }
+
+        [Fact]
+        public void ACoveredCellsMargin_IsItsOwn_AsAutoCad2021ReadsIt()
+        {
+            var db = new DxfDatabase("AC1032");
+            var table = new DxfTable(GeoPoint3.Origin, 4, 3, 8, 30);
+            db.ModelSpace.AppendEntity(table);
+            table.MergeCells(new DxfCellRange(1, 0, 1, 2));
+            double owner = table.GetMargin(1, 0, DxfCellMargins.Left);
+
+            // AutoCAD 2021 (review of G55): (1,1) of a merged row given 2.5 reads 2.5, and (1,0) its own still.
+            table.SetMargin(1, 1, DxfCellMargins.Left, 2.5);
+
+            Assert.Equal(2.5, table.GetMargin(1, 1, DxfCellMargins.Left));
+            Assert.Equal(owner, table.GetMargin(1, 0, DxfCellMargins.Left));
+        }
+
+        [Fact]
+        public void ADwgOfR2010_SaysItKeepsNoStylesSuppressedTitle_AsAutoCad2021sKeepsNone()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(new DxfTable(GeoPoint3.Origin, 3, 2, 8, 30));
+            ((DxfTableStyle)db.TableStyleDictionary["Standard"]).IsTitleSuppressed = true;
+            string folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                Assert.Contains(db.Save(Path.Combine(folder, "a.dwg"), "AC1032"), said =>
+                    said.Contains("TABLESTYLE title or header suppression 1")
+                );
+                Assert.DoesNotContain(db.Save(Path.Combine(folder, "b.dwg"), "AC1021"), said =>
+                    said.Contains("TABLESTYLE")
+                );
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
         }
     }
 }

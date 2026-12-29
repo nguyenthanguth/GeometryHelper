@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using GeometryHelper.Dwg;
@@ -166,16 +167,25 @@ namespace GeometryHelper.UnitTest.Dxf
             setup.ModelType = false;
 
             Assert.False(setup.ModelType);
-            Assert.Throws<InvalidOperationException>(() => new DxfPlotSettings { ModelType = true });
+
+            // In no drawing too, as AutoCAD 2021 makes a new PlotSettings(true); it is added as one of model space.
+            var made = new DxfPlotSettings { ModelType = true };
+            db.PlotSettingsDictionary.SetAt("Made", made);
+            Assert.True(made.ModelType);
         }
 
         [Fact]
-        public void APageSetupMadeInCodeAndNotYetAdded_RefusesToBeCopiedInto()
+        public void APageSetupMadeInCodeAndNotYetAdded_TakesACopy()
         {
             DxfDatabase db = Drawing();
             DxfLayout model = db.Layouts.Single(l => l.ModelType);
+            var made = new DxfPlotSettings();
 
-            Assert.Throws<InvalidOperationException>(() => new DxfPlotSettings().CopyFrom(model));
+            // AutoCAD 2021 copied into a PlotSettings of no database (probe of G55).
+            made.CopyFrom(model);
+
+            Assert.Equal(model.PlotPaperSize, made.PlotPaperSize);
+            Assert.False(made.ModelType);
             Assert.Throws<ArgumentNullException>(() => model.CopyFrom(null));
         }
 
@@ -224,6 +234,184 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfDatabase db = Drawing();
 
             Assert.Throws<ArgumentException>(() => db.PlotSettingsDictionary.SetAt("Plan", new DxfLayout()));
+        }
+
+        private static void SetEverything(DxfPlotSettings setup)
+        {
+            setup.PlotHidden = true;
+            setup.PlotViewportBorders = true;
+            setup.ShowPlotStyles = true;
+            setup.DrawViewportsFirst = false;
+            setup.ShadePlotResLevel = DxfShadePlotResLevel.Custom;
+            setup.ShadePlotCustomDpi = 450;
+            setup.PlotTransparency = true;
+            setup.CanonicalMediaName = "ISO_A2_(594.00_x_420.00_MM)";
+            setup.PlotPaperMargins = new DxfExtents2d(new GeoPoint2(10, 10), new GeoPoint2(10, 10));
+        }
+
+        private static void HasEverything(DxfPlotSettings setup)
+        {
+            Assert.True(setup.PlotHidden);
+            Assert.Equal(DxfPlotSettingsShadePlotType.Hidden, setup.ShadePlot);
+            Assert.True(setup.PlotViewportBorders);
+            Assert.True(setup.ShowPlotStyles);
+            Assert.False(setup.DrawViewportsFirst);
+            Assert.True(setup.PlotTransparency);
+            Assert.Equal(new GeoPoint2(594, 420), setup.PlotPaperSize);
+            Assert.Equal(new GeoPoint2(10, 10), setup.PlotPaperMargins.MinPoint);
+        }
+
+        [Fact]
+        public void APageSetupInNoDrawing_TakesEverySetting_AndIsAddedWithThem()
+        {
+            var setup = new DxfPlotSettings();
+            SetEverything(setup);
+            HasEverything(setup);
+            DxfDatabase db = Drawing();
+
+            db.PlotSettingsDictionary.SetAt("Kept", setup);
+
+            HasEverything(setup);
+            Assert.Equal("Kept", setup.PlotSettingsName);
+            Assert.Equal(DxfShadePlotResLevel.Custom, setup.ShadePlotResLevel);
+            Assert.Equal(450, setup.ShadePlotCustomDpi);
+            string record = Records(db.ToText().Replace("\r\n", "\n")).Single(r => HandleOf(r) == setup.Handle);
+            Assert.Contains(" 76\n2\n 77\n5\n 78\n450\n", record, StringComparison.Ordinal);
+            Assert.Contains("1001\nPLOTTRANSPARENCY\n1071\n1\n", record, StringComparison.Ordinal);
+            var again = (DxfPlotSettings)Opened(Saved(db)).PlotSettingsDictionary["Kept"];
+            HasEverything(again);
+        }
+
+        [Theory]
+        [InlineData("AC1018")]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void APageSetupsFlagsAndShadePlot_ComeBackFromADwg(string version)
+        {
+            DxfDatabase db = Drawing();
+            DxfPlotSettings setup = Added(db, "Dwg");
+            SetEverything(setup);
+
+            var again = (DxfPlotSettings)
+                DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version, out _))).PlotSettingsDictionary["Dwg"];
+
+            HasEverything(again);
+            Assert.Equal(450, again.ShadePlotCustomDpi);
+        }
+
+        [Fact]
+        public void PlotHiddenAndShadePlot_AreSetTogether_AsAutoCadSetsThem()
+        {
+            foreach (DxfPlotSettings setup in new[] { new DxfPlotSettings(), Added(Drawing(), "A") })
+            {
+                setup.PlotHidden = true;
+                Assert.Equal(DxfPlotSettingsShadePlotType.Hidden, setup.ShadePlot);
+                setup.PlotHidden = false;
+                Assert.Equal(DxfPlotSettingsShadePlotType.Wireframe, setup.ShadePlot);
+                setup.ShadePlot = DxfPlotSettingsShadePlotType.Hidden;
+                Assert.True(setup.PlotHidden);
+                setup.ShadePlot = DxfPlotSettingsShadePlotType.Rendered;
+                Assert.False(setup.PlotHidden);
+                setup.ShadePlot = DxfPlotSettingsShadePlotType.AsDisplayed;
+                Assert.False(setup.PlotHidden);
+            }
+        }
+
+        [Fact]
+        public void AShadePlotAutoCadRefuses_IsRefused()
+        {
+            DxfPlotSettings setup = Added(Drawing(), "A");
+
+            Assert.Throws<ArgumentException>(() => setup.ShadePlot = DxfPlotSettingsShadePlotType.VisualStyle);
+            Assert.Throws<ArgumentException>(() => setup.ShadePlot = (DxfPlotSettingsShadePlotType)9);
+            Assert.Throws<ArgumentException>(() => setup.ShadePlotResLevel = (DxfShadePlotResLevel)9);
+            Assert.Throws<ArgumentOutOfRangeException>(() => setup.ShadePlotCustomDpi = 99);
+            setup.ShadePlotCustomDpi = 100;
+            setup.ShadePlotCustomDpi = 32767;
+        }
+
+        [Fact]
+        public void APageSetupOfADrawingOfR2000_HidesByItsFlag_AndTakesNoShadePlot()
+        {
+            var db = new DxfDatabase("AC1015");
+            db.NamedObjectsDictionary.SetAt("ACAD_PLOTSETTINGS", new DxfDBDictionary());
+            DxfPlotSettings setup = Added(db, "Old");
+
+            setup.PlotHidden = true;
+            setup.PlotTransparency = true;
+
+            Assert.True(setup.PlotHidden);
+            Assert.Throws<InvalidOperationException>(() => setup.ShadePlot = DxfPlotSettingsShadePlotType.Rendered);
+            var again = (DxfPlotSettings)Opened(Saved(db)).PlotSettingsDictionary["Old"];
+            Assert.True(again.PlotHidden);
+            Assert.True(again.PlotTransparency);
+        }
+
+        [Fact]
+        public void APageSetupCopiedInNoDrawing_TakesTheTransparencyAndShadePlot_OfItsSource()
+        {
+            var source = new DxfPlotSettings();
+            source.PlotTransparency = true;
+            source.ShadePlot = DxfPlotSettingsShadePlotType.Rendered;
+            var copy = new DxfPlotSettings();
+
+            copy.CopyFrom(source);
+
+            Assert.True(copy.PlotTransparency);
+            Assert.Equal(DxfPlotSettingsShadePlotType.Rendered, copy.ShadePlot);
+            DxfDatabase db = Drawing();
+            DxfPlotSettings added = Added(db, "B");
+            added.CopyFrom(copy);
+            Assert.True(added.PlotTransparency);
+            added.PlotTransparency = false;
+            Assert.False(added.PlotTransparency);
+            Assert.DoesNotContain(
+                "PLOTTRANSPARENCY\n1071",
+                db.ToText().Replace("\r\n", "\n"),
+                StringComparison.Ordinal
+            );
+        }
+
+        [Fact]
+        public void ALayoutsShadePlotAndTransparency_AreKeptThroughASave()
+        {
+            DxfDatabase db = Drawing();
+            DxfLayout layout = db.Layouts.First(l => !l.ModelType);
+
+            layout.PlotHidden = true;
+            layout.PlotTransparency = true;
+            layout.DrawViewportsFirst = false;
+
+            DxfLayout again = Opened(Saved(db)).Layouts.First(l => !l.ModelType);
+            Assert.True(again.PlotHidden);
+            Assert.True(again.PlotTransparency);
+            Assert.False(again.DrawViewportsFirst);
+            Assert.Equal(layout.LayoutName, again.LayoutName);
+        }
+
+        [Theory]
+        [InlineData(DxfPlotSettingsShadePlotType.Rendered, true)]
+        [InlineData(DxfPlotSettingsShadePlotType.Wireframe, true)]
+        [InlineData(DxfPlotSettingsShadePlotType.Hidden, false)]
+        public void AShadePlotSetInNoDrawing_IsNotLeftOutOfADrawingOfR2000InSilence(
+            DxfPlotSettingsShadePlotType shade,
+            bool refused
+        )
+        {
+            var db = new DxfDatabase("AC1015");
+            db.NamedObjectsDictionary.SetAt("ACAD_PLOTSETTINGS", new DxfDBDictionary());
+            var setup = new DxfPlotSettings { ShadePlot = shade };
+
+            if (refused)
+            {
+                Assert.Throws<InvalidOperationException>(() => db.PlotSettingsDictionary.SetAt("P", setup));
+                Assert.False(db.PlotSettingsDictionary.Contains("P"));
+            }
+            else
+            {
+                db.PlotSettingsDictionary.SetAt("P", setup);
+                Assert.True(setup.PlotHidden);
+            }
         }
     }
 }

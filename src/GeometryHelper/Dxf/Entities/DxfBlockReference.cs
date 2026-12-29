@@ -784,29 +784,21 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the units the block is drawn in (group 70 of its BLOCK_RECORD), as AutoCAD's <c>BlockUnit</c>;
-        /// <see cref="DxfUnits.Undefined"/> where the drawing gives none, as one older than R2007 does not.
+        /// Gets or sets the units the block is drawn in, as <see cref="DxfBlockTableRecord.Units"/> reads them and as AutoCAD's
+        /// <c>BlockUnit</c>; <see cref="DxfUnits.Undefined"/> where the drawing gives none.
         /// </summary>
+        /// <value>Set, the units of the block itself (<see cref="DxfBlockTableRecord.Units"/>), as AutoCAD 2021 sets them: every INSERT of it reads them.</value>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the unit set is not one of <see cref="DxfUnits"/>.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set on an INSERT of no block of a drawing, or on a block of a file older than R2000 (AC1015), or one erased.</exception>
         public DxfUnits BlockUnit
         {
-            get
+            set
             {
-                DxfItem record = BlockTableRecord?.Item;
-
-                if (record == null || record.Type != "BLOCK_RECORD")
-                {
-                    return DxfUnits.Undefined;
-                }
-
-                return int.TryParse(
-                    record.File.ValueOf(record, 70)?.Trim(),
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out int units
-                )
-                    ? (DxfUnits)units
-                    : DxfUnits.Undefined;
+                DxfBlockTableRecord block = BlockTableRecord
+                    ?? throw new InvalidOperationException("The INSERT names no block of a drawing to give units.");
+                block.Units = value;
             }
+            get => BlockTableRecord?.Units ?? DxfUnits.Undefined;
         }
 
         /// <summary>
@@ -3445,7 +3437,7 @@ namespace GeometryHelper.Dxf
 
             contexts?.Invoke();
 
-            if (before == null || !before.TryGetInverse(out GeoTransform3 undo, Tolerance.Default))
+            if (_leaveAttributes || before == null || !before.TryGetInverse(out GeoTransform3 undo, Tolerance.Default))
             {
                 return;
             }
@@ -3471,6 +3463,39 @@ namespace GeometryHelper.Dxf
             finally
             {
                 _exploding = false;
+            }
+        }
+
+        // Set while a change asks for the ATTRIBs to be left where they are.
+        private bool _leaveAttributes;
+
+        /// <summary>
+        /// Runs a change of where the INSERT stands with its ATTRIBs left as they are, as AutoCAD's properties leave them:
+        /// <see cref="Position"/>, <see cref="Rotation"/>, <see cref="ScaleFactors"/>, <see cref="Normal"/> and
+        /// <see cref="BlockTransform"/> set inside it move the block alone, and ATTSYNC, or <see cref="DxfEntity.TransformBy"/>
+        /// outside it, is what moves the ATTRIBs. An annotative INSERT writes its contexts as it does outside it, the ATTRIBs'
+        /// left. <c>insert.LeaveAttributes(() => insert.Position = new GeoPoint3(400, 10, 0));</c> moves the block of an ATTRIB
+        /// at (351, 102, 0), which stays there.
+        /// </summary>
+        /// <param name="change">The change.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the change is null.</exception>
+        public void LeaveAttributes(Action change)
+        {
+            if (change == null)
+            {
+                throw new ArgumentNullException(nameof(change));
+            }
+
+            bool was = _leaveAttributes;
+            _leaveAttributes = true;
+
+            try
+            {
+                change();
+            }
+            finally
+            {
+                _leaveAttributes = was;
             }
         }
 

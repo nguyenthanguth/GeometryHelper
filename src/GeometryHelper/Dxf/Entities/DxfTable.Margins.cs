@@ -397,6 +397,35 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            // One side of a cell's margins: its own, else the table's and the style's for the pair it is of (top and bottom as
+            // the top, left and right as the left), the style's own right or bottom for its kind of row where the table has none.
+            internal double Side(int index, int side)
+            {
+                CellFormat format = _formats?[index];
+                int kind = _kinds[index / _columns];
+                double? own =
+                    side == 0 ? format?.VerticalMargin
+                    : side == 1 ? format?.HorizontalMargin
+                    : side == 2 ? format?.BottomMargin
+                    : format?.RightMargin;
+
+                if (own.HasValue)
+                {
+                    return own.Value;
+                }
+
+                if (side == 0 || side == 2)
+                {
+                    double? ofKind = side == 0 ? _styled[kind]?.VerticalMargin : _styled[kind]?.BottomMargin;
+                    double? ofData = side == 0 ? _styled[2]?.VerticalMargin : _styled[2]?.BottomMargin;
+                    return Margin(null, _ownDown, ofKind, ofData, _down);
+                }
+
+                double? across = side == 1 ? _styled[kind]?.HorizontalMargin : _styled[kind]?.RightMargin;
+                double? data = side == 1 ? _styled[2]?.HorizontalMargin : _styled[2]?.RightMargin;
+                return Margin(null, _ownAcross, across, data, _across);
+            }
+
             // A cell's margin: its own, else the table's own, else the one the style gives its kind of row where that is not
             // AutoCAD's own Standard's, else the style's. Where the style's data rows have margins of their own, the style's
             // (40, 41) are theirs, and a kind the map gives none has AutoCAD's 0.06.

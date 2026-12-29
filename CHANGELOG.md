@@ -21,6 +21,42 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   `TextString`, `GetMergeRange`, `GetCellState`, `TableStyle` and the cell reads cost the cell, not the table (200 writes to
   a table of 2 000 rows by 8 columns, each after a read, took 0.2 to 28 s, and take under 0.1 s).
 
+- **NEW.** `DxfPlotSettings` sets `PlotHidden`, `PlotViewportBorders`, `ShowPlotStyles`, `DrawViewportsFirst`, `ShadePlot`
+  and its resolution and dots per inch as AutoCAD 2021's `PlotSettings` does (hidden lines and the shade plot set
+  together), and gets and sets `PlotTransparency`; `CopyFrom` copies it.
+- **CHANGED.** Every setter of a page setup works while it is in no drawing, and what it holds is written when it is
+  added. Before, each threw `InvalidOperationException`.
+- **NEW.** `DxfViewportTableRecord` is made with `new` and added to the VPORT table, two of one name for a tiled
+  configuration, and gets and sets centre, height, width, target, direction, twist, corners, lens, clips and view mode;
+  `DxfViewTableRecord` sets its direction, lens, clips and view mode.
+- **NEW.** A `DxfMLeader` in no drawing takes a block content (and arrow, linetype and text style) of the drawing it is
+  to be added to, and is placed when added as AutoCAD 2021 places it. It gets and sets `TextStyle`,
+  `LeaderLineLinetype`, and a leader line's own linetype and arrow.
+- **CHANGED.** A block given to a multileader whose leader lines are landed already lands them on it, as AutoCAD 2021.
+- **NEW.** `DxfMLeaderStyle` sets `Name`, `BlockRotation`, `EnableBlockRotation`, `TextAlignmentType`, and gets and sets
+  `EnableBlockScale`, `DrawLeaderOrderType` and `DrawMLeaderOrderType`.
+- **FIXED.** `DxfLeader.Annotation` set to null takes the hook line and the size of the note, and erasing the note takes
+  the size, as AutoCAD 2021.
+- **NEW.** `DxfTolerance` sets `Dimclrd`, `Dimclrt`, `Dimgap`, `Dimscale`, `Dimtxt`, `Dimtxsty` and
+  `SetDimstyleData`, and gives its `GetBoundingPoints` and `GetBoundingPolyline`.
+- **NEW.** `DxfTable` sets `IsTitleSuppressed`, `IsHeaderSuppressed`, `HorizontalCellMargin` and `VerticalCellMargin`,
+  and gets and sets a cell's margins (`GetMargin`, `SetMargin`); `DxfTableStyle` those of a cell style.
+- **CHANGED.** `DxfTable.SetTextString` keeps a line break, as AutoCAD 2021. Before, it refused one.
+- **FIXED.** A table shown with its title over a style that leaves titles out, as AutoCAD 2021 writes it (`93 1`,
+  `280 0`, the row of its TABLECONTENT a title's), reads it shown.
+- **FIXED.** A DWG written keeps a cell's own margins where the cell has an alignment or a fill of its own.
+- **NEW.** `DxfBlockReference.BlockUnit` can be set, and `LeaveAttributes` runs a change of the INSERT's placing with its
+  ATTRIBs left where they are.
+- **CHANGED.** `DxfBlockReference.BlockUnit` of a drawing of R2000 or R2004 reads the unit the block keeps there, as
+  `DxfBlockTableRecord.Units` does.
+- **NEW.** `DxfBlockTableRecord.RedefineDynamicBlock` gives a dynamic block the definition of another drawing's; a changed
+  INSERT keeps its anonymous block, as AutoCAD 2021's `WblockCloneObjects` with Replace keeps it.
+- **FIXED.** A table given its title or header before it is added to a drawing names its style where AutoCAD reads it. A
+  DWG saved of one lost the style.
+- **FIXED.** A table's own margins go into the TABLECONTENT made for it afterwards, and a title shown over a style that
+  hides it stays shown in a DWG of R2007.
+- **CHANGED.** A DWG of R2010 or later says among what it left out that a table style's suppressed title or header is not
+  kept, as AutoCAD 2021's own DWG keeps none.
 - **FIXED.** `TransformBy` of an object under 2D constraints moves the values of its nodes with it, as AutoCAD 2021 writes
   them after MOVE, ROTATE and MIRROR, a block held by a constraint and the line between two points of one with it. Before, a drawing turned or mirrored whole and saved as a DWG had its lines drawn
   back to the old places by the next change. The library solves no constraints: an object moved alone leaves them unmet,

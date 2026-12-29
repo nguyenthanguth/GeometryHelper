@@ -242,6 +242,82 @@ namespace GeometryHelper.Dxf
             return entry?.Id ?? 0;
         }
 
+        // The map of the style's cell styles and the entry of a name in it; the entry's groups from its 300 CELLSTYLE on.
+        private List<DxfTypedValue> MapOf(string cellStyle, out DxfItem map, out MapEntry entry)
+        {
+            map = CellStyleMapItem();
+            int id = GetCellStyleId(cellStyle);
+
+            if (id == 0)
+            {
+                throw new ArgumentException(
+                    "The table style has no cell style named " + cellStyle + ".",
+                    nameof(cellStyle)
+                );
+            }
+
+            List<DxfTypedValue> groups = map == null ? null : Item.File.TailOf(map, 0);
+            entry = groups == null ? null : Entries(groups, out _).Find(e => e.Id == id);
+            return groups;
+        }
+
+        // The place of the margin of a side (top, left, bottom, right) of an entry of the map; -1 where it holds none.
+        private static int MarginAt(List<DxfTypedValue> groups, MapEntry entry, int side)
+        {
+            for (int i = entry.From; i <= entry.To && i < groups.Count; i++)
+            {
+                if (groups[i].TypeCode == 1 && groups[i].Value.Trim() == "CELLMARGIN_BEGIN")
+                {
+                    return i + 1 + side;
+                }
+            }
+
+            return -1;
+        }
+
+        private double? MapMargin(string cellStyle, int side)
+        {
+            List<DxfTypedValue> groups = MapOf(cellStyle, out _, out MapEntry entry);
+            int at = entry == null ? -1 : MarginAt(groups, entry, side);
+            return at >= 0 && Numbers.TryRead(groups[at].Value, out double value) ? value : (double?)null;
+        }
+
+        private void SetMapMargins(string cellStyle, DxfCellMargins margins, string value)
+        {
+            InFile("be changed");
+
+            // A name the style has not is refused before a map is made for it.
+            MapOf(cellStyle, out _, out _);
+            MapToChange();
+            List<DxfTypedValue> groups = MapOf(cellStyle, out DxfItem map, out MapEntry entry);
+            int first = entry == null ? -1 : MarginAt(groups, entry, 0);
+
+            if (first < 0)
+            {
+                throw new InvalidOperationException(
+                    "The table style keeps no margins of its cell styles: a drawing of R2007 (AC1021) or later keeps them in its CELLSTYLEMAP."
+                );
+            }
+
+            var changed = new List<KeyValuePair<int, string>>();
+
+            for (int k = 0; k < 4; k++)
+            {
+                KeyValuePair<int, string> was = new KeyValuePair<int, string>(
+                    groups[first + k].TypeCode,
+                    groups[first + k].Value
+                );
+                changed.Add((margins & (DxfCellMargins)(1 << k)) != 0 ? new KeyValuePair<int, string>(40, value) : was);
+            }
+
+            for (int i = first + 4; i < groups.Count; i++)
+            {
+                changed.Add(new KeyValuePair<int, string>(groups[i].TypeCode, groups[i].Value));
+            }
+
+            Item.File.ReplaceTail(map, first, changed);
+        }
+
         /// <summary>Gets the name of the cell style of an id (<see cref="GetCellStyleId"/>); null where the style has none.</summary>
         /// <param name="id">The id.</param>
         /// <returns>The name, or null.</returns>

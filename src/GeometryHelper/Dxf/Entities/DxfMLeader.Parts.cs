@@ -101,6 +101,14 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            if (given != null && given != database)
+            {
+                throw new ArgumentException(
+                    "The MULTILEADER was given records of another drawing: add it to that one.",
+                    "entity"
+                );
+            }
+
             Rec rec = Read();
 
             if (Text(rec.After, 340)?.Trim() == "0")
@@ -218,6 +226,22 @@ namespace GeometryHelper.Dxf
 
             wordsTextStyle = null;
             wordsInMemory = false;
+
+            if (given != null)
+            {
+                adding = true;
+
+                try
+                {
+                    Placed(rec);
+                }
+                finally
+                {
+                    adding = false;
+                    given = null;
+                }
+            }
+
             Write(rec);
             TrimToVersion(database.File);
         }
@@ -1556,7 +1580,43 @@ namespace GeometryHelper.Dxf
         private DxfDatabase Database() => IsResident ? Item.File.Database : null;
 
         /// <summary>The block of the handle of its BLOCK_RECORD; null where the drawing has none, or the handle is nought.</summary>
-        private DxfBlockTableRecord BlockByHandle(string handle) => BlockByHandle(Database(), handle);
+        private DxfBlockTableRecord BlockByHandle(string handle) => BlockByHandle(Naming(), handle);
+
+        /// <summary>The drawing the handles of the records are read in: its own, or, in no drawing, the one of the records given to it.</summary>
+        private DxfDatabase Naming() => Database() ?? (IsResident ? null : given);
+
+        /// <summary>
+        /// The drawing the records named are read from, for the getters alone: as <see cref="Naming"/>, else the one a copy in
+        /// no drawing was made in, which it is not held to.
+        /// </summary>
+        private DxfDatabase ReadFrom() => Naming() ?? (IsResident ? null : copiedFrom);
+
+        /// <summary>
+        /// Refuses a record given to the MULTILEADER that is of another drawing than its own; in no drawing, than the records given
+        /// before, and keeps that drawing, the one it is to be added to.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when the record is of no drawing, or of another.</exception>
+        private void CheckOwnRecord(DxfDBObject record, string message)
+        {
+            DxfDatabase database = Database() ?? (IsResident || !record.IsResident ? null : record.Item.File.Database);
+
+            // By the record's own file: a search of the drawing by handle would read its every entity.
+            if (
+                !record.IsResident
+                || record.IsErased
+                || database == null
+                || record.Item.File != database.File
+                || (!IsResident && given != null && given != database)
+            )
+            {
+                throw new ArgumentException(message, "value");
+            }
+
+            if (!IsResident)
+            {
+                given = database;
+            }
+        }
 
         /// <summary>The block of the handle of its BLOCK_RECORD in a drawing; null where it has none, or the handle is nought.</summary>
         internal static DxfBlockTableRecord BlockByHandle(DxfDatabase database, string handle)

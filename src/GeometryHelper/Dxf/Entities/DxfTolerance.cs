@@ -203,6 +203,172 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Gets or sets the colour of the frame's lines (DIMCLRD, 176), as AutoCAD's <c>Dimclrd</c>: the override, else the style's.</summary>
+        /// <value>Set, a colour of AutoCAD's index, BYBLOCK or BYLAYER, written as an override where it differs from what the frame reads.</value>
+        /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour set is none of those, or the frame is in no drawing.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
+        public DxfColor Dimclrd
+        {
+            get => GetDimstyleData().Dimclrd;
+            set => SetVariable(data => data.Dimclrd = CheckColour(value, "DIMCLRD"));
+        }
+
+        /// <summary>Gets or sets the colour of the frame's words (DIMCLRT, 178), as AutoCAD's <c>Dimclrt</c>: the override, else the style's.</summary>
+        /// <value>Set as <see cref="Dimclrd"/> is.</value>
+        /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour set is none of AutoCAD's index, BYBLOCK and BYLAYER, or the frame is in no drawing.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
+        public DxfColor Dimclrt
+        {
+            get => GetDimstyleData().Dimclrt;
+            set => SetVariable(data => data.Dimclrt = CheckColour(value, "DIMCLRT"));
+        }
+
+        /// <summary>Gets or sets the gap about the frame's words (DIMGAP, 147), as AutoCAD's <c>Dimgap</c>; nought or below is kept as AutoCAD keeps it.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the gap set is not finite.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
+        public double Dimgap
+        {
+            get => GetDimstyleData().Dimgap;
+            set => SetNumber("Dimgap", value, data => data.Dimgap = value);
+        }
+
+        /// <summary>Gets or sets the scale of the sizes of the style (DIMSCALE, 40), as AutoCAD's <c>Dimscale</c>.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is not a finite number of nought or more.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
+        public double Dimscale
+        {
+            get => GetDimstyleData().Dimscale;
+            set => SetNumber("Dimscale", value, data => data.Dimscale = value);
+        }
+
+        /// <summary>Gets or sets the height of the frame's words (DIMTXT, 140), as AutoCAD's <c>Dimtxt</c>; the rows are twice as high.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
+        public double Dimtxt
+        {
+            get => GetDimstyleData().Dimtxt;
+            set => SetNumber("Dimtxt", value, data => data.Dimtxt = value);
+        }
+
+        /// <summary>
+        /// Gets or sets the text style of the frame's words (DIMTXSTY, 340), as AutoCAD's <c>Dimtxsty</c> and <c>TextStyleId</c>:
+        /// the override, else the style's; null where neither names one of the drawing.
+        /// </summary>
+        /// <exception cref="ArgumentNullException">Thrown when the text style set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the text style is of another drawing, or the frame is in none.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the frame is erased.</exception>
+        public DxfTextStyleTableRecord Dimtxsty
+        {
+            get => GetDimstyleData().Dimtxsty;
+            set
+            {
+                if (value == null)
+                {
+                    throw new ArgumentNullException(nameof(value));
+                }
+
+                SetVariable(data => data.Dimtxsty = value);
+            }
+        }
+
+        private void SetVariable(Action<DxfDimStyleTableRecord> set)
+        {
+            DxfDimStyleTableRecord data = GetDimstyleData();
+            set(data);
+            SetDimstyleData(data);
+        }
+
+        // A number checked against the bounds AutoCAD 2021 keeps a variable of an entity within, as the leader checks it.
+        private void SetNumber(string name, double value, Action<DxfDimStyleTableRecord> set)
+        {
+            DxfDatabase.CheckEntityDimRange(DxfDimVariable.Named(name), value, nameof(value));
+            SetVariable(set);
+        }
+
+        private static DxfColor CheckColour(DxfColor value, string name)
+        {
+            if (value == null)
+            {
+                throw new ArgumentNullException(nameof(value));
+            }
+
+            if (!value.IsByAci && !value.IsByBlock && !value.IsByLayer)
+            {
+                throw new ArgumentException(
+                    name + " holds a colour of AutoCAD's index, BYBLOCK or BYLAYER: " + value + " is none of them.",
+                    nameof(value)
+                );
+            }
+
+            return value;
+        }
+
+        /// <summary>
+        /// Gets the corners of the box of the frame's rows, as AutoCAD's <c>GetBoundingPoints</c>: top left, top right, bottom
+        /// right and bottom left, as wide as its widest row; in the world.
+        /// </summary>
+        /// <returns>The four points.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when the words are not measured, as <see cref="GeometricExtents"/> says.</exception>
+        public IReadOnlyList<GeoPoint3> GetBoundingPoints()
+        {
+            List<double> widths = Outline(out Func<double, int, GeoPoint3> at);
+            double widest = 0.0;
+
+            foreach (double width in widths)
+            {
+                widest = Math.Max(widest, width);
+            }
+
+            return new[] { at(0.0, 0), at(widest, 0), at(widest, widths.Count), at(0.0, widths.Count) };
+        }
+
+        /// <summary>
+        /// Gets the outline of the frame's rows, as AutoCAD's <c>GetBoundingPolyline</c>: the top left, then down the right side
+        /// row by row, a step where the next row is narrower or wider, and the bottom left; in the world. Two rows of one width
+        /// give the step's two points at one place.
+        /// </summary>
+        /// <returns>The points, in order.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when the words are not measured, as <see cref="GeometricExtents"/> says.</exception>
+        public IReadOnlyList<GeoPoint3> GetBoundingPolyline()
+        {
+            List<double> widths = Outline(out Func<double, int, GeoPoint3> at);
+            var points = new List<GeoPoint3> { at(0.0, 0) };
+
+            for (int row = 0; row < widths.Count; row++)
+            {
+                points.Add(at(widths[row], row));
+                points.Add(at(widths[row], row + 1));
+            }
+
+            points.Add(at(0.0, widths.Count));
+            return points.AsReadOnly();
+        }
+
+        // The widths of the rows, and the point a distance along the frame at the top of a row, its rows twice the text height.
+        private List<double> Outline(out Func<double, int, GeoPoint3> point)
+        {
+            DxfDimStyleTableRecord data = GetDimstyleData();
+            double h = data.Dimtxt * (data.Dimscale > 0.0 ? data.Dimscale : 1.0);
+            List<double> widths = h > 0.0 && !double.IsInfinity(h) ? RowWidths(data, h) : null;
+
+            if (widths == null || widths.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "The words of the frame are measured by the drawing's fonts, and these are not: give the drawing a font search path."
+                );
+            }
+
+            GeoPoint3 origin = Location;
+            GeoVector3 x = Direction;
+            GeoVector3 y = Normal.CrossProduct(x);
+            double length = y.Length;
+            y = length > 0.0 ? y.Divide(length) : new GeoVector3(0.0, 1.0, 0.0);
+            point = (u, row) => origin.Add(x.Multiply(u)).Add(y.Multiply(h - 2.0 * h * row));
+            return widths;
+        }
+
         /// <summary>
         /// Gets the variables the frame is drawn with, as AutoCAD's <c>GetDimstyleData</c>: a new
         /// <see cref="DxfDimStyleTableRecord"/> in no table, named as its <see cref="DimensionStyleName"/>, each variable as the
@@ -381,7 +547,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a value is not finite or not a valid lineweight.</exception>
         /// <exception cref="ArgumentException">Thrown when a record of the record is of another drawing, or the frame is in none.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the frame is erased, or its file is too old for a variable given.</exception>
-        internal void SetDimstyleData(DxfDimStyleTableRecord style)
+        public void SetDimstyleData(DxfDimStyleTableRecord style)
         {
             if (style == null)
             {

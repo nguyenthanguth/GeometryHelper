@@ -219,5 +219,80 @@ namespace GeometryHelper.UnitTest.Dxf
                 Dstyle(frame)
             );
         }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        public void AFramesOverridesOfItsStyle_AreSet_AndReadBack(string version)
+        {
+            var db = new DxfDatabase(version);
+            var style = new DxfTextStyleTableRecord { Name = "Frames", FileName = "txt.shx" };
+            db.TextStyleTable.Add(style);
+            var frame = new DxfTolerance { Text = "%%v0.5" };
+            db.ModelSpace.AppendEntity(frame);
+
+            frame.Dimclrd = DxfColor.OfIndex(1);
+            frame.Dimclrt = DxfColor.OfIndex(2);
+            frame.Dimtxt = 7;
+            frame.Dimgap = -0.5;
+            frame.Dimscale = 2;
+            frame.Dimtxsty = style;
+
+            var again = (DxfTolerance)Opened(Saved(db)).ModelSpace.Single();
+
+            foreach (DxfTolerance read in new[] { frame, again })
+            {
+                Assert.Equal((short)1, read.Dimclrd.ColorIndex);
+                Assert.Equal((short)2, read.Dimclrt.ColorIndex);
+                Assert.Equal(7, read.Dimtxt);
+                Assert.Equal(-0.5, read.Dimgap);
+                Assert.Equal(2, read.Dimscale);
+                Assert.Equal("Frames", read.Dimtxsty.Name);
+            }
+
+            Assert.Contains("1070\n140\n1040\n7", db.ToText().Replace("\r\n", "\n"), StringComparison.Ordinal);
+            Assert.Throws<ArgumentOutOfRangeException>(() => frame.Dimtxt = 0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => frame.Dimscale = -1);
+            Assert.Throws<ArgumentException>(() => frame.Dimclrd = DxfColor.FromRgb(10, 20, 30));
+        }
+
+        [Fact]
+        public void TheBoxAndOutlineOfAFramesRows_AreAutoCad2021s()
+        {
+            var db = new DxfDatabase("AC1032")
+            {
+                FontSearchPath = Environment.GetFolderPath(Environment.SpecialFolder.Fonts),
+            };
+            var arial = new DxfTextStyleTableRecord { Name = "A", FileName = "arial.ttf" };
+            db.TextStyleTable.Add(arial);
+            DxfTolerance frame = Frame(
+                db,
+                "{\\Fgdt;j}%%v0.1%%vA\n{\\Fgdt;f}%%v0.05%%v\n5{\\Fgdt;p}\nD",
+                new GeoPoint3(0, 260, 0),
+                new GeoVector3(1, 0, 0),
+                false
+            );
+            frame.Dimtxsty = arial;
+
+            IReadOnlyList<GeoPoint3> box = frame.GetBoundingPoints();
+            IReadOnlyList<GeoPoint3> outline = frame.GetBoundingPolyline();
+
+            Assert.Equal(4, box.Count);
+            Assert.Equal(10, outline.Count);
+            Assert.Equal(260.18, box[0].Y, 9);
+            Assert.Equal(258.74, box[2].Y, 9);
+            double[] widths = { 1.2710504774897682, 1.0903371662443968, 0.59655622685636323, 0.32881309686221011 };
+
+            for (int row = 0; row < 4; row++)
+            {
+                Assert.Equal(widths[row], outline[1 + 2 * row].X, 6);
+                Assert.Equal(260.18 - 0.36 * row, outline[1 + 2 * row].Y, 9);
+                Assert.Equal(widths[row], outline[2 + 2 * row].X, 6);
+                Assert.Equal(260.18 - 0.36 * (row + 1), outline[2 + 2 * row].Y, 9);
+            }
+
+            Assert.Equal(widths[0], box[1].X, 6);
+            Assert.Throws<NotSupportedException>(() => frame.Explode());
+        }
     }
 }

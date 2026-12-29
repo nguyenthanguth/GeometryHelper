@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -932,6 +934,76 @@ namespace GeometryHelper.UnitTest.Dxf
                     Math.Max(g.StartPoint.DistanceTo(line.StartPoint), g.EndPoint.DistanceTo(line.EndPoint))
                 );
                 Assert.True(best <= 1E-6, "the line " + line + " is " + best.ToString("R") + " from the nearest");
+            }
+        }
+
+        private static DxfBlockReference Attributed(DxfDatabase db)
+        {
+            var block = new DxfBlockTableRecord { Name = "A" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(-10, -5, 0), new GeoPoint3(20, 15, 0)));
+            var insert = new DxfBlockReference(new GeoPoint3(350, 100, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+            insert.AttributeCollection.AppendAttribute(
+                new DxfAttributeReference
+                {
+                    Position = new GeoPoint3(351, 102, 0),
+                    Tag = "TAG",
+                    Height = 2,
+                    TextString = "v",
+                }
+            );
+            return insert;
+        }
+
+        [Fact]
+        public void APlacingSetterInLeaveAttributes_LeavesThemWhereTheyAre_AsAutoCad2021sProperties()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockReference insert = Attributed(db);
+            DxfAttributeReference attribute = insert.AttributeCollection.Single();
+
+            insert.LeaveAttributes(() =>
+            {
+                insert.Position = new GeoPoint3(400, 10, 0);
+                insert.Rotation = 0.5;
+                insert.ScaleFactors = new GeoVector3(3, 3, 3);
+                insert.Normal = new GeoVector3(0, 1, 1);
+                insert.BlockTransform = GeoTransform3.Translation(new GeoVector3(500, 50, 0));
+            });
+
+            Assert.Equal(new GeoPoint3(500, 50, 0), insert.Position);
+            Assert.Equal(new GeoPoint3(351, 102, 0), attribute.Position);
+            Assert.Equal(0, attribute.Rotation);
+            Assert.Equal(2, attribute.Height);
+
+            insert.Position = new GeoPoint3(600, 50, 0);
+            Assert.Equal(new GeoPoint3(451, 102, 0), attribute.Position);
+            Assert.Throws<ArgumentNullException>(() => insert.LeaveAttributes(null));
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void TheUnitsSetThroughAnInsert_AreItsBlocks(string version)
+        {
+            var db = new DxfDatabase(version);
+            DxfBlockReference insert = Attributed(db);
+
+            insert.BlockUnit = DxfUnits.Inches;
+
+            Assert.Equal(DxfUnits.Inches, insert.BlockTableRecord.Units);
+            Assert.Equal(DxfUnits.Inches, insert.BlockUnit);
+            foreach (
+                DxfDatabase read in new[]
+                {
+                    DxfDatabase.Parse(db.ToText()),
+                    DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version, out _))),
+                }
+            )
+            {
+                Assert.Equal(DxfUnits.Inches, read.ModelSpace.OfType<DxfBlockReference>().Single().BlockUnit);
             }
         }
     }

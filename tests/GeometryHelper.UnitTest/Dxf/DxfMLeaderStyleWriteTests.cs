@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -296,6 +298,63 @@ namespace GeometryHelper.UnitTest.Dxf
             style.ArrowSize = 3;
             string after = Lf(db.ToText());
             Assert.Equal(before.Replace("\n 44\n4.0\n", "\n 44\n3.0\n"), after);
+        }
+
+        [Theory]
+        [InlineData("AC1021")]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void AStylesBlockTurnAlignmentAndDrawOrders_AreSet_AndItIsRenamed(string version)
+        {
+            DxfDatabase db = Drawing(version);
+            var style = new DxfMLeaderStyle();
+            db.MLeaderStyleDictionary.SetAt("SX", style);
+
+            style.BlockRotation = 0.5;
+            style.EnableBlockRotation = false;
+            style.EnableBlockScale = false;
+            style.TextAlignmentType = DxfTextAlignmentType.CenterAlignment;
+            style.DrawLeaderOrderType = DxfDrawLeaderOrderType.DrawLeaderTailFirst;
+            style.DrawMLeaderOrderType = DxfDrawMLeaderOrderType.DrawContentFirst;
+            style.Name = "S2";
+
+            Assert.Equal("S2", style.Name);
+            Assert.Same(style, db.MLeaderStyleDictionary["S2"]);
+            foreach (
+                DxfDatabase read in new[]
+                {
+                    DxfDatabase.Parse(db.ToText()),
+                    DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version, out _))),
+                }
+            )
+            {
+                var again = (DxfMLeaderStyle)read.MLeaderStyleDictionary["S2"];
+                Assert.Equal(0.5, again.BlockRotation, 12);
+                Assert.False(again.EnableBlockRotation);
+                Assert.False(again.EnableBlockScale);
+                Assert.Equal(DxfTextAlignmentType.CenterAlignment, again.TextAlignmentType);
+                Assert.Equal(DxfDrawLeaderOrderType.DrawLeaderTailFirst, again.DrawLeaderOrderType);
+                Assert.Equal(DxfDrawMLeaderOrderType.DrawContentFirst, again.DrawMLeaderOrderType);
+            }
+        }
+
+        [Fact]
+        public void AStyleIsNotRenamedToAnothersName_NorToOneAutoCadRefuses()
+        {
+            DxfDatabase db = Drawing();
+            db.MLeaderStyleDictionary.SetAt("Standard", new DxfMLeaderStyle());
+            var style = new DxfMLeaderStyle();
+            db.MLeaderStyleDictionary.SetAt("SX", style);
+
+            foreach (string name in new[] { "standard", "a|b", "*x", " x ", "" })
+            {
+                Assert.Throws<ArgumentException>(() => style.Name = name);
+            }
+
+            Assert.Equal("SX", style.Name);
+            style.Name = "sx";
+            Assert.Equal("sx", style.Name);
+            Assert.Throws<ArgumentOutOfRangeException>(() => style.TextAlignmentType = (DxfTextAlignmentType)9);
         }
     }
 }

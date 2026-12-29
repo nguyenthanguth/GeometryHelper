@@ -792,3 +792,16 @@ its sheet, scale and plotter, and AutoCAD 2021 reads both the DXF and the DWG, A
 - [Entities and curves](entities.md): what every entity has.
 - [Blocks and attributes](blocks.md): INSERTs of the blocks.
 - [Editing rules and what the model does not do](rules.md).
+
+## Page settings, views and viewports set in code
+
+Every setter of a page setup works before it is added to a drawing: `var setup = new DxfPlotSettings { PlotHidden = true,
+PlotTransparency = true }` and then `db.PlotSettingsDictionary.SetAt("Lines", setup)`. `PlotHidden` and `ShadePlot` go
+together as in AutoCAD 2021: hidden on shades the viewports hidden, hidden off shades them as wires. A shade plot by a
+visual style or a render preset is refused, as is one set on a drawing of R2000, which holds none, and the adding to such
+a drawing of a page setup that was set to wires or rendered before.
+
+A tiled configuration is two records of one name:
+`db.ViewportTable.Add(new DxfViewportTableRecord { Name = "Two", UpperRightCorner = new GeoPoint2(0.5, 1) })` and the
+second from (0.5, 0). A corner off the screen (outside 0 to 1), a height, width or lens of nought, and a direction of no
+length are refused: AutoCAD keeps some of them in memory and cannot read them back.

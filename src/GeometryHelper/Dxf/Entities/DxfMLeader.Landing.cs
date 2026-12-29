@@ -47,7 +47,7 @@ namespace GeometryHelper.Dxf
         {
             Section(ctx.Head, 296, BlockCodes, out int from, out int to);
             string handle = from < 0 ? null : BlockText(rec, 341) ?? Text(rec.After, 344);
-            block = handle == null ? null : BlockByHandle(Database(), handle.Trim());
+            block = handle == null ? null : BlockByHandle(handle.Trim());
 
             if (block == null)
             {
@@ -152,7 +152,10 @@ namespace GeometryHelper.Dxf
             double middle = (left + right) / 2.0;
             onLeft = side < middle;
             GeoVector3 position = insert.Position.ToVector();
-            bool atBase = Whole(Text(rec.After, 176), 0) == 1;
+            // In no drawing AutoCAD 2021 connects a block at its base until the style is taken on adding.
+            bool atBase =
+                Whole(Text(rec.After, 176), 0) == 1
+                || (InNoDrawing && (Whole(Text(rec.After, 90), 0) & (1 << 23)) == 0);
 
             // The line along x the leader meets the block on, through the middle of the box or the block's position.
             double along = atBase ? position.DotProduct(x) : middle;
@@ -300,6 +303,32 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void Landed(Rec rec, Ctx ctx) => LandAnew(rec, ctx, ctx.Leaders);
 
+        /// <summary>
+        /// The block of a MULTILEADER made in no drawing placed as AutoCAD 2021 places it when it is added: the base point of the
+        /// content at the end of the dogleg of its first landed leader, or left where the block was met at its base, and the
+        /// block moved so that it is met there as its style connects it.
+        /// </summary>
+        private void Placed(Rec rec)
+        {
+            Ctx ctx = Context(rec);
+
+            if (!HasSection(ctx, 296, BlockCodes))
+            {
+                return;
+            }
+
+            LeaderPart first = ctx.Leaders.Find(l => HasLanding(l) && l.Lines.Count > 0);
+
+            if (first != null)
+            {
+                GeoVector3 dogleg = Unit(PointOf(first.Head, 11, new GeoPoint3(1.0, 0.0, 0.0)).ToVector());
+                GeoPoint3 start = PointOf(first.Head, 10, new GeoPoint3(0.0, 0.0, 0.0));
+                PutPoint(ctx.Head, 10, start.Add(dogleg.Multiply(Num(Text(first.Head, 40), 0.0))), ContextOrder);
+            }
+
+            Rebased(rec, ctx);
+        }
+
         /// <summary>The leaders given landed anew at the content, as <see cref="Landed"/> lands each.</summary>
         private void LandAnew(Rec rec, Ctx ctx, List<LeaderPart> leaders)
         {
@@ -328,7 +357,9 @@ namespace GeometryHelper.Dxf
                 }
 
                 GeoVector3 dogleg = Unit(PointOf(leader.Head, 11, new GeoPoint3(1.0, 0.0, 0.0)).ToVector());
-                PutPoint(leader.Head, 10, end.Add(dogleg.Multiply(-Num(Text(leader.Head, 40), 0.0))), LeaderOrder);
+                // In no drawing the doglegs have no length yet, as AutoCAD 2021 holds them.
+                double length = !InNoDrawing || !block ? Num(Text(leader.Head, 40), 0.0) : 0.0;
+                PutPoint(leader.Head, 10, end.Add(dogleg.Multiply(-length)), LeaderOrder);
             }
         }
 

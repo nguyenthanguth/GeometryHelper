@@ -510,3 +510,13 @@ point is on that line's copy. Taken into a block definition it keeps the objects
 - [Tables of cells](tables.md).
 - [Fonts and text](text.md): the words of leaders and dimensions.
 - [Editing rules and what the model does not do](rules.md).
+
+## Multileaders made as tools make them, and tolerance overrides
+
+A multileader takes a block in no drawing, as AutoCAD's samples build one: `ContentType`, `BlockContent`,
+`BlockPosition`, its leader lines, then `AppendEntity`. Added, the doglegs are drawn on from where the lines land and the
+block is put where the first leader meets it, the position given passed over, as AutoCAD 2021 does; with no leader the box
+of lines from (-10, -5) to (20, 15) given (100, 50, 0) stands at (92.5, 45, 0).
+
+A feature control frame takes its own overrides of the dimension style (`frame.Dimtxt = 7`), and `GetBoundingPoints` and
+`GetBoundingPolyline` give its box and its outline. `Explode` is refused, as AutoCAD refuses it.

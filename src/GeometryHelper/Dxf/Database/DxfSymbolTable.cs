@@ -88,7 +88,7 @@ namespace GeometryHelper.Dxf
                     CheckName(name, nameof(value));
                 }
 
-                if (Has(name))
+                if (!SharesNames && Has(name))
                 {
                     throw new ArgumentException(
                         "The table has a record named " + name + " already, letters of either case the same.",
@@ -109,6 +109,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Whether a name given is one the table names a record by itself, as AutoCAD's block table names a block <c>*U</c>: none of the other tables.</summary>
         private protected virtual bool IsAnonymousName(string name) => false;
+
+        /// <summary>Whether records of the table share a name, as the tiles of a viewport configuration do.</summary>
+        private protected virtual bool SharesNames => false;
 
         /// <summary>Adds a record of the table's own kind, its name checked.</summary>
         private protected abstract void AddRecord(DxfSymbolTableRecord record);
