@@ -859,6 +859,11 @@ namespace GeometryHelper.Dxf
         /// a DWG. A Fix goes with its entity, so that it stays met; AutoCAD 2021 keeps the point a Fix holds where it was,
         /// even when all the objects are moved through its API.
         /// </para>
+        /// <para>
+        /// An entity taken out of the plane of its constraints, a line moved 5 in z or a circle tilted, loses them when the
+        /// drawing is saved, as at AutoCAD 2021's MOVE: with them a dimensional constraint's dimension, and what no constraint
+        /// is left on. Moving it back before the save does not bring them back. A line tilted about itself stays in the plane.
+        /// </para>
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>

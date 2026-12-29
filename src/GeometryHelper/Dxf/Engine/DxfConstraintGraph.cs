@@ -160,6 +160,9 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether the classes and ids of the nodes are listed first, as R2018 writes them.</summary>
         internal bool Listed;
 
+        /// <summary>Whether a transformation has changed the nodes since the group was read.</summary>
+        internal bool Moved;
+
         // Where the subclass of the action begins in the head, past its marker.
         private int _action;
 
@@ -675,10 +678,12 @@ namespace GeometryHelper.Dxf
         /// for a part of another entity, a polyline or a block, whose arc then runs about the other normal; of an ARC the
         /// ends are swapped by a mirror instead (<paramref name="ownNormal"/>: the entity is a CIRCLE or an ARC, which keeps
         /// its normal). False, and nothing changed, where the transformation takes the plane of the group to another or does
-        /// not scale it alike.
+        /// not scale it alike; <paramref name="left"/> then says whether it takes the geometry of the dependencies out of that
+        /// plane, a point of it off the plane or a circle tilted, where AutoCAD 2021 removes its constraints.
         /// </summary>
-        internal bool Transform(HashSet<string> dependencies, GeoTransform3 transform, bool ownNormal)
+        internal bool Transform(HashSet<string> dependencies, GeoTransform3 transform, bool ownNormal, out bool left)
         {
+            left = false;
             GeoPoint3[] plane = Plane;
             var x = new GeoVector3(plane[1].X, plane[1].Y, plane[1].Z);
             var y = new GeoVector3(plane[2].X, plane[2].Y, plane[2].Z);
@@ -714,6 +719,8 @@ namespace GeometryHelper.Dxf
                 || !(Math.Abs(Point(GeoPoint3.Origin).Z) <= Tolerance.Default.EqualPoint)
             )
             {
+                bool tilted = !(Math.Abs(along.Z) <= slack) || !(Math.Abs(up.Z) <= slack);
+                left = NodesOf(dependencies).Any(node => node.Dependency != null && Leaves(node, tilted, Point));
                 return false;
             }
 
@@ -747,6 +754,27 @@ namespace GeometryHelper.Dxf
 
             return moved.Count > 0;
         }
+
+        // Whether a geometry is taken out of the plane: a circle, an arc or an ellipse whose plane is tilted, or a point of
+        // the node taken off it. A line turned about itself stays.
+        private static bool Leaves(Node node, bool tilted, Func<GeoPoint3, GeoPoint3> point) =>
+            tilted
+                && (
+                    node.Class.EndsWith("Circle", StringComparison.Ordinal)
+                    || node.Class.EndsWith("Arc", StringComparison.Ordinal)
+                    || node.Class.EndsWith("Ellipse", StringComparison.Ordinal)
+                )
+            || Triples(node)
+                .Where((at, k) => !IsDirection(node, k))
+                .Any(at => !(Math.Abs(point(PointAt(node.Fields, at)).Z) <= Tolerance.Default.EqualPoint));
+
+        // Whether the triple of a node at an index is a direction, not a place; the major axis of an ellipse is one.
+        private static bool IsDirection(Node node, int k) =>
+            !node.IsGeometry
+            || (k > 0 && (node.IsHelper || node.Class == "AcConstrainedLine"))
+            || (k == 1 && node.Class == "AcConstrainedBoundedLine")
+            || (k == 1 && node.Class.EndsWith("Ellipse", StringComparison.Ordinal))
+            || ((k == 1 || k == 2) && (node.Class == "AcConstrainedArc" || node.Class == "AcConstrainedCircle"));
 
         // The nodes by the dependency they are moved with: those of the dependency, and what has no dependency of its own and
         // goes with one that has, the geometry of a block with its first member and the line through two points with the
@@ -867,15 +895,8 @@ namespace GeometryHelper.Dxf
                 for (int k = 0; k < at.Count; k++)
                 {
                     GeoPoint3 was = PointAt(node.Fields, at[k]);
-                    bool vector =
-                        !node.IsGeometry
-                        || (k > 0 && (node.IsHelper || node.Class == "AcConstrainedLine"))
-                        || (k == 1 && node.Class == "AcConstrainedBoundedLine")
-                        || (
-                            (k == 1 || k == 2)
-                            && (node.Class == "AcConstrainedArc" || node.Class == "AcConstrainedCircle")
-                        );
                     bool axis = k == 1 && node.Class.EndsWith("Ellipse", StringComparison.Ordinal);
+                    bool vector = !axis && IsDirection(node, k);
 
                     if (
                         circleAxesStay

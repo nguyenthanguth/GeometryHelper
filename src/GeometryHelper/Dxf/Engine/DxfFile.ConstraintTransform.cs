@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -13,7 +14,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Keeps the nodes of the drawing's constraint groups as they stand while the scope given is open, on this thread, for
         /// a caller that solves the constraints itself and reads the nodes as they were before its edit: <c>TransformBy</c>
-        /// then moves the entities alone and neither reads nor writes a group. No other drawing and no other thread is held.
+        /// then moves the entities alone and neither reads nor writes a group, so that none is cut either. No other drawing and
+        /// no other thread is held: open and close the scope on one thread, with no <c>await</c> between.
         /// </summary>
         internal IDisposable KeepConstraintNodes() => File.KeepConstraintNodes();
     }
@@ -23,10 +25,15 @@ namespace GeometryHelper.Dxf
         // The dependencies of groups a copy placed where its copies are to be moved: that move is not taken a second time.
         private readonly HashSet<string> _placedAhead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // The constraint groups whose nodes were moved and are not yet written. A group is read once and written once however
-        // many of its objects are moved: 640 entities of one group took 12 s where each move read and wrote the whole group.
-        // It is written before anything reads the group or the file (WriteMovedNodes).
-        private List<KeyValuePair<DxfItem, DxfConstraintGraph>> _movedNodes;
+        // The constraint groups read for a move, each with the record it was read from. A group is read once and written once
+        // however many of its objects are moved: 640 entities of one group took 12 s where each move read and wrote the whole
+        // group. A group moved is written before anything reads it or the file (WriteMovedNodes). One that no move has taken
+        // yet, as where the transformation was refused, is kept for the next object as long as its record is the one read:
+        // 40 of 5 000 lines moved out of their plane took 3.7 s where each read it again.
+        private List<(DxfItem Group, DxfConstraintGraph Graph, Rec Read)> _movedNodes;
+
+        // The dependencies on entities that left the plane of their group, whose constraints are cut when the file is saved.
+        private HashSet<string> _leftPlane;
 
         // The drawings whose constraint nodes this thread keeps as they stand, each as often as a scope of it is open.
         [ThreadStatic]
@@ -66,7 +73,7 @@ namespace GeometryHelper.Dxf
         private void WriteMovedNodes(DxfItem only = null)
         {
             // Held here: writing a record comes back to this, which may let the field go.
-            List<KeyValuePair<DxfItem, DxfConstraintGraph>> groups = _movedNodes;
+            List<(DxfItem Group, DxfConstraintGraph Graph, Rec Read)> groups = _movedNodes;
 
             if (groups == null)
             {
@@ -75,9 +82,9 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < groups.Count; i++)
             {
-                KeyValuePair<DxfItem, DxfConstraintGraph> pair = groups[i];
+                (DxfItem group, DxfConstraintGraph graph, _) = groups[i];
 
-                if (only != null && !ReferenceEquals(pair.Key, only))
+                if (only != null && !ReferenceEquals(group, only))
                 {
                     continue;
                 }
@@ -85,9 +92,9 @@ namespace GeometryHelper.Dxf
                 // Off the list first: writing reads the record.
                 groups.RemoveAt(i--);
 
-                if (!pair.Key.IsRemoved)
+                if (graph.Moved && !group.IsRemoved)
                 {
-                    ReplaceTail(pair.Key, 0, pair.Value.Groups(HandleOfObject(pair.Key)));
+                    ReplaceTail(group, 0, graph.Groups(HandleOfObject(group)));
                 }
             }
 
@@ -95,6 +102,75 @@ namespace GeometryHelper.Dxf
             {
                 _movedNodes = null;
             }
+        }
+
+        // The group as read for the moves, read now where it is not kept or its record has been written since; null where its
+        // record is not as either layout writes it.
+        private DxfConstraintGraph ReadForMoves(DxfItem group)
+        {
+            int at = _movedNodes?.FindIndex(m => ReferenceEquals(m.Group, group)) ?? -1;
+
+            if (at >= 0)
+            {
+                (_, DxfConstraintGraph kept, Rec read) = _movedNodes[at];
+
+                if (kept.Moved || Stands(group, read))
+                {
+                    return kept;
+                }
+
+                _movedNodes.RemoveAt(at);
+            }
+
+            DxfConstraintGraph graph = DxfConstraintGraph.Read(TailOf(group, 0));
+
+            if (graph != null)
+            {
+                if (_movedNodes == null)
+                {
+                    _movedNodes = new List<(DxfItem Group, DxfConstraintGraph Graph, Rec Read)>();
+                }
+
+                _movedNodes.Add((group, graph, RecordAt(group, 0, false)));
+            }
+
+            return graph;
+        }
+
+        // Whether the record of an object is still the one given.
+        private bool Stands(DxfItem item, Rec read)
+        {
+            if (item.IsRemoved)
+            {
+                return false;
+            }
+
+            Rec now = RecordAt(item, 0, false);
+            return ReferenceEquals(now.Bytes, read.Bytes) && now.Start == read.Start && now.End == read.End;
+        }
+
+        // Cuts the constraints of the entities that left the plane of their group, as AutoCAD 2021 does at MOVE: as at ERASE.
+        private void CutLeftPlane()
+        {
+            if (_leftPlane == null)
+            {
+                return;
+            }
+
+            foreach (string dependency in _leftPlane.OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+            {
+                if (
+                    ObjectItem(dependency) is DxfItem item
+                    && ObjectItem(OwnerOf(item) ?? string.Empty) is DxfItem group
+                    && group.Type == "ACDBASSOC2DCONSTRAINTGROUP"
+                )
+                {
+                    ToCut(group);
+                }
+            }
+
+            CutConstraintGroups();
+            _leftPlane = null;
         }
 
         /// <summary>Takes the nodes of the constraints on an entity by the transformation the entity was taken by.</summary>
@@ -153,19 +229,22 @@ namespace GeometryHelper.Dxf
 
             foreach (KeyValuePair<DxfItem, HashSet<string>> pair in groups)
             {
-                DxfConstraintGraph graph = _movedNodes?.Find(m => ReferenceEquals(m.Key, pair.Key)).Value;
+                DxfConstraintGraph graph = ReadForMoves(pair.Key);
 
-                if (graph != null)
+                if (graph == null)
                 {
-                    graph.Transform(pair.Value, transform, ownNormal);
+                    continue;
                 }
-                else if (
-                    DxfConstraintGraph.Read(TailOf(pair.Key, 0)) is DxfConstraintGraph read
-                    && read.Transform(pair.Value, transform, ownNormal)
-                )
+
+                if (graph.Transform(pair.Value, transform, ownNormal, out bool left))
                 {
-                    var moved = new KeyValuePair<DxfItem, DxfConstraintGraph>(pair.Key, read);
-                    (_movedNodes ?? (_movedNodes = new List<KeyValuePair<DxfItem, DxfConstraintGraph>>())).Add(moved);
+                    graph.Moved = true;
+                }
+                else if (left)
+                {
+                    (_leftPlane ?? (_leftPlane = new HashSet<string>(StringComparer.OrdinalIgnoreCase))).UnionWith(
+                        pair.Value
+                    );
                 }
             }
         }

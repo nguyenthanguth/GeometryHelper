@@ -549,14 +549,17 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>One record of an entity as it stands, its own (0) or one that follows it, read without copying the others.</summary>
-        internal Rec RecordAt(DxfItem item, int index)
+        internal Rec RecordAt(DxfItem item, int index) => RecordAt(item, index, true);
+
+        // Without the moved nodes written first: for asking whether a record is still the one read (Stands).
+        private Rec RecordAt(DxfItem item, int index, bool writeMoved)
         {
             if (item.Parent != null)
             {
-                return RecordAt(item.Parent, item.Index + index);
+                return RecordAt(item.Parent, item.Index + index, writeMoved);
             }
 
-            if (_movedNodes != null)
+            if (writeMoved && _movedNodes != null)
             {
                 WriteMovedNodes(item);
             }

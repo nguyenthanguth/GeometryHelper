@@ -116,6 +116,21 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void ClosedOnAnotherThread_TheThreadThatOpenedItIsLetGo()
+        {
+            DxfDatabase drawing = Sample();
+            string before = Nodes(drawing);
+
+            IDisposable scope = drawing.KeepConstraintNodes();
+            var thread = new Thread(scope.Dispose);
+            thread.Start();
+            thread.Join();
+            MoveAll(drawing);
+
+            Assert.NotEqual(before, Nodes(drawing));
+        }
+
+        [Fact]
         public void MovedBeforeTheScope_TheNodesStayWhereThatMoveTookThem()
         {
             DxfDatabase drawing = Sample();

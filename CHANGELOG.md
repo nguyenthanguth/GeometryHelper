@@ -25,8 +25,11 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   them after MOVE, ROTATE and MIRROR, a block held by a constraint and the line between two points of one with it. Before, a drawing turned or mirrored whole and saved as a DWG had its lines drawn
   back to the old places by the next change. The library solves no constraints: an object moved alone leaves them unmet,
   and AutoCAD drops the constraints of such a drawing when it opens it as a DXF, its own DXF of the same drawing too; a
-  DWG keeps them. A constraint of a length or a radius is not solved after a scale, and an object moved out of the plane
-  of its constraints keeps them as they were, where AutoCAD removes them.
+  DWG keeps them. A constraint of a length or a radius is not solved after a scale.
+- **CHANGED.** An entity that `TransformBy` takes out of the plane of its constraints (a move in z, a tilt) loses them when
+  the drawing is saved, with the dimension of a dimensional one, as at AutoCAD 2021's MOVE: they were kept, stale. Where a
+  transformation leaves a group as it is, the group is read once: 40 of 5,000 constrained lines moved in z or scaled
+  unevenly took 3.6 to 6.9 s, and take 0.15 to 0.24 s.
 - **FIXED.** `ActualWidth`, `ActualHeight` and `GeometricExtents` of an MTEXT in a TrueType style with `\H` inside the
   words, or with a stack (`\S`), were nought: arial 2 high, `{\H4;big}` is 6.718 by 5.176 and `\S1/2;` 1.325 by
   4.683, as AutoCAD 2021 (298 of 320 contents to 0.001). Not measured: `\Q`, and of a TrueType font a group of braces
