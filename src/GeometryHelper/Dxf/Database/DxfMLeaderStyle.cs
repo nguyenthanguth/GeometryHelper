@@ -642,7 +642,7 @@ namespace GeometryHelper.Dxf
             set => SetSize(143, value);
         }
 
-        /// <summary>Gets or sets which sides of the words the leaders meet (group 271), as AutoCAD's <c>TextAttachmentDirection</c>; the left and the right where the record gives none.</summary>
+        /// <summary>Gets or sets which sides of the words the leaders meet (group 271), as AutoCAD's <c>TextAttachmentDirection</c>; the left and the right where the record gives none. A DWG older than R2010 keeps no vertical one, as AutoCAD 2021's own does not, and the save says so.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the direction set is not one of <see cref="DxfTextAttachmentDirection"/>.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
         public DxfTextAttachmentDirection TextAttachmentDirection

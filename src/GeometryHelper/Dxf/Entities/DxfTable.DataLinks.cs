@@ -50,6 +50,22 @@ namespace GeometryHelper.Dxf
 
         #region Data links
 
+        /// <summary>The linked ranges of the table whose DATALINK the drawing has, by their top left cells, row by row.</summary>
+        internal List<(DxfCellRange Range, DxfDataLink Link)> LinkedRanges()
+        {
+            var found = new List<(DxfCellRange, DxfDataLink)>();
+
+            foreach (LinkedRange link in CurrentLinks())
+            {
+                if (LinkObject(link.Handle) is DxfDataLink data)
+                {
+                    found.Add((link.Range, data));
+                }
+            }
+
+            return found;
+        }
+
         /// <summary>
         /// Gets the data link that fills a cell, as AutoCAD's <c>GetDataLink(row, column)</c> gives its id: that of the linked
         /// range the cell is in, the first by its top left cell row by row; null where the cell is in none.

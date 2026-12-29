@@ -38,10 +38,10 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the colour of the fill, as AutoCAD's <c>FillColor</c>: by layer, by block or an index of 1 to 255.</summary>
         public DxfColor FillColor { get; set; } = DxfColor.ByLayer;
 
-        /// <summary>Gets or sets the angle of the start to the line, in radians, as AutoCAD's <c>StartAngle</c>: pi / 2 square across.</summary>
+        /// <summary>Gets or sets the angle of the start to the line, in radians, as AutoCAD's <c>StartAngle</c>: pi / 2 square across, from pi / 18 to 17 pi / 18 (10 to 170 degrees).</summary>
         public double StartAngle { get; set; } = Math.PI / 2.0;
 
-        /// <summary>Gets or sets the angle of the end to the line, in radians, as AutoCAD's <c>EndAngle</c>: pi / 2 square across.</summary>
+        /// <summary>Gets or sets the angle of the end to the line, in radians, as AutoCAD's <c>EndAngle</c>: pi / 2 square across, from pi / 18 to 17 pi / 18 (10 to 170 degrees).</summary>
         public double EndAngle { get; set; } = Math.PI / 2.0;
 
         /// <summary>Gets or sets whether a line is drawn across each joint, as AutoCAD's <c>ShowMiters</c>.</summary>
@@ -66,14 +66,14 @@ namespace GeometryHelper.Dxf
         public bool EndRoundCap { get; set; }
 
         /// <summary>
-        /// Gets the elements, from one to sixteen, each its offset from the line drawn, its colour and its linetype; written
+        /// Gets the elements, up to sixteen (a style may hold none, as AutoCAD's may), each its offset from the line drawn, its colour and its linetype; written
         /// from the greatest offset to the least, as AutoCAD sorts them, two of one offset in the order given.
         /// </summary>
         public IList<DxfMlineStyleElement> Elements { get; } = new List<DxfMlineStyleElement>();
 
         /// <summary>
-        /// Checks the settings as AutoCAD takes them: one to sixteen elements, finite offsets and angles, a colour that is an
-        /// index or by layer or by block.
+        /// Checks the settings as AutoCAD takes them: no more than sixteen elements, finite offsets, angles of 10 to 170
+        /// degrees, a colour that is an index or by layer or by block.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a setting is not one AutoCAD takes.</exception>
         internal void Check()
@@ -84,9 +84,9 @@ namespace GeometryHelper.Dxf
                 "The description of a multiline style is a line of text."
             );
             Guard.Argument(
-                Elements.Count >= 1 && Elements.Count <= MostElements,
+                Elements.Count <= MostElements,
                 nameof(Elements),
-                "A multiline style has one to "
+                "A multiline style has no more than "
                     + MostElements.ToString(CultureInfo.InvariantCulture)
                     + " elements: "
                     + Elements.Count.ToString(CultureInfo.InvariantCulture)
@@ -99,6 +99,17 @@ namespace GeometryHelper.Dxf
                     && Guard.IsFinite(EndAngle * 180.0 / Math.PI),
                 nameof(StartAngle),
                 "The angles of a multiline style are finite numbers."
+            );
+            // AutoCAD 2021 takes 10 to 170 degrees, and discards a whole DXF of a style of 0: "Bad mlstyle start angle".
+            Guard.Argument(
+                TakesAngle(StartAngle),
+                nameof(StartAngle),
+                "The angle of a multiline style's start is 10 to 170 degrees, as AutoCAD takes it."
+            );
+            Guard.Argument(
+                TakesAngle(EndAngle),
+                nameof(EndAngle),
+                "The angle of a multiline style's end is 10 to 170 degrees, as AutoCAD takes it."
             );
             Guard.Argument(
                 FillColor != null && (FillColor.IsByLayer || FillColor.IsByBlock || FillColor.IsByAci),
@@ -120,6 +131,12 @@ namespace GeometryHelper.Dxf
                     "The colour of an element is by layer, by block or an index, as the record keeps one number."
                 );
             }
+        }
+
+        private static bool TakesAngle(double radians)
+        {
+            double degrees = radians * 180.0 / Math.PI;
+            return degrees >= 10.0 - 1E-9 && degrees <= 170.0 + 1E-9;
         }
 
         /// <summary>The groups of the style's own part as AutoCAD writes them, after its name: flags, description, fill, angles, count and elements.</summary>

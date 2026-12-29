@@ -6632,7 +6632,8 @@ namespace GeometryHelper.Dxf
         /// units taken as it is, one the drawing's list has not added to it, and one of the name of other units added as the
         /// name and <c>_1</c> (or <c>_2</c> and on, the first the list has not): a context of S7 of 1:3 copied into a drawing
         /// whose S7 is 1:7 stands on an S7_1 of 1:3 added for it (check D35d). A drawing that holds no list of scales, older
-        /// than R2007, takes the copy without them, given the placing it is read at. The extents of the header are not grown by
+        /// than R2000, takes the copy without them, given the placing it is read at; one of R2000 or R2004 takes them, as
+        /// AutoCAD 2021 saves them there, and one of R12 no mark of an annotative object either. The extents of the header are not grown by
         /// what is appended to a block.
         /// </para>
         /// <para>
@@ -6714,7 +6715,20 @@ namespace GeometryHelper.Dxf
             entity.Bind(_file.Adopt(space, entity.Item));
             DxfDBObject.WriteCopiedContexts(entity.Item, carried, origin);
             (entity as DxfBlockReference)?.WriteCopiedRepresentation(set);
+
+            // A drawing of R12 has no mark of an annotative object, as AutoCAD 2021's DXF of R12 writes none.
+            if (!_file.HasMarkers && !madeInCode)
+            {
+                entity.DropAnnotativeMark();
+            }
             entity.Appended(madeInCode);
+
+            // A copy keeps its original's, as AutoCAD 2021's deep clone does.
+            if (madeInCode)
+            {
+                entity.GiveSeqendCurrentLook();
+            }
+
             entity.NameStyleWhereStandardIsGone();
             TagItself(entity, origin);
 

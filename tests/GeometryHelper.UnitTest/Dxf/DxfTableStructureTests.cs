@@ -940,7 +940,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AFieldACopyOfTheTableHolds_IsLeftWhenTheOriginalLetsItGo_ByEitherWayOfCopying()
+        public void AFieldOfATableCopied_GoesWithTheCellOfTheOriginal_ByEitherWayOfCopying()
         {
             var copies = new List<(string Name, Action<DxfDatabase, DxfTable> Copy)>
             {
@@ -958,8 +958,12 @@ namespace GeometryHelper.UnitTest.Dxf
                 original.SetTextString(2, 0, "x");
 
                 string saved = db.ToText();
-                Assert.Contains(Records(saved), r => HandleOf(r) == "FA1");
-                Assert.Contains(Records(saved), r => HandleOf(r) == "FA2");
+
+                // Either way the copy has fields of its own, as AutoCAD 2021's deep clone gives them (G58: a table with
+                // fields wblockcloned came out with FIELDs of other handles; a Clone appended is given them too), so that
+                // the original's go with the cell that let them go.
+                Assert.DoesNotContain(Records(saved), r => HandleOf(r) == "FA1");
+                Assert.DoesNotContain(Records(saved), r => HandleOf(r) == "FA2");
                 DxfTable copied = DxfDatabase.Parse(saved).ModelSpace.OfType<DxfTable>().Single(t => t.Handle != "F6");
                 Assert.Equal("=1+2", copied.GetFormula(2, 0, 0));
             }

@@ -41,6 +41,10 @@ namespace GeometryHelper.Dxf
         // AutoCAD never divides an element's offset by a cosine of less than this.
         private const double LeastCosine = 1E-4;
 
+        // The sum of two unit normals no longer than this is rounding alone: the normals cancel. AutoCAD 2021 takes the
+        // bisector of a turn back off by 1E-12 of a radian, whose sum is 1E-13 long.
+        private const double Cancelled = 1E-15;
+
         private readonly List<GeoPoint3> _points = new List<GeoPoint3>();
 
         // The direction of a closed multiline's closing segment where it is not the way from its last point to its first, and
@@ -839,8 +843,14 @@ namespace GeometryHelper.Dxf
         /// entity.
         /// </summary>
         /// <returns>The entity.</returns>
-        /// <exception cref="ArgumentException">Thrown when there are fewer than two points (three for a closed multiline), two
-        /// in a row are within the point tolerance of <see cref="Tolerance.Default"/>, or one is not of finite numbers.</exception>
+        /// <remarks>
+        /// Two points in a row within the point tolerance of <see cref="Tolerance.Default"/> are a segment of no length, which
+        /// AutoCAD 2021 keeps: it takes the direction of the segment before it, that of the first segment where it closes the
+        /// multiline, and the Y axis of the plane where none is before. The points (0, 0), (10, 0), (10, 0) and (20, 10) are
+        /// written as four vertices, the second going on along X and square across.
+        /// </remarks>
+        /// <exception cref="ArgumentException">Thrown when there are fewer than two points (three for a closed multiline), or one
+        /// is not of finite numbers.</exception>
         public DxfUnknownEntity Build() =>
             new DxfUnknownEntity(
                 DxfFile.Detached("MLINE", Groups(false).ConvertAll(g => new DxfTypedValue(g.Key, g.Value)))
@@ -954,30 +964,13 @@ namespace GeometryHelper.Dxf
                     + n.ToString(CultureInfo.InvariantCulture)
                     + " were given."
             );
-            double tolerance = Tolerance.Default.EqualPoint;
-
-            for (int i = 0; i < n; i++)
+            foreach (GeoPoint3 point in _points)
             {
-                GeoPoint3 point = _points[i];
                 Guard.Argument(
                     Guard.IsFinite(point.X) && Guard.IsFinite(point.Y) && Guard.IsFinite(point.Z),
                     nameof(Points),
                     "A point of a multiline has to be of finite numbers: " + point + " is not."
                 );
-
-                if (i + 1 < n || IsClosed)
-                {
-                    GeoPoint3 next = _points[(i + 1) % n];
-                    Guard.Argument(
-                        point.DistanceTo(next) > tolerance,
-                        nameof(Points),
-                        "Two points of a multiline in a row are apart by more than the point tolerance: "
-                            + point
-                            + " and "
-                            + next
-                            + " are not."
-                    );
-                }
             }
         }
 
@@ -1021,7 +1014,35 @@ namespace GeometryHelper.Dxf
             double dy = to.Y - from.Y;
             double dz = to.Z - from.Z;
             double length = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-            return new[] { dx / length, dy / length, dz / length };
+
+            return length > Tolerance.Default.EqualPoint
+                ? new[] { dx / length, dy / length, dz / length }
+                : AlongNothing(segment);
+        }
+
+        // The direction of a segment of no length, as AutoCAD 2021 writes it: that of the segment before that has one, that
+        // of the first segment for the closing one of a closed multiline, and with none before the Y axis of the plane.
+        private double[] AlongNothing(int segment)
+        {
+            int count = _points.Count;
+            bool closing = IsClosed && segment == count - 1;
+            int step = closing ? 1 : -1;
+
+            for (int i = closing ? 0 : segment - 1; i >= 0 && i < count - 1; i += step)
+            {
+                if (_points[i].DistanceTo(_points[i + 1]) > Tolerance.Default.EqualPoint)
+                {
+                    return Along(i);
+                }
+            }
+
+            // The arbitrary axis of the normal, and the Y axis it makes: (0, 1, 0) on the floor.
+            GeoVector3 n = _normal * (1.0 / _normal.Length);
+            GeoVector3 world =
+                Math.Abs(n.X) < 1.0 / 64.0 && Math.Abs(n.Y) < 1.0 / 64.0 ? GeoVector3.YAxis : GeoVector3.ZAxis;
+            GeoVector3 x = world.CrossProduct(n);
+            GeoVector3 y = n.CrossProduct(x * (1.0 / x.Length));
+            return new[] { y.X, y.Y, y.Z };
         }
 
         /// <summary>The unit normal of a segment, to its left: the normal of the plane crossed with the direction.</summary>
@@ -1075,15 +1096,22 @@ namespace GeometryHelper.Dxf
                 double y = one[1] + two[1];
                 double z = one[2] + two[2];
                 double size = Math.Sqrt(x * x + y * y + z * z);
-                miter = size > 0.0 ? new[] { x / size, y / size, z / size } : two;
+
+                // Where the multiline turns straight back the two normals cancel: AutoCAD 2021 writes the miter along the
+                // segment after the vertex, along the one before at the two ends of a closing segment.
+                miter =
+                    size > Cancelled ? new[] { x / size, y / size, z / size }
+                    : IsClosed && (i == 0 || i == n - 1) ? before
+                    : after;
             }
 
             double[] across = last || first ? side : Left(before);
             cosine = miter[0] * across[0] + miter[1] * across[1] + miter[2] * across[2];
 
-            if (Math.Abs(cosine) < LeastCosine)
+            // At an inner vertex the cosine is of half the turn, never below nought but by rounding.
+            if (first || last ? Math.Abs(cosine) < LeastCosine : cosine < LeastCosine)
             {
-                cosine = cosine < 0.0 ? -LeastCosine : LeastCosine;
+                cosine = (first || last) && cosine < 0.0 ? -LeastCosine : LeastCosine;
             }
         }
 

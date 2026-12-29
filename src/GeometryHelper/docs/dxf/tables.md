@@ -625,12 +625,19 @@ the header and the rest data (`RowType`, and the cell styles `_HEADER` and `_DAT
 same, without its title, so a table's own 0 does not show what its style leaves out. `SetFormula(row, column, 0, "=A2+B2")`, from R2004 on,
 adds a FIELD of AutoCAD's expressions (AcExpr, field code `\AcExpr (A2+B2)`) owned by the table, written as [`DxfField`](xref:GeometryHelper.Dxf.DxfField)
 writes one with the class FIELD listed, and points the cell's 344 at it, after its turn (145) and before its 92, as
-AutoCAD 2021 wrote one, its value left for AutoCAD to work out; a field
+AutoCAD 2021 wrote one. AutoCAD shows such a cell as `####` until it works the field out: give its number with
+`SetFieldValue`, which keeps it in the FIELD as AutoCAD does (`=A2+1` of 2 given 3.0 reads `3.0000`, its format
+`%lu6`, in DXF and DWG). A cell of a field and no words of its own, as AutoCAD writes a formula, reads what the field
+came to. A field
 a cell lets go of, by a text, a value or a formula set, by its row or column taken out or by a copy or a fill over it,
-is erased with its children where the table owns it and nothing else of the file points at it (a copy of the table,
-which holds its original's fields, an XRECORD, another field), and taken out of the drawing's ACAD_FIELDLIST; a field
-kept whose owner goes is given to a field that names it, else to the table. A copy of a table in its own drawing shares
-the original's fields: erasing the original table leaves the copy's 344s naming nothing, a limit listed for later;
+is erased with its children where the table owns it and nothing else of the file points at it (an XRECORD, another
+field), and taken out of the drawing's ACAD_FIELDLIST; a field
+kept whose owner goes is given to a field that names it, else to the table. `WblockCloneObjects`,
+`CloneWithConstraints` and `Insert` give a copy of a table fields of its own, and its data links, as AutoCAD 2021's deep
+clone does: a field that reads a copied object reads the copy, and in another drawing none where it was left behind.
+A table copied by `Clone()` and appended by itself is given fields of its own as well, those its original has when it is
+appended, and no data link. A copy from a drawing before R2007 into a newer one has its cells written in the newer form,
+which AutoCAD 2021 reads from a DXF; a copy of a field into a drawing of R2004 takes the form of R2004.
 
 ### Formulas
 

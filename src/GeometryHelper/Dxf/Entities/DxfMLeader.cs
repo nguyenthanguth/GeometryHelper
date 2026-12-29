@@ -756,18 +756,20 @@ namespace GeometryHelper.Dxf
         /// keeps under it (<c>ACAD_ROUNDTRIP_2012_MLEADER</c>), false with none; one of R2013 or later with no 295 is true, as
         /// AutoCAD 2021 reads it.
         /// </summary>
-        /// <value>Set, bit 30 of the overrides set with it, as AutoCAD 2021 sets it, the value it has too.</value>
-        /// <exception cref="InvalidOperationException">Thrown when it is changed in a file older than R2013
-        /// (AC1027).</exception>
+        /// <value>Set, bit 30 of the overrides set with it, as AutoCAD 2021 sets it, the value it has too; set on one in no drawing,
+        /// kept as it is added, where a new one is otherwise given true.</value>
+        /// <exception cref="InvalidOperationException">Thrown when it is changed in a file older than R2013 (AC1027).</exception>
         public bool ExtendLeaderToText
         {
             get => Extends(this, Text(Read().After, 295), 295, DxfVersionConverter.ExtendLeaderRoundTripName);
             set
             {
-                if (value != ExtendLeaderToText)
+                // In no drawing, one set to what it reads is written too: a new one added is given the leaders run on.
+                if (value != ExtendLeaderToText || !IsResident)
                 {
                     Item.File.Requires(1027, "a MULTILEADER's leaders run on to its words", "R2013 (AC1027)");
                     SetTopFlag(295, value, !value, 30);
+                    Mark(30);
                 }
                 else if (Item.File.Supports(1027))
                 {
