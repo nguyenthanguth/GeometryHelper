@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
@@ -52,6 +53,79 @@ namespace GeometryHelper.UnitTest.Dxf
             List<string> after = Said(Graph(drawing));
             int changed = Assert.Single(Enumerable.Range(0, before.Count), i => before[i] != after[i]);
             Assert.StartsWith("AcConstrainedCircle 47 17 0 ", after[changed]);
+        }
+
+        // AutoCAD's drawing of a spline, an elliptical arc, an xline, lines, a polyline with an arc and a block under constraints,
+        // and what it wrote after MOVE, then ROTATE, then MIRROR of all of it: each step is taken from AutoCAD's before it.
+        [Theory]
+        [InlineData("move", "parts-base", "parts-move")]
+        [InlineData("rot", "parts-move", "parts-rot")]
+        [InlineData("mirror", "parts-rot", "parts-mirror")]
+        public void PartsOfEveryKindTransformed_TheNodesAreAsAutoCadWritesThem(string name, string from, string to)
+        {
+            DxfDatabase drawing = Sample("moved-" + from);
+
+            foreach (DxfEntity entity in drawing.ModelSpace.ToList())
+            {
+                entity.TransformBy(Transform(name));
+            }
+
+            // The nodes that hold numbers: AutoCAD writes the constraints between them in another order after a mirror.
+            Assert.Equal(
+                Said(Graph(Sample("moved-" + to))).Where(n => !n.EndsWith(" ")),
+                Said(Graph(drawing)).Where(n => !n.EndsWith(" "))
+            );
+        }
+
+        [Fact]
+        public void TheLineThroughTwoPointsGoesWithItsFirst()
+        {
+            DxfDatabase drawing = Sample("moved-level-base");
+
+            foreach (DxfEntity entity in drawing.ModelSpace.ToList())
+            {
+                entity.TransformBy(Transform("move"));
+            }
+
+            DxfConstraintGraph.Node line = Assert.Single(Graph(drawing).Nodes, n =>
+                n.Class == "AcConstrained2PointsConstructionLine"
+            );
+
+            // It ran at y = 75 and runs at y = 87, once however many entities were moved.
+            Assert.Equal(87.0, Number(line.Fields.First(f => f.Key == 20).Value), 6);
+        }
+
+        [Fact]
+        public void MovedAndWrittenAsADwg_TheNodesAreThoseOfTheDxf()
+        {
+            DxfDatabase drawing = Sample("moved-parts-base");
+
+            foreach (DxfEntity entity in drawing.ModelSpace.ToList())
+            {
+                entity.TransformBy(Transform("move"));
+            }
+
+            var file = new MemoryStream();
+            DwgWriter.Write(drawing, file);
+            file.Position = 0;
+
+            Same(Graph(Sample("moved-parts-move")), Graph(DwgReader.Open(file)));
+        }
+
+        [Fact]
+        public void ErasedAfterAMove_TheDrawingIsStillWritten()
+        {
+            DxfDatabase drawing = Sample("moved-parts-base");
+
+            foreach (DxfEntity entity in drawing.ModelSpace.ToList())
+            {
+                entity.TransformBy(Transform("move"));
+                entity.Erase();
+            }
+
+            Assert.Empty(
+                DxfDatabase.Open(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(drawing.ToText()))).ModelSpace
+            );
         }
 
         [Fact]

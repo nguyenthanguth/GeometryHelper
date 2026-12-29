@@ -67,6 +67,28 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        // Of an SHX font the stacks laid out are not AutoCAD's size (romans.shx "\S1#2;" 6 high: 7.43 wide, 9.71 laid), so
+        // what the file says stands: nought of an MTEXT made here. AutoCAD's romans.shx; without it a test asserts nothing.
+        [Theory]
+        [InlineData(@"\S1#2;")]
+        [InlineData(@"5'-6\S1/4;")]
+        public void AStackOfAnShxFont_IsNotMeasured(string contents)
+        {
+            const string fonts = @"D:\Autodesk\AutoCAD\AutoCAD 2021\Fonts";
+
+            if (!System.IO.File.Exists(System.IO.Path.Combine(fonts, "romans.shx")))
+            {
+                return;
+            }
+
+            var drawing = new DxfDatabase("AC1032") { FontSearchPath = fonts };
+            drawing.TextStyleTable["Standard"].FileName = "romans.shx";
+            var text = new DxfMText { Contents = contents, TextHeight = 2 };
+            drawing.ModelSpace.AppendEntity(text);
+
+            Assert.Equal(0.0, text.ActualWidth);
+        }
+
         private static DxfMText Text(string contents, double wrap)
         {
             string folder = Environment.GetFolderPath(Environment.SpecialFolder.Fonts);

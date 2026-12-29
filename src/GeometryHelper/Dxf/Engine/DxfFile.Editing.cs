@@ -1234,6 +1234,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void Flush()
         {
+            WriteMovedNodes();
             CutReshaped();
 
             if (_removed != null && _removed.Count > _cleaned)

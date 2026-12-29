@@ -669,12 +669,15 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Takes the geometry of the dependencies given by a transformation of the world, as AutoCAD 2021 writes the nodes of
-        /// objects moved: the points moved, the directions of lines and the axes of ellipses turned, the radii scaled; the
-        /// normal and the reference direction of a circle or an arc kept; the ends of a mirrored arc swapped, as its start and
-        /// its end are. False, and nothing changed, where the transformation takes the plane of the group to another or does
+        /// objects moved: the points moved, the directions of lines and the axes of ellipses turned, the radii scaled; with
+        /// them the geometry of a block held as one (its matrix) and the line of a constraint between two points, which have
+        /// no dependency of their own. The normal and the reference direction of a circle or an arc are kept, and mirrored
+        /// for a part of another entity, a polyline or a block, whose arc then runs about the other normal; of an ARC the
+        /// ends are swapped by a mirror instead (<paramref name="ownNormal"/>: the entity is a CIRCLE or an ARC, which keeps
+        /// its normal). False, and nothing changed, where the transformation takes the plane of the group to another or does
         /// not scale it alike.
         /// </summary>
-        internal bool Transform(HashSet<string> dependencies, GeoTransform3 transform)
+        internal bool Transform(HashSet<string> dependencies, GeoTransform3 transform, bool ownNormal)
         {
             GeoPoint3[] plane = Plane;
             var x = new GeoVector3(plane[1].X, plane[1].Y, plane[1].Z);
@@ -714,15 +717,20 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            List<Node> moved = Nodes.FindAll(n => n.Dependency != null && dependencies.Contains(n.Dependency));
-            Place(moved, Point, d => Linear(d) * (1.0 / factor), factor, true);
+            List<Node> moved = NodesOf(dependencies);
+            GeoVector3 Turned(GeoVector3 d) => Linear(d) * (1.0 / factor);
+            Place(moved, Point, Turned, factor, true);
 
             // A mirror runs an arc the other way round.
             if (along.X * up.Y - along.Y * up.X < 0.0)
             {
                 foreach (Node node in moved)
                 {
-                    if (node.Class == "AcConstrainedArc" || node.Class == "AcConstrainedBoundedEllipse")
+                    if (!ownNormal && (node.Class == "AcConstrainedArc" || node.Class == "AcConstrainedCircle"))
+                    {
+                        Mirrored(node, Turned);
+                    }
+                    else if (node.Class == "AcConstrainedArc")
                     {
                         int end = node.Fields.FindLastIndex(f => f.Key == 11);
                         int start = end < 0 ? -1 : node.Fields.FindLastIndex(end, f => f.Key == 10);
@@ -738,6 +746,104 @@ namespace GeometryHelper.Dxf
             }
 
             return moved.Count > 0;
+        }
+
+        // The nodes by the dependency they are moved with: those of the dependency, and what has no dependency of its own and
+        // goes with one that has, the geometry of a block with its first member and the line through two points with the
+        // curve of the first, so that each is moved once however many of them are. Read once for all the moves of the graph.
+        private Dictionary<string, List<Node>> _movedWith;
+
+        private List<Node> NodesOf(HashSet<string> dependencies)
+        {
+            if (_movedWith == null)
+            {
+                _movedWith = new Dictionary<string, List<Node>>(StringComparer.OrdinalIgnoreCase);
+                var byId = new Dictionary<int, Node>();
+
+                foreach (Node node in Nodes)
+                {
+                    byId[node.Id] = node;
+                }
+
+                // The implicit point a constraint holds on a line, and the curve that point is of.
+                Node CurveOf(int constraint) =>
+                    byId.TryGetValue(constraint, out Node tie)
+                    && tie
+                        .Links.Select(l => byId.TryGetValue(l, out Node p) && p.IsPoint ? p : null)
+                        .FirstOrDefault(p => p != null)
+                        is Node point
+                    && byId.TryGetValue(point.Owner, out Node curve)
+                        ? curve
+                        : null;
+
+                foreach (Node node in Nodes)
+                {
+                    Node with =
+                        node.IsRigidSet
+                            ? node
+                                .List.Select(id => byId.TryGetValue(id, out Node n) ? n : null)
+                                .FirstOrDefault(n => n?.Dependency != null)
+                        : node.Class == "AcConstrained2PointsConstructionLine" && node.Links.Count > 0
+                            ? CurveOf(node.Links[0])
+                        : node;
+
+                    if (with?.Dependency is string dependency)
+                    {
+                        if (!_movedWith.TryGetValue(dependency, out List<Node> list))
+                        {
+                            _movedWith[dependency] = list = new List<Node>();
+                        }
+
+                        list.Add(node);
+                    }
+                }
+            }
+
+            var moved = new List<Node>();
+
+            foreach (string dependency in dependencies)
+            {
+                if (_movedWith.TryGetValue(dependency, out List<Node> list))
+                {
+                    moved.AddRange(list);
+                }
+            }
+
+            return moved;
+        }
+
+        // The normal of an arc or a circle run the other way, and its reference direction mirrored.
+        private static void Mirrored(Node node, Func<GeoVector3, GeoVector3> direction)
+        {
+            List<int> at = Triples(node);
+
+            if (at.Count < 3)
+            {
+                return;
+            }
+
+            GeoPoint3 normal = PointAt(node.Fields, at[1]);
+            GeoPoint3 reference = PointAt(node.Fields, at[2]);
+            GeoVector3 turned = direction(new GeoVector3(reference.X, reference.Y, reference.Z));
+            SetPoint(node.Fields, at[1], new GeoPoint3(normal.X, normal.Y, -normal.Z));
+            SetPoint(node.Fields, at[2], new GeoPoint3(turned.X, turned.Y, turned.Z));
+        }
+
+        // Where the points and directions of a node start among its groups.
+        private static List<int> Triples(Node node)
+        {
+            var at = new List<int>();
+
+            for (int i = 0; i + 2 < node.Fields.Count; i++)
+            {
+                if (node.Fields[i].Key == 10 || node.Fields[i].Key == 11)
+                {
+                    at.Add(i);
+                    i += 2;
+                }
+            }
+
+            return at;
         }
 
         private static void Place(
@@ -756,16 +862,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                var at = new List<int>();
-
-                for (int i = 0; i + 2 < node.Fields.Count; i++)
-                {
-                    if (node.Fields[i].Key == 10 || node.Fields[i].Key == 11)
-                    {
-                        at.Add(i);
-                        i += 2;
-                    }
-                }
+                List<int> at = Triples(node);
 
                 for (int k = 0; k < at.Count; k++)
                 {

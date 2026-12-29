@@ -45,11 +45,20 @@ span, to `Tolerance.Default`, and `IsPlanar` whether there is one: a 3D polyline
 others has none. `IntersectWith(other, DxfIntersect.ExtendThis)` gives the points where two entities meet, by the library's
 shapes for them: the line from (0, 0, 0) to (10, 0, 0) meets the circle of radius 3 about (10, 0, 0) at (7, 0, 0), and, run
 on as its infinite line, at (13, 0, 0) too; a ray runs back past its base point, an arc runs on as its circle, and an
-open polyline by its end segments. A closed polyline, a SOLID and a 3DFACE meet along
+open polyline by its end segments (an end segment of no length carries nothing on). A closed polyline, a SOLID and a 3DFACE meet along
 their edges, not across their inside: the square 4 by 4 about the origin meets the line along the x axis at (-2, 0, 0) and
 (2, 0, 0), and a line standing through its middle not at all. A polyline meets segment by segment, a point meets what it lies
 on, and a pair the library cannot cross, a text among them, throws `NotSupportedException`. `BoundingBoxIntersectWith`
 gives where the boxes of two entities meet.
+
+### Entities under constraints
+
+`TransformBy` of an entity of model or paper space under 2D constraints moves the values the constraint group holds of it,
+as AutoCAD 2021 writes them: a block held by a constraint goes with its geometry, and the line of a constraint between two
+points with its first. The library solves no constraint. Where the constraints are no longer met, a line moved without the
+others it is tied to, or turned with a horizontal constraint on it, AutoCAD drops the constraints when it opens such a DXF
+and keeps them of a DWG. A length or a radius is not solved after a scale. An entity moved out of the plane of the
+constraints keeps them as they were: AutoCAD's MOVE removes them there, and its AUDIT counts errors in such a drawing.
 
 ## Curves
 

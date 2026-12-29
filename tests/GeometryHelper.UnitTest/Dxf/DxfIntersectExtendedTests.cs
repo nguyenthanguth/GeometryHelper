@@ -57,6 +57,21 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Empty(polyline.IntersectWith(line, DxfIntersect.ExtendThis));
         }
 
+        // A vertex given twice at an end leaves a segment of no length there, which AutoCAD 2021 does not carry on, nor the
+        // segment before it.
+        [Theory]
+        [InlineData(0)]
+        [InlineData(3)]
+        public void AnEndVertexGivenTwice_IsNotCarriedPast(int twice)
+        {
+            DxfPolyline doubled = Polyline(false);
+            doubled.AddVertexAt(twice, doubled.GetPoint2dAt(twice == 0 ? 0 : 2), 0, 0, 0);
+            DxfLine across = twice == 0 ? Upright() : new DxfLine(new GeoPoint3(5, 20, 0), new GeoPoint3(15, 20, 0));
+            Added(doubled, across, out DxfEntity polyline, out DxfEntity line);
+
+            Assert.Empty(polyline.IntersectWith(line, DxfIntersect.ExtendThis));
+        }
+
         private static DxfPolyline Polyline(bool closed)
         {
             var polyline = new DxfPolyline();

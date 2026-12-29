@@ -430,8 +430,9 @@ and `Dimmzs` "cm", a length of 0.5 is "50.0000cm" at DIMZIN 4 and "50cm" at DIMZ
 the tolerances left as they are. An alternate length under one is multiplied by `Dimaltmzf` twice, as AutoCAD 2021 does.
 A negative `Dimmzf` makes lengths below nought, which DIMRND rounds towards nought (-53 by 7 is -49), as AutoCAD 2021 does.
 `Dimtaln` 1 writes tolerances as `\S+0.2~.-0.1;`, the points one over the other; the `Text` of an MTEXT reads such a stack as
-`+0.2/-0.1`. An MTEXT with a stack is measured as AutoCAD 2021 measures it: `\S1/2;` 2 high in arial.ttf is 1.325 wide and
-4.683 high. A DWG before R2010 has no field for the sub-units of the drawing or of a style, and
+`+0.2/-0.1`. An MTEXT with a stack in a TrueType font is measured as AutoCAD 2021 measures it: `\S1/2;` 2 high in arial.ttf
+is 1.325 wide and 4.683 high. In an SHX font it is not measured: its `ActualWidth`, `ActualHeight` and
+`GeometricExtents` are what its record gives, nought where it gives none. A DWG before R2010 has no field for the sub-units of the drawing or of a style, and
 `DwgWriter` says they are left out.
 
 ### The block that draws a dimension

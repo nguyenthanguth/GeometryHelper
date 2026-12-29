@@ -7,20 +7,23 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 ## Unreleased
 
 - **FIXED.** `TransformBy` of an object under 2D constraints moves the values of its nodes with it, as AutoCAD 2021 writes
-  them after MOVE, ROTATE and MIRROR. Before, a drawing turned or mirrored whole and saved as a DWG had its lines drawn
+  them after MOVE, ROTATE and MIRROR, a block held by a constraint and the line between two points of one with it. Before, a drawing turned or mirrored whole and saved as a DWG had its lines drawn
   back to the old places by the next change. The library solves no constraints: an object moved alone leaves them unmet,
   and AutoCAD drops the constraints of such a drawing when it opens it as a DXF, its own DXF of the same drawing too; a
-  DWG keeps them. A constraint of a length or a radius is not solved after a scale.
+  DWG keeps them. A constraint of a length or a radius is not solved after a scale, and an object moved out of the plane
+  of its constraints keeps them as they were, where AutoCAD removes them.
 - **FIXED.** `ActualWidth`, `ActualHeight` and `GeometricExtents` of an MTEXT in a TrueType style with `\H` inside the
-  words, and of one with a stack (`\S`), were nought: arial 2 high, `{\H4;big}` is 6.718 by 5.176 and `\S1/2;` 1.325 by
+  words, or with a stack (`\S`), were nought: arial 2 high, `{\H4;big}` is 6.718 by 5.176 and `\S1/2;` 1.325 by
   4.683, as AutoCAD 2021 (298 of 320 contents to 0.001). Not measured: `\Q`, and of a TrueType font a group of braces
-  that changes the height and holds no letter, or a stack with nothing above its line.
+  that changes the height and holds no letter, a stack with nothing above its line, or a stack in an SHX font (whose
+  size is still what the file says).
 - **CHANGED.** `SetControlPointAt` and `MoveGripPointsAt` of a spline by control points whose ends meet keep a smooth seam
   smooth, as AutoCAD 2021: the seam moved takes the second and the last but one control point along, and one of those
   moved takes the seam. A corner at the seam moves the one point, and a spline flagged closed whose ends part is closed no
   more.
 - **CHANGED.** `IntersectWith` asked to extend carries a ray back past its base point and an open polyline on by its end
-  segments, as AutoCAD 2021 (1600 asks of nine kinds of curve: 143 answered otherwise before, none now).
+  segments, as AutoCAD 2021 (1600 asks of nine kinds of curve: 143 answered otherwise before, none now). An end segment
+  of no length, a vertex given twice, carries nothing on.
 - **FIXED.** The text style Standard renamed: the TEXTs, MTEXTs and attributes that named no style are given the new name
   (in a DWG they lost their style, justification and second point), a text added later takes the current style, and one
   copied from another drawing brings that drawing's Standard.

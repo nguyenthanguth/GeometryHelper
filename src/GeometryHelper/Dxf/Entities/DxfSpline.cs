@@ -970,7 +970,7 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            share = arriving / (arriving + leaving);
+            share = leaving / (arriving + leaving);
             return true;
         }
 

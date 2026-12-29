@@ -1414,7 +1414,8 @@ namespace GeometryHelper.Dxf
         /// Asked for <paramref name="changes"/>, as the MTEXT's own size is measured, a TrueType font's width or height changed
         /// inside the words is measured too, the letters after the change set on from where the ink before them ends: AutoCAD
         /// 2021's sizes of 320 MTEXTs of \H and \S came out to 0.001. Not measured even so: a group of braces that changes
-        /// the height and holds no letter, and a stack of a TrueType font with nothing above its line.
+        /// the height and holds no letter, a stack of a TrueType font with nothing above its line, and any stack of an SHX
+        /// font.
         /// </para>
         /// </summary>
         internal static List<Letter> MTextLetters(
@@ -1717,8 +1718,10 @@ namespace GeometryHelper.Dxf
 
                         StackWords stack = ReadStack(words, i + 2, out int stackEnd);
 
-                        // AutoCAD 2021 boxes a TrueType stack with nothing above otherwise (arial "a\S^2;" 2.786 wide, not 2.778).
-                        if (changes && font is DxfTrueTypeFont && stack.Numerator.Length == 0)
+                        // The size of an MTEXT is told of a TrueType stack alone: of SHX fonts the stacks laid here are not AutoCAD
+                        // 2021's size ("\S1#2;" 6 high in romans.shx is 7.43 wide there, 9.71 here). One with nothing above is
+                        // boxed otherwise by AutoCAD too (arial "a\S^2;" 2.786 wide, not 2.778).
+                        if (changes && (!(font is DxfTrueTypeFont) || stack.Numerator.Length == 0))
                         {
                             return null;
                         }

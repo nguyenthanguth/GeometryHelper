@@ -55,6 +55,20 @@ namespace GeometryHelper.UnitTest.Dxf
             Same(new[] { -1.0, 5, 3, 2, 10, 0, 15, 8, 10, 16, 0, 16, -5, 8, -1, 5 }, spline);
         }
 
+        // The last knot span twice the first: the seam stands two thirds of the way from the seventh point to the second.
+        [Fact]
+        public void ASmoothSeamOfUnequalSpans_StaysSmooth()
+        {
+            DxfSpline spline = Closed(
+                new double[] { 0, 0, 6, 0, 10, 0, 10, 8, 0, 16, -5, 8, -12, 0, 0, 0 },
+                lastKnot: 6
+            );
+
+            spline.SetControlPointAt(1, new GeoPoint3(9, 3, 0));
+
+            Same(new double[] { 2, 2, 9, 3, 10, 0, 10, 8, 0, 16, -5, 8, -12, 0, 2, 2 }, spline);
+        }
+
         // A corner at the seam is not tied: the one point moves, and where the ends part AutoCAD 2021 answers Closed false.
         [Fact]
         public void ACornerAtTheSeam_MovesThePointAloneAndOpensTheSpline()
@@ -71,7 +85,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(new GeoPoint3(0, 0, 0), spline.GetControlPointAt(7));
         }
 
-        private static DxfSpline Closed(double[] xy, double[] weights = null)
+        private static DxfSpline Closed(double[] xy, double[] weights = null, double lastKnot = 5)
         {
             var points = new List<GeoPoint3>();
 
@@ -88,7 +102,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 true,
                 false,
                 points,
-                new List<double> { 0, 0, 0, 0, 1, 2, 3, 4, 5, 5, 5, 5 },
+                new List<double> { 0, 0, 0, 0, 1, 2, 3, 4, lastKnot, lastKnot, lastKnot, lastKnot },
                 weights?.ToList()
             );
             drawing.ModelSpace.AppendEntity(spline);

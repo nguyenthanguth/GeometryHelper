@@ -538,6 +538,11 @@ namespace GeometryHelper.Dxf
                 return new List<Rec> { RecordAt(item.Parent, item.Index) };
             }
 
+            if (_movedNodes != null)
+            {
+                WriteMovedNodes(item);
+            }
+
             return item.Piece != null
                 ? new List<Rec>(item.Piece.Records)
                 : Current(item.First, item.First + item.Count);
@@ -549,6 +554,11 @@ namespace GeometryHelper.Dxf
             if (item.Parent != null)
             {
                 return RecordAt(item.Parent, item.Index + index);
+            }
+
+            if (_movedNodes != null)
+            {
+                WriteMovedNodes(item);
             }
 
             if (item.Piece != null)

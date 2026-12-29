@@ -1557,18 +1557,43 @@ namespace GeometryHelper.Dxf
 
             if (extended)
             {
-                shapes =
-                    entity is DxfPolyline || entity is DxfPolyline2d || entity is DxfPolyline3d
-                        ? shapes.SelectMany(CarriedOn)
-                        : shapes.Select(Extended);
+                if (entity is DxfPolyline || entity is DxfPolyline2d || entity is DxfPolyline3d)
+                {
+                    // An end segment of no length, a vertex given twice, carries nothing on: AutoCAD 2021 goes no further
+                    // in. The shapes leave such a segment out, so the vertices are asked.
+                    (bool first, bool last) = EndSegments((DxfCurve)entity);
+                    shapes = shapes.SelectMany(s => CarriedOn(s, first, last));
+                }
+                else
+                {
+                    shapes = shapes.Select(Extended);
+                }
             }
 
             return shapes.SelectMany(Outline).ToList();
         }
 
+        // Whether the first and the last segment of a polyline have a length. A lightweight polyline is asked its vertices:
+        // a point at a parameter builds its chain of segments each time, 19 times the cost of the whole intersection of one of
+        // 1000 vertices.
+        private static (bool First, bool Last) EndSegments(DxfCurve curve)
+        {
+            if (curve is DxfPolyline light)
+            {
+                int n = light.NumberOfVertices;
+                bool Apart(int i) => light.GetPoint2dAt(i).DistanceTo(light.GetPoint2dAt(i + 1)) > 0.0;
+                return (n > 1 && Apart(0), n > 1 && Apart(n - 2));
+            }
+
+            double end = curve.EndParam;
+            bool Runs(double from) =>
+                curve.GetPointAtParameter(from).DistanceTo(curve.GetPointAtParameter(from + 1.0)) > 0.0;
+            return (end >= 1.0 && Runs(0.0), end >= 1.0 && Runs(end - 1.0));
+        }
+
         // An open polyline runs on by its end segments, as AutoCAD 2021 carries them: the first back past the start and the
         // last on past the end, a line as its line and an arc as its circle.
-        private static IEnumerable<object> CarriedOn(object shape)
+        private static IEnumerable<object> CarriedOn(object shape, bool start, bool end)
         {
             List<GeoEdge3> edges = shape is GeoPolyline3 lines
                 ? lines.GetEdges().Select(l => new GeoEdge3(l.StartPoint, l.EndPoint)).ToList()
@@ -1590,12 +1615,20 @@ namespace GeometryHelper.Dxf
 
             GeoEdge3 first = edges[0];
             GeoEdge3 last = edges[edges.Count - 1];
-            yield return first.IsArc
-                ? Extended(first.ToArc())
-                : new GeoRay3(first.StartPoint, first.EndPoint.GetVectorTo(first.StartPoint));
-            yield return last.IsArc
-                ? Extended(last.ToArc())
-                : new GeoRay3(last.EndPoint, last.StartPoint.GetVectorTo(last.EndPoint));
+
+            if (start)
+            {
+                yield return first.IsArc
+                    ? Extended(first.ToArc())
+                    : new GeoRay3(first.StartPoint, first.EndPoint.GetVectorTo(first.StartPoint));
+            }
+
+            if (end)
+            {
+                yield return last.IsArc
+                    ? Extended(last.ToArc())
+                    : new GeoRay3(last.EndPoint, last.StartPoint.GetVectorTo(last.EndPoint));
+            }
         }
 
         /// <summary>
