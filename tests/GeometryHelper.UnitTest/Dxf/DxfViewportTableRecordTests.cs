@@ -323,5 +323,27 @@ namespace GeometryHelper.UnitTest.Dxf
             var inverted = new DxfViewportTableRecord { Name = "i", UpperRightCorner = new GeoPoint2(0, 0) };
             Assert.Throws<ArgumentException>(() => db.ViewportTable.Add(inverted));
         }
+
+        [Fact]
+        public void ANewViewportsGrid_IsAutoCad2021s_AndOneSetIsNotLeftOutOfAnOlderDrawing()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ViewportTable.Add(new DxfViewportTableRecord { Name = "new" });
+
+            // AutoCAD 2021 (review of G55) writes a new record 60 of 3 and 61 of 5; a DWG gave one of no 60 a 7.
+            using (var stream = new MemoryStream())
+            {
+                DwgWriter.Write(db, stream, "AC1032");
+                stream.Position = 0;
+                DxfViewportTableRecord again = DwgReader.Open(stream).ViewportTable["new"];
+                Assert.Equal(3, again.GridDisplay);
+                Assert.Equal(5, again.GridMajor);
+            }
+
+            var old = new DxfDatabase("AC1018");
+            var set = new DxfViewportTableRecord { Name = "set", GridMajor = 3 };
+            Assert.Throws<InvalidOperationException>(() => old.ViewportTable.Add(set));
+            Assert.False(old.ViewportTable.Has("set"));
+        }
     }
 }

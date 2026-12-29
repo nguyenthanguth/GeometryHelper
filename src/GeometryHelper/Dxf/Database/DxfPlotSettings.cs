@@ -90,6 +90,29 @@ namespace GeometryHelper.Dxf
         // What a page setup in no drawing has been set to, over the defaults of one; null for a group taken out.
         private Dictionary<int, string> _made;
 
+        // Whether the shade plot was set on it in no drawing, which a drawing of R2000 does not keep.
+        private bool _shadeSet;
+
+        /// <summary>
+        /// Refuses to add, to a drawing before R2004, a page setup whose shade plot was set in no drawing to what the drawing
+        /// does not keep: wireframe or rendered, or a level or dots per inch of its own. Hidden is kept in its flags.
+        /// </summary>
+        internal void CheckKeptBeforeR2004(DxfFile file)
+        {
+            if (
+                _shadeSet
+                && (
+                    ShadePlot == DxfPlotSettingsShadePlotType.Wireframe
+                    || ShadePlot == DxfPlotSettingsShadePlotType.Rendered
+                    || ShadePlotResLevel != DxfShadePlotResLevel.Normal
+                    || ShadePlotCustomDpi != 300
+                )
+            )
+            {
+                file.Requires(1018, "a shade plot", "R2004 (AC1018)");
+            }
+        }
+
         /// <summary>
         /// The groups a new page setup is written with, after its marker: an ISO A3 sheet on its side and no plotter, as AutoCAD
         /// writes a new layout, with what was set on it in no drawing over them. The shade plot (76 to 78) is written from R2004,
@@ -598,6 +621,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 file?.Requires(1018, "a shade plot", "R2004 (AC1018)");
+                _shadeSet |= file == null;
                 int flags = value == DxfPlotSettingsShadePlotType.Hidden ? Flags() | 8 : Flags() & ~8;
                 var values = new List<KeyValuePair<int, string>>
                 {
@@ -663,6 +687,7 @@ namespace GeometryHelper.Dxf
             if (value != now)
             {
                 file?.Requires(1018, "a shade plot", "R2004 (AC1018)");
+                _shadeSet |= file == null;
                 Write(
                     file,
                     new List<KeyValuePair<int, string>> { Pair(code, value.ToString(CultureInfo.InvariantCulture)) }

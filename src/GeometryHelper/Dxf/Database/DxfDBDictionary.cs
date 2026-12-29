@@ -308,6 +308,12 @@ namespace GeometryHelper.Dxf
                 case DxfPlotSettings plotSettings when !(plotSettings is DxfLayout):
                     DxfFile planned = Resident();
                     bool shaded = planned.Supports(1018);
+
+                    if (!shaded)
+                    {
+                        plotSettings.CheckKeptBeforeR2004(planned);
+                    }
+
                     string pageSetupName = searchKey.Trim();
                     newValue.Bind(Add(searchKey, "PLOTSETTINGS", b =>
                         {

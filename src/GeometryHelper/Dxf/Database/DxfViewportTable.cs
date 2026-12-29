@@ -287,6 +287,8 @@ namespace GeometryHelper.Dxf
             }
 
             _made[40] = "1";
+            _made[60] = "3";
+            _made[61] = "5";
             _made[72] = "100";
             _made[74] = "1";
         }
@@ -627,6 +629,13 @@ namespace GeometryHelper.Dxf
 
             bool since2000 = file.Supports(1015);
             bool since2007 = file.Supports(1021);
+
+            // A grid set in no drawing is not left out in silence.
+            if (!since2007 && (GridDisplay != 3 || GridMajor != 5))
+            {
+                file.Requires(1021, "GRIDDISPLAY and GRIDMAJOR", "R2007 (AC1021)");
+            }
+
             DxfItem item = file.AddTableRecord("VPORT", "AcDbViewportTableRecord", b =>
             {
                 b.Group(2, Name);

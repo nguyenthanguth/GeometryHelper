@@ -229,9 +229,9 @@ namespace GeometryHelper.Dxf
                 var picture = new DxfBlockTableRecord { Name = "*T" };
                 database.BlockTable.Add(picture);
                 g.Set(2, picture.Name, g.Base, Order);
-                g.Set(342, StyleForNew(database).Handle, Head(g), Order);
+                g.Set(342, StyleForNew(database).Handle, BeforeFlags(g), Order);
 
-                g.Set(343, picture.Handle, Head(g), Order);
+                g.Set(343, picture.Handle, BeforeFlags(g), Order);
                 _freshPicture = picture.Name;
                 changed = true;
             }
@@ -321,6 +321,15 @@ namespace GeometryHelper.Dxf
             }
 
             return styles["Standard"];
+        }
+
+        // The head before its flags (90): a table given a title of its own before it is added holds that 280 after them, which
+        // the order of the groups would take for the version's and place the style after.
+        private static DxfDimGroups.Range BeforeFlags(DxfDimGroups g)
+        {
+            DxfDimGroups.Range head = Head(g);
+            int flags = g.Find(90, head);
+            return new DxfDimGroups.Range(head.From, flags < 0 ? head.To : flags);
         }
 
         /// <summary>The AcDbTable header range before the first cell (171), so setting 342/343 never lands inside a cell's group 2 text chunk.</summary>

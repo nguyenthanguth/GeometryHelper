@@ -671,7 +671,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal List<DxfTypedValue> TailOf(DxfItem item, int from)
         {
-            Rec head = RecordAt(item, 0);
+            Rec head = HeadOf(item);
             List<Pair> pairs = PairsOf(head);
             int data = DataAt(head, pairs);
             var groups = new List<DxfTypedValue>();
@@ -710,7 +710,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal List<string> ValuesAfter(DxfItem item, string value, char rare, int next)
         {
-            Rec head = RecordAt(item, 0);
+            Rec head = HeadOf(item);
             byte[] bytes = head.Bytes;
             var found = new List<string>();
             int done = head.Start;
@@ -1075,7 +1075,8 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether a record's bytes hold a list of reactors at all, told without reading its groups.</summary>
         internal bool HoldsReactors(DxfItem item)
         {
-            Rec head = RecordsOf(item)[0];
+            // The one record, not the list of them all: asked of every MTEXT and INSERT erased.
+            Rec head = HeadOf(item);
             return ContainsBytes(head.Bytes, head.Start, head.End, AcadReactorsBytes);
         }
 

@@ -34,7 +34,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   ATTRIBs left where they are.
 - **CHANGED.** `DxfBlockReference.BlockUnit` of a drawing of R2000 or R2004 reads the unit the block keeps there, as
   `DxfBlockTableRecord.Units` does.
-- **NEW.** `DxfBlockTableRecord.RedefineDynamicBlock` gives a dynamic block the definition of another drawing's.
+- **NEW.** `DxfBlockTableRecord.RedefineDynamicBlock` gives a dynamic block the definition of another drawing's; a changed
+  INSERT keeps its anonymous block, as AutoCAD 2021's `WblockCloneObjects` with Replace keeps it.
+- **FIXED.** A table given its title or header before it is added to a drawing names its style where AutoCAD reads it. A
+  DWG saved of one lost the style.
+- **FIXED.** A table's own margins go into the TABLECONTENT made for it afterwards, and a title shown over a style that
+  hides it stays shown in a DWG of R2007.
+- **CHANGED.** A DWG of R2010 or later says among what it left out that a table style's suppressed title or header is not
+  kept, as AutoCAD 2021's own DWG keeps none.
 - **FIXED.** `TransformBy` of an object under 2D constraints moves the values of its nodes with it, as AutoCAD 2021 writes
   them after MOVE, ROTATE and MIRROR, a block held by a constraint and the line between two points of one with it. Before, a drawing turned or mirrored whole and saved as a DWG had its lines drawn
   back to the old places by the next change. The library solves no constraints: an object moved alone leaves them unmet,

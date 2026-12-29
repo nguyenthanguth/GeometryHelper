@@ -767,4 +767,6 @@ AutoCAD's Standard style has no footer rows, so `RepeatBottomLabels` is kept for
 `table.IsTitleSuppressed = true` writes the table's own flag and the kinds of its rows. A title shown over a style that
 leaves titles out needs the TABLECONTENT of a drawing of R2007 or later, and is refused before. `HorizontalCellMargin`,
 `VerticalCellMargin` and `SetMargin(row, column, DxfCellMargins.Left, 2.5)` set margins; AutoCAD 2021, and the library's
-picture, draw words by the left and top margins alone. `SetTextString` keeps a line break.
+picture, draw words by the left and top margins alone. A cell a merged block covers has its own margins, as in AutoCAD.
+`SetTextString` keeps a line break. A DWG of R2010 or later keeps no table style's suppressed title or header, as
+AutoCAD 2021's does not; the save says so.

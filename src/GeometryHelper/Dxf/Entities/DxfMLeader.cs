@@ -69,8 +69,20 @@ namespace GeometryHelper.Dxf
         // The drawing of the block, linetype or text style given to a MULTILEADER in no drawing, which it is to be added to.
         private DxfDatabase given;
 
+        // The drawing a copy in no drawing was made in, whose records its handles are read by; it may be added to another.
+        private DxfDatabase copiedFrom;
+
         // Whether it is being added to a drawing now, its block to be placed as one in a drawing.
         private bool adding;
+
+        private protected override void Copied(DxfEntity original)
+        {
+            var source = (DxfMLeader)original;
+            given = source.given;
+            copiedFrom = source.IsResident ? source.Database() : source.copiedFrom;
+            wordsTextStyle = source.wordsTextStyle;
+            wordsInMemory = source.wordsInMemory;
+        }
 
         // Whether the block is met as AutoCAD 2021 meets it in a multileader of no drawing: at its base, its doglegs of no length.
         private bool InNoDrawing => given != null && !IsResident && !adding;
@@ -791,7 +803,7 @@ namespace GeometryHelper.Dxf
             {
                 Rec rec = Read();
                 string handle = BlockText(rec, 341) ?? Text(rec.After, 344);
-                return handle == null ? null : BlockByHandle(handle.Trim());
+                return handle == null ? null : BlockByHandle(ReadFrom(), handle.Trim());
             }
             set
             {
@@ -1574,7 +1586,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfLinetypeTableRecord LeaderLineLinetype
         {
-            get => RecordByHandle(Text(Read().After, 341), Naming()?.LinetypeTable) as DxfLinetypeTableRecord;
+            get => RecordByHandle(Text(Read().After, 341), ReadFrom()?.LinetypeTable) as DxfLinetypeTableRecord;
             set
             {
                 if (value == null)
@@ -1604,7 +1616,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfTextStyleTableRecord TextStyle
         {
-            get => RecordByHandle(Text(Read().After, 343), Naming()?.TextStyleTable) as DxfTextStyleTableRecord;
+            get => RecordByHandle(Text(Read().After, 343), ReadFrom()?.TextStyleTable) as DxfTextStyleTableRecord;
             set
             {
                 if (value == null)

@@ -328,7 +328,8 @@ namespace GeometryHelper.Dxf
             Read().CellOf(row, column);
             int side = SideOf(margin);
             CellMargins(row, column, out _, out _);
-            return _cellMargins.Side(_cellMargins.Owners[row * _cellMargins.Columns + column], side);
+            // The cell's own, also of one a merged block covers, as AutoCAD 2021 reads it.
+            return _cellMargins.Side(row * _cellMargins.Columns + column, side);
         }
 
         /// <summary>

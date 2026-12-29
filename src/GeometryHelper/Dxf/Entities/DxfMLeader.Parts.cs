@@ -227,15 +227,6 @@ namespace GeometryHelper.Dxf
             wordsTextStyle = null;
             wordsInMemory = false;
 
-            // A type taken in no drawing before a block that was never given goes back to the words, as of a new one.
-            if (
-                Whole(Text(rec.After, 172), 2) == 1
-                && (rec.Context == null || !HasSection(rec.Context, 296, BlockCodes))
-            )
-            {
-                Put(rec.After, 172, "2", TopOrder);
-            }
-
             if (given != null)
             {
                 adding = true;
@@ -1593,6 +1584,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The drawing the handles of the records are read in: its own, or, in no drawing, the one of the records given to it.</summary>
         private DxfDatabase Naming() => Database() ?? (IsResident ? null : given);
+
+        /// <summary>
+        /// The drawing the records named are read from, for the getters alone: as <see cref="Naming"/>, else the one a copy in
+        /// no drawing was made in, which it is not held to.
+        /// </summary>
+        private DxfDatabase ReadFrom() => Naming() ?? (IsResident ? null : copiedFrom);
 
         /// <summary>
         /// Refuses a record given to the MULTILEADER that is of another drawing than its own; in no drawing, than the records given

@@ -858,14 +858,40 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ABlockTypeTakenInNoDrawing_WithNoBlockGiven_IsAddedAsWords()
+        public void ABlockTypeTakenInNoDrawing_WithNoBlockGiven_IsAddedSo_AsAutoCad2021AddsOne()
         {
+            // AutoCAD 2021 (review of G55): new MLeader, ContentType BlockContent, appended: it reads BlockContent, its
+            // record 172 of 1 and no block, and it is read so again from the DXF.
             var db = new DxfDatabase("AC1032");
             var m = new DxfMLeader { ContentType = DxfContentType.BlockContent };
 
             db.ModelSpace.AppendEntity(m);
 
-            Assert.Equal(DxfContentType.MTextContent, m.ContentType);
+            Assert.Equal(DxfContentType.BlockContent, m.ContentType);
+            Assert.Null(m.BlockContent);
+            Assert.Empty(m.Explode());
+        }
+
+        [Fact]
+        public void ACopyInNoDrawing_ReadsTheBlockTheLinetypeAndTheStyleOfItsOriginal()
+        {
+            DxfBlockTableRecord block = Probe(out DxfDatabase db);
+            var given = new DxfMLeader { BlockContent = block };
+            given.LeaderLineLinetype = db.LinetypeTable["ByBlock"];
+            var resident = new DxfMLeader();
+            db.ModelSpace.AppendEntity(resident);
+            resident.BlockContent = block;
+
+            var ofGiven = (DxfMLeader)given.Clone();
+            var ofResident = (DxfMLeader)resident.Clone();
+
+            Assert.Same(block, ofGiven.BlockContent);
+            Assert.Same(db.LinetypeTable["ByBlock"], ofGiven.LeaderLineLinetype);
+            Assert.Same(block, ofResident.BlockContent);
+            db.ModelSpace.AppendEntity(ofGiven);
+            db.ModelSpace.AppendEntity(ofResident);
+            Assert.Same(block, ofGiven.BlockContent);
+            Assert.Same(block, ofResident.BlockContent);
         }
 
         [Fact]

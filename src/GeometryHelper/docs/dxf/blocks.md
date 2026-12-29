@@ -108,4 +108,5 @@ The placing setters of an INSERT take its ATTRIBs along. Inside `LeaveAttributes
 leave them: `insert.LeaveAttributes(() => insert.Position = new GeoPoint3(400, 10, 0))`.
 
 `own.RedefineDynamicBlock(source)` gives a dynamic block the definition of another drawing's, its record and INSERTs
-kept. An INSERT that holds a state of the old definition (an anonymous block) makes it refuse: `ResetBlock` it first.
+kept. An INSERT changed from its first state keeps its anonymous block and what it reads, as AutoCAD 2021 keeps it, until
+a property of it is set. The blocks the new definition places that the drawing has already stay the drawing's.

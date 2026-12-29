@@ -10,16 +10,20 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gives this dynamic block the definition of a dynamic block of another drawing, as AutoCAD's
         /// <c>WblockCloneObjects</c> with Replace takes one over: its entities, their constraints, parameters and grips, its
-        /// base point, units and description, its record and handle kept, so that its INSERTs stay its own and are set by the
-        /// new definition. A rectangle 100 by 50 with Width and Height on it, given the definition of one 200 by 50, shows 200
-        /// by 50 and reads Width 200.
+        /// base point, units and description, its record and handle kept, so that its INSERTs stay its own. An INSERT at its
+        /// first state shows the new definition: a rectangle 100 by 50 with Width and Height on it, given the definition of one
+        /// 200 by 50, shows 200 by 50 and reads Width 200. One changed keeps its anonymous block and what it reads, as AutoCAD
+        /// 2021 keeps it, until a property of it is set or it is set back.
         /// </summary>
+        /// <remarks>
+        /// The blocks the definition places, and the layers, linetypes and styles it names, that this drawing has stay this
+        /// drawing's, where AutoCAD's Replace takes the other drawing's.
+        /// </remarks>
         /// <param name="source">The dynamic block of another drawing.</param>
         /// <exception cref="ArgumentNullException">Thrown when the block is null.</exception>
         /// <exception cref="ArgumentException">Thrown when it is of this drawing or of none, or either block is not a dynamic one.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when this block is in no drawing or erased, its drawing keeps no
-        /// dynamic blocks (one before R2010, AC1024), or an INSERT of it holds a state of the old definition in an anonymous
-        /// block (<see cref="GetAnonymousBlocks"/>), which the new definition would not draw.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when this block is in no drawing or erased, or its drawing keeps no
+        /// dynamic blocks (one before R2010, AC1024).</exception>
         public void RedefineDynamicBlock(DxfBlockTableRecord source)
         {
             if (source == null)
@@ -49,13 +53,6 @@ namespace GeometryHelper.Dxf
             {
                 throw new InvalidOperationException(
                     "A drawing before R2010 (AC1024) keeps no dynamic blocks to be given another."
-                );
-            }
-
-            if (GetAnonymousBlocks().Count > 0)
-            {
-                throw new InvalidOperationException(
-                    "An INSERT of " + Name + " holds a state of the old definition: set it back with ResetBlock first."
                 );
             }
 

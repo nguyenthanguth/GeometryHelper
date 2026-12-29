@@ -388,5 +388,30 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.False(again.DrawViewportsFirst);
             Assert.Equal(layout.LayoutName, again.LayoutName);
         }
+
+        [Theory]
+        [InlineData(DxfPlotSettingsShadePlotType.Rendered, true)]
+        [InlineData(DxfPlotSettingsShadePlotType.Wireframe, true)]
+        [InlineData(DxfPlotSettingsShadePlotType.Hidden, false)]
+        public void AShadePlotSetInNoDrawing_IsNotLeftOutOfADrawingOfR2000InSilence(
+            DxfPlotSettingsShadePlotType shade,
+            bool refused
+        )
+        {
+            var db = new DxfDatabase("AC1015");
+            db.NamedObjectsDictionary.SetAt("ACAD_PLOTSETTINGS", new DxfDBDictionary());
+            var setup = new DxfPlotSettings { ShadePlot = shade };
+
+            if (refused)
+            {
+                Assert.Throws<InvalidOperationException>(() => db.PlotSettingsDictionary.SetAt("P", setup));
+                Assert.False(db.PlotSettingsDictionary.Contains("P"));
+            }
+            else
+            {
+                db.PlotSettingsDictionary.SetAt("P", setup);
+                Assert.True(setup.PlotHidden);
+            }
+        }
     }
 }

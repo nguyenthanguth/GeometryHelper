@@ -798,7 +798,8 @@ its sheet, scale and plotter, and AutoCAD 2021 reads both the DXF and the DWG, A
 Every setter of a page setup works before it is added to a drawing: `var setup = new DxfPlotSettings { PlotHidden = true,
 PlotTransparency = true }` and then `db.PlotSettingsDictionary.SetAt("Lines", setup)`. `PlotHidden` and `ShadePlot` go
 together as in AutoCAD 2021: hidden on shades the viewports hidden, hidden off shades them as wires. A shade plot by a
-visual style or a render preset is refused, as is one set on a drawing of R2000, which holds none.
+visual style or a render preset is refused, as is one set on a drawing of R2000, which holds none, and the adding to such
+a drawing of a page setup that was set to wires or rendered before.
 
 A tiled configuration is two records of one name:
 `db.ViewportTable.Add(new DxfViewportTableRecord { Name = "Two", UpperRightCorner = new GeoPoint2(0.5, 1) })` and the

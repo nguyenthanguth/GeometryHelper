@@ -566,7 +566,15 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Set(insert, "Width", 250);
             Assert.Contains("250,50", Shown(insert), StringComparison.Ordinal);
-            Assert.Throws<InvalidOperationException>(() => own.RedefineDynamicBlock(source));
+
+            // AutoCAD 2021's WblockCloneObjects with Replace (review of G55, 20 dynamic blocks of its samples) keeps a
+            // changed INSERT's anonymous state as it is, and the new definition sets it from then on.
+            own.RedefineDynamicBlock(source);
+
+            Assert.Contains("250,50", Shown(insert), StringComparison.Ordinal);
+            Assert.Equal(250.0, Width(insert), 9);
+            Set(insert, "Width", 275);
+            Assert.Contains("275,50", Shown(insert), StringComparison.Ordinal);
         }
 
         [Fact]

@@ -202,6 +202,10 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether a table of the style leaves its title out (the second 280), as AutoCAD's <c>IsTitleSuppressed</c>.</summary>
+        /// <remarks>
+        /// A DWG of R2010 and later keeps neither this nor <see cref="IsHeaderSuppressed"/>, as AutoCAD 2021's own does not:
+        /// a save of one says it among what it left out. A DXF, and a DWG of R2000 to R2007, keep both.
+        /// </remarks>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
         public bool IsTitleSuppressed
         {

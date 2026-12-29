@@ -664,5 +664,105 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.DoesNotContain("CELL_VALUE\n 93\n        3\n", text, StringComparison.Ordinal);
             Assert.DoesNotContain("CELL_VALUE\n 93\n3\n", text, StringComparison.Ordinal);
         }
+
+        private static DxfDatabase ThroughDwg(DxfDatabase db, string version)
+        {
+            using (var stream = new MemoryStream())
+            {
+                DwgWriter.Write(db, stream, version);
+                stream.Position = 0;
+                return DwgReader.Open(stream);
+            }
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        public void ATableGivenATitleOfItsOwnBeforeItIsAdded_NamesItsStyleInItsHead(string version)
+        {
+            var db = new DxfDatabase(version);
+            var table = new DxfTable(GeoPoint3.Origin, 3, 2, 8, 30) { IsTitleSuppressed = true };
+            db.ModelSpace.AppendEntity(table);
+
+            // The table's own 280 after its flags was taken for the version's 280, and the style (342) put after it.
+            string text = db.ToText().Replace("\r\n", "\n");
+            int at = text.LastIndexOf("\nAcDbTable\n", StringComparison.Ordinal);
+            int style = text.IndexOf("\n342\n", at, StringComparison.Ordinal);
+            int direction = text.IndexOf("\n 11\n", at, StringComparison.Ordinal);
+            Assert.InRange(style, 0, direction);
+
+            DxfTable again = Table(ThroughDwg(db, version));
+            Assert.Equal("Standard", again.TableStyleName);
+            Assert.True(again.IsTitleSuppressed);
+        }
+
+        [Fact]
+        public void ATablesOwnMargin_GoesIntoATableContentMadeAfterIt()
+        {
+            var db = new DxfDatabase("AC1032");
+            var table = new DxfTable(GeoPoint3.Origin, 4, 2, 8, 30);
+            db.ModelSpace.AppendEntity(table);
+            table.HorizontalCellMargin = 45;
+
+            table.SetMargin(1, 0, DxfCellMargins.Top, 2.5);
+
+            // A DWG's table is read by its TABLECONTENT alone, as AutoCAD reads any.
+            DxfTable again = Table(ThroughDwg(db, "AC1032"));
+            Assert.Equal(45, again.HorizontalCellMargin);
+            Assert.Equal(2.5, again.GetMargin(1, 0, DxfCellMargins.Top));
+        }
+
+        [Fact]
+        public void ATitleShownOverItsStyle_IsKeptInADwgOfR2007()
+        {
+            var db = new DxfDatabase("AC1021");
+            var table = new DxfTable(GeoPoint3.Origin, 4, 2, 8, 30);
+            db.ModelSpace.AppendEntity(table);
+            ((DxfTableStyle)db.TableStyleDictionary["Standard"]).IsTitleSuppressed = true;
+
+            table.IsTitleSuppressed = false;
+
+            Assert.False(Table(ThroughDwg(db, "AC1021")).IsTitleSuppressed);
+        }
+
+        [Fact]
+        public void ACoveredCellsMargin_IsItsOwn_AsAutoCad2021ReadsIt()
+        {
+            var db = new DxfDatabase("AC1032");
+            var table = new DxfTable(GeoPoint3.Origin, 4, 3, 8, 30);
+            db.ModelSpace.AppendEntity(table);
+            table.MergeCells(new DxfCellRange(1, 0, 1, 2));
+            double owner = table.GetMargin(1, 0, DxfCellMargins.Left);
+
+            // AutoCAD 2021 (review of G55): (1,1) of a merged row given 2.5 reads 2.5, and (1,0) its own still.
+            table.SetMargin(1, 1, DxfCellMargins.Left, 2.5);
+
+            Assert.Equal(2.5, table.GetMargin(1, 1, DxfCellMargins.Left));
+            Assert.Equal(owner, table.GetMargin(1, 0, DxfCellMargins.Left));
+        }
+
+        [Fact]
+        public void ADwgOfR2010_SaysItKeepsNoStylesSuppressedTitle_AsAutoCad2021sKeepsNone()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(new DxfTable(GeoPoint3.Origin, 3, 2, 8, 30));
+            ((DxfTableStyle)db.TableStyleDictionary["Standard"]).IsTitleSuppressed = true;
+            string folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                Assert.Contains(db.Save(Path.Combine(folder, "a.dwg"), "AC1032"), said =>
+                    said.Contains("TABLESTYLE title or header suppression 1")
+                );
+                Assert.DoesNotContain(db.Save(Path.Combine(folder, "b.dwg"), "AC1021"), said =>
+                    said.Contains("TABLESTYLE")
+                );
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
     }
 }
