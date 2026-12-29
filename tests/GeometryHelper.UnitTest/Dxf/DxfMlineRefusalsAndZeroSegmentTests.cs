@@ -189,6 +189,65 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.DoesNotContain("NaN", record, StringComparison.Ordinal);
         }
 
+        // Where a multiline turns straight back AutoCAD 2021 writes the miter along the segment after the vertex, along the
+        // one before at the ends of a closing segment, and the offsets 0.5 over its least cosine, 5000.
+        [Theory]
+        [InlineData("20,0 -20,0 20,0", false, 1, "1,0 5000")]
+        [InlineData("20,0 20,0 -20,0 -20,0 20,0", false, 3, "1,0 5000")]
+        [InlineData("-10,10 -20,20 -20,20", true, 0, ".707,-.707 5000")]
+        public void AMultilineThatTurnsStraightBack_HasTheMiterAndOffsetsOfAutoCAD(
+            string points,
+            bool closed,
+            int turn,
+            string expected
+        )
+        {
+            var db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
+            var builder = new DxfMlineBuilder((DxfMlineStyle)db.MLStyleDictionary.GetAt("Standard"))
+            {
+                IsClosed = closed,
+                Justification = DxfMlineJustification.Zero,
+            };
+
+            foreach (string point in points.Split(' '))
+            {
+                string[] xy = point.Split(',');
+                builder.Points.Add(
+                    new GeoPoint3(
+                        double.Parse(xy[0], CultureInfo.InvariantCulture),
+                        double.Parse(xy[1], CultureInfo.InvariantCulture),
+                        0.0
+                    )
+                );
+            }
+
+            db.ModelSpace.AppendEntity(builder.Build());
+
+            string record = Records(db.ToText()).Single(r => r.StartsWith("  0\nMLINE\n", StringComparison.Ordinal));
+            string[] lines = record.Split('\n');
+            var miters = new List<double[]>();
+            var offsets = new List<double>();
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                if (lines[i].Trim() == "13")
+                {
+                    string[] m = Pair(lines, i).Split(',');
+                    miters.Add(m.Select(t => double.Parse(t, CultureInfo.InvariantCulture)).ToArray());
+                }
+                else if (lines[i].Trim() == "41")
+                {
+                    offsets.Add(double.Parse(lines[i + 1].Trim(), CultureInfo.InvariantCulture));
+                }
+            }
+
+            string[] want = expected.Split(' ');
+            double[] miter = want[0].Split(',').Select(t => double.Parse(t, CultureInfo.InvariantCulture)).ToArray();
+            Assert.Equal(miter[0], miters[turn][0], 3);
+            Assert.Equal(miter[1], miters[turn][1], 3);
+            Assert.Contains(offsets, o => Math.Abs(o - double.Parse(want[1], CultureInfo.InvariantCulture)) < 1E-6);
+        }
+
         private static string Pair(string[] lines, int at) => lines[at + 1].Trim() + "," + lines[at + 3].Trim();
     }
 }

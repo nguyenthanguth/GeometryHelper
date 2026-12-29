@@ -1979,6 +1979,7 @@ namespace GeometryHelper.Dxf
         /// colour (CELTYPE, CECOLOR), as AutoCAD 2021 gives it them: a CELTYPE of DASHED and a CECOLOR of red write
         /// <c>6 DASHED</c> and <c>62 1</c>, CELTYPE Continuous writes it too, ByLayer neither. It is never drawn; its layer
         /// is the entity's.
+        /// A CELTYPE naming a linetype the drawing has not is left out.
         /// </summary>
         internal void GiveSeqendCurrentLook()
         {
@@ -1993,7 +1994,11 @@ namespace GeometryHelper.Dxf
             string linetype = database.Celtype;
             DxfColor colour = database.CurrentColor;
 
-            if (!string.Equals(linetype, "ByLayer", StringComparison.OrdinalIgnoreCase))
+            // A CELTYPE read from a file may name a linetype the file has not: the SEQEND is left by layer then.
+            if (
+                !string.Equals(linetype, "ByLayer", StringComparison.OrdinalIgnoreCase)
+                && database.File.LinetypeListed(linetype)
+            )
             {
                 end.Linetype = linetype;
             }

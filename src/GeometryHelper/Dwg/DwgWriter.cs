@@ -448,6 +448,9 @@ namespace GeometryHelper.Dwg
                         && style.TextAttachmentDirection == DxfTextAttachmentDirection.AttachmentVertical
                     ) ?? 0;
 
+            // Nor, before R2010, a table's header shown over a style that leaves it out: the title is kept, the header is not.
+            int headers = target >= 1024 ? 0 : HeadersShownOverStyle(file.Database);
+
             // From R2004 a page setup or a layout names the view to plot by its record: a name of no view goes.
             int unnamed = target < 1018 ? 0 : ViewsNotHeld(file.Database);
 
@@ -458,6 +461,7 @@ namespace GeometryHelper.Dwg
                 || file.ConstraintGroupsDropped > 0
                 || suppressing > 0
                 || vertical > 0
+                || headers > 0
                 || unnamed > 0
             )
             {
@@ -489,6 +493,11 @@ namespace GeometryHelper.Dwg
                     Leave("MLEADERSTYLE vertical text attachment", vertical);
                 }
 
+                if (headers > 0)
+                {
+                    Leave("TABLE header shown over its style", headers);
+                }
+
                 if (unnamed > 0)
                 {
                     Leave("page setup's or layout's name of a view to plot", unnamed);
@@ -499,6 +508,26 @@ namespace GeometryHelper.Dwg
             drawing.ChangedTables = file.ChangedTables.Select(item => item.Handle);
             drawing.MakeChangedContents();
             return drawing;
+        }
+
+        // How many tables show their header over a table style that leaves it out. The tables are looked through only where
+        // a style does.
+        private static int HeadersShownOverStyle(DxfDatabase database)
+        {
+            if (
+                database?.TableStyleDictionary?.Any(entry =>
+                    entry.Value is DxfTableStyle style && style.IsHeaderSuppressed
+                ) != true
+            )
+            {
+                return 0;
+            }
+
+            return database
+                .BlockTable.SelectMany(block => block.OfType<DxfTable>())
+                .Count(table =>
+                    !table.IsHeaderSuppressed && table.TableStyle is DxfTableStyle style && style.IsHeaderSuppressed
+                );
         }
 
         // How many page setups and layouts name a view to plot that the drawing has not.

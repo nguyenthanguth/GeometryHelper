@@ -174,7 +174,11 @@ namespace GeometryHelper.Dxf
             }
 
             field.Keep(kept, DxfField.EvaluatedState, null);
-            wrapper?.Keep(null, DxfField.EvaluatedTextState, DxfField.Checksum(words));
+
+            // The checksum of a text field is that of the words of the text that holds it, the MTEXT of the table's block,
+            // which keeps them until the table is drawn again: AutoCAD 2021 shows the cell of a DXF of R2007 empty where
+            // the two differ.
+            wrapper?.Keep(null, DxfField.EvaluatedTextState, null);
         }
 
         // A format given to a cell of a field goes to the field, which keeps it where the cell has no words to hold it.
@@ -212,7 +216,6 @@ namespace GeometryHelper.Dxf
                     null,
                     null
                 );
-                wrapper?.Keep(null, null, DxfField.Checksum(words));
             }
             else if (!evaluated)
             {

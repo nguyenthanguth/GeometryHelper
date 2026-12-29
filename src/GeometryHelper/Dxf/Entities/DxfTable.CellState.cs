@@ -581,13 +581,16 @@ namespace GeometryHelper.Dxf
 
             if (cell.ValueFrom < 0)
             {
-                if (cell.Holds(shown))
+                // Before R2007 the cell of a field holds the field's handle where its words would stand, and the field
+                // holds what it came to (above).
+                if (cell.Text().Length == 0 ? CellField(handle, out _) != null : cell.Holds(shown))
                 {
                     return;
                 }
 
                 CheckEditable();
                 cell.SetText(shown);
+                cell.SetHead(344, handle);
                 cell.Groups.Write(Order);
                 return;
             }

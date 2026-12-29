@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -153,6 +155,41 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(3.0, read.GetValue(2, 0, 0));
             Assert.Equal("3.0000", read.TextString(2, 0));
             Assert.Equal("%lu6", read.Format(2, 0));
+        }
+
+        // AutoCAD 2021 keeps the formula of a cell in a text field under the MTEXT of the table's block, whose checksum is
+        // that of the MTEXT's words: changed while the MTEXT keeps them, the cell of a DXF of R2007 read empty.
+        [Fact]
+        public void AValueGivenToACellOfATextField_LeavesTheChecksumOfTheWordsThatHoldIt()
+        {
+            var db = new DxfDatabase("AC1021");
+            var table = new DxfTable(new GeoPoint3(0.0, 0.0, 0.0), 3, 2, 10.0, 30.0);
+            db.ModelSpace.AppendEntity(table);
+            table.RecomputeTableBlock();
+            var words = new DxfMText { Contents = "3" };
+            table.BlockTableRecord.AppendEntity(words);
+            words.SetField(new DxfField("%<\\AcExpr 1+2>%", true));
+            // With the checksum AutoCAD 2021 writes for the words 3: each letter by its place.
+            DxfFieldDraft draft = words.GetField().ToDraft();
+            draft.Data.Add(
+                new KeyValuePair<string, DxfFieldValue>("ACFD_FIELDTEXT_CHECKSUM", DxfFieldValue.Checksum(51))
+            );
+            DxfField.Write(words.FieldDictionary(true), "TEXT", draft);
+            table.SetFormula(1, 0, 0, "=1+2");
+            table.PointFields(new[] { (1, 0, words.GetField().Handle) });
+            string Sum() =>
+                Regex
+                    .Match(db.ToText().Replace("\r", string.Empty), "ACFD_FIELDTEXT_CHECKSUM\n[\\s\\S]*?\n140\n(.*)\n")
+                    .Groups[1]
+                    .Value;
+            string before = Sum();
+
+            Assert.Equal("51.0", before);
+
+            table.SetFieldValue(1, 0, 99);
+
+            Assert.Equal("99", table.TextString(1, 0));
+            Assert.Equal(before, Sum());
         }
     }
 }

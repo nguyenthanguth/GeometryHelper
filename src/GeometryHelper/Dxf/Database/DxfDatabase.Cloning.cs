@@ -664,6 +664,13 @@ namespace GeometryHelper.Dxf
                 {
                     steps?.At(copies.Count, entities.Count);
                     DxfEntity copy = entity.Clone();
+
+                    if (copy is DxfTable tabled)
+                    {
+                        // CopyExtensionEntries copies the fields, with everything else the entities copied own.
+                        tabled.FieldsComeWithCaller = true;
+                    }
+
                     copy.Appending(owner);
 
                     if (copy is DxfMText mtext && !target.HasMarkers)

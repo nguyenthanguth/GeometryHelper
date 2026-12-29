@@ -108,6 +108,29 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        // Insert brought the block without its mark before R2007, so that the INSERT was annotative no longer and its
+        // attribute lost its scales.
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void AnAnnotativeBlockInsertedIntoADrawingOfR2000OrR2004_StaysOne(string version)
+        {
+            DxfDatabase source = Source(out _);
+            var block = new DxfBlockTableRecord { Name = "TAG" };
+            source.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(5, 5, 0)));
+            block.Annotative = DxfAnnotativeStates.True;
+            source.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(100, 100, 0), block));
+            var target = new DxfDatabase(version);
+
+            target.Insert(GeoTransform3.Identity, source, false);
+
+            foreach (DxfDatabase db in new[] { target, Read(target, false), Read(target, true) })
+            {
+                Assert.Equal(DxfAnnotativeStates.True, db.BlockTable["TAG"].Annotative);
+            }
+        }
+
         [Theory]
         [InlineData("wblock")]
         [InlineData("insert")]

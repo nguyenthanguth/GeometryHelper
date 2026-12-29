@@ -41,9 +41,8 @@ namespace GeometryHelper.Dxf
     /// clone maps it. Where the drawing has a block of the name, which the cell then shows, a pointer is left out with its
     /// value (300) and the cell's count (179) made to agree, as AutoCAD reads the pairs by that count. <c>WblockCloneObjects</c>,
     /// <c>CloneWithConstraints</c> and <c>Insert</c> give the copy fields of its own (344) and its data links, as AutoCAD
-    /// 2021's deep clone does. A copy of <see cref="DxfEntity.Clone"/> appended by itself shares the original's fields within
-    /// a drawing: a field one lets go of is kept while the other holds it, but erasing the original table leaves the copy's
-    /// 344s naming nothing; in another drawing it has none.
+    /// 2021's deep clone does. A copy of <see cref="DxfEntity.Clone"/> appended by itself is given fields of its own as well,
+    /// those its original has when it is appended, and no data link.
     /// </para>
     /// <para>
     /// AutoCAD 2021 merges across a table some rows it reads unmerged, the first among them, when it loads a file, and saves
@@ -1485,6 +1484,13 @@ namespace GeometryHelper.Dxf
             _copiedBreaks = source.IsResident && !source.MayBeBroken() ? null : source.ReadBreaks()?.OfCopy();
             _copiedFrom = source.IsResident ? source : source._copiedFrom;
         }
+
+        // The fields the cells of a copy named as it was appended, records of the drawing of the table it was copied from, of
+        // which it is given its own once it is in a drawing.
+        private List<(int Row, int Column, string Handle)> _clonedFields;
+
+        /// <summary>Set on a copy whose caller copies the fields of its cells itself, as <c>WblockCloneObjects</c> does.</summary>
+        internal bool FieldsComeWithCaller { get; set; }
 
         /// <summary>The table whose style gives this one its looks: itself in a drawing, else the one it was copied from; null where neither is in a drawing.</summary>
         private DxfTable Styled =>

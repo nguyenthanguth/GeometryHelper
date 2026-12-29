@@ -482,6 +482,13 @@ namespace GeometryHelper.Dxf
                         ref nulled
                     );
                     TryHex(item.Handle, out ulong was);
+
+                    // AutoCAD 2021 reads no field of the form of R2007 in a drawing of R2004.
+                    if (record.Type == "FIELD" && !Supports(1021) && origin.Supports(1021))
+                    {
+                        record = FieldOfR2004(record);
+                    }
+
                     AddCopiedObject(record, unit.Made[was]);
                     written++;
 
@@ -523,6 +530,30 @@ namespace GeometryHelper.Dxf
             }
 
             return written;
+        }
+
+        // A FIELD record copied, in the form of R2004; the record itself where it is not of a shape that is known.
+        private Rec FieldOfR2004(Rec record)
+        {
+            List<KeyValuePair<int, string>> made = DxfVersionConverter.FieldOfR2004(
+                PairsOf(record).Skip(1).Select(p => new KeyValuePair<int, string>(p.Code, Text(record, p))),
+                IsPadded
+            );
+
+            if (made == null)
+            {
+                return record;
+            }
+
+            var b = new Builder(this);
+            b.Group(0, record.Type);
+
+            foreach (KeyValuePair<int, string> group in made)
+            {
+                b.Group(group.Key, group.Value);
+            }
+
+            return b.Done(record.Type);
         }
 
         // The dictionaries of the named object dictionary whose objects an entity or a layer draws by, brought with a copy that
@@ -909,43 +940,85 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                for (int k = 0; k < cells.Count; k++)
-                {
-                    string handle = cells[k].Handle;
-                    string copy = null;
-
-                    if (TryHex(handle, out ulong key) && !planned.TryGetValue(key, out copy))
-                    {
-                        if (Supports(1018) && origin.ObjectItem(handle) is DxfItem field && field.Type == "FIELD")
-                        {
-                            var unit = new Unit(null, field, null);
-                            Collect(origin, field, null, unit);
-
-                            // The field's owner there, the table or a text of its block, is the copy of the table here.
-                            if (TryHex(origin.OwnerOf(field) ?? string.Empty, out ulong owner) && owner != 0)
-                            {
-                                unit.Made[owner] = to[i].Handle;
-                            }
-
-                            units.Add(unit);
-
-                            foreach (KeyValuePair<ulong, string> made in unit.Made)
-                            {
-                                planned[made.Key] = made.Value;
-                            }
-
-                            copy = unit.Made[key];
-                        }
-                    }
-
-                    // A pointer at no field of the drawing, or into a drawing that has none, is taken out.
-                    cells[k] = (cells[k].Row, cells[k].Column, copy);
-                }
-
+                PlanFields(origin, cells, to[i], planned, units);
                 tables.Add((now, was, cells));
             }
 
             return tables;
+        }
+
+        // Plans a copy of the field each cell points at, for the table given, and puts in the cell's place the handle of the
+        // copy, or null where it points at no field, or this drawing has none; planned holds what is copied already.
+        private void PlanFields(
+            DxfFile origin,
+            List<(int Row, int Column, string Handle)> cells,
+            DxfItem table,
+            Dictionary<ulong, string> planned,
+            List<Unit> units
+        )
+        {
+            for (int k = 0; k < cells.Count; k++)
+            {
+                string handle = cells[k].Handle;
+                string copy = null;
+
+                if (TryHex(handle, out ulong key) && !planned.TryGetValue(key, out copy))
+                {
+                    if (Supports(1018) && origin.ObjectItem(handle) is DxfItem field && field.Type == "FIELD")
+                    {
+                        var unit = new Unit(null, field, null);
+                        Collect(origin, field, null, unit);
+
+                        // The field's owner there, the table or a text of its block, is the copy of the table here.
+                        if (TryHex(origin.OwnerOf(field) ?? string.Empty, out ulong owner) && owner != 0)
+                        {
+                            unit.Made[owner] = table.Handle;
+                        }
+
+                        units.Add(unit);
+
+                        foreach (KeyValuePair<ulong, string> made in unit.Made)
+                        {
+                            planned[made.Key] = made.Value;
+                        }
+
+                        copy = unit.Made[key];
+                    }
+                }
+
+                // A pointer at no field of the drawing, or into a drawing that has none, is taken out.
+                cells[k] = (cells[k].Row, cells[k].Column, copy);
+            }
+        }
+
+        /// <summary>
+        /// Gives a copy of a table appended by itself (<c>DxfEntity.Clone</c>) fields of its own, copies of those its cells
+        /// named in the drawing of the table copied from, as <see cref="CopyExtensionEntries"/> copies them. A cell whose field
+        /// is gone from there, or that goes into a drawing of no fields, keeps its words and names none.
+        /// </summary>
+        internal void CopyClonedFields(
+            DxfFile origin,
+            DxfTable original,
+            DxfTable copy,
+            List<(int Row, int Column, string Handle)> cells
+        )
+        {
+            if (!HoldsObjects || !UsesHandles())
+            {
+                return;
+            }
+
+            var units = new List<Unit>();
+            PlanFields(origin, cells, copy.Item, new Dictionary<ulong, string>(), units);
+
+            if (units.Count > 0)
+            {
+                var copies = new InsertCopies();
+                copies.Entity(original.Item, copy.Item);
+                WriteUnits(origin, copies, new Dictionary<ulong, string>(), units, out _);
+            }
+
+            copy.PointFields(cells, original);
         }
 
         /// <summary>

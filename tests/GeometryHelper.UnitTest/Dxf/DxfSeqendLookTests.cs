@@ -79,6 +79,28 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        // A file may name a current linetype it has not: nothing is refused for that.
+        [Theory]
+        [InlineData("insert")]
+        [InlineData("polyline")]
+        public void ACurrentLinetypeTheDrawingHasNot_IsLeftOut(string what)
+        {
+            string text = Drawing("DASHED", 256).ToText().Replace("\r\n", "\n");
+            DxfDatabase db = DxfDatabase.Parse(text.Replace("$CELTYPE\n  6\nDASHED", "$CELTYPE\n  6\nGONE"));
+            Assert.Equal("GONE", db.Celtype);
+
+            if (what == "insert")
+            {
+                Insert(db);
+            }
+            else
+            {
+                Polyline(db);
+            }
+
+            Assert.DoesNotContain("\n  6\n", Seqend(db), StringComparison.Ordinal);
+        }
+
         [Theory]
         [InlineData("insert")]
         [InlineData("polyline")]

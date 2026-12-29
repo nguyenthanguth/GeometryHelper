@@ -10,15 +10,22 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   formulas of its cells in another drawing, shared them with the original in its own, and lost its data links. The copy
   has fields of its own, a field that reads a copied object reads the copy (none in another drawing where it was left
   behind), and it stays linked, the DATALINK brought along, as AutoCAD 2021 copies one. So do the fields of texts in the
-  blocks brought along.
+  blocks brought along. A table copied by `Clone()` and appended by itself is given fields of its own as well.
+- **FIXED.** Data loss: a table copied from a drawing before R2007 into a newer one kept its cells in the old form, which
+  AutoCAD 2021 read as an empty table from a DXF, and a DWG of R2007 written here lost their words. In a drawing before
+  R2007, `SetFieldValue` took the cell's field or formula away. A field copied into a drawing of R2004 is written in the
+  form of R2004: AutoCAD showed its cell `----`.
 - **FIXED.** A number given to a formula or field cell (`SetFieldValue`) is kept in its FIELD, worked out, in four places
   for a formula (`30.0000`, `%lu6`), as AutoCAD 2021 keeps it: AutoCAD showed the cell of our file as `####`, and a DWG
   read back an empty text with no format. A cell of no words of its own, as AutoCAD writes a formula, reads what its field
   came to (`TextString`, `GetValue`, `Format`, `DataType`).
-- **FIXED.** A copy of an annotative object into a drawing of R2000 or R2004 keeps its scales, as AutoCAD 2021; a DXF of
+- **FIXED.** A multiline that turns straight back had its miter and offsets wrong (0.5 where AutoCAD 2021 writes 5000,
+  its offset over a cosine of 1E-4).
+- **FIXED.** A copy of an annotative object into a drawing of R2000 or R2004 keeps its scales, as AutoCAD 2021, and
+  `Insert` keeps an annotative block so; a DXF of
   R12 saved, and a copy into a drawing of R12, carry no `AcadAnnotative`.
 - **FIXED.** The SEQEND of a new INSERT with attributes and of a new old polyline takes the drawing's current linetype and
-  colour, as AutoCAD 2021.
+  colour, as AutoCAD 2021; a current linetype the drawing has not is left out.
 - **CHANGED.** `DxfMlineStyleSettings` takes angles of 10 to 170 degrees, as AutoCAD 2021, which discards a whole DXF of
   a style of 0, and takes a style of no element. `DxfMlineBuilder` takes a point given twice, a segment of no length written
   as AutoCAD 2021 writes it, in place of throwing.
@@ -26,7 +33,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   before it is added over a style that leaves it out, were lost as it was added. The latter is refused in a drawing older
   than R2007, which cannot show it.
 - **FIXED.** A DWG says what it does not keep, as AutoCAD 2021's own does not: before R2010, a multileader style's vertical
-  text attachment; from R2004, the name of a view to plot that the drawing has not.
+  text attachment and a table's header shown over a style that leaves it out; from R2004, the name of a view to plot that
+  the drawing has not.
 
 - **CHANGED.** An erased entity is written, as AutoCAD 2021 writes one opened erased: colour, layer, points, text,
   extended data, an extension dictionary, `TransformBy`; `UneraseObjects` brings it back as written (a LINE erased and given

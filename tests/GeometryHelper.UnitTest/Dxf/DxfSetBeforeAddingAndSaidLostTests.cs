@@ -121,6 +121,23 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Theory]
+        [InlineData("AC1021", true)]
+        [InlineData("AC1032", false)]
+        public void ADwgBeforeR2010_SaysItKeepsNoHeaderShownOverItsStyle(string version, bool lost)
+        {
+            DxfDatabase db = Drawing(version);
+            ((DxfTableStyle)db.TableStyleDictionary["Standard"]).IsHeaderSuppressed = true;
+            var table = new DxfTable(GeoPoint3.Origin, 3, 2, 10.0, 30.0);
+            table.IsHeaderSuppressed = false;
+            db.ModelSpace.AppendEntity(table);
+
+            Assert.Equal(
+                lost,
+                Said(db, version).IndexOf("TABLE header shown over its style 1", StringComparison.Ordinal) >= 0
+            );
+        }
+
+        [Theory]
         [InlineData("AC1015", true)]
         [InlineData("AC1021", true)]
         [InlineData("AC1024", false)]

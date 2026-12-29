@@ -41,6 +41,10 @@ namespace GeometryHelper.Dxf
         // AutoCAD never divides an element's offset by a cosine of less than this.
         private const double LeastCosine = 1E-4;
 
+        // The sum of two unit normals no longer than this is rounding alone: the normals cancel. AutoCAD 2021 takes the
+        // bisector of a turn back off by 1E-12 of a radian, whose sum is 1E-13 long.
+        private const double Cancelled = 1E-15;
+
         private readonly List<GeoPoint3> _points = new List<GeoPoint3>();
 
         // The direction of a closed multiline's closing segment where it is not the way from its last point to its first, and
@@ -1092,15 +1096,22 @@ namespace GeometryHelper.Dxf
                 double y = one[1] + two[1];
                 double z = one[2] + two[2];
                 double size = Math.Sqrt(x * x + y * y + z * z);
-                miter = size > 0.0 ? new[] { x / size, y / size, z / size } : two;
+
+                // Where the multiline turns straight back the two normals cancel: AutoCAD 2021 writes the miter along the
+                // segment after the vertex, along the one before at the two ends of a closing segment.
+                miter =
+                    size > Cancelled ? new[] { x / size, y / size, z / size }
+                    : IsClosed && (i == 0 || i == n - 1) ? before
+                    : after;
             }
 
             double[] across = last || first ? side : Left(before);
             cosine = miter[0] * across[0] + miter[1] * across[1] + miter[2] * across[2];
 
-            if (Math.Abs(cosine) < LeastCosine)
+            // At an inner vertex the cosine is of half the turn, never below nought but by rounding.
+            if (first || last ? Math.Abs(cosine) < LeastCosine : cosine < LeastCosine)
             {
-                cosine = cosine < 0.0 ? -LeastCosine : LeastCosine;
+                cosine = (first || last) && cosine < 0.0 ? -LeastCosine : LeastCosine;
             }
         }
 

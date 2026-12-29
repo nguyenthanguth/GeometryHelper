@@ -615,13 +615,14 @@ AutoCAD 2021 wrote one. AutoCAD shows such a cell as `####` until it works the f
 `%lu6`, in DXF and DWG). A cell of a field and no words of its own, as AutoCAD writes a formula, reads what the field
 came to. A field
 a cell lets go of, by a text, a value or a formula set, by its row or column taken out or by a copy or a fill over it,
-is erased with its children where the table owns it and nothing else of the file points at it (a copy of the table,
-which holds its original's fields, an XRECORD, another field), and taken out of the drawing's ACAD_FIELDLIST; a field
+is erased with its children where the table owns it and nothing else of the file points at it (an XRECORD, another
+field), and taken out of the drawing's ACAD_FIELDLIST; a field
 kept whose owner goes is given to a field that names it, else to the table. `WblockCloneObjects`,
 `CloneWithConstraints` and `Insert` give a copy of a table fields of its own, and its data links, as AutoCAD 2021's deep
 clone does: a field that reads a copied object reads the copy, and in another drawing none where it was left behind.
-`Clone()` appended by itself still shares the original's fields within a drawing (erasing the original table then leaves
-the copy's 344s naming nothing), and drops them in another: copy with `WblockCloneObjects`.
+A table copied by `Clone()` and appended by itself is given fields of its own as well, those its original has when it is
+appended, and no data link. A copy from a drawing before R2007 into a newer one has its cells written in the newer form,
+which AutoCAD 2021 reads from a DXF; a copy of a field into a drawing of R2004 takes the form of R2004.
 
 ### Formulas
 
