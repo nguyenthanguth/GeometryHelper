@@ -182,6 +182,12 @@ namespace GeometryHelper.Dxf
             }
 
             _erasedEntries[item] = new KeyValuePair<string, string>(dictionary, name);
+
+            // Its extension dictionary goes at the next saving, what it holds kept to be written again with the object.
+            if (ExtensionDictionaryOf(item) != null)
+            {
+                Rooted(new List<Rec> { RecordAt(item, 0) });
+            }
         }
 
         /// <summary>The dictionary's handle and the name an erased object stood under; false for one that did not go from an entry.</summary>
@@ -203,6 +209,23 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfItem UneraseObject(DxfItem item)
         {
+            string extension = ExtensionDictionaryOf(item);
+
+            if (extension != null && ObjectItem(extension) == null)
+            {
+                // What the cleaning has not yet taken out is taken out first, as for an entity.
+                if (_removed != null && _removed.Count > _cleaned)
+                {
+                    Clean();
+                }
+
+                HandleOf(item.Piece.Records[0], out ulong owner);
+                var queue = new List<ulong> { owner };
+                var back = new HashSet<ulong>();
+                PutBackTaken(queue, back);
+                GiveBack(back);
+            }
+
             var records = new List<Rec>(item.Piece.Records);
             int given = 0;
 
@@ -334,33 +357,13 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private DxfItem[] PutBackAll(IReadOnlyList<DxfItem> items)
+        /// <summary>
+        /// Writes again, at the end of the OBJECTS section, the objects the cleaning removed with what owned them: those of the
+        /// owners of <paramref name="queue"/>, and those of those, their handles added to both.
+        /// </summary>
+        private void PutBackTaken(List<ulong> queue, HashSet<ulong> back)
         {
-            // What the cleaning has not yet taken out is taken out first, so that every pointer it takes is kept to be put back.
-            if (_removed != null && _removed.Count > _cleaned)
-            {
-                Clean();
-            }
-
-            var back = new HashSet<ulong>();
-
-            foreach (DxfItem item in items)
-            {
-                foreach (Rec record in item.Piece.Records)
-                {
-                    if (HandleOf(record, out ulong handle) && handle != 0)
-                    {
-                        back.Add(handle);
-                    }
-                }
-            }
-
-            var entityHandles = new HashSet<ulong>(back);
-
-            // The objects removed with them, and those removed with those.
             var objects = new List<TakenObject>();
-            var queue = new List<ulong>(back);
-            queue.Sort();
 
             for (int q = 0; q < queue.Count; q++)
             {
@@ -398,8 +401,11 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+        }
 
-            // The handles are given back, and a reader that kept what it read by the count of what was removed reads again.
+        // The handles are given back, and a reader that kept what it read by the count of what was removed reads again.
+        private void GiveBack(HashSet<ulong> back)
+        {
             int given = 0;
 
             foreach (ulong handle in back)
@@ -414,6 +420,72 @@ namespace GeometryHelper.Dxf
 
             _cleaned = _removed?.Count ?? 0;
             _unerased += 2 * given;
+        }
+
+        /// <summary>
+        /// Whether the extension dictionary of an erased object, which a saving has since left out, can be written again: what
+        /// it held was kept (the object was erased from its dictionary by itself) and is plain, dictionaries and XRECORDs alone.
+        /// </summary>
+        internal bool CanPutBackExtension(DxfItem item, string extension)
+        {
+            if (
+                !TryHex(extension, out ulong wanted)
+                || _takenObjects == null
+                || !HandleOf(item.Piece.Records[0], out ulong owner)
+                || !_takenObjects.TryGetValue(owner, out List<TakenObject> own)
+            )
+            {
+                return false;
+            }
+
+            var queue = new List<TakenObject>(own.FindAll(taken => taken.Handle == wanted));
+
+            for (int q = 0; q < queue.Count; q++)
+            {
+                string type = queue[q].Record.Type;
+
+                if (!IsDictionary(type) && type != "XRECORD")
+                {
+                    return false;
+                }
+
+                if (_takenObjects.TryGetValue(queue[q].Handle, out List<TakenObject> owned))
+                {
+                    queue.AddRange(owned);
+                }
+            }
+
+            return queue.Count > 0;
+        }
+
+        private DxfItem[] PutBackAll(IReadOnlyList<DxfItem> items)
+        {
+            // What the cleaning has not yet taken out is taken out first, so that every pointer it takes is kept to be put back.
+            if (_removed != null && _removed.Count > _cleaned)
+            {
+                Clean();
+            }
+
+            var back = new HashSet<ulong>();
+
+            foreach (DxfItem item in items)
+            {
+                foreach (Rec record in item.Piece.Records)
+                {
+                    if (HandleOf(record, out ulong handle) && handle != 0)
+                    {
+                        back.Add(handle);
+                    }
+                }
+            }
+
+            var entityHandles = new HashSet<ulong>(back);
+
+            // The objects removed with them, and those removed with those.
+            var queue = new List<ulong>(back);
+            queue.Sort();
+            PutBackTaken(queue, back);
+            GiveBack(back);
 
             foreach (ulong handle in queue)
             {

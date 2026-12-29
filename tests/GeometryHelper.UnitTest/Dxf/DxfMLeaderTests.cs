@@ -456,7 +456,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             mleader.Erase();
             OnlyTheseChanged(text, db.ToText(), "B4");
-            Assert.Throws<InvalidOperationException>(() => mleader.ArrowSize = 1.0);
+            // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+            mleader.ArrowSize = 1.0;
+            Assert.Equal(1.0, mleader.ArrowSize, 9);
         }
 
         #endregion

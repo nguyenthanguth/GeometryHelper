@@ -176,7 +176,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void PutInPlaceOf(DxfItem insert, List<Rec> records)
         {
-            Editable(insert);
+            Standing(insert);
             RetireFollowers(insert);
             SetRecords(insert, records);
             insert.Changed(records[0].Type);

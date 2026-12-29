@@ -315,7 +315,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(polyline.IsErased);
             Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "6C");
             Assert.Equal(4, polyline.NumberOfVertices);
-            Assert.Throws<InvalidOperationException>(() => polyline.SetBulgeAt(0, 1.0));
+            // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+            polyline.SetBulgeAt(0, 1.0);
+            Assert.Equal(1.0, polyline.GetBulgeAt(0), 9);
         }
 
         #endregion

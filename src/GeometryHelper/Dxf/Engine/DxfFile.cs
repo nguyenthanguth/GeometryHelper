@@ -571,6 +571,58 @@ namespace GeometryHelper.Dxf
                 : Current(item.First, item.First + item.Count)[index];
         }
 
+        /// <summary>
+        /// Whether a record is the one some data was read from, but for what stands before the entity's own groups, its first
+        /// subclass marker after AcDbEntity: what writing its colour, layer, linetype, lineweight or visibility changes. The
+        /// bytes from that marker to the record's end are those of then, compared and not read, so that what was parsed of them
+        /// stays. <paramref name="moved"/> is by how many bytes the own groups now stand further from the record's start.
+        /// </summary>
+        /// <param name="bytes">The bytes the data was read from.</param>
+        /// <param name="start">Where the record read begins in them.</param>
+        /// <param name="end">Where it ends.</param>
+        /// <param name="own">Where its own groups begin, from its start; below nought where it has no marker of them, as in a file of R12, and nothing is kept.</param>
+        /// <param name="record">The record as it stands.</param>
+        /// <param name="moved">The bytes the own groups moved by.</param>
+        internal static bool SameOwn(byte[] bytes, int start, int end, int own, Rec record, out int moved)
+        {
+            moved = 0;
+            int length = end - start - own;
+            int at = record.End - length;
+
+            // The own groups begin where a line does: after the end of the line before.
+            if (own <= 0 || at <= record.Start || record.Bytes[at - 1] != (byte)'\n')
+            {
+                return false;
+            }
+
+            moved = at - record.Start - own;
+            return SameBytes(bytes, start + own, record.Bytes, at, length);
+        }
+
+        private static bool SameBytes(byte[] a, int from, byte[] b, int to, int length)
+        {
+            int i = 0;
+
+            // Eight at a time: 10 000 polylines of 100 vertices are 30 MB to compare.
+            for (; i + 8 <= length; i += 8)
+            {
+                if (BitConverter.ToInt64(a, from + i) != BitConverter.ToInt64(b, to + i))
+                {
+                    return false;
+                }
+            }
+
+            for (; i < length; i++)
+            {
+                if (a[from + i] != b[to + i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>The first record of an entity as it stands, its own, which holds its look.</summary>
         private Rec HeadOf(DxfItem item) => RecordAt(item, 0);
 

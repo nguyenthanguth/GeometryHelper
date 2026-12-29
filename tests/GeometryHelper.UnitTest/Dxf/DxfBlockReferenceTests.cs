@@ -380,7 +380,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
                 Assert.True(bolt.IsErased);
                 Assert.True(mark.IsErased);
-                Assert.Throws<InvalidOperationException>(() => mark.TextString = "x");
+                // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+                mark.TextString = "x";
+                Assert.Equal("x", mark.TextString);
                 Assert.Equal(records - 3, Records(db.ToText()).Count);
                 Assert.DoesNotContain(Records(db.ToText()), r => r.Contains("\nB-12\n"));
             }

@@ -2479,13 +2479,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         private protected void Write(Action<DxfDimGroups> change)
         {
-            if (IsErased)
-            {
-                throw new InvalidOperationException(
-                    "The " + Item.Type + " " + (Handle ?? string.Empty) + " is erased, and is not changed."
-                );
-            }
-
             DxfDimGroups g = Edit();
             change(g);
             g.Write(BaseOrder);
@@ -2835,13 +2828,6 @@ namespace GeometryHelper.Dxf
             }
 
             variable.Check(value, nameof(value));
-
-            if (IsErased)
-            {
-                throw new InvalidOperationException(
-                    "The " + Item.Type + " " + (Handle ?? string.Empty) + " is erased, and is not changed."
-                );
-            }
 
             DxfFile file = Item.File;
             bool r12 = !file.HasMarkers;

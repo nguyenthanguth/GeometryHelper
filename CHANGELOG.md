@@ -6,6 +6,19 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **CHANGED.** An erased entity is written, as AutoCAD 2021 writes one opened erased: colour, layer, points, text,
+  extended data, an extension dictionary, `TransformBy`; `UneraseObjects` brings it back as written (a LINE erased and given
+  colour 3 comes back green), where each setter threw `InvalidOperationException`. An erased record of a table or object,
+  the cells of an erased table, and what takes records out of an erased entity or puts them in are still refused.
+- **NEW.** An XRECORD or dictionary with an extension dictionary of XRECORDs and dictionaries alone is brought back with it
+  after a save; before, it was refused.
+- **FIXED.** Speed. A row's height or a column's width is written alone: one set of 2 000 rows took 8 to 12 ms and takes
+  about 1 µs. The first edit of a table still writes it whole, and the second finds where its groups stand, once (about
+  40 ms for 2 000 rows by 4 columns).
+- **FIXED.** Speed. `GetMergeRange` of every cell of a table of thousands of merged blocks no longer walks the blocks for
+  each cell (2 000 rows by 4 columns of 1 000 blocks: 88 ms before, 15 ms).
+- **FIXED.** Speed. A LWPOLYLINE, HATCH or SPLINE is not read again after its colour, layer, linetype or lineweight is
+  written (10 000 polylines of 100 vertices: 0.5 to 1.1 s, and 0.02 s), nor a SPLINE after a write of another entity.
 - **NEW.** `DxfDatabase.UneraseObjects` and `UneraseRefusal` take XRECORDs and dictionaries (`DxfDBObject`): each comes
   back under its name, with its handle, as AutoCAD 2021's `Erase(false)` within the transaction of the erasure; a
   dictionary comes back empty, as AutoCAD gives it back. A name taken since is refused.
