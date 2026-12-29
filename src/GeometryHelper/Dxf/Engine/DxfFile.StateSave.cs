@@ -96,8 +96,13 @@ namespace GeometryHelper.Dxf
 
             int written = 0;
 
-            for (int i = 0; i < _starts.Length; i++)
+            // The places written since the file was read; all of them while records are left out for a save (LeaveOutStyles),
+            // whose slots are not listed. A step of an undo list costs what was written, not what the file holds.
+            int places = _leftOut ? _starts.Length : _writtenInOrder?.Count ?? 0;
+
+            for (int p = 0; p < places; p++)
             {
+                int i = _leftOut ? p : _writtenInOrder[p];
                 List<Piece> slot = _slots[i];
 
                 if (slot == null)

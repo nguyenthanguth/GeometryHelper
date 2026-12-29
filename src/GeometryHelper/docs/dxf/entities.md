@@ -44,11 +44,21 @@ gives the plane it lies in, that of its extrusion through its first point where 
 span, to `Tolerance.Default`, and `IsPlanar` whether there is one: a 3D polyline with a corner 0.002 off the plane of the
 others has none. `IntersectWith(other, DxfIntersect.ExtendThis)` gives the points where two entities meet, by the library's
 shapes for them: the line from (0, 0, 0) to (10, 0, 0) meets the circle of radius 3 about (10, 0, 0) at (7, 0, 0), and, run
-on as its infinite line, at (13, 0, 0) too; an arc runs on as its circle. A closed polyline, a SOLID and a 3DFACE meet along
+on as its infinite line, at (13, 0, 0) too; a ray runs back past its base point, an arc runs on as its circle, and an
+open polyline by its end segments (an end segment of no length carries nothing on). A closed polyline, a SOLID and a 3DFACE meet along
 their edges, not across their inside: the square 4 by 4 about the origin meets the line along the x axis at (-2, 0, 0) and
 (2, 0, 0), and a line standing through its middle not at all. A polyline meets segment by segment, a point meets what it lies
 on, and a pair the library cannot cross, a text among them, throws `NotSupportedException`. `BoundingBoxIntersectWith`
 gives where the boxes of two entities meet.
+
+### Entities under constraints
+
+`TransformBy` of an entity of model or paper space under 2D constraints moves the values the constraint group holds of it,
+as AutoCAD 2021 writes them: a block held by a constraint goes with its geometry, and the line of a constraint between two
+points with its first. The library solves no constraint. Where the constraints are no longer met, a line moved without the
+others it is tied to, or turned with a horizontal constraint on it, AutoCAD drops the constraints when it opens such a DXF
+and keeps them of a DWG. A length or a radius is not solved after a scale. An entity moved out of the plane of the
+constraints keeps them as they were: AutoCAD's MOVE removes them there, and its AUDIT counts errors in such a drawing.
 
 ## Curves
 
@@ -196,8 +206,13 @@ of fit data set as well, as AutoCAD saved its 3115 given its own data back 2059.
 `MoveStretchPointsAt` move them: the fit points of a spline with fit data, else its control points, of a periodic spline
 those of one period. The periodic cubic of (0, 0), (10, 0), (15, 8) and (10, 16) with the knots 0, 30, 45, 55 and 80 has
 these four for grips (and seven control points, clamped at its seam), and stays periodic, its knots and weights kept,
-whichever is moved. Its `ControlPoints`, `SetControlPointAt` and `NumControlPoints` are those of the clamped record, so
-that a control point moved by `SetControlPointAt` can open the seam: a tool that drags a periodic spline drags its grips.
+whichever is moved. Its `ControlPoints`, `SetControlPointAt` and `NumControlPoints` are those of the clamped record: a
+tool that drags a periodic spline drags its grips.
+
+A spline by control points, not periodic, whose ends meet smoothly stays smooth under `SetControlPointAt` and
+`MoveGripPointsAt`, as AutoCAD 2021's: the seam takes the second and the last but one point along, and one of those moved
+takes the seam to stand between them. Where the ends meet at a corner the one point moves, and a closed spline whose ends
+part is closed no more.
 
 A periodic spline of fit points does not stay one when they are edited, as AutoCAD 2021's does not: `SetFitPointAt`,
 `InsertFitPointAt`, `RemoveFitPointAt` and a grip make it a closed spline of fit

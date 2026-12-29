@@ -794,6 +794,14 @@ namespace GeometryHelper.Dxf
         /// 70 1064 with its control point 2 moved 70 8 and no fit points, its 1067 11 and its 3115 2059: it fits a spline of fit
         /// points anew through them when it reads one, which would put the point back. A point set where it is, to the bit,
         /// changes nothing.
+        /// <para>
+        /// A spline without fit data whose ends meet and which passes them without a corner or a change of speed stays so, as
+        /// AutoCAD 2021 keeps it: of the closed cubic of 8 control points its SPLINE makes, the seam (the first and the last
+        /// point, one) takes the second and the seventh along by the same step, and the second or the seventh moved takes the
+        /// seam to stand between them again, in the ratio of the end knot spans and weights. One whose ends meet at a corner
+        /// has only the point given moved; where that takes its ends apart it is closed no more, as AutoCAD answers
+        /// <c>Closed</c> false.
+        /// </para>
         /// </summary>
         /// <param name="index">The index of the point, from nought.</param>
         /// <param name="point">Where it is to be, in the world.</param>
@@ -809,6 +817,12 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            if (point.IsValid && AtSeamOfEndsThatMeet(index))
+            {
+                MoveAtSeam(new[] { new KeyValuePair<int, GeoPoint3>(index, point) }, nameof(point));
+                return;
+            }
+
             TakeRefit();
             List<List<KeyValuePair<int, string>>> points = Points(10);
             points[index] = Point(10, point, points[index], nameof(point));
@@ -819,6 +833,145 @@ namespace GeometryHelper.Dxf
             {
                 SettlePlane(Read(points));
             }
+        }
+
+        /// <summary>Whether a control point is one of the two at either end of a spline whose ends meet, which a move there is about.</summary>
+        private bool AtSeamOfEndsThatMeet(int index)
+        {
+            int n = NumControlPoints;
+
+            // The points are read only for a move at an end: one inside costs what it did.
+            if (n < 2 || index > 1 && index < n - 2)
+            {
+                return false;
+            }
+
+            IReadOnlyList<GeoPoint3> points = ControlPoints;
+
+            // A periodic spline of one period (GetGripPoints) is moved by the points of its period, not by these.
+            return points[0].IsEqualTo(points[n - 1], Tolerance.Default)
+                && !(IsPeriodic && TryPeriod(out _, out _, out _));
+        }
+
+        /// <summary>
+        /// Moves control points of a spline whose ends meet to the points given, each in turn from where the ones before left
+        /// the others, as AutoCAD 2021 moves grips and sets a point: a smooth seam kept smooth, and a spline flagged closed
+        /// whose ends part closed no more.
+        /// </summary>
+        private void MoveAtSeam(IReadOnlyList<KeyValuePair<int, GeoPoint3>> moves, string parameterName)
+        {
+            var moved = new List<GeoPoint3>(ControlPoints);
+            var changed = new bool[moved.Count];
+            bool fitted = HasFitData;
+            int degree = Degree;
+            IReadOnlyList<double> knots = Knots;
+            IReadOnlyList<double> weights = IsRational ? Weights : null;
+
+            void Set(int index, GeoPoint3 point)
+            {
+                moved[index] = point;
+                changed[index] = true;
+            }
+
+            foreach (KeyValuePair<int, GeoPoint3> move in moves)
+            {
+                int index = move.Key;
+                GeoPoint3 target = move.Value;
+                int n = moved.Count;
+
+                if (
+                    (index > 1 && index < n - 2)
+                    || fitted
+                    || !HasSmoothSeam(moved, degree, knots, weights, out double share)
+                )
+                {
+                    Set(index, target);
+                }
+                else if (index == 0 || index == n - 1)
+                {
+                    GeoVector3 step = target - moved[index];
+                    Set(1, moved[1] + step);
+                    Set(n - 2, moved[n - 2] + step);
+                    Set(0, target);
+                    Set(n - 1, target);
+                }
+                else
+                {
+                    Set(index, target);
+                    GeoPoint3 seam = moved[n - 2] + (moved[1] - moved[n - 2]) * share;
+                    Set(0, seam);
+                    Set(n - 1, seam);
+                }
+            }
+
+            TakeRefit();
+            List<List<KeyValuePair<int, string>>> points = Points(10);
+
+            for (int i = 0; i < points.Count && i < moved.Count; i++)
+            {
+                if (changed[i])
+                {
+                    points[i] = Point(10, moved[i], points[i], parameterName);
+                }
+            }
+
+            WritePoints(10, ControlCodes, points, 73);
+            TakeFitOut();
+            SettlePlane(moved);
+
+            if (Closed && !moved[0].IsEqualTo(moved[moved.Count - 1], Tolerance.Default))
+            {
+                SetInt(70, GetInt(70, 0) & ~(1 | 2 | PeriodicFlag), 0);
+            }
+        }
+
+        /// <summary>
+        /// Whether the first control point of a spline whose ends meet is the last and the curve passes it without a corner or
+        /// a change of speed, and where that point stands on the way from the last point but one to the second.
+        /// </summary>
+        private static bool HasSmoothSeam(
+            List<GeoPoint3> points,
+            int degree,
+            IReadOnlyList<double> knots,
+            IReadOnlyList<double> weights,
+            out double share
+        )
+        {
+            share = 0.0;
+            int n = points.Count;
+
+            if (
+                degree < 2
+                || n < 4
+                || knots.Count < n + degree + 1
+                || !points[0].IsEqualTo(points[n - 1], Tolerance.Default)
+            )
+            {
+                return false;
+            }
+
+            double first = knots[degree + 1] - knots[degree];
+            double last = knots[n] - knots[n - 1];
+
+            if (!(first > 0.0) || !(last > 0.0))
+            {
+                return false;
+            }
+
+            bool rational = weights != null && weights.Count == n;
+            double leaving = (rational ? weights[1] / weights[0] : 1.0) / first;
+            double arriving = (rational ? weights[n - 2] / weights[n - 1] : 1.0) / last;
+            GeoVector3 away = (points[1] - points[0]) * leaving;
+            GeoVector3 into = (points[0] - points[n - 2]) * arriving;
+
+            // The two derivatives the same to a part in 1E9.
+            if (!(away.Subtract(into).Length <= 1E-9 * (away.Length + into.Length)))
+            {
+                return false;
+            }
+
+            share = leaving / (arriving + leaving);
+            return true;
         }
 
         /// <summary>

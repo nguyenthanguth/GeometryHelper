@@ -50,9 +50,15 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(Width(words) > 12.0);
         }
 
+        // A height changed inside the words sets the letters after it on from the ink of those before (the second A from 6.1,
+        // not from the pen at 6, or 12 and 12.2 for two heights), as AutoCAD 2021 gave arial "A\H2x;BC" 4 high 18.819 wide
+        // (DxfMTextHeightStackSizeTests); until G53 these were not measured.
         [Theory]
         [InlineData(@"A{\H2x;A}")]
         [InlineData(@"{\H2x;A}A")]
+        public void AHeightChangedInsideTheWords_IsMeasured(string words) => Assert.Equal(18.3, Width(words), 9);
+
+        [Theory]
         [InlineData(@"\fNo Such Face;AA")]
         public void WhatAutoCadSetsOtherwiseIsNotMeasured(string words) => Assert.Equal(0.0, Width(words));
     }

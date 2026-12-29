@@ -596,7 +596,9 @@ also taken by every setter that takes a name: `line.Layer = "x|z"`, `db.Clayer`,
 places, with what the drawing set on them: `GRID|WALL` made red here becomes the red `GRID$0$WALL`. Given true, the
 records keep their own names and are merged by name, the drawing's own kept, as `Insert` merges them: `GRID|WALL` becomes
 `WALL`, or is taken out where the drawing has a WALL. An external reference the drawing places comes as one, to be bound in
-its turn; one it overlays is left out. The drawing given is left as it is.
+its turn; one it overlays is left out. The drawing given is left as it is. `BindXref` and `CloneWithConstraints` take an
+`IProgress<double>` and a `CancellationToken` too, as `WblockCloneObjects` does: a stop heard before anything is written
+leaves the drawing as it was.
 
 The definitions the entities draw by come too: the files of images, PDF, DWF and DGN underlays, the styles of multilines,
 tables and multileaders, and materials. Bound, each comes under the reference's name as the records do, `GRID$0$logo`

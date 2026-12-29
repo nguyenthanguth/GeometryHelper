@@ -88,7 +88,7 @@ namespace GeometryHelper.Dxf
         /// The extension dictionary of an entity is copied with it, as AutoCAD's deep clone copies the objects an entity owns: an
         /// INSERT clipped by <see cref="DxfBlockReference.ClipTo"/> (a SPATIAL filter under ACAD_FILTER) comes out clipped, with a
         /// filter of its own, and a record of an application (an XRECORD) comes with it; so too for the INSERTs of a drawing
-        /// <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/> inserts or <see cref="BindXref"/> binds. The
+        /// <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/> inserts or <see cref="BindXref(DxfBlockTableRecord, DxfDatabase, bool)"/> binds. The
         /// entries copied by other means (fields, annotation contexts, what stands for a dynamic block) are copied once.
         /// </para>
         /// <para>
@@ -225,13 +225,22 @@ namespace GeometryHelper.Dxf
             DxfBlockTableRecord owner,
             GeoTransform3 move,
             out IReadOnlyList<DxfEntity> brought
+        ) => CopyWithConstraints(source, owner, move, out brought, null);
+
+        // CloneWithConstraints, with the steps of a long copy where there are some.
+        private IReadOnlyList<DxfEntity> CopyWithConstraints(
+            IEnumerable<DxfEntity> source,
+            DxfBlockTableRecord owner,
+            GeoTransform3 move,
+            out IReadOnlyList<DxfEntity> brought,
+            ProgressSteps steps
         )
         {
             DxfFile target = owner?.File;
 
             if (target == null || move == null || DxfOcsTransform.IsIdentity(move))
             {
-                return CopyCounted(source, owner, true, out brought);
+                return CopyCounted(source, owner, true, out brought, steps);
             }
 
             target.CopyTransform = move;
@@ -239,7 +248,7 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                return CopyCounted(source, owner, true, out brought);
+                return CopyCounted(source, owner, true, out brought, steps);
             }
             finally
             {
@@ -284,20 +293,73 @@ namespace GeometryHelper.Dxf
             GeoTransform3 move,
             bool withParameters,
             out IReadOnlyList<DxfEntity> brought
+        ) => CopyWithConstraints(source, owner, move, withParameters, out brought, null);
+
+        /// <summary>
+        /// Copies entities together with their 2D constraints as
+        /// <see cref="CloneWithConstraints(IEnumerable{DxfEntity}, DxfBlockTableRecord, GeoTransform3, bool, out IReadOnlyList{DxfEntity})"/>
+        /// does, telling how far it has got and giving it up when a token says so.
+        /// </summary>
+        /// <remarks>
+        /// The token is looked at while the copies are made and checked, before anything is written: stopped then, the drawing
+        /// copied into saves byte for byte as before the call. Once the copies are being written it is not looked at again,
+        /// and the call runs to its end, the constraints with it.
+        /// </remarks>
+        /// <param name="source">The entities, of this drawing and not erased, each once.</param>
+        /// <param name="owner">The block of model space, paper space or a block of a drawing the copies are added to.</param>
+        /// <param name="move">What the caller moves the copies by afterwards; null where they stay.</param>
+        /// <param name="withParameters">Whether every variable the expressions read comes too, as AutoCAD's WBLOCK command
+        /// brings it.</param>
+        /// <param name="progress">Told how far the copy has got, as
+        /// <see cref="WblockCloneObjects(IEnumerable{DxfEntity}, DxfBlockTableRecord, IProgress{double}, CancellationToken)"/>
+        /// tells it; null tells no one.</param>
+        /// <param name="stop">What stops the copy.</param>
+        /// <param name="brought">The entities added to the block beside the copies given back.</param>
+        /// <returns>The copies, in the order of the entities given.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the entities or the block are null.</exception>
+        /// <exception cref="ArgumentException">Thrown as by the overload without a token; nothing is added then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no drawing.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is stopped before anything was written.</exception>
+        public IReadOnlyList<DxfEntity> CloneWithConstraints(
+            IEnumerable<DxfEntity> source,
+            DxfBlockTableRecord owner,
+            GeoTransform3 move,
+            bool withParameters,
+            IProgress<double> progress,
+            CancellationToken stop,
+            out IReadOnlyList<DxfEntity> brought
+        )
+        {
+            IReadOnlyList<DxfEntity> made = null;
+            IReadOnlyList<DxfEntity> also = null;
+            Stoppable(progress, stop, steps =>
+                made = CopyWithConstraints(source, owner, move, withParameters, out also, steps)
+            );
+            brought = also;
+            return made;
+        }
+
+        private IReadOnlyList<DxfEntity> CopyWithConstraints(
+            IEnumerable<DxfEntity> source,
+            DxfBlockTableRecord owner,
+            GeoTransform3 move,
+            bool withParameters,
+            out IReadOnlyList<DxfEntity> brought,
+            ProgressSteps steps
         )
         {
             DxfFile target = owner?.File;
 
             if (target == null || !withParameters)
             {
-                return CloneWithConstraints(source, owner, move, out brought);
+                return CopyWithConstraints(source, owner, move, out brought, steps);
             }
 
             target.CopyParameters = true;
 
             try
             {
-                return CloneWithConstraints(source, owner, move, out brought);
+                return CopyWithConstraints(source, owner, move, out brought, steps);
             }
             finally
             {

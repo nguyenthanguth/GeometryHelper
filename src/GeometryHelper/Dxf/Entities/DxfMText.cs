@@ -657,13 +657,14 @@ namespace GeometryHelper.Dxf
         /// <para>
         /// The words measured are of plain letters, %%c, %%d and %%p, <c>\~</c>, and the codes of the width, height and spread
         /// of the letters, <c>\W0.7;</c>, <c>\H8;</c>, <c>\H2x;</c> and <c>\T1.5;</c>, which take the letters after them to that
-        /// width, height and spread, in braces or not, of a TrueType font before its first letter alone and spread not at all,
-        /// as AutoCAD 2021 sets the letters after such a change on from the ink of those before it (checks F2 and F4); the codes
-        /// that hold letters in a line (<c>\A</c>), line them under, over or through (<c>\L</c>, <c>\O</c>, <c>\K</c>) and colour
-        /// them (<c>\C</c>, <c>\c</c>); a style as wide as high and upright; letters its font has; no columns, or dynamic ones of
-        /// a count of one, which AutoCAD 2021 writes for an MTEXT it has wrapped; a line feed (<c>^J</c>) among the words is a
-        /// new paragraph. Slanted letters (<c>\Q</c>), other fonts (<c>\f</c>), stacks (<c>\S</c>), indents and tabs (<c>\p</c>)
-        /// are not measured.
+        /// width, height and spread, in braces or not, a TrueType font's letters after such a change set on from the ink of
+        /// those before it (checks F2 and F4) and spread not at all; stacks (<c>\S</c>) of a TrueType font: arial "{\H4;big}" 2 high is 6.718 by
+        /// 5.176 and "\S1/2;" 1.325 by 4.683; the codes that hold letters in a line (<c>\A</c>), line them under, over or
+        /// through (<c>\L</c>, <c>\O</c>, <c>\K</c>) and colour them (<c>\C</c>, <c>\c</c>); a style as wide as high and upright;
+        /// letters its font has; no columns, or dynamic ones of a count of one, which AutoCAD 2021 writes for an MTEXT it has
+        /// wrapped; a line feed (<c>^J</c>) among the words is a new paragraph. Slanted letters (<c>\Q</c>), other fonts
+        /// (<c>\f</c>), indents and tabs (<c>\p</c>) are not measured, nor of a TrueType font a group of braces that changes the
+        /// height and holds no letter, or a stack with nothing above its line, and no stack of an SHX font.
         /// </para>
         /// </remarks>
         public double ActualWidth
@@ -793,7 +794,7 @@ namespace GeometryHelper.Dxf
             }
 
             bool one = none || (columns.Type == DxfColumnType.DynamicColumns && ColumnCount <= 1);
-            return (null, one ? Layout(checkedColumns: true) : null);
+            return (null, one ? Layout(stacks: true, checkedColumns: true, changes: true) : null);
         }
 
         /// <summary>
@@ -900,7 +901,8 @@ namespace GeometryHelper.Dxf
             bool stacks = false,
             bool strikes = false,
             bool cell = false,
-            bool checkedColumns = false
+            bool checkedColumns = false,
+            bool changes = false
         )
         {
             if (!TryColumnFont(out DxfFont font, out DxfFonts.Big big, cell) || (!checkedColumns && !OneColumn()))
@@ -926,7 +928,8 @@ namespace GeometryHelper.Dxf
                     )
                     : null,
                 fonts: LayingFonts(),
-                slants: LaySlants
+                slants: LaySlants,
+                changes: changes
             );
         }
 
@@ -1337,6 +1340,14 @@ namespace GeometryHelper.Dxf
                 }
 
                 SetNumber(44, value, 1.0);
+            }
+        }
+
+        internal override void NameStyleWhereStandardIsGone()
+        {
+            if (CurrentStyleInPlaceOfStandard(Value(7)) is string current)
+            {
+                Set(new KeyValuePair<int, string>(7, current));
             }
         }
 

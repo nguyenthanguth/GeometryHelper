@@ -619,9 +619,18 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            bool current = Names(file, "$TEXTSTYLE", old);
+            // A header that gives no current style means Standard by it.
+            bool standard = string.Equals(old, "Standard", StringComparison.OrdinalIgnoreCase);
+            bool current = Names(file, "$TEXTSTYLE", old) || (standard && file.HeaderOf("$TEXTSTYLE") == null);
             bool dimensions = Names(file, "$DIMTXSTY", old);
             Set(2, name);
+
+            // A text of Standard may name no style (no group 7), and would name one that is not there any more.
+            if (standard)
+            {
+                file.NameUnnamedStyles(name);
+            }
+
             file.Rename(Naming, (type, code) => code == 7 && Users.Contains(type), -1, old, name);
 
             if (current)

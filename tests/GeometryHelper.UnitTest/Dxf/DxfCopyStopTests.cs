@@ -9,7 +9,7 @@ using Xunit;
 namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
-    /// The long copies, WblockCloneObjects and both Inserts, given a token and a progress: heard while the copies are made and
+    /// The long copies, WblockCloneObjects, both Inserts, CloneWithConstraints and BindXref, given a token and a progress: heard while the copies are made and
     /// checked, the drawing copied into left as it was, and no more once it is being written.
     /// </summary>
     public class DxfCopyStopTests
@@ -59,6 +59,21 @@ namespace GeometryHelper.UnitTest.Dxf
             Insert,
             InsertMoved,
             InsertAsBlock,
+            Constrained,
+            Bind,
+        }
+
+        // The drawing copied into: three lines, and for a bind the external reference X too.
+        private static DxfDatabase Into(Copy copy)
+        {
+            DxfDatabase into = Lines(3);
+
+            if (copy == Copy.Bind)
+            {
+                into.AttachXref("x.dxf", "X");
+            }
+
+            return into;
         }
 
         private static void Run(Copy copy, DxfDatabase from, DxfDatabase into, Told told, CancellationToken stop)
@@ -74,6 +89,20 @@ namespace GeometryHelper.UnitTest.Dxf
                 case Copy.InsertMoved:
                     into.Insert(GeoTransform3.Translation(new GeoVector3(5, 6, 0)), from, true, told, stop);
                     break;
+                case Copy.Constrained:
+                    from.CloneWithConstraints(
+                        from.ModelSpace,
+                        into.ModelSpace,
+                        GeoTransform3.Translation(new GeoVector3(5, 6, 0)),
+                        false,
+                        told,
+                        stop,
+                        out _
+                    );
+                    break;
+                case Copy.Bind:
+                    into.BindXref(into.BlockTable["X"], from, false, told, stop);
+                    break;
                 default:
                     into.Insert("PART", from, true, told, stop);
                     break;
@@ -85,10 +114,12 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData(Copy.Insert)]
         [InlineData(Copy.InsertMoved)]
         [InlineData(Copy.InsertAsBlock)]
+        [InlineData(Copy.Constrained)]
+        [InlineData(Copy.Bind)]
         public void StoppedWhileTheCopiesAreChecked_LeavesTheDrawingAsItWas_AndItCanBeCopiedIntoAfter(Copy copy)
         {
             DxfDatabase from = Lines(5000);
-            DxfDatabase into = Lines(3);
+            DxfDatabase into = Into(copy);
             string before = Saved(into);
             var source = new CancellationTokenSource();
             var told = new Told(source, 0.05);
@@ -99,7 +130,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(told.Shares.Last() < 0.5, "Told " + told.Shares.Last() + " after the stop.");
 
             Run(copy, from, into, null, CancellationToken.None);
-            DxfDatabase plain = Lines(3);
+            DxfDatabase plain = Into(copy);
             Run(copy, from, plain, null, CancellationToken.None);
             Assert.Equal(plain.ModelSpace.Count(), into.ModelSpace.Count());
         }
@@ -109,10 +140,12 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData(Copy.Insert)]
         [InlineData(Copy.InsertMoved)]
         [InlineData(Copy.InsertAsBlock)]
+        [InlineData(Copy.Constrained)]
+        [InlineData(Copy.Bind)]
         public void ATokenStoppedAlready_IsHeardAtOnce(Copy copy)
         {
             DxfDatabase from = Lines(10);
-            DxfDatabase into = Lines(3);
+            DxfDatabase into = Into(copy);
             string before = Saved(into);
 
             Assert.Throws<OperationCanceledException>(() => Run(copy, from, into, null, new CancellationToken(true)));
@@ -125,10 +158,12 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData(Copy.Insert)]
         [InlineData(Copy.InsertMoved)]
         [InlineData(Copy.InsertAsBlock)]
+        [InlineData(Copy.Constrained)]
+        [InlineData(Copy.Bind)]
         public void StoppedOnceTheDrawingIsWritten_IsNotGivenUp_AndTheSharesToldGoUpToOne(Copy copy)
         {
             DxfDatabase from = Lines(5000);
-            DxfDatabase into = Lines(3);
+            DxfDatabase into = Into(copy);
             var source = new CancellationTokenSource();
             var told = new Told(source, 0.7);
 
@@ -137,7 +172,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(source.IsCancellationRequested);
             Assert.Equal(1.0, told.Shares.Last());
             Assert.Equal(told.Shares.OrderBy(s => s), told.Shares);
-            DxfDatabase plain = Lines(3);
+            DxfDatabase plain = Into(copy);
             Run(copy, from, plain, null, CancellationToken.None);
             Assert.Equal(plain.ModelSpace.Count(), into.ModelSpace.Count());
             Assert.Equal(plain.BlockTable.Count(), into.BlockTable.Count());
