@@ -936,7 +936,9 @@ namespace GeometryHelper.UnitTest.Dxf
             mtext.Erase();
 
             Assert.True(mtext.IsErased);
-            Assert.Throws<InvalidOperationException>(() => mtext.Width = 1.0);
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
+            mtext.Width = 1.0;
+            Assert.Equal(1.0, mtext.Width, 9);
             Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "73");
         }
 

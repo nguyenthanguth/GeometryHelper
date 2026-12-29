@@ -803,7 +803,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             // The removed is read still, not changed, and its handle is not given again.
             Assert.Equal("LINE", line.Type);
-            Assert.Throws<InvalidOperationException>(() => line.Colour = 3);
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
+            line.Colour = 3;
+            Assert.Equal(3, line.Colour);
             DxfItem added = file.ModelSpace.Add(new GeoPoint3(1, 2, 3));
             Assert.True(Hex(added.Handle) > Handles(text).Max());
         }

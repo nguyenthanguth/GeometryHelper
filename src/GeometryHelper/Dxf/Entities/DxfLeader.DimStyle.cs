@@ -45,8 +45,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a value of the record is not finite or not a valid lineweight.</exception>
         /// <exception cref="ArgumentException">Thrown when a block, linetype or text style of the record is of another drawing,
         /// or the leader is in none; when a colour is a true colour.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the leader is erased, or the record holds another value than
-        /// AutoCAD's own of a variable the leader's file is too old to hold.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the record holds another value than AutoCAD's own of a variable the leader's file is too old to
+        /// hold.</exception>
         public void SetDimstyleData(DxfDimStyleTableRecord style)
         {
             if (style == null)
@@ -82,7 +83,6 @@ namespace GeometryHelper.Dxf
         /// <returns>Whether the leader's drawing (for a copy in no file, the drawing it was copied from) has the dimension style
         /// it names (<see cref="DimensionStyleName"/>); false, and nothing changed, where it has not, or the leader is in
         /// none.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the leader has overrides and is erased.</exception>
         public override bool SetFromStyle()
         {
             if (Style(DimensionStyleName) == null)

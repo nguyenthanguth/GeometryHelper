@@ -282,7 +282,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             leader.Erase();
             OnlyTheseChanged(text, db.ToText(), "B3");
-            Assert.Throws<InvalidOperationException>(() => leader.AppendVertex(new GeoPoint3(0, 0, 0)));
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
+            Assert.True(leader.AppendVertex(new GeoPoint3(0, 0, 0)));
+            Assert.True(leader.IsErased);
         }
 
         #endregion

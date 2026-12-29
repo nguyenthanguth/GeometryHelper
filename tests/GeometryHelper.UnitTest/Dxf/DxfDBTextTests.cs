@@ -368,7 +368,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.True(grid.IsErased);
             Assert.Equal("Grid %%c20 A", grid.TextString);
-            Assert.Throws<InvalidOperationException>(() => grid.TextString = "x");
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
+            grid.TextString = "x";
+            Assert.Equal("x", grid.TextString);
             Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "64");
         }
 

@@ -31,8 +31,10 @@ namespace GeometryHelper.Dxf
         /// of the annotation not among those given back; copied alone within this drawing, it points to none
         /// (<see cref="DxfLeader.AnnoType"/> <see cref="DxfAnnotationType.NoAnnotation"/>). A handle of extended data (1005)
         /// naming an entity copied with it names that entity's copy; one naming anything else is null (0) in a copy into
-        /// another drawing, in its place, as AutoCAD keeps it. The field of a text's words (<see cref="DxfDBObject.GetField()"/>),
-        /// and of each attribute of an INSERT copied, is copied with it and listed in the drawing's list of fields. No GROUP is copied, as AutoCAD 2021's WblockCloneObjects copies
+        /// another drawing, in its place, as AutoCAD keeps it. The fields of a text's words (<see cref="DxfDBObject.GetField()"/>),
+        /// of each attribute of an INSERT copied, of the texts of the blocks brought along and of the cells of a table are
+        /// copied with them and listed in the drawing's list of fields, a field that reads an object reading its copy, or none
+        /// in another drawing where it was left behind; a table's data links come too. No GROUP is copied, as AutoCAD 2021's WblockCloneObjects copies
         /// none: <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/> copies them.
         /// </para>
         /// <para>
@@ -662,6 +664,13 @@ namespace GeometryHelper.Dxf
                 {
                     steps?.At(copies.Count, entities.Count);
                     DxfEntity copy = entity.Clone();
+
+                    if (copy is DxfTable tabled)
+                    {
+                        // CopyExtensionEntries copies the fields, with everything else the entities copied own.
+                        tabled.FieldsComeWithCaller = true;
+                    }
+
                     copy.Appending(owner);
 
                     if (copy is DxfMText mtext && !target.HasMarkers)
@@ -787,7 +796,6 @@ namespace GeometryHelper.Dxf
                 {
                     ((DxfMText)copies[i]).NameBorder(border.Handle);
                 }
-                CopyFields(entities[i], copies[i]);
 
                 if (entities[i] is DxfHatch hatch && hatch.Associative)
                 {
@@ -1061,32 +1069,6 @@ namespace GeometryHelper.Dxf
             }
 
             return false;
-        }
-
-        /// <summary>
-        /// Gives the copy of an entity a copy of the field of its words (the property TEXT of its extension dictionary), as AutoCAD's
-        /// deep clone copies the extension dictionary with the objects it owns, and the copy of each attribute of an INSERT the
-        /// field of the attribute it copies.
-        /// </summary>
-        private static void CopyFields(DxfEntity entity, DxfEntity copy)
-        {
-            DxfField field = entity.GetField();
-
-            if (field != null && copy.IsResident && copy.Item.File.Supports(1018))
-            {
-                DxfField.WriteCopy(copy.FieldDictionary(true), "TEXT", field);
-            }
-
-            if (entity is DxfBlockReference insert && copy is DxfBlockReference made)
-            {
-                List<DxfAttributeReference> from = insert.AttributeCollection.ToList();
-                List<DxfAttributeReference> to = made.AttributeCollection.ToList();
-
-                for (int i = 0; i < from.Count && i < to.Count; i++)
-                {
-                    CopyFields(from[i], to[i]);
-                }
-            }
         }
 
         /// <summary>

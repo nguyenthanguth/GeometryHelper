@@ -440,6 +440,128 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The states of AutoCAD 2021's fields once evaluated: a field of its own kind, and a text field.
+        internal const int EvaluatedState = 59;
+        internal const int EvaluatedTextState = 13;
+
+        /// <summary>
+        /// The value the field keeps as its own (ACFD_FIELD_VALUE), as its groups; whether it is one it was worked out to (its
+        /// status 95 of 2), and the words it shows. Null where the field is not laid out so.
+        /// </summary>
+        internal List<KeyValuePair<int, string>> KeptValue(out bool evaluated, out string shown)
+        {
+            List<DxfTypedValue> own = Own();
+            evaluated = false;
+            shown = string.Empty;
+            int start = own.FindIndex(g => g.TypeCode == 7 && g.Value.Trim() == "ACFD_FIELD_VALUE");
+
+            if (start < 0)
+            {
+                return null;
+            }
+
+            int status = own.FindIndex(g => g.TypeCode == 95);
+            evaluated = status >= 0 && status < start && own[status].Value.Trim() == "2";
+            var value = new List<KeyValuePair<int, string>>();
+
+            for (int i = start + 1; i < own.Count && own[i].TypeCode != 301; i++)
+            {
+                value.Add(G(own[i].TypeCode, own[i].Value));
+            }
+
+            shown = ShownValue();
+            return value;
+        }
+
+        /// <summary>
+        /// Writes into the field's record what it was worked out to: its value and words (null leaves them), its state with
+        /// the status of one evaluated (null leaves both as they are), and the checksum of a text field's words.
+        /// </summary>
+        internal void Keep(DxfFieldValue value, int? state, double? checksum)
+        {
+            DxfFile file = Item.File;
+            IReadOnlyList<DxfTypedValue> groups = file.GroupsOf(Item);
+            int marker = IndexFrom(groups, 0, g => g.TypeCode == 100 && g.Value.Trim() == "AcDbField");
+            int at = marker < 0 ? -1 : IndexFrom(groups, marker, g => g.TypeCode == 94);
+            int count = at < 0 ? -1 : IndexFrom(groups, at, g => g.TypeCode == 93);
+            int seven =
+                count < 0 ? -1 : IndexFrom(groups, count, g => g.TypeCode == 7 && g.Value.Trim() == "ACFD_FIELD_VALUE");
+            int words = seven < 0 ? -1 : IndexFrom(groups, seven, g => g.TypeCode == 98);
+
+            if (words < 0)
+            {
+                return;
+            }
+
+            List<DxfTypedValue> tail = file.TailOf(Item, at);
+            var made = tail.ConvertAll(g => G(g.TypeCode, g.Value));
+
+            if (state != null)
+            {
+                Set(made, 94, state.Value.ToString(CultureInfo.InvariantCulture));
+                Set(made, 95, "2");
+                Set(made, 96, "0");
+                Set(made, 300, string.Empty);
+            }
+
+            if (value != null)
+            {
+                var fresh = new List<KeyValuePair<int, string>>();
+                AddValue(fresh, value, file.Supports(1021));
+                fresh.Add(G(301, value.Shown));
+                fresh.Add(G(98, value.Shown.Length.ToString(CultureInfo.InvariantCulture)));
+                made.RemoveRange(seven - at + 1, words - seven);
+                made.InsertRange(seven - at + 1, fresh);
+            }
+
+            if (checksum != null)
+            {
+                int name = made.FindIndex(g => g.Key == 6 && g.Value.Trim() == ChecksumKey);
+
+                if (name >= 0)
+                {
+                    int number = made.FindIndex(name, g => g.Key == 140);
+
+                    if (number >= 0)
+                    {
+                        made[number] = G(140, Number(checksum.Value));
+                    }
+                }
+                else if (made[count - at].Value.Trim() == "0")
+                {
+                    made[count - at] = G(93, "1");
+                    var entry = new List<KeyValuePair<int, string>> { G(6, ChecksumKey) };
+                    AddValue(entry, DxfFieldValue.Checksum(checksum.Value), file.Supports(1021));
+                    made.InsertRange(count - at + 1, entry);
+                }
+            }
+
+            file.ReplaceTail(Item, at, made);
+
+            void Set(List<KeyValuePair<int, string>> list, int code, string text)
+            {
+                int index = list.FindIndex(g => g.Key == code);
+
+                if (index >= 0 && index < count - at)
+                {
+                    list[index] = G(code, text);
+                }
+            }
+        }
+
+        private static int IndexFrom(IReadOnlyList<DxfTypedValue> groups, int from, Func<DxfTypedValue, bool> found)
+        {
+            for (int i = from; i < groups.Count; i++)
+            {
+                if (found(groups[i]))
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
         /// <summary>
         /// Writes a field made in code into a dictionary of fields under a name, with its children, in the layout of
         /// <see cref="Made"/>: the field in the entry's place, owned by the dictionary, each child after it owned by its parent and
@@ -1329,7 +1451,7 @@ namespace GeometryHelper.Dxf
         /// Lists the fields written in the drawing's list of fields (ACAD_FIELDLIST of its root dictionary, a FIELDLIST of an
         /// id set), as AutoCAD lists every field it makes, the list made where the drawing has none.
         /// </summary>
-        private static void Register(DxfFile file, List<DxfItem> written)
+        internal static void Register(DxfFile file, List<DxfItem> written)
         {
             string root = file.KeptRootDictionaryHandle();
             DxfItem rootItem = root == null ? null : file.ObjectItem(root);

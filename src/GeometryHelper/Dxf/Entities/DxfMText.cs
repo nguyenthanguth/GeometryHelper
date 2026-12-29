@@ -168,7 +168,6 @@ namespace GeometryHelper.Dxf
         /// it has, as they are written or as they read, a line break read from an escape among them, change nothing.</value>
         /// <exception cref="ArgumentNullException">Thrown when the words set are null.</exception>
         /// <exception cref="ArgumentException">Thrown when the words set have a line break in them: a new paragraph is <c>\P</c>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public string Contents
         {
             get => DxfReader.Decode(DxfReader.Carets(Written));
@@ -343,7 +342,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the point; an annotative one's written into the context it is read at, and into its record where that
         /// context is the default, whose data the record holds, as AutoCAD 2021 writes it. So for each of those properties.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public GeoPoint3 Location
         {
             get
@@ -404,7 +402,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the height; an annotative one's record given the height at its default scale, 10 for 5 at 1:1 where 1:2
         /// is the default, as AutoCAD 2021 writes it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public double TextHeight
         {
             get
@@ -452,7 +449,6 @@ namespace GeometryHelper.Dxf
         /// widths by <see cref="ColumnWidth"/>, <see cref="ColumnGutterWidth"/> and <see cref="ColumnCount"/>.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is below nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public double Width
         {
             get
@@ -517,13 +513,6 @@ namespace GeometryHelper.Dxf
                     nameof(value),
                     "The width of an MTEXT has to be a finite number of nought or more."
                 );
-
-                if (IsErased)
-                {
-                    throw new InvalidOperationException(
-                        "The MTEXT " + (Handle ?? string.Empty) + " is erased, and is not changed."
-                    );
-                }
             }
         }
 
@@ -571,8 +560,8 @@ namespace GeometryHelper.Dxf
         /// <value>Set, written as group 46 from R2007; before it in <c>ACAD_MTEXT_DEFINED_HEIGHT</c>, set there only on an MTEXT in
         /// columns of one height, as the first column's height is that of dynamic columns of their own heights.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is below nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or a height is set in a file older than
-        /// R2007 on an MTEXT that is not in columns of one height.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a height is set in a file older than R2007 on an MTEXT that is not in columns of one height.</exception>
         public double Height
         {
             get =>
@@ -991,7 +980,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, written as the record has it: as its direction where it has one, as its angle too where it has that; an
         /// annotative one's into the context it is read at as a direction, and into its record so where that is the default.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public double Rotation
         {
             get
@@ -1063,7 +1051,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length; the angle (50) the record has, written to agree.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public GeoVector3 Direction
         {
             get =>
@@ -1215,7 +1202,6 @@ namespace GeometryHelper.Dxf
         /// 1:1 says 5 as held by its middle (check D35b).
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the point set is not one an MTEXT has, 1 to 9.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public DxfAttachmentPoint Attachment
         {
             get =>
@@ -1260,7 +1246,6 @@ namespace GeometryHelper.Dxf
         /// writes it on the MTEXT of a LEADER.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the direction set is not one of AutoCAD's, 0 to 5.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public DxfFlowDirection FlowDirection
         {
             get => (DxfFlowDirection)WholeNumber(72, 5);
@@ -1289,7 +1274,6 @@ namespace GeometryHelper.Dxf
         /// <see cref="DxfLineSpacingStyle.AtLeast"/> where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the style set is not one of AutoCAD's, 1 or 2.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public DxfLineSpacingStyle LineSpacingStyle
         {
             get => (DxfLineSpacingStyle)WholeNumber(73, 1);
@@ -1319,7 +1303,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, from 0.25 to 4, as AutoCAD takes it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is outside 0.25 to 4.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public double LineSpacingFactor
         {
             get => Number(44, 1.0);
@@ -1361,7 +1344,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name is one AutoCAD does not take, or the drawing has no text style
         /// of it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public string TextStyleName
         {
             get
@@ -1409,7 +1391,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the style set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the style set is erased, in no drawing, or of another drawing than the
         /// MTEXT's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public DxfTextStyleTableRecord TextStyle
         {
             get => TextStyleNamed(TextStyleName);
@@ -1427,7 +1408,6 @@ namespace GeometryHelper.Dxf
         /// 0) and reads along (-1, 0, 0) (check D35d). An annotative one's direction is written into the context it is read at,
         /// and into its record where that context is the default, its other contexts left as they are (check D35c).</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public GeoVector3 Normal
         {
             get => MNormal();
@@ -1483,7 +1463,7 @@ namespace GeometryHelper.Dxf
         /// 2021 reads and writes it: a mask they hold is read, changed and set off there, and an MTEXT with none there, or whose
         /// mask has been set off, is given one there, as AutoCAD 2021 gives one.
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015).</exception>
         public bool BackgroundFill
         {
             get => (MaskFlags() & 1) != 0;
@@ -1493,7 +1473,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets whether the background takes the colour of the drawing's background (flag 2 of group 90), as AutoCAD's <c>UseBackgroundColor</c>.</summary>
         /// <value>Set on, <see cref="BackgroundFill"/> is set on with it (flags 1 and 2), and the colour, scale and
         /// transparency are written where the record has none.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015).</exception>
         public bool UseBackgroundColor
         {
             get => (MaskFlags() & 2) != 0;
@@ -1507,7 +1487,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is outside 1 to 5, as AutoCAD takes it.</exception>
         /// <remarks>Set to another value than the one read, <see cref="BackgroundFill"/> is turned on with it, as AutoCAD 2021
         /// turns it on; the value read, set again, changes nothing.</remarks>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015).</exception>
         public double BackgroundScaleFactor
         {
             get =>
@@ -1547,7 +1527,7 @@ namespace GeometryHelper.Dxf
         /// writes 63 as 0 for BYBLOCK and 256 for BYLAYER. Null takes them out, but for the index 256, BYLAYER, kept while
         /// the background is on. A colour set turns <see cref="BackgroundFill"/> on with it, as AutoCAD 2021 turns it on.</value>
         /// <exception cref="ArgumentException">Thrown when the colour set is of no index or true colour, BYBLOCK or BYLAYER.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2000 (AC1015).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015).</exception>
         public DxfColor BackgroundFillColor
         {
             get
@@ -1631,8 +1611,8 @@ namespace GeometryHelper.Dxf
         /// (<c>ACAD_MTEXT_COLUMNS</c>) left as MTEXTs of their own, their words where they stand.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of AutoCAD's, 0 to 2.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or given columns in a file older than R2007
-        /// with no MTEXTs of its later columns linked, which the library does not make.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when given columns in a file older than R2007 with no
+        /// MTEXTs of its later columns linked, which the library does not make.</exception>
         public DxfColumnType ColumnType
         {
             get => Columns().Type;
@@ -1681,7 +1661,8 @@ namespace GeometryHelper.Dxf
         /// <see cref="SetStaticColumns"/> makes it; columns of their own heights given one of the MTEXT's <see cref="Height"/> for
         /// each column added.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the count set is below 1.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or has no columns: give it some first.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT has no columns: give it some
+        /// first.</exception>
         public int ColumnCount
         {
             get => Columns().Count;
@@ -1712,7 +1693,8 @@ namespace GeometryHelper.Dxf
         /// <value>Set, a finite number above nought, written as <see cref="ColumnType"/> says, the MTEXT's <see cref="Width"/> made
         /// to agree, as <see cref="SetStaticColumns"/> makes it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or has no columns: give it some first.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT has no columns: give it some
+        /// first.</exception>
         public double ColumnWidth
         {
             get => Columns().Width;
@@ -1735,7 +1717,8 @@ namespace GeometryHelper.Dxf
         /// <value>Set, a finite number of nought or more, written as <see cref="ColumnType"/> says, the MTEXT's <see cref="Width"/>
         /// made to agree, as <see cref="SetStaticColumns"/> makes it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is below nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or has no columns: give it some first.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT has no columns: give it some
+        /// first.</exception>
         public double ColumnGutterWidth
         {
             get => Columns().Gutter;
@@ -1764,7 +1747,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, written as <see cref="ColumnType"/> says; dynamic columns set to heights of their own given the MTEXT's
         /// <see cref="Height"/> each, to be changed by <see cref="SetColumnHeight"/>.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or has no columns: give it some first.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT has no columns: give it some
+        /// first.</exception>
         public bool ColumnAutoHeight
         {
             get => Columns().Auto;
@@ -1783,7 +1767,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets whether the columns run from right to left (group 74 of its embedded object, 78 of its extended data), as AutoCAD's <c>ColumnFlowReversed</c>; false where it gives none.</summary>
         /// <value>Set, written as <see cref="ColumnType"/> says.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or has no columns: give it some first.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT has no columns: give it some
+        /// first.</exception>
         public bool ColumnFlowReversed
         {
             get => Columns().Reversed;
@@ -1827,8 +1812,8 @@ namespace GeometryHelper.Dxf
         /// <param name="height">Its height, a finite number of nought or more.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not that of a column, or the height is below
         /// nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or its columns are not dynamic ones of
-        /// their own heights.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when its columns are not dynamic ones of their own
+        /// heights.</exception>
         public void SetColumnHeight(int index, double height)
         {
             Guard.NonNegative(
@@ -1877,8 +1862,8 @@ namespace GeometryHelper.Dxf
         /// <param name="gutter">The space between two columns, a finite number of nought or more.</param>
         /// <param name="count">How many columns, 1 or more.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a width is outside what it takes, or the count is below 1.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or of a file older than R2007 with no MTEXTs
-        /// of its later columns linked, which AutoCAD 2021 reads as of no columns.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is of a file older than R2007 with no
+        /// MTEXTs of its later columns linked, which AutoCAD 2021 reads as of no columns.</exception>
         public void SetStaticColumns(double width, double gutter, int count)
         {
             Guard.Positive(width, nameof(width), "The width of a column has to be a finite number above nought.");
@@ -1921,8 +1906,8 @@ namespace GeometryHelper.Dxf
         /// <param name="gutter">The space between two columns, a finite number of nought or more.</param>
         /// <param name="autoHeight">Whether the columns are all of one height.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a width is outside what it takes.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or of a file older than R2007 with no MTEXTs
-        /// of its later columns linked, which AutoCAD 2021 reads as of no columns.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is of a file older than R2007 with no
+        /// MTEXTs of its later columns linked, which AutoCAD 2021 reads as of no columns.</exception>
         public void SetDynamicColumns(double width, double gutter, bool autoHeight)
         {
             Guard.Positive(width, nameof(width), "The width of a column has to be a finite number above nought.");
@@ -1949,7 +1934,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, written as the factor that gives it, which runs from 0.25 to 4: from 1.25 to 20 for letters 3 high.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance set is not a finite number, or gives a factor outside 0.25 to 4.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public double LineSpaceDistance
         {
             get => LineSpacingFactor * TextHeight * SingleSpacing;
@@ -1982,7 +1966,7 @@ namespace GeometryHelper.Dxf
         /// file older than R2018 keeps the frame in the extended data of ACAD (<c>ACAD_MTEXT_TEXT_BORDERS</c>), as AutoCAD 2021
         /// saves it; set off, that data and the polyline it names as the border are taken out.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2004 (AC1018).</exception>
         public bool ShowBorders
         {
             get => (Fill() & 16) != 0;
@@ -1997,7 +1981,7 @@ namespace GeometryHelper.Dxf
         /// <value>Set, by layer taking the group out; another turns <see cref="BackgroundFill"/> on with it, as AutoCAD 2021
         /// turns it on.</value>
         /// <exception cref="ArgumentException">Thrown when the transparency set is of no method AutoCAD writes.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2007 (AC1021).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021).</exception>
         public DxfTransparency BackgroundTransparency
         {
             get
@@ -2068,8 +2052,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="value">The point to hold it by, one of the nine of an MTEXT.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the point is not one an MTEXT has, 1 to 9.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or the move needs a width or height the
-        /// file does not give: an MTEXT with no width (41) and no width of its words (42), or no height of its words (43).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the move needs a width or height the file does not
+        /// give: an MTEXT with no width (41) and no width of its words (42), or no height of its words
+        /// (43).</exception>
         public void SetAttachmentMovingLocation(DxfAttachmentPoint value)
         {
             if (value < DxfAttachmentPoint.TopLeft || value > DxfAttachmentPoint.BottomRight)
@@ -2165,7 +2150,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation flattens the MTEXT, or shears it: its direction and
         /// upright no longer square.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

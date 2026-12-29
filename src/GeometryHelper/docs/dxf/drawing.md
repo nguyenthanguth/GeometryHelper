@@ -407,7 +407,7 @@ and `SetShapeOffsetAt(1, new GeoVector2(-0.1, -0.05))` on its gap of 0.2, writte
 handle `, 46 0.1, 50 0, 44 -0.1, 45 -0.05, 9 GAS`; a dash of a file has its length set too, and a linetype nothing draws
 with is erased; setting the `Name` of one of a file renames it with every reference to it by name, the entities, layers and styles of multilines that draw with it and the header's `Celtype`, `Dimltype`, `Dimltex1` and `Dimltex2` (ByLayer, ByBlock and Continuous keep theirs, and a name another linetype has is refused); the same of a viewport of the VPORT table renames that record alone, its tiles being renamed one by one. A text style is added to the `TextStyleTable`,
 `new DxfTextStyleTableRecord { Name = "ROMANS", FileName = "romans.shx", TextSize = 2.5 }`, and its font, height, last height (`PriorSize`, group 42: on a detached variable-height style it reads 2.5 or the value set, an explicit value survives `Add`, else a fixed-height style starts from `TextSize` and a variable-height style starts from `$TEXTSIZE`, and a record read with no group 42 reads 0; setting `Textsize`, `Textstyle` — stored in the table's canonical spelling — or the current style's `PriorSize` keeps `$TEXTSIZE` and the current style's group 42 in step, even when an opened file had them out of step, while opening a file leaves both untouched and `Textsize` keeps reading `$TEXTSIZE`, whereas AutoCAD 2021 opens an out-of-step file with `TEXTSIZE` taken from the current style's group 42), width,
-slant and TrueType `Font` (a [`DxfFontDescriptor`](xref:GeometryHelper.Dxf.DxfFontDescriptor), `1001 ACAD, 1000 Arial, 1071 34` as AutoCAD keeps it) are set.
+slant and TrueType `Font` (a [`DxfFontDescriptor`](xref:GeometryHelper.Dxf.DxfFontDescriptor), `1001 ACAD, 1000 Arial, 1071 34` as AutoCAD keeps it) are set. Another `FileName` takes the typeface away, as in AutoCAD, which would else still draw the typeface.
 
 ### Dimension styles
 
@@ -633,7 +633,8 @@ AutoCAD writes one, its name in capitals (`ghLow` is `GHLOW` in the record, `ghL
 caps, fill and joints (a start line 16, an end arc 1024, the fill 1, joints 2), the angles in degrees (51, 52) and the
 elements from the greatest offset to the least; `style.GetSettings()` reads them back and `style.Apply(settings)` rewrites them,
 keeping the name and handle. A multiline is built by [`DxfMlineBuilder`](xref:GeometryHelper.Dxf.DxfMlineBuilder), as AutoCAD's
-`new Mline()` with `AppendSegment`, `MoveVertexAt` and `IsClosed`: `Points`, `Scale`, `Justification` and `Normal` set, `Build()`
+`new Mline()` with `AppendSegment`, `MoveVertexAt` and `IsClosed` (a point given twice is a segment of no length, which
+AutoCAD keeps; the angles of a style are 10 to 170 degrees): `Points`, `Scale`, `Justification` and `Normal` set, `Build()`
 giving the MLINE (a `DxfUnknownEntity`) and `Rebuild(mline)` writing the record of one anew after a point is moved. The record
 is AutoCAD's own: for STANDARD at scale 1 through (0, 0), (100, 0), (100, 100) the corner's miter is (-0.7071, 0.7071) and its
 second element at -1.4142 (the offset from the top, -1, over the cosine of the half angle); at scale 20 and justified at the

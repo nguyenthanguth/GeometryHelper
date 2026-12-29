@@ -79,7 +79,6 @@ namespace GeometryHelper.Dxf
         /// <param name="point">Where it is to be, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the solid is erased.</exception>
         public void SetPointAt(short index, GeoPoint3 point)
         {
             Corner(index);
@@ -126,7 +125,6 @@ namespace GeometryHelper.Dxf
         /// (-210, 0, 0), (-200, -8, 6) and (-210, -8, 6) (check D35d).
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a solid that is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -165,7 +163,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how far the solid stands up along its <see cref="Normal"/> (group 39); nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the thickness set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a solid that is erased.</exception>
         public double Thickness
         {
             get => GetThickness();
@@ -214,7 +211,6 @@ namespace GeometryHelper.Dxf
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when it takes the plane of the solid to no plane.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the solid is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

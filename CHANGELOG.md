@@ -6,6 +6,81 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **NEW.** `DxfTable.GetMergedRanges` gives every block of merged cells once, row by row.
+- **NEW.** `DxfTable.GetToolTip`, `SetToolTip`, `GetCustomData` and `SetCustomData`, as AutoCAD 2021's: a cell's tooltip,
+  and its custom data, a number or items of a key with an `int`, a `double` or a `string`. A DWG keeps them for AutoCAD;
+  AutoCAD 2021 reads none from a DXF, its own either. A copy of the table keeps them, as AutoCAD's does.
+- **NEW.** `DxfTable.GeometricExtents` of a table with no block drawn with it, as one made in code, is the box of its grid,
+  as AutoCAD 2021 gives it: three rows of 9 and three columns of 30 from (10, 20) reach (10, -7) to (100, 20). It threw
+  `InvalidOperationException`.
+- **CHANGED.** A `new DxfTableStyle()` added to a drawing of inches takes AutoCAD's Standard of inches (margins 0.06, the
+  title 0.25 and the header and data 0.18 high), where it kept those of millimetres (1.5, 6 and 4.5); what was set before
+  it is added stays.
+- **CHANGED.** `FileName` of a text style given another file takes its typeface away: a style of Arial given romans.shx
+  was still drawn in Arial. AutoCAD 2021 takes it away so; given another TrueType file it names that file's typeface,
+  where here the style keeps the file alone.
+- **CHANGED.** A tag takes a space, as AutoCAD 2021's `Tag` does (`PART NO`); it threw `ArgumentException`.
+- **FIXED.** An aligned, fitted or middle attribute made one of several lines is held as AutoCAD 2021 holds it, its MTEXT
+  centred half its width along from the first point: it was held by a corner at the second point. A centred or right one
+  on its baseline is counted from the first point by the MTEXT's width, which differs for a definition drawn as its tag,
+  and letters that lean add their height times the tangent of the angle to it, as AutoCAD counts them.
+- **FIXED.** A text aligned or fitted between its two points with a vertical mode set was not fitted anew when a point
+  moved, and kept the height or width of the earlier points (6.06 where AutoCAD 2021 gives 9.58); it is fitted whatever
+  the vertical mode says, as AutoCAD fits it.
+- **FIXED.** A DWG written from a drawing read lost the key of an item of custom data with a caret in it (`k^1`), of a
+  table's cell, row or column.
+- **FIXED.** A text justified to its middle (horizontal mode Mid) with a vertical mode was not placed about its second
+  point, and kept a first point of an earlier place; it is placed as AutoCAD 2021's `AdjustAlignment` places it.
+- **CHANGED.** An erased entity is made annotative or not, and an erased POLYLINE takes vertices and a type, as
+  AutoCAD 2021 does; both threw `InvalidOperationException`. `SetAssociatedObjects` of an erased HATCH says that it is
+  erased, where it said to add it to a drawing first.
+- **FIXED.** The documentation says what members do on an erased object: some 630 still said they threw, which they have
+  not done since an erased entity is written, and some 60 that refuse an erased object did not say so.
+- **FIXED.** Data loss: a table copied (`WblockCloneObjects`, `CloneWithConstraints`, `Insert`) lost the fields and
+  formulas of its cells in another drawing, shared them with the original in its own, and lost its data links. The copy
+  has fields of its own, a field that reads a copied object reads the copy (none in another drawing where it was left
+  behind), and it stays linked, the DATALINK brought along, as AutoCAD 2021 copies one. So do the fields of texts in the
+  blocks brought along. A table copied by `Clone()` and appended by itself is given fields of its own as well.
+- **FIXED.** Data loss: a table copied from a drawing before R2007 into a newer one kept its cells in the old form, which
+  AutoCAD 2021 read as an empty table from a DXF, and a DWG of R2007 written here lost their words. In a drawing before
+  R2007, `SetFieldValue` took the cell's field or formula away. A field copied into a drawing of R2004 is written in the
+  form of R2004: AutoCAD showed its cell `----`.
+- **FIXED.** A number given to a formula or field cell (`SetFieldValue`) is kept in its FIELD, worked out, in four places
+  for a formula (`30.0000`, `%lu6`), as AutoCAD 2021 keeps it: AutoCAD showed the cell of our file as `####`, and a DWG
+  read back an empty text with no format. A cell of no words of its own, as AutoCAD writes a formula, reads what its field
+  came to (`TextString`, `GetValue`, `Format`, `DataType`).
+- **FIXED.** A multiline that turns straight back had its miter and offsets wrong (0.5 where AutoCAD 2021 writes 5000,
+  its offset over a cosine of 1E-4).
+- **FIXED.** A copy of an annotative object into a drawing of R2000 or R2004 keeps its scales, as AutoCAD 2021, and
+  `Insert` keeps an annotative block so; a DXF of
+  R12 saved, and a copy into a drawing of R12, carry no `AcadAnnotative`.
+- **FIXED.** The SEQEND of a new INSERT with attributes and of a new old polyline takes the drawing's current linetype and
+  colour, as AutoCAD 2021; a current linetype the drawing has not is left out.
+- **CHANGED.** `DxfMlineStyleSettings` takes angles of 10 to 170 degrees, as AutoCAD 2021, which discards a whole DXF of
+  a style of 0, and takes a style of no element. `DxfMlineBuilder` takes a point given twice, a segment of no length written
+  as AutoCAD 2021 writes it, in place of throwing.
+- **FIXED.** `ExtendLeaderToText` set false on a multileader before it is added, and a table's title or header set shown
+  before it is added over a style that leaves it out, were lost as it was added. The latter is refused in a drawing older
+  than R2007, which cannot show it.
+- **FIXED.** A DWG says what it does not keep, as AutoCAD 2021's own does not: before R2010, a multileader style's vertical
+  text attachment and a table's header shown over a style that leaves it out; from R2004, the name of a view to plot that
+  the drawing has not.
+- **CHANGED.** An erased entity is written, as AutoCAD 2021 writes one opened erased: colour, layer, points, text,
+  extended data, an extension dictionary, `TransformBy`; `UneraseObjects` brings it back as written (a LINE erased and given
+  colour 3 comes back green), where each setter threw `InvalidOperationException`. An erased record of a table or object,
+  the cells of an erased table, and what takes records out of an erased entity or puts them in are still refused, as are
+  making one annotative or not, the objects a HATCH follows, and its fields. What is written after a save reaches the
+  extension dictionary the save left out, so that an annotative TEXT erased, saved, moved 7 by 12 and brought back is
+  shown where it was moved to.
+- **NEW.** An XRECORD or dictionary with an extension dictionary of XRECORDs and dictionaries alone is brought back with it
+  after a save; before, it was refused.
+- **FIXED.** Speed. A row's height or a column's width is written alone: one set of 2 000 rows took 8 to 12 ms and takes
+  about 1 µs. The first edit of a table still writes it whole, and the second finds where its groups stand, once (about
+  40 ms for 2 000 rows by 4 columns).
+- **FIXED.** Speed. `GetMergeRange` of every cell of a table of thousands of merged blocks no longer walks the blocks for
+  each cell (2 000 rows by 4 columns of 1 000 blocks: 88 ms before, 15 ms).
+- **FIXED.** Speed. A LWPOLYLINE, HATCH or SPLINE is not read again after its colour, layer, linetype or lineweight is
+  written (10 000 polylines of 100 vertices: 0.5 to 1.1 s, and 0.02 s), nor a SPLINE after a write of another entity.
 - **NEW.** `DxfDatabase.UneraseObjects` and `UneraseRefusal` take XRECORDs and dictionaries (`DxfDBObject`): each comes
   back under its name, with its handle, as AutoCAD 2021's `Erase(false)` within the transaction of the erasure; a
   dictionary comes back empty, as AutoCAD gives it back. A name taken since is refused.

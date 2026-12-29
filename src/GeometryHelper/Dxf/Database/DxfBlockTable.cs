@@ -1238,7 +1238,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the name is no identifier or is taken, a point is no point of geometry of
         /// this block in its xy plane, the two are not apart along x, or the value set does not hold the distance.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the grips are not 0, 1 or 2.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic, or its constraints fix the distance already.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic, or its constraints
+        /// fix the distance already. Thrown when the block is in no file of R2010 (AC1024) or later, or is
+        /// erased.</exception>
         /// <exception cref="NotSupportedException">Thrown when the block's constraints hold what the library cannot write again.</exception>
         /// <remarks>
         /// On a rectangle drawn as a closed polyline from (0, 0) by (100, 0) and (100, 50), its sides made horizontal and vertical
@@ -1276,6 +1278,8 @@ namespace GeometryHelper.Dxf
         /// <param name="valueSet">The values the distance may take; null for any.</param>
         /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
         /// <returns>The parameter.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no file of R2010 (AC1024) or later,
+        /// or is erased.</exception>
         public DxfBlockConstraintParameter AddVerticalConstraintParameter(
             string name,
             string description,
@@ -1307,6 +1311,8 @@ namespace GeometryHelper.Dxf
         /// <param name="valueSet">The values the distance may take; null for any.</param>
         /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
         /// <returns>The parameter.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no file of R2010 (AC1024) or later,
+        /// or is erased.</exception>
         public DxfBlockConstraintParameter AddAlignedConstraintParameter(
             string name,
             string description,
@@ -1339,6 +1345,8 @@ namespace GeometryHelper.Dxf
         /// <param name="grips">The grips it is shown with: 0, 1 (on the curve) or 2 (at the centre too).</param>
         /// <returns>The parameter.</returns>
         /// <remarks>A circle of radius 20 with R on it, R set to 30 on an INSERT, is drawn with radius 30 about its centre.</remarks>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no file of R2010 (AC1024) or later,
+        /// or is erased.</exception>
         public DxfBlockConstraintParameter AddRadialConstraintParameter(
             string name,
             string description,
@@ -1368,6 +1376,8 @@ namespace GeometryHelper.Dxf
         /// <param name="valueSet">The values the diameter may take; null for any.</param>
         /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
         /// <returns>The parameter.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no file of R2010 (AC1024) or later,
+        /// or is erased.</exception>
         public DxfBlockConstraintParameter AddDiametricConstraintParameter(
             string name,
             string description,
@@ -1402,6 +1412,8 @@ namespace GeometryHelper.Dxf
         /// <param name="grips">The grips it is shown with: 0, 1 (at the end point) or 2.</param>
         /// <returns>The parameter.</returns>
         /// <remarks>Lines from (0, 0) to (100, 0) and to (70, 70) with A on their three points, A set to pi / 2, have the second run to (0, 99).</remarks>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no file of R2010 (AC1024) or later,
+        /// or is erased.</exception>
         public DxfBlockConstraintParameter AddAngularConstraintParameter(
             string name,
             string description,
@@ -1489,7 +1501,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the references do not fit the constraint, are not geometry of this block,
         /// the geometry does not meet the constraint within the point tolerance as it stands, or the other constraints hold it a hair
         /// away from it, or two points held level stand at one place.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic, or holds the constraint already.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic, or holds the
+        /// constraint already. Thrown when the block is in no file of R2010 (AC1024) or later, or is
+        /// erased.</exception>
         /// <exception cref="NotSupportedException">Thrown for a symmetric constraint, which the library does not work out, or when the
         /// block's constraints hold what it cannot write again.</exception>
         /// <remarks>
@@ -1775,7 +1789,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name or the expression is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name is no identifier or is taken, or the expression names no
         /// variable of the block.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic. Thrown when the
+        /// block is in no file of R2010 (AC1024) or later, or is erased.</exception>
         public DxfBlockUserParameter AddUserParameter(
             string name,
             DxfUserParameterType type,
@@ -1873,6 +1888,8 @@ namespace GeometryHelper.Dxf
         /// lines a free line is held parallel or square to, so that AutoCAD 2021 turned both, is refused, and so are two
         /// arms level or upright by a point of each where only the arm picked first could turn.
         /// </remarks>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no file of R2010 (AC1024) or later,
+        /// or is erased.</exception>
         public void SetDimensionalConstraint(string name, string newName, string description, string expression)
         {
             if (name == null)
@@ -1893,6 +1910,8 @@ namespace GeometryHelper.Dxf
         /// <param name="name">The constraint's name, as <c>d1</c>.</param>
         /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the block has no such dimensional constraint.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no file of R2010 (AC1024) or later,
+        /// or is erased.</exception>
         public void RemoveDimensionalConstraint(string name)
         {
             if (name == null)
@@ -1920,6 +1939,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the grips are not 0, 1 or 2.</exception>
         /// <exception cref="NotSupportedException">Thrown for a constraint of another kind, or one the library cannot read.
         /// Nothing is written then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no file of R2010 (AC1024) or later,
+        /// or is erased.</exception>
         public DxfBlockConstraintParameter ConvertDimensionalConstraint(string name, int grips = 1)
         {
             if (name == null)
@@ -3004,7 +3025,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name is empty, the name or the description holds a line break,
         /// or a coordinate of the location is not a finite number. Nothing is written then.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see
+        /// cref="AddLinearParameter"/> says. Thrown when the block is in no file of R2010 (AC1024) or later, or is
+        /// erased.</exception>
         public DxfBlockPointParameter AddPointParameter(string name, string description, GeoPoint3 location)
         {
             description = Labelled(name, description);
@@ -3044,7 +3067,9 @@ namespace GeometryHelper.Dxf
         /// or a coordinate of the base point is not a finite number. Nothing is written then.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius is not a finite number above the point
         /// tolerance of <see cref="Tolerance.Default"/>, or the angle is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see
+        /// cref="AddLinearParameter"/> says. Thrown when the block is in no file of R2010 (AC1024) or later, or is
+        /// erased.</exception>
         public DxfBlockRotationParameter AddRotationParameter(
             string name,
             string description,
@@ -3087,7 +3112,9 @@ namespace GeometryHelper.Dxf
         /// then.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius is not a finite number above the point
         /// tolerance of <see cref="Tolerance.Default"/>, or the angle is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see
+        /// cref="AddLinearParameter"/> says. Thrown when the block is in no file of R2010 (AC1024) or later, or is
+        /// erased.</exception>
         public DxfBlockRotationParameter AddRotationParameter(
             string name,
             string description,
@@ -3834,7 +3861,9 @@ namespace GeometryHelper.Dxf
         /// distance is not above the point tolerance of <see cref="Tolerance.Default"/> or not of its parameter's value set,
         /// or an angle is not of its parameter's value set.
         /// Nothing is written then.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see
+        /// cref="AddLinearParameter"/> says. Thrown when the block is in no file of R2010 (AC1024) or later, or is
+        /// erased.</exception>
         public void AddLookupParameter(
             string name,
             string description,
@@ -3982,7 +4011,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name is empty, the name or the description holds a line break, or
         /// a coordinate of the location is not a finite number. Nothing is written then.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see
+        /// cref="AddLinearParameter"/> says. Thrown when the block is in no file of R2010 (AC1024) or later, or is
+        /// erased.</exception>
         public void AddLookupParameter(string name, string description, GeoPoint3 location)
         {
             description = Labelled(name, description);
@@ -4501,8 +4532,9 @@ namespace GeometryHelper.Dxf
         /// gives it.
         /// </remarks>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number. Nothing is written then.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the block has a base point parameter already, or cannot be
-        /// dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block has a base point parameter already, or
+        /// cannot be dynamic, as <see cref="AddLinearParameter"/> says. Thrown when the block is in no file of R2010
+        /// (AC1024) or later, or is erased.</exception>
         public void AddBasePointParameter(GeoPoint3 location)
         {
             Placed(location, nameof(location));
@@ -6197,7 +6229,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set on a block made in code, before it is added, or on a block of a file, which moves where its INSERTs place it.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on model space or paper space of a file of R12, which has no BLOCK of them.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set on model space or paper space of a file of R12,
+        /// which has no BLOCK of them. Thrown when set on a block that is erased.</exception>
         public GeoPoint3 Origin
         {
             get
@@ -6632,7 +6665,8 @@ namespace GeometryHelper.Dxf
         /// units taken as it is, one the drawing's list has not added to it, and one of the name of other units added as the
         /// name and <c>_1</c> (or <c>_2</c> and on, the first the list has not): a context of S7 of 1:3 copied into a drawing
         /// whose S7 is 1:7 stands on an S7_1 of 1:3 added for it (check D35d). A drawing that holds no list of scales, older
-        /// than R2007, takes the copy without them, given the placing it is read at. The extents of the header are not grown by
+        /// than R2000, takes the copy without them, given the placing it is read at; one of R2000 or R2004 takes them, as
+        /// AutoCAD 2021 saves them there, and one of R12 no mark of an annotative object either. The extents of the header are not grown by
         /// what is appended to a block.
         /// </para>
         /// <para>
@@ -6714,7 +6748,20 @@ namespace GeometryHelper.Dxf
             entity.Bind(_file.Adopt(space, entity.Item));
             DxfDBObject.WriteCopiedContexts(entity.Item, carried, origin);
             (entity as DxfBlockReference)?.WriteCopiedRepresentation(set);
+
+            // A drawing of R12 has no mark of an annotative object, as AutoCAD 2021's DXF of R12 writes none.
+            if (!_file.HasMarkers && !madeInCode)
+            {
+                entity.DropAnnotativeMark();
+            }
             entity.Appended(madeInCode);
+
+            // A copy keeps its original's, as AutoCAD 2021's deep clone does.
+            if (madeInCode)
+            {
+                entity.GiveSeqendCurrentLook();
+            }
+
             entity.NameStyleWhereStandardIsGone();
             TagItself(entity, origin);
 

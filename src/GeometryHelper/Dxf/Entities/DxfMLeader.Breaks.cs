@@ -30,7 +30,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the breaks are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a break has a negative segment or a point that is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void SetBreaks(int leaderLineIndex, IEnumerable<DxfLeaderBreak> breaks)
         {
             if (breaks == null)

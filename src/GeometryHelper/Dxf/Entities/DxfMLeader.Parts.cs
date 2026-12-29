@@ -172,7 +172,24 @@ namespace GeometryHelper.Dxf
 
                 // Its leaders run on to its content, as AutoCAD 2021 makes every new multileader, of words, a block or none
                 // (295 of 1, check D38), from R2013; before, it writes no 295 (check D38b e-w-2010).
-                Put(rec.After, 295, database.File.Supports(1027) ? "1" : null, TopOrder);
+                // Set before the MULTILEADER was added, it is kept (bit 30 of its overrides).
+                bool set = (Whole(Text(rec.After, 90), 0) & (1 << 30)) != 0;
+
+                if (set && !database.File.Supports(1027) && Whole(Text(rec.After, 295), 0) != 0)
+                {
+                    throw new ArgumentException(
+                        "A MULTILEADER's leaders run on to its words from R2013 (AC1027) on: the drawing is of "
+                            + database.File.Version
+                            + ".",
+                        "entity"
+                    );
+                }
+
+                string extends =
+                    !database.File.Supports(1027) ? null
+                    : set ? Text(rec.After, 295)
+                    : "1";
+                Put(rec.After, 295, extends, TopOrder);
             }
 
             if (Text(rec.After, 343)?.Trim() == "0")
@@ -296,7 +313,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentException">Thrown when it scales the MULTILEADER more one way than another, which ezdxf and AutoCAD refuse, or shears it, keeping its axes as long as each other but not square, which AutoCAD refuses too.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (DxfOcsTransform.IsIdentity(transform))

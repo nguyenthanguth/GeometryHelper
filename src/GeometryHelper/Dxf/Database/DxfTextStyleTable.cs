@@ -137,12 +137,27 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the file of the style's font (group 3), as AutoCAD's <c>FileName</c>: <c>romans.shx</c>, <c>arial.ttf</c>; empty where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
-        /// <value>Set, the file's name; a line break is written <c>^J</c>, as AutoCAD 2021 writes one.</value>
+        /// <value>
+        /// Set, the file's name; a line break is written <c>^J</c>, as AutoCAD 2021 writes one. Another file takes the style's
+        /// typeface (<see cref="Font"/>) away: a style of Arial given romans.shx would else still be drawn in Arial, and AutoCAD
+        /// 2021's <c>FileName</c> takes it away so. Given another TrueType file AutoCAD names that file's typeface (times.ttf:
+        /// Times New Roman), which is not read here: the style keeps the file alone. A name that differs in case alone is the
+        /// same file, and the big font (<see cref="BigFontFileName"/>) leaves the typeface.
+        /// </value>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
         public string FileName
         {
             get => Item == null ? _fileName : DxfReader.LineBreaks(Item.File.ValueOf(Item, 3) ?? string.Empty);
-            set => SetText(3, value, ref _fileName, FileName);
+            set
+            {
+                string was = FileName;
+                SetText(3, value, ref _fileName, was);
+
+                if (!string.Equals(was, value, StringComparison.OrdinalIgnoreCase) && Font.TypeFace.Length > 0)
+                {
+                    Font = DxfFontDescriptor.Of(string.Empty, 0);
+                }
+            }
         }
 
         /// <summary>
@@ -435,7 +450,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>
         /// Set, written as AutoCAD writes it, <c>1001 ACAD, 1000 Arial, 1071 34</c>, the data of ACAD replaced; a font of no
-        /// typeface takes it out. The font the style has changes nothing. The font's file stays as <see cref="FileName"/> says.
+        /// typeface takes it out. The font the style has changes nothing. The font's file stays as <see cref="FileName"/> says, where AutoCAD 2021 sets the file of the typeface; AutoCAD draws the typeface either way.
         /// </value>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
         public DxfFontDescriptor Font

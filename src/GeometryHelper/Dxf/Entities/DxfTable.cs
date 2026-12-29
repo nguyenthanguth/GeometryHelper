@@ -39,9 +39,10 @@ namespace GeometryHelper.Dxf
     /// values its block cells give their blocks' attributes where the block comes with it, as it does to a drawing that has no
     /// block of its name: each pointer to an attribute definition (331) names the copy of that definition, as AutoCAD's deep
     /// clone maps it. Where the drawing has a block of the name, which the cell then shows, a pointer is left out with its
-    /// value (300) and the cell's count (179) made to agree, as AutoCAD reads the pairs by that count. A copy in the table's own
-    /// drawing shares the original's fields (344): a field one lets go of is kept while the other holds it, but erasing the
-    /// original table leaves the copy's 344s naming nothing, a limit listed for later.
+    /// value (300) and the cell's count (179) made to agree, as AutoCAD reads the pairs by that count. <c>WblockCloneObjects</c>,
+    /// <c>CloneWithConstraints</c> and <c>Insert</c> give the copy fields of its own (344) and its data links, as AutoCAD
+    /// 2021's deep clone does. A copy of <see cref="DxfEntity.Clone"/> appended by itself is given fields of its own as well,
+    /// those its original has when it is appended, and no data link.
     /// </para>
     /// <para>
     /// AutoCAD 2021 merges across a table some rows it reads unmerged, the first among them, when it loads a file, and saves
@@ -57,6 +58,9 @@ namespace GeometryHelper.Dxf
         private static readonly IReadOnlyList<int> Order = Array.AsReadOnly(
             new[] { 100, 2, 10, 20, 30, 100, 280, 342, 343, 11, 21, 31, 90, 91, 92, 93, 94, 95, 96, 70, 141, 142 }
         );
+
+        private const string RowHeightMessage = "A row's height has to be a finite number above nought.";
+        private const string ColumnWidthMessage = "A column's width has to be a finite number above nought.";
 
         private static readonly GeoPoint3 Origin = new GeoPoint3(0.0, 0.0, 0.0);
 
@@ -250,7 +254,9 @@ namespace GeometryHelper.Dxf
         /// it out again, as AutoCAD's own DXF of it does.
         /// </summary>
         /// <value>Set, the table's own flag, none where its style says the same, and the kinds of its rows with it, as AutoCAD 2021
-        /// writes them; the block the table is drawn with stays as it is until <see cref="RecomputeTableBlock"/>.</value>
+        /// writes them; the block the table is drawn with stays as it is until <see cref="RecomputeTableBlock"/>. Set false on a
+        /// table in no drawing, it is shown once added over a style that leaves it out, which a drawing older than R2007 refuses
+        /// as the table is added. A DWG of R2007 keeps the title shown over its style, not the header.</value>
         /// <exception cref="InvalidOperationException">Thrown when set on a table that is erased.</exception>
         public bool IsTitleSuppressed
         {
@@ -279,7 +285,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the table's own, or none of its own where that is its style's, as AutoCAD 2021 leaves one mirrored
         /// twice. The block the table is drawn with stays as it is until <see cref="RecomputeTableBlock"/>.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the direction set is not top to bottom or bottom to top.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public DxfFlowDirection FlowDirection
         {
             get =>
@@ -413,7 +418,7 @@ namespace GeometryHelper.Dxf
         /// <param name="col">The column, from nought.</param>
         /// <returns>The text, with its codes, as <c>\P</c> for a new line.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        public string TextString(int row, int col) => Cell(row, col).Words();
+        public string TextString(int row, int col) => Shown(row, col).Words();
 
         /// <summary>
         /// Gets the text of a cell as the editor opens it, as AutoCAD 2021's <c>GetTextString(FormatOption.ForEditing)</c>: a
@@ -431,7 +436,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         public string TextStringForEditing(int row, int col)
         {
-            CellView cell = Cell(row, col);
+            CellView cell = Shown(row, col);
 
             if (cell.ValueFrom < 0 || cell.Whole(171, 1) == (int)DxfTableCellType.BlockCell)
             {
@@ -496,7 +501,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         public object Value(int row, int col)
         {
-            CellView cell = Cell(row, col);
+            CellView cell = Shown(row, col);
 
             // A date or a time is the DateTime AutoCAD 2021's Value gave (D42): 1/1/2020 12:30 the 1st of January 2020 at 12:30,
             // 12:30 alone the 30th of December 1899 at 12:30.
@@ -571,8 +576,32 @@ namespace GeometryHelper.Dxf
             Layout layout = Outside();
             CheckCell(row, column, layout.Rows, layout.Columns, layout.CellStart.Count);
 
+            SortedDictionary<int, long> all = Spanned();
+            int[] owners = SpanOwners(layout.Rows, layout.Columns);
+
+            if (owners != null)
+            {
+                int owner = owners[row * layout.Columns + column] - 1;
+
+                if (owner < 0)
+                {
+                    return new DxfCellRange(this, row, column, row, column);
+                }
+
+                long span = all[owner];
+                int top = owner / layout.Columns;
+                int left = owner % layout.Columns;
+                return new DxfCellRange(
+                    this,
+                    top,
+                    left,
+                    LastOfSpan(top, (int)span, layout.Rows),
+                    LastOfSpan(left, (int)(span >> 32), layout.Columns)
+                );
+            }
+
             // The cells that span others, in their order: the first whose block reaches the cell asked for is its own.
-            foreach (KeyValuePair<int, long> spanned in Spanned())
+            foreach (KeyValuePair<int, long> spanned in all)
             {
                 int r = spanned.Key / layout.Columns;
                 int c = spanned.Key % layout.Columns;
@@ -596,6 +625,57 @@ namespace GeometryHelper.Dxf
             }
 
             return new DxfCellRange(this, row, column, row, column);
+        }
+
+        /// <summary>
+        /// Gets every block of merged cells of the table once, row by row by the top left cell: each the range
+        /// <see cref="GetMergeRange(int, int)"/> gives of its top left. A table of a title over three columns and the cells
+        /// (1, 0) and (2, 0) merged gives (0, 0) to (0, 2) and (1, 0) to (2, 0). Empty for a table with no merged cells.
+        /// </summary>
+        /// <remarks>
+        /// The blocks are read once: asking <see cref="GetMergeRange(int, int)"/> of every cell to find them answers each block
+        /// as often as it has cells.
+        /// </remarks>
+        /// <returns>The ranges.</returns>
+        public IReadOnlyList<DxfCellRange> GetMergedRanges()
+        {
+            Layout layout = Outside();
+            int rows = layout.Rows;
+            int columns = layout.Columns;
+            var ranges = new List<DxfCellRange>();
+
+            // The cells some block before reaches: a spanning cell among them is part of that block, as GetMergeRange reads it.
+            var reached = new bool[rows * columns];
+
+            foreach (KeyValuePair<int, long> spanned in Spanned())
+            {
+                int top = spanned.Key / columns;
+                int left = spanned.Key % columns;
+
+                if (top >= rows)
+                {
+                    break;
+                }
+
+                bool own = !reached[spanned.Key];
+                int bottom = LastOfSpan(top, (int)spanned.Value, rows);
+                int right = LastOfSpan(left, (int)(spanned.Value >> 32), columns);
+
+                for (int r = top; r <= bottom; r++)
+                {
+                    for (int c = left; c <= right; c++)
+                    {
+                        reached[r * columns + c] = true;
+                    }
+                }
+
+                if (own && (bottom > top || right > left))
+                {
+                    ranges.Add(new DxfCellRange(this, top, left, bottom, right));
+                }
+            }
+
+            return ranges;
         }
 
         /// <summary>
@@ -834,6 +914,76 @@ namespace GeometryHelper.Dxf
         {
             CheckContent(contentIndex);
             return BlockScale(row, column);
+        }
+
+        /// <summary>
+        /// Gets the box the table fills, as AutoCAD's <c>GeometricExtents</c>: of a table read with the block it is drawn with,
+        /// the box of that; of one with none, as one made in code, the box of its grid, from its point along its direction by the
+        /// widths of its columns and down (up where its rows flow up) by the heights of its rows, piece by piece where it is
+        /// broken. Three rows of 9 and three columns of 30 from (10, 20) reach (10, -7) to (100, 20), as AutoCAD 2021 gives it.
+        /// The heights are those the table holds: AutoCAD, drawing a table anew, makes a row too low for its words taller, so
+        /// that its box then reaches further, as a title row of 9 it draws 11 high.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the table has no block to measure and no rows or columns of a size.</exception>
+        public override GeoAabb3 GeometricExtents
+        {
+            get
+            {
+                if (GetGeometry().Count > 0)
+                {
+                    return base.GeometricExtents;
+                }
+
+                Layout layout = Read();
+                double width = 0.0;
+
+                for (int c = 0; c < layout.ColumnAt.Count; c++)
+                {
+                    width += Real(layout.Groups, layout.ColumnAt[c]);
+                }
+
+                GeoVector3 along = DxfOcsTransform.Normalized(Direction);
+                GeoVector3 down = DxfOcsTransform.Normalized(
+                    Normal.CrossProduct(along).Multiply(FlowDirection == DxfFlowDirection.BottomToTop ? 1.0 : -1.0)
+                );
+
+                // The title and header rows a later piece repeats stand above the rows of every piece.
+                IReadOnlyList<DxfTableBreakPiece> pieces = GetBreakPieces();
+                double labels = 0.0;
+
+                for (int r = 0; pieces.Count > 0 && r < pieces[0].FirstRow && r < layout.RowAt.Count; r++)
+                {
+                    labels += Real(layout.Groups, layout.RowAt[r]);
+                }
+
+                var corners = new List<GeoPoint3>();
+
+                foreach (DxfTableBreakPiece piece in pieces)
+                {
+                    double height = labels;
+
+                    for (int r = piece.FirstRow; r <= piece.LastRow && r < layout.RowAt.Count; r++)
+                    {
+                        height += Real(layout.Groups, layout.RowAt[r]);
+                    }
+
+                    GeoPoint3 origin = Position.Add(piece.Offset);
+                    corners.Add(origin);
+                    corners.Add(origin.Add(along.Multiply(width)));
+                    corners.Add(origin.Add(down.Multiply(height)));
+                    corners.Add(origin.Add(along.Multiply(width)).Add(down.Multiply(height)));
+                }
+
+                if (!(width > 0.0) || corners.Count == 0)
+                {
+                    return base.GeometricExtents;
+                }
+
+                return new GeoAabb3(
+                    new GeoPoint3(corners.Min(p => p.X), corners.Min(p => p.Y), corners.Min(p => p.Z)),
+                    new GeoPoint3(corners.Max(p => p.X), corners.Max(p => p.Y), corners.Max(p => p.Z))
+                );
+            }
         }
 
         /// <summary>
@@ -1172,15 +1322,14 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetRowHeight(int row, double height)
         {
+            if (SetSizesAlone(false, row, height, nameof(height), RowHeightMessage))
+            {
+                return;
+            }
+
             Layout layout = ReadToWrite();
             CheckIndex(row, layout.RowAt.Count, nameof(row), "row");
-            SetSizes(
-                layout,
-                new[] { layout.RowAt[row] },
-                height,
-                nameof(height),
-                "A row's height has to be a finite number above nought."
-            );
+            SetSizes(layout, new[] { layout.RowAt[row] }, height, nameof(height), RowHeightMessage);
         }
 
         /// <summary>Sets the height of every row, as AutoCAD's <c>SetRowHeight(height)</c>.</summary>
@@ -1189,14 +1338,13 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetRowHeight(double height)
         {
+            if (SetSizesAlone(false, null, height, nameof(height), RowHeightMessage))
+            {
+                return;
+            }
+
             Layout layout = ReadToWrite();
-            SetSizes(
-                layout,
-                layout.RowAt,
-                height,
-                nameof(height),
-                "A row's height has to be a finite number above nought."
-            );
+            SetSizes(layout, layout.RowAt, height, nameof(height), RowHeightMessage);
         }
 
         /// <summary>Sets the width of a column (its 142), as AutoCAD's <c>SetColumnWidth</c>; the block AutoCAD drew the table with is not drawn anew.</summary>
@@ -1206,15 +1354,14 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetColumnWidth(int col, double width)
         {
+            if (SetSizesAlone(true, col, width, nameof(width), ColumnWidthMessage))
+            {
+                return;
+            }
+
             Layout layout = ReadToWrite();
             CheckIndex(col, layout.ColumnAt.Count, nameof(col), "column");
-            SetSizes(
-                layout,
-                new[] { layout.ColumnAt[col] },
-                width,
-                nameof(width),
-                "A column's width has to be a finite number above nought."
-            );
+            SetSizes(layout, new[] { layout.ColumnAt[col] }, width, nameof(width), ColumnWidthMessage);
         }
 
         /// <summary>Sets the width of every column, as AutoCAD's <c>SetColumnWidth(width)</c>.</summary>
@@ -1223,14 +1370,13 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetColumnWidth(double width)
         {
+            if (SetSizesAlone(true, null, width, nameof(width), ColumnWidthMessage))
+            {
+                return;
+            }
+
             Layout layout = ReadToWrite();
-            SetSizes(
-                layout,
-                layout.ColumnAt,
-                width,
-                nameof(width),
-                "A column's width has to be a finite number above nought."
-            );
+            SetSizes(layout, layout.ColumnAt, width, nameof(width), ColumnWidthMessage);
         }
 
         /// <summary>
@@ -1457,7 +1603,15 @@ namespace GeometryHelper.Dxf
             var source = (DxfTable)original;
             _copiedBreaks = source.IsResident && !source.MayBeBroken() ? null : source.ReadBreaks()?.OfCopy();
             _copiedFrom = source.IsResident ? source : source._copiedFrom;
+            _copiedData = source.IsResident ? source.HeldCellData() : source._copiedData?.ToList();
         }
+
+        // The fields the cells of a copy named as it was appended, records of the drawing of the table it was copied from, of
+        // which it is given its own once it is in a drawing.
+        private List<(int Row, int Column, string Handle)> _clonedFields;
+
+        /// <summary>Set on a copy whose caller copies the fields of its cells itself, as <c>WblockCloneObjects</c> does.</summary>
+        internal bool FieldsComeWithCaller { get; set; }
 
         /// <summary>The table whose style gives this one its looks: itself in a drawing, else the one it was copied from; null where neither is in a drawing.</summary>
         private DxfTable Styled =>
@@ -2405,6 +2559,20 @@ namespace GeometryHelper.Dxf
         /// <summary>The table's head and cells, as the list of its own groups places them.</summary>
         private sealed class Layout : ICells
         {
+            private Layout(Layout like)
+            {
+                Groups = new DxfDimGroups(like.Groups, new List<KeyValuePair<int, string>>(like.Groups.List));
+                Rows = like.Rows;
+                Columns = like.Columns;
+                RowAt = like.RowAt;
+                ColumnAt = like.ColumnAt;
+                CellStart = like.CellStart;
+                CellsEnd = like.CellsEnd;
+            }
+
+            /// <summary>This layout with a list of groups of its own, its places the same, to be changed where it stands.</summary>
+            internal Layout OfItsOwn() => new Layout(this);
+
             internal Layout(DxfDimGroups groups)
             {
                 Groups = groups;

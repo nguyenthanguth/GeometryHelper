@@ -56,7 +56,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, the point; of a vertex of a polyline its height is not written, the polyline's elevation being its height.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a vertex that is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex was erased on its own.</exception>
         public GeoPoint3 Position
         {
             get
@@ -70,7 +70,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the bulge of the segment that leaves the vertex (group 42), as AutoCAD's <c>Bulge</c>; nought where it has none.</summary>
         /// <value>Set, a finite number; nought takes the group out.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the bulge set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a vertex that is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex was erased on its own.</exception>
         public double Bulge
         {
             get => DxfFollowers.Number(OwnGroups(), 42, 0.0);
@@ -79,7 +79,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the width where the segment that leaves the vertex starts (group 40), as AutoCAD's <c>StartWidth</c>; nought where it has none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a vertex that is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex was erased on its own.</exception>
         public double StartWidth
         {
             get => DxfFollowers.Number(OwnGroups(), 40, 0.0);
@@ -92,7 +92,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the width where the segment that leaves the vertex ends (group 41), as AutoCAD's <c>EndWidth</c>; nought where it has none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a vertex that is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex was erased on its own.</exception>
         public double EndWidth
         {
             get => DxfFollowers.Number(OwnGroups(), 41, 0.0);
@@ -108,7 +108,7 @@ namespace GeometryHelper.Dxf
         /// in radians; nought where it has none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the direction set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a vertex that is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex was erased on its own.</exception>
         public double Tangent
         {
             get => DxfFollowers.Number(OwnGroups(), 50, 0.0) * Math.PI / 180.0;
@@ -125,7 +125,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the curve fitting takes <see cref="Tangent"/> at the vertex (flag 2 of group 70), as AutoCAD's <c>TangentUsed</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when set on a vertex that is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex was erased on its own.</exception>
         public bool TangentUsed
         {
             get => (DxfFollowers.Whole(OwnGroups(), 70, 0) & 2) != 0;
@@ -160,7 +160,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the vertex is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the vertex was erased on its own.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

@@ -53,7 +53,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The corner, from 0 to 3.</param>
         /// <param name="vertexIndex">The number, from 1; nought for no corner, which takes the group out.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3, or the number is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the face is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the face was erased on its own.</exception>
         public void SetVertexAt(short index, short vertexIndex)
         {
             if (vertexIndex < 0)
@@ -78,14 +78,14 @@ namespace GeometryHelper.Dxf
         /// <summary>Draws the edge that starts at a corner, as AutoCAD's <c>MakeEdgeVisibleAt</c>: its number made above nought.</summary>
         /// <param name="index">The corner, from 0 to 3.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the face is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the face was erased on its own.</exception>
         public void MakeEdgeVisibleAt(short index) =>
             Write(index, (int)Math.Min(short.MaxValue, Math.Abs((long)Number(index))));
 
         /// <summary>Hides the edge that starts at a corner, as AutoCAD's <c>MakeEdgeInvisibleAt</c>: its number made below nought.</summary>
         /// <param name="index">The corner, from 0 to 3.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the face is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the face was erased on its own.</exception>
         public void MakeEdgeInvisibleAt(short index) =>
             Write(index, -(int)Math.Min(short.MaxValue, Math.Abs((long)Number(index))));
 

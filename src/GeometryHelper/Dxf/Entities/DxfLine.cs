@@ -54,7 +54,6 @@ namespace GeometryHelper.Dxf
         /// Gets or sets where the line starts (groups 10, 20, 30), in world coordinates; the origin where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line is erased.</exception>
         public override GeoPoint3 StartPoint
         {
             get => GetPoint(10, Origin);
@@ -65,7 +64,6 @@ namespace GeometryHelper.Dxf
         /// Gets or sets where the line ends (groups 11, 21, 31), in world coordinates; the origin where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line is erased.</exception>
         public override GeoPoint3 EndPoint
         {
             get => GetPoint(11, Origin);
@@ -78,7 +76,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -91,7 +88,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number; nought takes the group out.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the thickness set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line is erased.</exception>
         public double Thickness
         {
             get => GetThickness();
@@ -256,7 +252,8 @@ namespace GeometryHelper.Dxf
         /// <param name="offsetDist">The distance.</param>
         /// <returns>The one line, of the same look, in no file.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line has no length to give it a direction.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the line has no length to give it a direction.
+        /// Thrown when the line is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurves(double offsetDist) =>
             GetOffsetCurvesGivenPlaneNormal(Normal, offsetDist);
 
@@ -270,7 +267,8 @@ namespace GeometryHelper.Dxf
         /// <returns>The one line, of the same look, in no file.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a finite number.</exception>
         /// <exception cref="ArgumentException">Thrown when the normal has no length or runs along the line.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line has no length to give it a direction.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the line has no length to give it a direction.
+        /// Thrown when the line is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist
@@ -285,7 +283,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Turns the line to run from its end to its start, as AutoCAD's <c>ReverseCurve</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the line is erased.</exception>
         public override void ReverseCurve()
         {
             GeoPoint3 start = StartPoint;
@@ -299,7 +296,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="newParameter">The parameter, the distance from the start along the line, below nought or above its length.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter lies on the line, or is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line has no length to give it a direction, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the line has no length to give it a
+        /// direction.</exception>
         public override void Extend(double newParameter)
         {
             double length = Length;
@@ -336,7 +334,6 @@ namespace GeometryHelper.Dxf
         /// <param name="extendStart">Whether the start is moved, else the end.</param>
         /// <param name="toPoint">The point, within the point tolerance of the infinite line through the line.</param>
         /// <exception cref="ArgumentException">Thrown when the point is off the line extended.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line is erased.</exception>
         public override void Extend(bool extendStart, GeoPoint3 toPoint)
         {
             if (!GetClosestPointTo(toPoint, true).IsEqualTo(toPoint, Tolerance.Default))
@@ -363,6 +360,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The pieces, in the order of the line.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameters are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a parameter is past either end.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the line is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetSplitCurves(IReadOnlyList<double> parameters)
         {
             if (parameters == null)
@@ -437,7 +435,6 @@ namespace GeometryHelper.Dxf
         /// <param name="geCurve">The segment, a <see cref="GeoLine3"/> or a <see cref="GeoLine2"/>.</param>
         /// <exception cref="ArgumentException">Thrown when the shape is not a <see cref="GeoLine3"/> or a <see cref="GeoLine2"/>,
         /// or not one of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line is erased.</exception>
         public override void SetFromGeCurve(object geCurve)
         {
             if (geCurve is GeoLine2 flat)
@@ -472,7 +469,6 @@ namespace GeometryHelper.Dxf
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation takes the normal to no length.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

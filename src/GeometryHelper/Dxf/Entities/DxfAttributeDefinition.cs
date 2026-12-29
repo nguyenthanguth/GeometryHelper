@@ -99,8 +99,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the tag of the attribute (group 2), as AutoCAD's <c>Tag</c>: the name an INSERT's ATTRIB of it has, such as <c>TAG1</c>.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the tag set is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the tag set is empty or has a space or line break in it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
+        /// <exception cref="ArgumentException">Thrown when the tag set is empty or has a line break in it.</exception>
         public string Tag
         {
             get => TagValue;
@@ -120,7 +119,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets what an INSERT of the block is asked for the attribute (group 3), as AutoCAD's <c>Prompt</c>; empty where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the prompt set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the prompt set has a line break in it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public string Prompt
         {
             get => DxfReader.Decode(DxfReader.Carets(TextValue(3) ?? string.Empty));
@@ -137,7 +135,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the attribute is not drawn (flag 1 of group 70), as AutoCAD's <c>Invisible</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public bool Invisible
         {
             get => Flag(1);
@@ -145,7 +142,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the attribute's value is fixed, the same in every INSERT (flag 2 of group 70), as AutoCAD's <c>Constant</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public bool Constant
         {
             get => Flag(2);
@@ -153,7 +149,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the attribute's value is checked when it is given (flag 4 of group 70), as AutoCAD's <c>Verifiable</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public bool Verifiable
         {
             get => Flag(4);
@@ -161,7 +156,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the attribute takes its default value without asking (flag 8 of group 70), as AutoCAD's <c>Preset</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public bool Preset
         {
             get => Flag(8);
@@ -170,7 +164,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the length of the attribute's field (group 73), as AutoCAD's <c>FieldLength</c>; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public int FieldLength
         {
             get => TextInt(73, 0);
@@ -182,7 +175,7 @@ namespace GeometryHelper.Dxf
         /// as AutoCAD's <c>LockPositionInBlock</c>; false where the record gives none, as in a file older than R2007, which keeps
         /// it in the extended data of <c>AcDbAttr</c>: saved as a later version, the attribute has its group.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased, or set in a file older than R2007 (AC1021).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2007 (AC1021).</exception>
         public bool LockPositionInBlock
         {
             get => Locked;
@@ -197,7 +190,8 @@ namespace GeometryHelper.Dxf
         /// says. Set false, the MTEXT
         /// taken out, the text keeping its first line, as an attribute of one line (71 of 1).
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased, or set true in a file older than R2000 (AC1015).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set true in a file older than R2000
+        /// (AC1015).</exception>
         public bool IsMTextAttributeDefinition
         {
             get => Embedded;
@@ -218,7 +212,7 @@ namespace GeometryHelper.Dxf
         /// one line.</value>
         /// <exception cref="ArgumentNullException">Thrown when null is set on a definition of several lines.</exception>
         /// <exception cref="ArgumentException">Thrown when the MTEXT's text style is not in the file's text style table.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased, or set in a file older than R2000 (AC1015).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015).</exception>
         public DxfMText MTextAttributeDefinition
         {
             get => MTextOf();
@@ -229,7 +223,6 @@ namespace GeometryHelper.Dxf
         /// Places the definition's MTEXT where its text stands, as AutoCAD's <c>UpdateMTextAttributeDefinition</c>, as
         /// <see cref="DxfAttributeReference.UpdateMTextAttribute"/> places an attribute's; nothing for a definition of one line.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public void UpdateMTextAttributeDefinition() => UpdateMText();
 
         [DxfType("ATTDEF")]

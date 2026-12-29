@@ -49,9 +49,12 @@ it also sets): its `Description`, `FlowDirection`, `HorizontalCellMargin` and `V
 `BackgroundColor`, `IsBackgroundColorNone` and the lineweight, colour and showing of each of the six grid lines, read and
 set as AutoCAD's `TableStyle` names them. A group the record leaves out reads as AutoCAD's Standard has it, of the
 drawing's units: the title 6 and the header and data 4.5 high, margins of 1.5, in millimetres. `new DxfTableStyle()` is
-that Standard, added by `db.TableStyleDictionary.SetAt("GH_SCHEDULE", style)` with every group AutoCAD writes of a style
+that Standard (in a drawing of inches the Standard of inches, margins of 0.06, the title 0.25 and the header and data
+0.18 high, what was set on it before kept), added by `db.TableStyleDictionary.SetAt("GH_SCHEDULE", style)` with every group AutoCAD writes of a style
 (the data's cell, then the title's and the header's, each its text, fill and six lines); its map of cell styles is made
-when the drawing is saved (see [Saving tables made in code](#saving-tables-made-in-code)).
+when the drawing is saved (see [Saving tables made in code](#saving-tables-made-in-code)). A new `DxfDatabase` has no
+dictionary of table styles until its first table brings it; before that,
+`db.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary())` makes it.
 
 A style read from a drawing of R2007 or later often has that map already, and AutoCAD reads the style's looks from it, so a
 setter changes the map as well as the record, as AutoCAD's own setters do: `HorizontalCellMargin` and `VerticalCellMargin`
@@ -477,7 +480,8 @@ The cells are
 walked row by row (`foreach (DxfCell cell in table)`), and `table.Cells[1, 0]` is a [`DxfCell`](xref:GeometryHelper.Dxf.DxfCell) that reads and sets one,
 `cell.TextString = "Count"`, `cell.Alignment = DxfCellAlignment.MiddleCenter`; `table.Rows[0].Height` and
 `table.Columns[1].Width` are read and set, and the block of merged cells `GetMergeRange(0, 1)` gives reads its cells,
-`range[0, 0].TextString`. `HitTest(point, viewVector)` gives the cell a point hits, carried along the direction it is
+`range[0, 0].TextString`. `GetMergedRanges()` gives every block once, row by row, where asking `GetMergeRange` of every
+cell gives each as often as it has cells. `HitTest(point, viewVector)` gives the cell a point hits, carried along the direction it is
 seen in onto the table's plane, on a table turned or mirrored as on a flat one: on the table of columns 40 and 30 wide
 and rows 10, 8 and 8 high at (300, -100, 0), (350, -112, 5) seen from above hits the cell (1, 1). `AttachmentPoint` is
 where a cell's content is placed, in from its sides by the margins as its alignment says, AutoCAD's STANDARD style's
@@ -485,9 +489,22 @@ alignment taken where the cell has none of its own: the header cell (1, 1) is pl
 block of merged cells is placed by the block's top left cell, which holds its content, and the top is the cell's top as
 it is seen whichever way the rows flow: with the rows of that table flowing up, the cell (2, 0), from y -82 to -74, is
 placed at the top middle at (320, -74.06, 0). None of these draws the table's block anew. What a file of these versions
-has no group for is not there: a cell's state, tooltip, cell style, margins of its own, content layout, custom data and
-merging of all, and a column's name; nor are the forms by row type (`SetAlignment(align, rowTypes)` and the like), whose
+has no group for is not there: a cell's state, cell style, margins of its own, content layout and merging of all, and a
+column's name; nor are the forms by row type (`SetAlignment(align, rowTypes)` and the like), whose
 groups after the last cell the DXF reference lists without their order.
+
+## Tooltips and custom data
+
+`SetToolTip(row, column, words)` and `SetCustomData(row, column, key, value)` (an `int`, a `double` or a `string`; also
+`SetCustomData(row, column, number)`) keep what AutoCAD's methods of the names keep, in the table's TABLECONTENT, which a
+table made in code is given. The table has to be in a drawing of R2007 (`AC1021`) or later. A DWG saved holds them for
+AutoCAD; a DXF holds them for this library alone, since AutoCAD 2021 reads none from a DXF, not from its own.
+
+## The box of a table
+
+`GeometricExtents` of a table read with the block it is drawn with is that block's; of one made in code, the box of its
+grid: three rows of 9 and three columns of 30 from (10, 20) reach (10, -7) to (100, 20). The row heights are those set.
+AutoCAD draws a row taller where its words do not fit, and so may give a taller box once it has opened the file.
 
 ## Changing the structure
 
@@ -610,12 +627,19 @@ the header and the rest data (`RowType`, and the cell styles `_HEADER` and `_DAT
 same, without its title, so a table's own 0 does not show what its style leaves out. `SetFormula(row, column, 0, "=A2+B2")`, from R2004 on,
 adds a FIELD of AutoCAD's expressions (AcExpr, field code `\AcExpr (A2+B2)`) owned by the table, written as [`DxfField`](xref:GeometryHelper.Dxf.DxfField)
 writes one with the class FIELD listed, and points the cell's 344 at it, after its turn (145) and before its 92, as
-AutoCAD 2021 wrote one, its value left for AutoCAD to work out; a field
+AutoCAD 2021 wrote one. AutoCAD shows such a cell as `####` until it works the field out: give its number with
+`SetFieldValue`, which keeps it in the FIELD as AutoCAD does (`=A2+1` of 2 given 3.0 reads `3.0000`, its format
+`%lu6`, in DXF and DWG). A cell of a field and no words of its own, as AutoCAD writes a formula, reads what the field
+came to. A field
 a cell lets go of, by a text, a value or a formula set, by its row or column taken out or by a copy or a fill over it,
-is erased with its children where the table owns it and nothing else of the file points at it (a copy of the table,
-which holds its original's fields, an XRECORD, another field), and taken out of the drawing's ACAD_FIELDLIST; a field
-kept whose owner goes is given to a field that names it, else to the table. A copy of a table in its own drawing shares
-the original's fields: erasing the original table leaves the copy's 344s naming nothing, a limit listed for later;
+is erased with its children where the table owns it and nothing else of the file points at it (an XRECORD, another
+field), and taken out of the drawing's ACAD_FIELDLIST; a field
+kept whose owner goes is given to a field that names it, else to the table. `WblockCloneObjects`,
+`CloneWithConstraints` and `Insert` give a copy of a table fields of its own, and its data links, as AutoCAD 2021's deep
+clone does: a field that reads a copied object reads the copy, and in another drawing none where it was left behind.
+A table copied by `Clone()` and appended by itself is given fields of its own as well, those its original has when it is
+appended, and no data link. A copy from a drawing before R2007 into a newer one has its cells written in the newer form,
+which AutoCAD 2021 reads from a DXF; a copy of a field into a drawing of R2004 takes the form of R2004.
 
 ### Formulas
 

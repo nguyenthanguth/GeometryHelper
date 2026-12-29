@@ -143,8 +143,8 @@ namespace GeometryHelper.Dxf
         /// <param name="v">The side up its left, not along <paramref name="u"/>.</param>
         /// <exception cref="ArgumentException">Thrown when a point or side is not of finite numbers, a side has no length, or
         /// the two run along one line.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased, or its record gives it no pixels to
-        /// divide the sides by.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when its record gives it no pixels to divide the sides by.</exception>
         public void SetOrientation(GeoPoint3 origin, GeoVector3 u, GeoVector3 v)
         {
             CheckSides(u, v, nameof(u));
@@ -210,7 +210,6 @@ namespace GeometryHelper.Dxf
         /// plane is laid in the plane xy through that corner, and a mirrored or sheared one made square, as AutoCAD lays it. The
         /// angle it has, to the bit, changes nothing.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         public double Rotation
         {
             get
@@ -367,7 +366,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the definition is erased, in no drawing, or of another drawing than
         /// the image's.</exception>
         /// <exception cref="NotSupportedException">Thrown for a WIPEOUT, which shows none.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         public void AssociateRasterDef(DxfRasterImageDef definition)
         {
             if (definition == null)
@@ -598,7 +596,6 @@ namespace GeometryHelper.Dxf
         /// <see cref="DxfImageDisplayOptions.Show"/> with <see cref="DxfImageDisplayOptions.Transparent"/>, 9, which the library
         /// does not follow.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the options set have a flag outside 1, 2, 4 and 8.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         /// <exception cref="NotSupportedException">Thrown when the options are set on a WIPEOUT, whose 70 AutoCAD 2021 keeps at 7
         /// whatever it is set to.</exception>
         public DxfImageDisplayOptions DisplayOptions
@@ -624,7 +621,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the image is shown (flag 1 of group 70), as AutoCAD's <c>ShowImage</c>; set, written as <see cref="DisplayOptions"/> writes it.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         /// <exception cref="NotSupportedException">Thrown when it is set on a WIPEOUT, as <see cref="DisplayOptions"/> says.</exception>
         public bool ShowImage
         {
@@ -633,7 +629,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the transparent pixels of the image are shown as such (flag 8 of group 70), as AutoCAD's <c>ImageTransparency</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         /// <exception cref="NotSupportedException">Thrown when it is set on a WIPEOUT, as <see cref="DisplayOptions"/> says.</exception>
         public bool ImageTransparency
         {
@@ -647,7 +642,6 @@ namespace GeometryHelper.Dxf
         /// of 1, which <see cref="SetClipBoundary"/> writes): the image clipped by a triangle and given false keeps its triangle,
         /// and shows its whole frame again, its 280 left at 1, as AutoCAD 2021 leaves it.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         /// <exception cref="NotSupportedException">Thrown when it is set on a WIPEOUT, as <see cref="DisplayOptions"/> says.</exception>
         public bool IsClipped
         {
@@ -662,8 +656,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set true, written 1 from R2010 on; set false, written 0, or left out in a drawing before R2010 that another
         /// writer gave a 290; a copy into a drawing before R2010 leaves its 290 behind.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased, or set true in a file older than R2010
-        /// (AC1024), which has no group 290.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when set true in a file older than R2010 (AC1024), which has no group 290.</exception>
         public bool IsClipInverted
         {
             get => GetInt(290, 0) != 0;
@@ -688,7 +682,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the brightness of the image (group 281), as AutoCAD's <c>Brightness</c>: 0 to 100, 50 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is above 100, as AutoCAD answers eInvalidInput.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         /// <exception cref="NotSupportedException">Thrown when it is set on a WIPEOUT, as AutoCAD 2021 refuses every value.</exception>
         public byte Brightness
         {
@@ -698,7 +691,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the contrast of the image (group 282), as AutoCAD's <c>Contrast</c>: 0 to 100, 50 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is above 100, as AutoCAD answers eInvalidInput.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         /// <exception cref="NotSupportedException">Thrown when it is set on a WIPEOUT, as AutoCAD 2021 refuses every value.</exception>
         public byte Contrast
         {
@@ -708,7 +700,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how faded the image is (group 283), as AutoCAD's <c>Fade</c>: 0 to 100, 0 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is above 100, as AutoCAD answers eInvalidInput.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         /// <exception cref="NotSupportedException">Thrown when it is set on a WIPEOUT, as AutoCAD 2021 refuses every value.</exception>
         public byte Fade
         {
@@ -780,7 +771,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the corners are null.</exception>
         /// <exception cref="ArgumentException">Thrown when the kind is neither, a corner is not of finite numbers, the last is not
         /// the first, a rectangle is not of five corners or a polygon of four or more, as AutoCAD answers eInvalidInput.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         public void SetClipBoundary(DxfClipBoundaryType type, IReadOnlyList<GeoPoint2> clipBoundaryVertices)
         {
             if (clipBoundaryVertices == null)
@@ -850,7 +840,6 @@ namespace GeometryHelper.Dxf
         /// image, from (-0.5, -0.5) to the pixels across and up less a half, (3.5, 2.5) for a picture of 4 by 3 and (0.5, 0.5)
         /// for a WIPEOUT, and its record said to be clipped by none (280 of 0), as AutoCAD 2021 writes it.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         public void SetClipBoundaryToWholeImage() =>
             WriteBoundary(
                 DxfClipBoundaryType.Rectangle,
@@ -937,7 +926,6 @@ namespace GeometryHelper.Dxf
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentException">Thrown when the transformation takes a side of the image to no length, or the two
         /// onto one line.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the image is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             GeoVector3 u = transform.Transform(PixelU);

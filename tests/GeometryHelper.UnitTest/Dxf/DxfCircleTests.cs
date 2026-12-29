@@ -224,7 +224,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.True(circle.IsErased);
             Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "3F");
-            Assert.Throws<InvalidOperationException>(() => circle.Radius = 2.0);
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
+            circle.Radius = 2.0;
+            Assert.Equal(2.0, circle.Radius, 9);
         }
 
         [Fact]

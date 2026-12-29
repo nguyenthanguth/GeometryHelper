@@ -725,7 +725,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             dim.Erase();
 
-            Refused<InvalidOperationException>(() => dim.DimensionText = "x", "is erased");
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
+            dim.DimensionText = "x";
+            Assert.Equal("x", dim.DimensionText);
             string saved = db.ToText();
             OnlyTheseChanged(text, saved, "75");
             Assert.Contains("\n  2\n*D3\n", saved, StringComparison.Ordinal);

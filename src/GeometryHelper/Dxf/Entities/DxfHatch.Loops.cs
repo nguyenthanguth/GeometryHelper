@@ -87,7 +87,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the loop is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the loop does not lie in the plane of the HATCH, or its edges do not
         /// run end to end (the last of a loop flagged <see cref="DxfHatchLoopTypes.NotClosed"/> need not end where the first starts).</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public void AppendLoop(DxfHatchLoop hatchLoop) => InsertLoopAt(NumberOfLoops, hatchLoop);
 
         /// <summary>
@@ -101,7 +100,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the vertices are null.</exception>
         /// <exception cref="ArgumentException">Thrown when there are fewer than two vertices, a coordinate or bulge is not a finite
         /// number, or the bulges are not as many as the vertices.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public void AppendLoop(
             DxfHatchLoopTypes loopType,
             IReadOnlyList<GeoPoint2> vertexCollection,
@@ -181,7 +179,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the loop does not lie in the plane of the HATCH, within
         /// <see cref="Tolerance.Default"/>, or its edges do not run end to end (the last of a loop flagged
         /// <see cref="DxfHatchLoopTypes.NotClosed"/> need not end where the first starts).</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public void InsertLoopAt(int loopIndex, DxfHatchLoop hatchLoop)
         {
             if (hatchLoop == null)
@@ -227,7 +224,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="loopIndex">The index of the loop, from nought.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the HATCH has no loop of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public void RemoveLoopAt(int loopIndex)
         {
             SnapLoop(loopIndex);
@@ -253,7 +249,6 @@ namespace GeometryHelper.Dxf
         /// loops, each loop's count of them (97) nought, as AutoCAD's <c>RemoveAssociatedObjectIds</c> takes them out, and the HATCH
         /// taken out of the reactors of the objects (102 <c>{ACAD_REACTORS</c>), as AutoCAD takes it out.
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public bool Associative
         {
             get => Whole(Record().Text(71), 0) != 0;
@@ -312,7 +307,6 @@ namespace GeometryHelper.Dxf
         /// Takes the objects the loops follow away, as AutoCAD's <c>RemoveAssociatedObjectIds</c>: the handles of every loop out,
         /// each loop's count of them nought, and the HATCH no longer associative, as <see cref="Associative"/> set false says.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public void RemoveAssociatedObjects()
         {
             IReadOnlyList<DxfEntity> followed = GetAssociatedObjects();
@@ -343,10 +337,18 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(objects));
             }
 
-            if (!IsResident || IsErased)
+            if (!IsResident)
             {
                 throw new InvalidOperationException(
                     "The HATCH follows objects of its own drawing: add it to one first."
+                );
+            }
+
+            if (IsErased)
+            {
+                // AutoCAD 2021 keeps none for an erased HATCH: erasing it took it off the objects it followed.
+                throw new InvalidOperationException(
+                    "The HATCH is erased, and is not tied to the objects it follows: bring it back first (UneraseObjects)."
                 );
             }
 
@@ -729,6 +731,9 @@ namespace GeometryHelper.Dxf
 
             internal int End { get; set; }
 
+            // Where the HATCH's own groups begin in the record, from its start (DxfFile.SameOwn).
+            internal int OwnAt { get; set; }
+
             internal List<List<KeyValuePair<int, string>>> Loops { get; set; }
 
             internal double Elevation { get; set; }
@@ -753,6 +758,28 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The same lines as the stretches the loops cut, when asked for.</summary>
             internal LineRuns HatchLineRuns { get; set; }
+
+            /// <summary>
+            /// The same of a record whose own groups stand <paramref name="moved"/> bytes further from its start: a snapshot of
+            /// its own, the one before being still read by whoever holds it.
+            /// </summary>
+            internal Snapshot MovedTo(DxfFile.Rec record, int moved)
+            {
+                var made = (Snapshot)MemberwiseClone();
+                made.Bytes = record.Bytes;
+                made.Start = record.Start;
+                made.End = record.End;
+                made.OwnAt = OwnAt + moved;
+
+                if (Starts != null)
+                {
+                    made.Starts = Starts.ConvertAll(at => at + moved);
+                    made.CountFrom = CountFrom + moved;
+                    made.CountTo = CountTo + moved;
+                }
+
+                return made;
+            }
         }
 
         /// <summary>
@@ -774,6 +801,15 @@ namespace GeometryHelper.Dxf
                 return snapshot;
             }
 
+            // After a write of its colour or layer the loops are those read, with what was worked out of them.
+            if (
+                snapshot != null
+                && DxfFile.SameOwn(snapshot.Bytes, snapshot.Start, snapshot.End, snapshot.OwnAt, record, out int moved)
+            )
+            {
+                return _snapshot = snapshot.MovedTo(record, moved);
+            }
+
             var places = new List<int>();
             IReadOnlyList<DxfTypedValue> own = Item.File.OwnGroupsOf(Item, 0, places);
             List<KeyValuePair<int, string>> run = Run(own);
@@ -783,6 +819,7 @@ namespace GeometryHelper.Dxf
                 Bytes = record.Bytes,
                 Start = record.Start,
                 End = record.End,
+                OwnAt = own.Count > 0 && own[0].TypeCode == 100 ? places[0] : -1,
                 Loops = Loops(parts),
                 Elevation = Num(parts.Text(30), 0.0),
                 Normal = GetNormal(),

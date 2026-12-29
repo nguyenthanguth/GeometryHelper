@@ -1340,7 +1340,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfItem Move(DxfItem item, DxfSpace space)
         {
-            Editable(item);
+            Standing(item);
             List<Rec> records = RecordsOf(item);
             bool paper = space.Kind == DxfSpaceKind.Paper;
             bool sheet = InPaperSpace(space);

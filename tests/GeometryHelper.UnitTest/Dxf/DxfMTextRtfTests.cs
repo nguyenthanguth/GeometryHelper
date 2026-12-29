@@ -193,7 +193,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Throws<ArgumentNullException>(() => mtext.SetContentsRtf(null));
             mtext.Erase();
-            Assert.Throws<InvalidOperationException>(() => mtext.SetContentsRtf(@"{\rtf1 x}"));
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
+            mtext.SetContentsRtf(@"{\rtf1 x}");
+            Assert.Equal("x", mtext.Contents);
         }
     }
 }

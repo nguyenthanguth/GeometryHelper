@@ -308,7 +308,9 @@ namespace GeometryHelper.Dxf
         /// Says why <see cref="UneraseObjects(IEnumerable{DxfDBObject})"/> would refuse an object: it is an entity
         /// <see cref="UneraseRefusal(DxfEntity)"/> refuses; it is not an XRECORD or a dictionary of this drawing erased from its
         /// dictionary by itself; that dictionary is erased; its name was taken since; or its extension dictionary was left out
-        /// by a save.
+        /// by a save and cannot be written again. An extension dictionary of dictionaries and XRECORDs alone is written again
+        /// with the object, after any number of saves, unless <see cref="ForgetUnerase"/> let go of it; one that holds any
+        /// other object is not.
         /// </summary>
         /// <param name="value">The object.</param>
         /// <returns>The reason, in a sentence; null where it can be brought back.</returns>
@@ -363,8 +365,10 @@ namespace GeometryHelper.Dxf
             }
 
             string extension = File.ExtensionDictionaryOf(item);
-            return extension != null && File.ObjectItem(extension) == null
-                ? name + " had an extension dictionary, which was left out of the drawing since it was erased."
+            return extension != null && File.ObjectItem(extension) == null && !File.CanPutBackExtension(item, extension)
+                ? name
+                    + " had an extension dictionary, which was left out of the drawing since it was erased and is not kept, "
+                    + "or holds more than dictionaries and XRECORDs."
                 : null;
         }
 

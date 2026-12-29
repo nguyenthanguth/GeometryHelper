@@ -57,6 +57,9 @@ namespace GeometryHelper.Dxf
             internal byte[] Bytes;
             internal int Start;
             internal int End;
+
+            // Where the polyline's own groups begin in the record, from its start (DxfFile.SameOwn).
+            internal int OwnAt;
             internal List<int> Starts;
             internal int CountFrom;
             internal int CountTo;
@@ -139,7 +142,13 @@ namespace GeometryHelper.Dxf
                 || record.End != placed.End
             )
             {
-                placed = new Placed(Normal, Elevation, record);
+                // After a write of its colour or layer the two are those read; read anew otherwise.
+                int own = reading.OwnAt;
+                placed =
+                    placed != null
+                    && DxfFile.SameOwn(placed.Bytes, placed.Start, placed.End, placed.OwnAt, record, out int moved)
+                        ? new Placed(placed.Normal, placed.Elevation, placed.OwnAt + moved, record)
+                        : new Placed(Normal, Elevation, own, record);
                 Volatile.Write(ref reading.Placed, placed);
             }
 
@@ -149,10 +158,11 @@ namespace GeometryHelper.Dxf
         /// <summary>The normal and the elevation of a polyline, and where the record they were read from stands.</summary>
         private sealed class Placed
         {
-            internal Placed(GeoVector3 normal, double elevation, DxfFile.Rec record)
+            internal Placed(GeoVector3 normal, double elevation, int ownAt, DxfFile.Rec record)
             {
                 Normal = normal;
                 Elevation = elevation;
+                OwnAt = ownAt;
                 Bytes = record.Bytes;
                 Start = record.Start;
                 End = record.End;
@@ -161,6 +171,8 @@ namespace GeometryHelper.Dxf
             internal GeoVector3 Normal { get; }
 
             internal double Elevation { get; }
+
+            internal int OwnAt { get; }
 
             internal byte[] Bytes { get; }
 
@@ -174,7 +186,6 @@ namespace GeometryHelper.Dxf
         /// <param name="pt">Where it is to be.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no vertex of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public void SetPointAt(int index, GeoPoint2 pt)
         {
             if (!pt.IsValid)
@@ -201,7 +212,6 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The index of the vertex, from nought.</param>
         /// <param name="bulge">The bulge, a finite number; nought takes the group out.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no vertex of the index, or the bulge is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public void SetBulgeAt(int index, double bulge) => SetVertexNumber(index, 42, bulge, nameof(bulge));
 
         /// <summary>
@@ -229,7 +239,6 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The index of the vertex, from nought.</param>
         /// <param name="startWidth">The width, nought or more.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no vertex of the index, or the width is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public void SetStartWidthAt(int index, double startWidth) =>
             SetWidth(index, 40, startWidth, nameof(startWidth));
 
@@ -237,7 +246,6 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The index of the vertex, from nought.</param>
         /// <param name="endWidth">The width, nought or more.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no vertex of the index, or the width is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public void SetEndWidthAt(int index, double endWidth) => SetWidth(index, 41, endWidth, nameof(endWidth));
 
         /// <summary>
@@ -251,7 +259,6 @@ namespace GeometryHelper.Dxf
         /// <param name="endWidth">The width where it ends.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is below nought or above the count, or a number is not finite or a width below nought.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public void AddVertexAt(int index, GeoPoint2 pt, double bulge, double startWidth, double endWidth)
         {
             if (!pt.IsValid)
@@ -333,7 +340,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="index">The index of the vertex, from nought.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no vertex of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline has two vertices or fewer, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline has two vertices or fewer.</exception>
         public void RemoveVertexAt(int index)
         {
             List<List<KeyValuePair<int, string>>> vertices = Read();
@@ -366,7 +373,7 @@ namespace GeometryHelper.Dxf
         /// <param name="reuse">Whether the first vertices are kept; where they are not, none would be, which is refused.</param>
         /// <param name="vertices">How many are kept where they are reused.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the count is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when fewer than two vertices would be left, or the polyline is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when fewer than two vertices would be left.</exception>
         public void Reset(bool reuse, int vertices)
         {
             if (vertices < 0)
@@ -406,7 +413,6 @@ namespace GeometryHelper.Dxf
         /// Gets or sets whether a segment runs from the last vertex back to the first (flag 1 of group 70), as AutoCAD's
         /// <c>Closed</c>.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when set on a polyline that is erased.</exception>
         public new bool Closed
         {
             get => (GetInt(70, 0) & 1) != 0;
@@ -417,7 +423,6 @@ namespace GeometryHelper.Dxf
         /// Gets or sets whether the linetype runs on round the vertices rather than starting again at each (flag 128 of group
         /// 70), as AutoCAD's <c>Plinegen</c>.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when set on a polyline that is erased.</exception>
         public bool Plinegen
         {
             get => (GetInt(70, 0) & 128) != 0;
@@ -430,7 +435,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, nought or more: written in group 43, every width of a vertex taken out.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a polyline that is erased.</exception>
         public double ConstantWidth
         {
             get
@@ -496,7 +500,6 @@ namespace GeometryHelper.Dxf
         /// <c>Elevation</c>; nought where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the elevation set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a polyline that is erased.</exception>
         public double Elevation
         {
             get => GetDouble(38, 0.0);
@@ -516,7 +519,6 @@ namespace GeometryHelper.Dxf
         /// world instead (check D35d).
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a polyline that is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -525,7 +527,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how far the polyline stands up along its <see cref="Normal"/> (group 39); nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the thickness set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a polyline that is erased.</exception>
         public double Thickness
         {
             get => GetThickness();
@@ -848,7 +849,6 @@ namespace GeometryHelper.Dxf
         /// Turns the polyline to run from its end to its start, as AutoCAD's <c>ReverseCurve</c>: the vertices in the other order,
         /// each segment's bulge turned over and its widths swapped; a closed polyline keeps its first vertex.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public override void ReverseCurve()
         {
             List<List<KeyValuePair<int, string>>> vertices = Vertices();
@@ -916,7 +916,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when it takes the plane of the polyline to no plane, or scales it more one
         /// way than another or shears it while the polyline has arcs, which would no longer be arcs.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)
@@ -1004,7 +1003,8 @@ namespace GeometryHelper.Dxf
         /// <returns>The pieces, in the order of the polyline.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameters are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a parameter is past either end.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices. Thrown
+        /// when the polyline is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetSplitCurves(IReadOnlyList<double> parameters)
         {
             List<DxfPolyVertex> v = Model();
@@ -1053,7 +1053,8 @@ namespace GeometryHelper.Dxf
         /// <param name="offsetDist">The distance.</param>
         /// <returns>The polylines, of the same look, in no file.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices. Thrown
+        /// when the polyline is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurves(double offsetDist)
         {
             Guard.Finite(offsetDist, nameof(offsetDist), "An offset has to be a finite number.");
@@ -1085,7 +1086,8 @@ namespace GeometryHelper.Dxf
         /// <returns>The polylines, of the same look, in no file.</returns>
         /// <exception cref="ArgumentException">Thrown when the normal is not along the polyline's within the vector tolerance.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices. Thrown
+        /// when the polyline is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist
@@ -1120,8 +1122,8 @@ namespace GeometryHelper.Dxf
         /// <param name="newParameter">The parameter, below nought or above <see cref="EndParam"/>.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter lies on the polyline, is not finite, or would
         /// take an arc round a whole turn.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is closed, has fewer than two vertices or an end
-        /// segment of no length, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline is closed, has fewer than two vertices
+        /// or an end segment of no length.</exception>
         public override void Extend(double newParameter)
         {
             Guard.Finite(newParameter, nameof(newParameter), "A parameter has to be a finite number.");
@@ -1150,8 +1152,8 @@ namespace GeometryHelper.Dxf
         /// <param name="extendStart">Whether the first vertex is moved, else the last.</param>
         /// <param name="toPoint">The point, in the world, within the point tolerance of the end segment run on.</param>
         /// <exception cref="ArgumentException">Thrown when the point is off the end segment run on, on the polyline itself rather than past the end, or out of the polyline's plane.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is closed, has fewer than two vertices or an end
-        /// segment of no length, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline is closed, has fewer than two vertices
+        /// or an end segment of no length.</exception>
         public override void Extend(bool extendStart, GeoPoint3 toPoint)
         {
             List<List<KeyValuePair<int, string>>> was = Vertices();
@@ -1393,7 +1395,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the shape is not one of those, is a chain of space that lies neither in
         /// the plane of the polyline's normal nor in one plane of its own within the default tolerance (one on a line off the
         /// polyline's plane among them), or is not one of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline is erased.</exception>
         public override void SetFromGeCurve(object geCurve)
         {
             const string Who = "A lightweight polyline";
@@ -1826,14 +1827,59 @@ namespace GeometryHelper.Dxf
         {
             Reading reading = Volatile.Read(ref _reading);
 
+            if (reading == null || reading.Read == null)
+            {
+                return null;
+            }
+
             return
-                reading != null
-                && reading.Read != null
-                && ReferenceEquals(record.Bytes, reading.Bytes)
+                ReferenceEquals(record.Bytes, reading.Bytes)
                 && record.Start == reading.Start
                 && record.End == reading.End
                 ? reading.Read
-                : null;
+                : Moved(reading, record);
+        }
+
+        /// <summary>
+        /// The vertices read, where the record since written differs before the polyline's own groups alone, as after its colour
+        /// or layer is set (<see cref="DxfFile.SameOwn"/>): where each vertex and the count stand moved by what the groups
+        /// before them grew or shrank by. Null, the record to be read, where it differs further.
+        /// </summary>
+        private static List<List<KeyValuePair<int, string>>> Moved(Reading reading, DxfFile.Rec record)
+        {
+            // One thread moves the places: another meets them moved.
+            lock (reading)
+            {
+                if (
+                    ReferenceEquals(record.Bytes, reading.Bytes)
+                    && record.Start == reading.Start
+                    && record.End == reading.End
+                )
+                {
+                    return reading.Read;
+                }
+
+                if (
+                    reading.Read == null
+                    || !DxfFile.SameOwn(reading.Bytes, reading.Start, reading.End, reading.OwnAt, record, out int moved)
+                )
+                {
+                    return null;
+                }
+
+                for (int i = 0; reading.Starts != null && i < reading.Starts.Count; i++)
+                {
+                    reading.Starts[i] += moved;
+                }
+
+                reading.CountFrom += moved;
+                reading.CountTo += moved;
+                reading.OwnAt += moved;
+                reading.Bytes = record.Bytes;
+                reading.Start = record.Start;
+                reading.End = record.End;
+                return reading.Read;
+            }
         }
 
         /// <summary>
@@ -1920,6 +1966,7 @@ namespace GeometryHelper.Dxf
                 reading.Starts = null;
             }
 
+            reading.OwnAt = groups.Count > 0 && groups[0].TypeCode == 100 ? places[0] : -1;
             reading.Read = vertices;
             reading.Bytes = record.Bytes;
             reading.Start = record.Start;

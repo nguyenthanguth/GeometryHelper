@@ -100,7 +100,7 @@ namespace GeometryHelper.Dxf
         /// <param name="leaderLineIndex">The index of the line.</param>
         /// <param name="leaderLineType">The type.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index, or the type is not one of <see cref="DxfLeaderType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024), or when the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024).</exception>
         public void SetLeaderLineType(int leaderLineIndex, DxfLeaderType leaderLineType)
         {
             if (leaderLineType == GetLeaderLineType(leaderLineIndex))
@@ -172,7 +172,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
         /// <exception cref="ArgumentNullException">Thrown when the colour is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour is by pen, or a layer's off or frozen.</exception>
-        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024), or when the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024).</exception>
         public void SetLeaderLineColor(int leaderLineIndex, DxfColor leaderLineTypeId)
         {
             string text = DxfMLeaderColors.Text(leaderLineTypeId, nameof(leaderLineTypeId));
@@ -210,7 +210,7 @@ namespace GeometryHelper.Dxf
         /// <param name="leaderLineIndex">The index of the line.</param>
         /// <param name="leaderLineWeight">The lineweight.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index, or the lineweight is out of AutoCAD's range, -3 to 211.</exception>
-        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024), or when the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024).</exception>
         public void SetLeaderLineWeight(int leaderLineIndex, DxfLineWeight leaderLineWeight)
         {
             if (leaderLineWeight == GetLeaderLineWeight(leaderLineIndex))
@@ -266,7 +266,7 @@ namespace GeometryHelper.Dxf
         /// <param name="leaderLineIndex">The index of the line.</param>
         /// <param name="arrowSize">The size, nought or more.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index, or the size is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024), or when the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024).</exception>
         public void SetArrowSize(int leaderLineIndex, double arrowSize)
         {
             if (Same(arrowSize, GetArrowSize(leaderLineIndex)))
@@ -350,7 +350,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
         /// <exception cref="ArgumentNullException">Thrown when the linetype is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the linetype is not of the MULTILEADER's drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024), or when the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024).</exception>
         public void SetLeaderLineLinetype(int leaderLineIndex, DxfLinetypeTableRecord linetype)
         {
             if (linetype == null)
@@ -395,7 +395,7 @@ namespace GeometryHelper.Dxf
         /// <param name="arrow">The block, of the MULTILEADER's drawing, or null.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when the block is not of the MULTILEADER's drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024), or when the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown in a file older than R2010 (AC1024).</exception>
         public void SetArrowSymbol(int leaderLineIndex, DxfBlockTableRecord arrow)
         {
             FindLine(Read(), leaderLineIndex, out _);
@@ -498,7 +498,6 @@ namespace GeometryHelper.Dxf
         /// <returns>Whether the multileader names a multileader style of its drawing it is set from (for a copy in no file, of
         /// the drawing it was copied from); false, and nothing changed, where it names none, or has no context data to be drawn
         /// from.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the multileader is erased and differs from its style.</exception>
         public override bool SetFromStyle()
         {
             // The style's values written through the properties leave the content and the landings where they are.
@@ -904,7 +903,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="value">The plane.</param>
         /// <exception cref="ArgumentException">Thrown when the plane is not valid: a point not finite, or a normal of no length.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the multileader has no context data, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the multileader has no context data.</exception>
         public void SetPlane(GeoPlane3 value)
         {
             if (!value.IsValid)

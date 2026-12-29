@@ -328,8 +328,34 @@ namespace GeometryHelper.Dwg
             if (R2007Plus)
             {
                 _data.BitLong(DwgRecord.Int(FirstOf(own, 92, "0")));
-                WriteCellValueBefore2010(cell, valueAt);
+
+                // A cell copied from a drawing before R2007 holds its text in its own groups and no value: it is written as
+                // the value R2007 keeps a text in, else a copy saved as R2007 would lose its words.
+                if (type == 1 && field == 0 && valueAt < 0)
+                {
+                    WriteFieldValue(TextValue(own));
+                }
+                else
+                {
+                    WriteCellValueBefore2010(cell, valueAt);
+                }
             }
+        }
+
+        // The value of the text a cell before R2007 holds in its groups 3 and 1: a text of R2007, empty where there is none.
+        private static DwgCellValue TextValue(List<KeyValuePair<int, string>> own)
+        {
+            string text = DxfReader.Carets(
+                string.Concat(own.FindAll(g => g.Key == 3).ConvertAll(g => g.Value)) + FirstOf(own, 1)
+            );
+            return new DwgCellValue
+            {
+                Flags = text.Length > 0 ? 6 : 7,
+                Type = text.Length > 0 ? 4 : 0,
+                Text = text,
+                Format = string.Empty,
+                Shown = text,
+            };
         }
 
         /// <summary>

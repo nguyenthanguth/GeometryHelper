@@ -24,6 +24,12 @@ namespace GeometryHelper.Dxf
         // height in the low: kept up with every cell written, null until a merge range is read and after any other writing.
         private SortedDictionary<int, long> _spanned;
 
+        // The record not yet put together (DxfFile.PendingCells) whose head holds sizes set since (SetSizesAlone), and the
+        // layout those sizes were put into: a list of its own, changed where it stands, which is that of no record until they
+        // are put in it.
+        private DxfFile.PendingCells _sizedPending;
+        private Layout _sized;
+
         /// <summary>Keeps a layout as that of the record as it stands.</summary>
         private void Keep(Layout layout, DxfFile.Rec record)
         {
@@ -61,7 +67,125 @@ namespace GeometryHelper.Dxf
         {
             DxfFile file = Item.File;
             DxfFile.PendingCells pending = file.PendingOf(Item);
+
+            if (pending != null && ReferenceEquals(pending, _sizedPending) && _layout != null)
+            {
+                return _layout;
+            }
+
             return IsOutside(pending != null ? pending.Base : file.RecordAt(Item, 0)) ? _layout : Read();
+        }
+
+        /// <summary>
+        /// Sets the height of a row or the width of a column (of every one where <paramref name="index"/> is null) by the bytes
+        /// of its group alone, kept with the cells not yet put in the record: the layout read last is changed where it stands
+        /// and the record is not written, so that setting the heights of 2 000 rows one by one costs 2 000 groups, not 2 000
+        /// records. False, nothing done, where the record is not one this table wrote whole (its first edit, which writes it
+        /// so), or the table is erased.
+        /// </summary>
+        private bool SetSizesAlone(bool columns, int? index, double size, string parameter, string message)
+        {
+            if (!_mergedAsLoaded || IsErased || !Item.File.CanDeferVertices(Item))
+            {
+                return false;
+            }
+
+            Layout layout = Outside();
+            List<int> places = columns ? layout.ColumnAt : layout.RowAt;
+
+            if (index is int one)
+            {
+                CheckIndex(one, places.Count, columns ? "col" : "row", columns ? "column" : "row");
+            }
+
+            CellBytes cells = AloneCells(out DxfFile.PendingCells pending);
+
+            if (
+                cells == null
+                || layout.CellStart.Count == 0
+                || cells.Rows != layout.Rows
+                || cells.Columns != layout.Columns
+                || cells.From.Length - 1 != layout.CellStart.Count
+            )
+            {
+                return false;
+            }
+
+            var changed = new List<int>();
+
+            for (int k = index ?? 0; k < (index + 1 ?? places.Count); k++)
+            {
+                if (!Same(Real(layout.Groups, places[k]), size))
+                {
+                    changed.Add(places[k]);
+                }
+            }
+
+            if (changed.Count == 0)
+            {
+                return true;
+            }
+
+            Guard.Positive(size, parameter, message);
+            DxfFile file = Item.File;
+            int[] starts = cells.HeadStarts(file, layout.Groups.List, layout.CellStart[0]);
+
+            if (starts == null)
+            {
+                return false;
+            }
+
+            pending = pending ?? Begin(cells);
+
+            if (!ReferenceEquals(_sizedPending, pending))
+            {
+                // The layout is from here on that of no record as it stands: the record the sizes were put into must not be
+                // read by it, were it put back, as by an undo.
+                if (!ReferenceEquals(_layout, _sized))
+                {
+                    Layout own = _layout.OfItsOwn();
+                    _normalOf = ReferenceEquals(_normalOf, _layout) ? own : _normalOf;
+                    _layout = _sized = own;
+                }
+
+                _sizedPending = pending;
+                _layoutBytes = null;
+                _pendingBytes = null;
+                _outsideBytes = null;
+            }
+
+            string text = AsReal(size);
+            var made = new List<(int, int, byte[])>(changed.Count);
+
+            foreach (int at in changed)
+            {
+                var group = new KeyValuePair<int, string>(_layout.Groups.List[at].Key, text);
+                _layout.Groups.List[at] = group;
+                made.Add((starts[at], starts[at + 1], file.BytesOfGroups(new[] { group })));
+            }
+
+            _aloneReads = 0;
+            file.PutHead(Item, pending, made);
+            return true;
+        }
+
+        /// <summary>Keeps the record as it stands as the one cells and sizes written from here on are counted from.</summary>
+        private DxfFile.PendingCells Begin(CellBytes cells)
+        {
+            DxfFile file = Item.File;
+
+            // Whether the layout read last is that of the record the cells are written into: the cells are then noted.
+            DxfFile.Rec held = file.RecordAt(Item, 0);
+            bool patched = HeldPatched(held);
+
+            if (!patched)
+            {
+                _pending.Clear();
+            }
+
+            _noting = patched || HeldLayout(held);
+            cells.Pending = file.BeginPending(Item, cells.From, (settled, from) => Settled(cells, held, settled, from));
+            return cells.Pending;
         }
 
         /// <summary>
@@ -87,12 +211,75 @@ namespace GeometryHelper.Dxf
         // The cells read from their own bytes since the last write of a cell.
         private int _aloneReads;
 
+        // The cell that spans each cell, its place plus one, nought for none, made of _spanned once it has been asked often
+        // enough for the making to pay (SpanOwners); null until then and once a span changes.
+        private int[] _spanOwners;
+        private int _spanOwnerColumns;
+        private long _spanReads;
+
+        /// <summary>
+        /// For each cell of a table of the size given, the first cell in the record's order whose block reaches it, its place
+        /// plus one: a read of all the cells of a table of 2 000 rows, every other merged, walks the 1 000 blocks once and not
+        /// for each cell. Null while so few reads were asked that walking the blocks for each costs less.
+        /// </summary>
+        private int[] SpanOwners(int rows, int columns)
+        {
+            if (_spanOwners != null && _spanOwners.Length == rows * columns && _spanOwnerColumns == columns)
+            {
+                return _spanOwners;
+            }
+
+            _spanReads += _spanned.Count;
+
+            if (_spanReads <= (long)rows * columns)
+            {
+                return null;
+            }
+
+            var owners = new int[rows * columns];
+
+            // In the record's order, a cell keeps the first block that reaches it, as the walk of the blocks gives it.
+            foreach (KeyValuePair<int, long> spanned in _spanned)
+            {
+                int top = spanned.Key / columns;
+
+                if (top >= rows)
+                {
+                    break;
+                }
+
+                int bottom = LastOfSpan(top, (int)spanned.Value, rows);
+                int right = LastOfSpan(spanned.Key % columns, (int)(spanned.Value >> 32), columns);
+
+                for (int r = top; r <= bottom; r++)
+                {
+                    for (int c = spanned.Key % columns; c <= right; c++)
+                    {
+                        if (owners[r * columns + c] == 0)
+                        {
+                            owners[r * columns + c] = spanned.Key + 1;
+                        }
+                    }
+                }
+            }
+
+            _spanOwnerColumns = columns;
+            return _spanOwners = owners;
+        }
+
+        private void ForgetSpanOwners()
+        {
+            _spanOwners = null;
+            _spanReads = 0;
+        }
+
         private SortedDictionary<int, long> Spanned()
         {
             if (_spanned == null)
             {
                 int[] spans = Read().Spans();
                 _spanned = new SortedDictionary<int, long>();
+                ForgetSpanOwners();
 
                 for (int k = 0; 2 * k < spans.Length; k++)
                 {
@@ -107,11 +294,17 @@ namespace GeometryHelper.Dxf
         {
             if (width > 1 || height > 1)
             {
-                _spanned[index] = ((long)width << 32) | (uint)height;
+                long span = ((long)width << 32) | (uint)height;
+
+                if (!_spanned.TryGetValue(index, out long was) || was != span)
+                {
+                    _spanned[index] = span;
+                    ForgetSpanOwners();
+                }
             }
-            else
+            else if (_spanned.Remove(index))
             {
-                _spanned.Remove(index);
+                ForgetSpanOwners();
             }
         }
 
@@ -160,6 +353,36 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The edges of each cell read so far (<see cref="DxfTable.EdgesOf"/>), kept until the cell is written; null until one is read.</summary>
             internal int[][] Edges { get; set; }
+
+            private int[] _headStarts;
+            private byte[] _headStartsOf;
+
+            /// <summary>
+            /// Where each group of the head stands in the record the places are of, from its start, and where the first cell
+            /// begins: found once for a record, from the groups' lengths as the file writes them; null where those do not add
+            /// up to the first cell's place. <paramref name="list"/> is the groups of the record's layout, whose values may
+            /// since have been changed, but not before they were first asked for.
+            /// </summary>
+            internal int[] HeadStarts(DxfFile file, List<KeyValuePair<int, string>> list, int firstCell)
+            {
+                if (!ReferenceEquals(_headStartsOf, Bytes))
+                {
+                    var starts = new int[firstCell + 1];
+                    int at = HeadFrom;
+
+                    for (int i = 0; i < firstCell; i++)
+                    {
+                        starts[i] = at;
+                        at += file.GroupLength(list[i].Key, list[i].Value);
+                    }
+
+                    starts[firstCell] = at;
+                    _headStarts = at == From[0] ? starts : null;
+                    _headStartsOf = Bytes;
+                }
+
+                return _headStarts;
+            }
 
             internal byte[] Bytes { get; private set; }
 
@@ -415,14 +638,7 @@ namespace GeometryHelper.Dxf
                 if (pending == null || !ReferenceEquals(file.PendingOf(Item), pending))
                 {
                     cells.Pending = null;
-
-                    // Whether the layout read last is that of the record the cells are written into: the cells are then noted.
-                    DxfFile.Rec held = file.RecordAt(Item, 0);
-                    _noting = HeldLayout(held) || HeldPatched(held);
-                    pending = file.BeginPending(Item, cells.From, (settled, from) =>
-                        Settled(cells, held, settled, from)
-                    );
-                    cells.Pending = pending;
+                    pending = Begin(cells);
                 }
 
                 if (file.PutCell(Item, pending, index, file.BytesOfGroups(groups)))
@@ -595,7 +811,10 @@ namespace GeometryHelper.Dxf
         /// <summary>The cells written are put in the record: the places of the cells, and the record, are those they now stand in.</summary>
         private void Settled(CellBytes cells, DxfFile.Rec counted, DxfFile.Rec record, int[] from)
         {
-            if (IsOutside(counted))
+            // Sizes set since are in the layout, which is that of the record made where no cell's note is wanting.
+            bool sized = _sizedPending != null && ReferenceEquals(cells.Pending, _sizedPending);
+
+            if (sized || IsOutside(counted))
             {
                 OutsideOf(record);
             }
@@ -612,8 +831,17 @@ namespace GeometryHelper.Dxf
             }
             else
             {
+                if (sized && _noting)
+                {
+                    _layoutBytes = record.Bytes;
+                    _layoutStart = record.Start;
+                    _layoutEnd = record.End;
+                }
+
                 _pending.Clear();
             }
+
+            _sizedPending = sized ? null : _sizedPending;
         }
     }
 }

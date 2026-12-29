@@ -116,8 +116,9 @@ namespace GeometryHelper.Dxf
         /// <see cref="BlockContent"/>, and a feature control frame is not written by the library.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfContentType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the content set is not held by a MULTILEADER in a drawing, which
-        /// in none takes the type before its content, as AutoCAD 2021 does, or the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the content set is not held by a MULTILEADER in a drawing, which in none takes the type before
+        /// its content, as AutoCAD 2021 does.</exception>
         public DxfContentType ContentType
         {
             get => (DxfContentType)Whole(Text(Read().After, 172), 2);
@@ -234,7 +235,6 @@ namespace GeometryHelper.Dxf
         /// 2)</c> comes back 30 wide with a gutter of 5. AutoCAD 2021 does not read them back from a DXF, its own either: it then
         /// reads one column 1 wide.</para>
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfMText MText
         {
             get
@@ -482,7 +482,8 @@ namespace GeometryHelper.Dxf
         /// (100, 50, 0) to (120, 80, 0) move a dogleg from (90, 48, 0) to (110, 78, 0), the leader lines' own vertices
         /// staying.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when another place is set on a MULTILEADER that holds no words, or one that is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when another place is set on a MULTILEADER that holds no words.</exception>
         public GeoPoint3 TextLocation
         {
             get => ContentPoint(290, MTextCodes, 12);
@@ -534,7 +535,6 @@ namespace GeometryHelper.Dxf
         /// the content to (82, 48, 0), and met on both sides they move as on the left, the leaders on the right landed anew
         /// (check F1b).</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public double TextHeight
         {
             get => Unscaled(Context(Read()), 41, 4.0);
@@ -544,7 +544,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the colour of the words (group 92, and 90 of the context's MTEXT), as AutoCAD's <c>TextColor</c>; BYBLOCK where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is by pen, or a layer's off or frozen.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfColor TextColor
         {
             get => DxfMLeaderColors.Of(Text(Read().After, 92) ?? ByBlock);
@@ -559,7 +558,6 @@ namespace GeometryHelper.Dxf
         /// top line, set to the bottom of the bottom line, stand at (100, 65.33, 0) for (100, 50, 0), the right kept at the middle
         /// of the top line and its dogleg moved with the words.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfTextAttachmentType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfTextAttachmentType TextAttachmentType
         {
             get => GetTextAttachmentType(DxfLeaderDirectionType.LeftLeader);
@@ -594,7 +592,8 @@ namespace GeometryHelper.Dxf
         /// <param name="leaderDirection">The side.</param>
         /// <exception cref="ArgumentException">Thrown when the side is not known.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type is not one of <see cref="DxfTextAttachmentType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the top or the bottom is set in a file older than R2010 (AC1024), or the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the top or the bottom is set in a file older than R2010 (AC1024).</exception>
         public void SetTextAttachmentType(
             DxfTextAttachmentType textAttachmentType,
             DxfLeaderDirectionType leaderDirection
@@ -649,7 +648,6 @@ namespace GeometryHelper.Dxf
         /// the other way (176 of 2), read on the right; lined up on the right and mirrored so, on the left.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfTextAlignmentType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfTextAlignmentType TextAlignmentType
         {
             get
@@ -695,7 +693,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how the words are turned (group 174), as AutoCAD's <c>TextAngleType</c>; level where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfTextAngleType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfTextAngleType TextAngleType
         {
             get => (DxfTextAngleType)Whole(Text(Read().After, 174), 1);
@@ -707,7 +704,8 @@ namespace GeometryHelper.Dxf
         /// <c>TextAttachmentDirection</c>; the left and the right where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the direction set is not one of <see cref="DxfTextAttachmentDirection"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when it is changed in a file older than R2010 (AC1024), or the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when it is changed in a file older than R2010
+        /// (AC1024).</exception>
         public DxfTextAttachmentDirection TextAttachmentDirection
         {
             get => (DxfTextAttachmentDirection)Whole(Text(Read().After, 271), 0);
@@ -745,7 +743,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether a frame is drawn round the words (group 292), as AutoCAD's <c>EnableFrameText</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public bool EnableFrameText
         {
             get => Whole(Text(Read().After, 292), 0) != 0;
@@ -759,17 +756,20 @@ namespace GeometryHelper.Dxf
         /// keeps under it (<c>ACAD_ROUNDTRIP_2012_MLEADER</c>), false with none; one of R2013 or later with no 295 is true, as
         /// AutoCAD 2021 reads it.
         /// </summary>
-        /// <value>Set, bit 30 of the overrides set with it, as AutoCAD 2021 sets it, the value it has too.</value>
-        /// <exception cref="InvalidOperationException">Thrown when it is changed in a file older than R2013 (AC1027), or the MULTILEADER is erased.</exception>
+        /// <value>Set, bit 30 of the overrides set with it, as AutoCAD 2021 sets it, the value it has too; set on one in no drawing,
+        /// kept as it is added, where a new one is otherwise given true.</value>
+        /// <exception cref="InvalidOperationException">Thrown when it is changed in a file older than R2013 (AC1027).</exception>
         public bool ExtendLeaderToText
         {
             get => Extends(this, Text(Read().After, 295), 295, DxfVersionConverter.ExtendLeaderRoundTripName);
             set
             {
-                if (value != ExtendLeaderToText)
+                // In no drawing, one set to what it reads is written too: a new one added is given the leaders run on.
+                if (value != ExtendLeaderToText || !IsResident)
                 {
                     Item.File.Requires(1027, "a MULTILEADER's leaders run on to its words", "R2013 (AC1027)");
                     SetTopFlag(295, value, !value, 30);
+                    Mark(30);
                 }
                 else if (Item.File.Supports(1027))
                 {
@@ -796,7 +796,6 @@ namespace GeometryHelper.Dxf
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the block set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the block set is not of the MULTILEADER's drawing, or is model or paper space.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfBlockTableRecord BlockContent
         {
             get
@@ -862,7 +861,8 @@ namespace GeometryHelper.Dxf
         /// <see cref="BlockRotation"/> is set.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when another place is set on a MULTILEADER that holds no block, or one that is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when another place is set on a MULTILEADER that holds no block.</exception>
         public GeoPoint3 BlockPosition
         {
             get => ContentPoint(296, BlockCodes, 15);
@@ -909,7 +909,6 @@ namespace GeometryHelper.Dxf
         /// as AutoCAD 2021 does: the box moved to (130, 60, 0) and given its scale of 1 has its matrix written there; scaled by 2 by
         /// <see cref="DxfEntity.TransformBy"/>, it is drawn at 1 again.</value>
         /// <exception cref="ArgumentException">Thrown when a scale set is not a finite number other than nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public GeoVector3 BlockScale
         {
             get
@@ -974,7 +973,6 @@ namespace GeometryHelper.Dxf
         /// <see cref="BlockScale"/> says, as AutoCAD 2021 moves it: the box of lines from (-10, -5) to (20, 15) placed at
         /// (100, 50, 0), turned by 30 degrees, stands at (105.49, 48.17, 0), still met at (90, 55, 0) on its left.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public double BlockRotation
         {
             get
@@ -1014,7 +1012,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the colour of the block (group 93, and 93 of the context data), as AutoCAD's <c>BlockColor</c>; BYBLOCK where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is by pen, or a layer's off or frozen.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfColor BlockColor
         {
             get => DxfMLeaderColors.Of(Text(Read().After, 93) ?? ByBlock);
@@ -1024,7 +1021,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets where the leaders meet the block (group 176), as AutoCAD's <c>BlockConnectionType</c>; at its box where the record gives none.</summary>
         /// <value>Set, written in 176 and in the context data (177), which AutoCAD 2021 reads it from.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfBlockConnectionType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfBlockConnectionType BlockConnectionType
         {
             get => (DxfBlockConnectionType)Whole(Text(Read().After, 176), 0);
@@ -1087,7 +1083,7 @@ namespace GeometryHelper.Dxf
         /// <param name="attributeValue">The attribute whose value is taken, its <see cref="DxfDBText.TextString"/>.</param>
         /// <exception cref="ArgumentNullException">Thrown when the definition or the attribute is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the definition is in no file.</exception>
-        /// <exception cref="InvalidOperationException">Thrown in a file older than R2007 (AC1021), or when the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown in a file older than R2007 (AC1021).</exception>
         public void SetBlockAttribute(DxfAttributeDefinition attDefId, DxfAttributeReference attributeValue)
         {
             if (attDefId == null)
@@ -1287,7 +1283,6 @@ namespace GeometryHelper.Dxf
         /// overrides set: 5 at a scale of 2 gives 42 of 5 and arrows drawn 10, and 4 set again on a MULTILEADER of arrows 4 scaled
         /// by 2 by <see cref="DxfEntity.TransformBy"/>, drawn 8, draws them 4 again. The sizes leader lines have of their own stay.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public double ArrowSize
         {
             get
@@ -1315,7 +1310,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a block of the MULTILEADER's drawing, its handle written; null takes the group out.</value>
         /// <exception cref="ArgumentException">Thrown when the block set is not of the MULTILEADER's drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfBlockTableRecord ArrowSymbol
         {
             get
@@ -1343,7 +1337,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the leaders end in a landing, a dogleg and gap (group 290), as AutoCAD's <c>EnableLanding</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public bool EnableLanding
         {
             get => Whole(Text(Read().After, 290), 1) != 0;
@@ -1355,7 +1348,6 @@ namespace GeometryHelper.Dxf
         /// multileader whose leader lines are splined (<see cref="LeaderLineType"/>) draws none whatever this says, as AutoCAD
         /// 2021 draws none, its own <c>EnableDogleg</c> reading false for it.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public bool EnableDogleg
         {
             get => Whole(Text(Read().After, 291), 1) != 0;
@@ -1379,7 +1371,6 @@ namespace GeometryHelper.Dxf
         /// a side of a block is landed anew at it, as AutoCAD 2021 lands it, one moved off its landing snapped back, the length
         /// the doglegs have set too.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public double DoglegLength
         {
             get
@@ -1445,7 +1436,6 @@ namespace GeometryHelper.Dxf
         /// words at (100, 50, 0) to (103, 50, 0) and a dogleg on their right from (120.67, 48, 0) to (126.67, 48, 0). A block has
         /// no gap and stays.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the gap set is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public double LandingGap
         {
             get => Unscaled(Context(Read()), 145, 2.0);
@@ -1476,7 +1466,6 @@ namespace GeometryHelper.Dxf
         /// <param name="vector">The direction, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no leader of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when the direction has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void SetDogleg(int leaderIndex, GeoVector3 vector)
         {
             if (!vector.IsValid || !(vector.Length > 0.0))
@@ -1542,7 +1531,6 @@ namespace GeometryHelper.Dxf
         /// <param name="leaderIndex">The index of the leader.</param>
         /// <param name="doglegLength">The length, nought or more.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no leader of the index, or the length is below nought or not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void SetDoglegLength(int leaderIndex, double doglegLength)
         {
             Guard.NonNegative(
@@ -1583,7 +1571,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, a linetype of the MULTILEADER's drawing (in no drawing, of the one it is to be added to), its handle written and bit 2 of the overrides set.</value>
         /// <exception cref="ArgumentNullException">Thrown when the linetype set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the linetype is not of the MULTILEADER's drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfLinetypeTableRecord LeaderLineLinetype
         {
             get => RecordByHandle(Text(Read().After, 341), ReadFrom()?.LinetypeTable) as DxfLinetypeTableRecord;
@@ -1613,7 +1600,6 @@ namespace GeometryHelper.Dxf
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the text style set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the text style is not of the MULTILEADER's drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfTextStyleTableRecord TextStyle
         {
             get => RecordByHandle(Text(Read().After, 343), ReadFrom()?.TextStyleTable) as DxfTextStyleTableRecord;
@@ -1674,7 +1660,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the colour of the leader lines (group 91), as AutoCAD's <c>LeaderLineColor</c>; BYBLOCK where the record gives none.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is by pen, or a layer's off or frozen.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfColor LeaderLineColor
         {
             get => DxfMLeaderColors.Of(Text(Read().After, 91) ?? ByBlock);
@@ -1683,7 +1668,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how the leader lines are drawn (group 170), as AutoCAD's <c>LeaderLineType</c>; straight where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfLeaderType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfLeaderType LeaderLineType
         {
             get => (DxfLeaderType)Whole(Text(Read().After, 170), 1);
@@ -1691,7 +1675,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the lineweight of the leader lines (group 171), as AutoCAD's <c>LeaderLineWeight</c>; BYBLOCK where the record gives none.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public DxfLineWeight LeaderLineWeight
         {
             get => (DxfLineWeight)Whole(Text(Read().After, 171), -2);
@@ -1713,7 +1696,7 @@ namespace GeometryHelper.Dxf
         /// MULTILEADER's arrow block away, but where it has one of its own.</value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the drawing has no multileader style of the name.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased, or in no drawing.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is in no drawing.</exception>
         public string MLeaderStyle
         {
             get
@@ -1785,7 +1768,6 @@ namespace GeometryHelper.Dxf
         /// both sides, or by several leaders on one, it stays and the leaders are landed anew at it, from (64, 60, 0) and
         /// (156, 60, 0) for that box. The scale it has sets the bit of the overrides (24) alone.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public double Scale
         {
             get => Num(Text(Context(Read()).Head, 40), 1.0);
@@ -1856,7 +1838,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the MULTILEADER is scaled by the annotation scale (group 293), as AutoCAD's <c>EnableAnnotationScale</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public bool EnableAnnotationScale
         {
             get => Whole(Text(Read().After, 293), 0) != 0;
@@ -2110,7 +2091,6 @@ namespace GeometryHelper.Dxf
         /// <param name="point">Where it is to be, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no line or vertex of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void SetVertex(int leaderLineIndex, int index, GeoPoint3 point)
         {
             Finite(point, nameof(point));
@@ -2126,7 +2106,6 @@ namespace GeometryHelper.Dxf
         /// <param name="point">Where it is to be, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void SetFirstVertex(int leaderLineIndex, GeoPoint3 point) => SetVertex(leaderLineIndex, 0, point);
 
         /// <summary>
@@ -2139,7 +2118,6 @@ namespace GeometryHelper.Dxf
         /// <param name="point">Where it is to be, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void SetLastVertex(int leaderLineIndex, GeoPoint3 point) =>
             SetVertex(leaderLineIndex, VerticesCount(leaderLineIndex) - 1, point);
 
@@ -2153,7 +2131,6 @@ namespace GeometryHelper.Dxf
         /// <param name="point">The vertex, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void AddFirstVertex(int leaderLineIndex, GeoPoint3 point)
         {
             Finite(point, nameof(point));
@@ -2172,7 +2149,6 @@ namespace GeometryHelper.Dxf
         /// <param name="point">The vertex, in the world.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void AddLastVertex(int leaderLineIndex, GeoPoint3 point)
         {
             Finite(point, nameof(point));
@@ -2190,7 +2166,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="leaderLineIndex">The index of the line.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line has one vertex or none, or the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the line has one vertex or none.</exception>
         public void RemoveFirstVertex(int leaderLineIndex) => RemoveVertex(leaderLineIndex, true);
 
         /// <summary>
@@ -2204,7 +2180,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="leaderLineIndex">The index of the line.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the line has one vertex or none, or its leader has more lines than one, or the MULTILEADER is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the line has one vertex or none, or its leader has more lines than one.</exception>
         public void RemoveLastVertex(int leaderLineIndex) => RemoveVertex(leaderLineIndex, false);
 
         /// <summary>
@@ -2217,7 +2194,6 @@ namespace GeometryHelper.Dxf
         /// from (-20, 80, 0) to (-12, 80, 0).
         /// </summary>
         /// <returns>The index of the leader.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public int AddLeader()
         {
             Rec rec = Read();
@@ -2268,7 +2244,6 @@ namespace GeometryHelper.Dxf
         /// <param name="leaderIndex">The index of the leader.</param>
         /// <returns>The index of the line.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no leader of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public int AddLeaderLine(int leaderIndex)
         {
             Rec rec = Read();
@@ -2319,7 +2294,6 @@ namespace GeometryHelper.Dxf
         /// <param name="point">The point, in the world.</param>
         /// <returns>The index of the line.</returns>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public int AddLeaderLine(GeoPoint3 point)
         {
             Finite(point, nameof(point));
@@ -2533,7 +2507,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Takes a leader out with its lines, as AutoCAD's <c>RemoveLeader</c>; the arrows of its lines (94 and 345) with them.</summary>
         /// <param name="index">The index of the leader.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no leader of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void RemoveLeader(int index)
         {
             Rec rec = Read();
@@ -2551,7 +2524,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Takes a leader line out, as AutoCAD's <c>RemoveLeaderLine</c>; its arrow (94 and 345) with it, its leader kept.</summary>
         /// <param name="leaderLineIndex">The index of the line.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the MULTILEADER has no line of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void RemoveLeaderLine(int leaderLineIndex)
         {
             Rec rec = Read();
@@ -2574,7 +2546,6 @@ namespace GeometryHelper.Dxf
         /// <param name="type">What moves.</param>
         /// <exception cref="ArgumentException">Thrown when the vector is not finite.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type is not one of <see cref="DxfMoveType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         public void MoveMLeader(GeoVector3 vec, DxfMoveType type)
         {
             if (!vec.IsValid)

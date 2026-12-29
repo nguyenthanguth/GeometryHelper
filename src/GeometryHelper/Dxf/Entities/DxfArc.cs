@@ -81,7 +81,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a point in world coordinates, written in the system of the normal; the angles are kept.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public GeoPoint3 Center
         {
             get => OcsToWorld(GetNormal(), GetPoint(10, Origin));
@@ -99,7 +98,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the radius of the arc (group 40), as AutoCAD's <c>Radius</c>; 1 where the record gives none.</summary>
         /// <value>Set, a finite number, nought or more; the angles are kept.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius set is below nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public double Radius
         {
             get => GetDouble(40, 1.0);
@@ -117,7 +115,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -140,7 +137,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number; nought takes the group out.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the thickness set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public double Thickness
         {
             get => GetThickness();
@@ -153,7 +149,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number of radians, written in degrees from nought up to 360.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public double StartAngle
         {
             get => Radians(GetDouble(50, 0.0));
@@ -166,7 +161,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number of radians, written in degrees from nought up to 360.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public double EndAngle
         {
             get => Radians(GetDouble(51, 360.0));
@@ -374,6 +368,7 @@ namespace GeometryHelper.Dxf
         /// <param name="offsetDist">The distance.</param>
         /// <returns>The one arc, of the same look, in no file.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a finite number, or takes the radius to nought or below.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurves(double offsetDist)
         {
             Guard.Finite(offsetDist, nameof(offsetDist), "An offset has to be a finite number.");
@@ -406,6 +401,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The one arc, of the same look, in no file.</returns>
         /// <exception cref="ArgumentException">Thrown when the normal is not along the arc's within the vector tolerance.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a finite number, or takes the radius to nought or below.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist
@@ -431,7 +427,6 @@ namespace GeometryHelper.Dxf
         /// kept where it is in the world, and its angles those of its old end and start in the system of the new normal. The
         /// record is written once.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public override void ReverseCurve()
         {
             GeoVector3 normal = GetNormal().Negate();
@@ -458,7 +453,6 @@ namespace GeometryHelper.Dxf
         /// <param name="newParameter">The angle, in radians, below the start or above the end, short of a whole turn.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle lies on the arc, would make it a whole turn or
         /// more, or is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public override void Extend(double newParameter)
         {
             Guard.Finite(newParameter, nameof(newParameter), "A parameter has to be a finite number.");
@@ -497,7 +491,6 @@ namespace GeometryHelper.Dxf
         /// <param name="extendStart">Whether the start is moved, else the end.</param>
         /// <param name="toPoint">The point, within the point tolerance of the arc's circle.</param>
         /// <exception cref="ArgumentException">Thrown when the point is off the circle.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public override void Extend(bool extendStart, GeoPoint3 toPoint)
         {
             GeoPoint3 centre = GetPoint(10, Origin);
@@ -535,6 +528,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The pieces, in the order of the arc.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameters are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a parameter is past either end.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetSplitCurves(IReadOnlyList<double> parameters)
         {
             if (parameters == null)
@@ -612,7 +606,6 @@ namespace GeometryHelper.Dxf
         /// <param name="geCurve">The arc, a <see cref="GeoArc3"/> or a <see cref="GeoArc2"/> short of a whole turn.</param>
         /// <exception cref="ArgumentException">Thrown when the shape is not a <see cref="GeoArc3"/> or a <see cref="GeoArc2"/>, is
         /// a whole turn, which is written as a CIRCLE, or is not one of finite numbers and some radius.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         public override void SetFromGeCurve(object geCurve)
         {
             if (geCurve is GeoArc2 flat)
@@ -643,7 +636,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation scales the plane of the arc more one way than the
         /// other or shears it, which would make it a part of an ellipse, as AutoCAD refuses one, or flattens it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the arc is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)

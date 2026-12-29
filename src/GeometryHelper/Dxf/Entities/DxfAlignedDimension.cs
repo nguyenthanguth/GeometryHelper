@@ -57,7 +57,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets where the first extension line starts (groups 13, 23, 33), as AutoCAD's <c>XLine1Point</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 XLine1Point
         {
             get => SubPoint(13);
@@ -66,7 +65,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets where the second extension line starts (groups 14, 24, 34), as AutoCAD's <c>XLine2Point</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 XLine2Point
         {
             get => SubPoint(14);
@@ -75,7 +73,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets a point of the dimension line (groups 10, 20, 30), as AutoCAD's <c>DimLinePoint</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 DimLinePoint
         {
             get => DefinitionPoint;
@@ -89,7 +86,6 @@ namespace GeometryHelper.Dxf
         /// dimension from (0, 100) to (100, 150), whose line runs at 26.565, that DIMEDIT slants to 60.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Oblique
         {
             get => ObliqueAngle();

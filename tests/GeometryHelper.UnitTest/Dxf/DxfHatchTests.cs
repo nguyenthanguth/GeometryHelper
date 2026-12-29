@@ -610,8 +610,13 @@ namespace GeometryHelper.UnitTest.Dxf
 
             hatch.Erase();
             OnlyTheseChanged(text, db.ToText(), "B0");
-            Assert.Throws<InvalidOperationException>(() => hatch.PatternScale = 2.0);
-            Assert.Throws<InvalidOperationException>(() => hatch.AppendSeedPoint(new GeoPoint2(0, 0)));
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
+            hatch.PatternScale = 2.0;
+            Assert.Equal(2.0, hatch.PatternScale, 9);
+            Assert.True(hatch.IsErased);
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
+            hatch.AppendSeedPoint(new GeoPoint2(0, 0));
+            Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "B0");
         }
 
         #endregion

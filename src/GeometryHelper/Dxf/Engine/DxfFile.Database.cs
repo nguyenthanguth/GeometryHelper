@@ -1322,7 +1322,7 @@ namespace GeometryHelper.Dxf
 
                 // An annotative block stays one, as AutoCAD 2021 brings it (check D35d).
                 IReadOnlyList<DxfTypedValue> annotative =
-                    own?.Annotative == DxfAnnotativeStates.True && Supports(1021)
+                    own?.Annotative == DxfAnnotativeStates.True && Supports(1015)
                         ? own.GetXDataForApplication("AcadAnnotative")
                         : null;
 
@@ -5180,6 +5180,12 @@ namespace GeometryHelper.Dxf
             // A record that follows an entity is drawn as part of it.
             item = item.Parent ?? item;
 
+            // An erased entity written is not of the drawing's extents.
+            if (item.IsRemoved)
+            {
+                return;
+            }
+
             if (item.Type == "INSERT")
             {
                 GrowLater(item);
@@ -5315,7 +5321,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void GrowLater(DxfItem item)
         {
-            if (_detached || item.Block != null)
+            if (_detached || item.Block != null || item.IsRemoved)
             {
                 return;
             }
@@ -5913,7 +5919,7 @@ namespace GeometryHelper.Dxf
         /// or a linetype its table does not list.</exception>
         internal DxfItem InsertFollower(DxfItem parent, int index, DxfItem made)
         {
-            Editable(parent);
+            Vertexing(parent);
 
             // The records of an entity written anew already are put in in place, not copied: a copy for each of 20 000
             // vertices appended one by one would be a copy of up to 20 000 records each time.
@@ -6064,7 +6070,7 @@ namespace GeometryHelper.Dxf
         /// SEQEND, which the entity keeps.</exception>
         internal void RemoveFollower(DxfItem follower)
         {
-            Editable(follower);
+            Standing(follower);
             DxfItem parent = follower.Parent;
             List<Rec> records = parent.Piece != null ? parent.Piece.Records : RecordsOf(parent);
             int index = follower.Index;
@@ -6101,10 +6107,10 @@ namespace GeometryHelper.Dxf
         /// records after each. Every other record keeps its handle, bytes and item.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when an index is not that of a record that follows the entity.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or a record is the SEQEND, which the entity keeps.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the entity is erased and no POLYLINE, or a record is the SEQEND, which the entity keeps.</exception>
         internal void RemoveFollowers(DxfItem parent, IReadOnlyList<int> indices)
         {
-            Editable(parent);
+            Vertexing(parent);
 
             if (indices.Count == 0)
             {
@@ -8000,6 +8006,27 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Keeps groups of the head of a table's record, before its first cell, to be put in it with the cells
+        /// (<see cref="PendingCells.ReplaceHead"/>), each from where it begins to where it ends in the record the cells were
+        /// counted from: the heights of rows and the widths of columns, which name no block. The entity is changed once, as
+        /// <see cref="PutCell"/> changes it.
+        /// </summary>
+        internal void PutHead(DxfItem item, PendingCells pending, IEnumerable<(int From, int To, byte[] Bytes)> groups)
+        {
+            Editable(item);
+
+            foreach ((int from, int to, byte[] bytes) in groups)
+            {
+                pending.ReplaceHead(from, to, bytes);
+            }
+
+            UsageChanged();
+            _editCount++;
+            item.Changed(item.Type);
+            TableEdited(item);
+        }
+
+        /// <summary>
         /// Takes the names a record gives to the INSERTs from the bytes written in the place of others, where the names the
         /// file keeps hold those of every record it has already, so that the bytes before and after are not read again: of a
         /// table of 10 000 cells, one cell written is not a reading of all its groups. The names kept never leave, so what is
@@ -8068,7 +8095,7 @@ namespace GeometryHelper.Dxf
             IList<KeyValuePair<string, IList<KeyValuePair<int, string>>>> followers
         )
         {
-            Editable(item);
+            Vertexing(item);
             List<Rec> records = RecordsOf(item);
             Rec head = records[0];
             List<Pair> pairs = PairsOf(head);
