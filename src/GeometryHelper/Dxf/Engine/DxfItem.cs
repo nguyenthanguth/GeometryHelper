@@ -182,8 +182,8 @@ namespace GeometryHelper.Dxf
             {
                 if (Parent != null)
                 {
-                    _file.LookOf(this, out string handle, out _);
-                    return handle;
+                    FollowerLook();
+                    return _handle;
                 }
 
                 if (Volatile.Read(ref _look) == null)
@@ -672,7 +672,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The record of the file an entity brought back by <see cref="DxfDatabase.UneraseObjects"/> was read from, whose place it
+        /// The record of the file an entity brought back by <see cref="DxfDatabase.UneraseObjects(IEnumerable{DxfEntity})"/> was read from, whose place it
         /// was written in again; -1 for any other.
         /// </summary>
         internal int OriginSlot
@@ -744,11 +744,38 @@ namespace GeometryHelper.Dxf
 
                 if (Parent != null)
                 {
-                    return _file.LookOf(this, out _, out _);
+                    return FollowerLook();
                 }
 
                 return look ?? ReadLook();
             }
+        }
+
+        /// <summary>
+        /// The look of a record that follows an entity, its handle left in <see cref="_handle"/>: kept while the record is the
+        /// same bytes, as every writing gives a record new ones, where 30 000 reads of an attribute's handle each walked its
+        /// record.
+        /// </summary>
+        private DxfFile.Look FollowerLook()
+        {
+            DxfFile.Rec record = _file.RecordAt(this, 0);
+            Extras extras = Extra();
+            DxfFile.Look look = Volatile.Read(ref _look);
+
+            if (
+                look == null
+                || !ReferenceEquals(Volatile.Read(ref extras.ReadBytes), record.Bytes)
+                || extras.ReadStart != record.Start
+            )
+            {
+                look = _file.LookOf(this, out string handle, out _);
+                _handle = handle;
+                Volatile.Write(ref _look, look);
+                extras.ReadStart = record.Start;
+                Volatile.Write(ref extras.ReadBytes, record.Bytes);
+            }
+
+            return look;
         }
 
         /// <summary>
@@ -860,6 +887,10 @@ namespace GeometryHelper.Dxf
             internal DxfItem Parent;
             internal int Index;
             internal List<DxfItem> Followers;
+
+            // The bytes and place of the record the look and handle of a follower were read of.
+            internal byte[] ReadBytes;
+            internal int ReadStart;
             internal List<DxfFile.Piece> Home;
             internal List<PendingData> PendingRecords;
             internal bool CarryingFollowers;

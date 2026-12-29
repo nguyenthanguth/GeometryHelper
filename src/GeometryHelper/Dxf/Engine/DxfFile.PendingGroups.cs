@@ -480,11 +480,19 @@ namespace GeometryHelper.Dxf
             count.Bytes = GroupBytes(90, text);
         }
 
-        /// <summary>The first record of an entity for its handle and look: that of an object whose lists are kept apart without them.</summary>
+        /// <summary>
+        /// The first record of an entity for its handle and look: that of an object whose lists are kept apart without them, and
+        /// that of a table whose cells are kept apart as it stood before them, which write neither.
+        /// </summary>
         private Rec ObjectHead(DxfItem item) =>
             item.Parent == null
             && item.Piece?.Pending is PendingRecord pending
-            && (pending is PendingGroups || pending is PendingSortents)
+            && (
+                pending is PendingGroups
+                || pending is PendingSortents
+                || pending is PendingCells
+                || pending is PendingSat
+            )
                 ? pending.Base
                 : HeadOf(item);
 

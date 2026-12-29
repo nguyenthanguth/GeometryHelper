@@ -170,6 +170,65 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The entry each object erased by its dictionary stood under: the dictionary's handle and the name.
+        private Dictionary<DxfItem, KeyValuePair<string, string>> _erasedEntries;
+
+        /// <summary>Notes the entry an object is erased from, for it to be brought back under.</summary>
+        internal void NoteErasedEntry(DxfItem item, string dictionary, string name)
+        {
+            if (_erasedEntries == null)
+            {
+                _erasedEntries = new Dictionary<DxfItem, KeyValuePair<string, string>>();
+            }
+
+            _erasedEntries[item] = new KeyValuePair<string, string>(dictionary, name);
+        }
+
+        /// <summary>The dictionary's handle and the name an erased object stood under; false for one that did not go from an entry.</summary>
+        internal bool TryErasedEntry(DxfItem item, out KeyValuePair<string, string> entry)
+        {
+            entry = default;
+            return item.IsRemoved && _erasedEntries != null && _erasedEntries.TryGetValue(item, out entry);
+        }
+
+        /// <summary>Whether a handle is that of an object of the OBJECTS section that was erased.</summary>
+        internal bool IsErasedObject(string handle) =>
+            TryHex(handle?.Trim() ?? string.Empty, out ulong key)
+            && ObjectIndex().TryGetValue(key, out DxfItem item)
+            && item.IsRemoved;
+
+        /// <summary>
+        /// Puts an erased object back into the OBJECTS section with its handle, the item of it given; the entry of its
+        /// dictionary is the caller's to add.
+        /// </summary>
+        internal DxfItem UneraseObject(DxfItem item)
+        {
+            var records = new List<Rec>(item.Piece.Records);
+            int given = 0;
+
+            foreach (Rec record in records)
+            {
+                if (HandleOf(record, out ulong handle) && _removed != null && _removed.Remove(handle))
+                {
+                    given++;
+                }
+            }
+
+            _cleaned = Math.Min(_cleaned, _removed?.Count ?? 0);
+            _unerased += 2 * given;
+            _erasedEntries.Remove(item);
+            var piece = new Piece(records);
+            var made = new DxfItem(this, piece, item.Type) { Home = PutBefore(ObjectsEnd(), piece) };
+
+            if (HandleOf(records[0], out ulong key) && key != 0)
+            {
+                ObjectIndex()[key] = made;
+            }
+
+            ObjectEdited();
+            return made;
+        }
+
         /// <summary>The handles of the records of entities taken out of a space, whose cleaning is kept to be put back.</summary>
         private HashSet<ulong> _roots;
 
@@ -250,7 +309,7 @@ namespace GeometryHelper.Dxf
             (_taken?.Values.Sum(list => list.Count) ?? 0) + (_takenObjects?.Values.Sum(list => list.Count) ?? 0);
 
         /// <summary>
-        /// Puts entities that were removed back, each with the handles of its records, as <see cref="DxfDatabase.UneraseObjects"/>
+        /// Puts entities that were removed back, each with the handles of its records, as <see cref="DxfDatabase.UneraseObjects(IEnumerable{DxfEntity})"/>
         /// says: at the place it stood in its space, its handles given back, the objects the cleaning removed with it written
         /// again at the end of the OBJECTS section and the pointers it took out of lists put back into them; a pointer of its
         /// own at what has gone since is not written again.

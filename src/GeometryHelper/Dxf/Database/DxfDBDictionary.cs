@@ -727,10 +727,22 @@ namespace GeometryHelper.Dxf
 
             if (value?.Item != null && !value.IsErased)
             {
+                file.NoteErasedEntry(value.Item, Item.Handle, found.Name);
                 EraseOwned(file, value.Item);
             }
 
             return value;
+        }
+
+        /// <summary>Takes out the entries of objects that were erased with the dictionary, for one brought back: AutoCAD 2021 gives it back empty.</summary>
+        internal void DropErased()
+        {
+            List<Entry> entries = Indexed().Entries();
+
+            if (entries.RemoveAll(e => Item.File.IsErasedObject(e.Handle)) > 0)
+            {
+                Write(entries);
+            }
         }
 
         /// <summary>Takes out the entry that names an object, as AutoCAD's <c>Remove</c> of an id, and erases the object.</summary>

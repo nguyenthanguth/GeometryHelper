@@ -6,6 +6,21 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **NEW.** `DxfDatabase.UneraseObjects` and `UneraseRefusal` take XRECORDs and dictionaries (`DxfDBObject`): each comes
+  back under its name, with its handle, as AutoCAD 2021's `Erase(false)` within the transaction of the erasure; a
+  dictionary comes back empty, as AutoCAD gives it back. A name taken since is refused.
+- **CHANGED.** `DxfUnknownEntity.SetRegionShape(null)` leaves a region empty, as AutoCAD 2021 leaves the region a union
+  takes in, in place of throwing `ArgumentNullException`; an empty region is moved, scaled and copied with no error.
+- **CHANGED.** A union of regions leaves a face that meets no other as it is, with its edges, as AutoCAD 2021: two boxes of
+  eight lines united apart were two faces of four lines, and are two of eight.
+- **FIXED.** A boolean of regions whose side is two lines that run on straight, met by an arc, could end the arc 0.0001
+  short of the side; it ends on it.
+- **FIXED.** Speed. 500 boxes united one by one into a region took 21 s and take under 1 s: the shape a region has read or
+  written is kept, and its data is made when it is next read or saved.
+- **FIXED.** Speed. A table is no longer read anew, whole, at the first read after a write: `Handle`, `NumRows`,
+  `TextString`, `GetMergeRange`, `GetCellState`, `TableStyle` and the cell reads cost the cell, not the table (200 writes to
+  a table of 2 000 rows by 8 columns, each after a read, took 0.2 to 28 s, and take under 0.1 s).
+
 - **FIXED.** `TransformBy` of an object under 2D constraints moves the values of its nodes with it, as AutoCAD 2021 writes
   them after MOVE, ROTATE and MIRROR, a block held by a constraint and the line between two points of one with it. Before, a drawing turned or mirrored whole and saved as a DWG had its lines drawn
   back to the old places by the next change. The library solves no constraints: an object moved alone leaves them unmet,

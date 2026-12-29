@@ -244,6 +244,24 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The TABLECONTENT as rows of cells, to be read and not changed: the grid kept for its record as it stands
+        /// (<see cref="ContentBytesOf"/>), so that the state of one cell costs that cell and not a look over every one; null
+        /// where the table has no TABLECONTENT, or one not in the form AutoCAD writes.
+        /// </summary>
+        private ContentGrid ContentToRead()
+        {
+            DxfItem content = IsResident ? ContentItem() : null;
+
+            if (content == null)
+            {
+                return null;
+            }
+
+            ContentBytes kept = _contentUnfit || IsErased ? null : ContentBytesOf(content);
+            return kept != null ? kept.Grid : ContentGrid.Read(Item.File, content);
+        }
+
+        /// <summary>
         /// Edits the TABLECONTENT of the table, read as rows of cells: the edit given made, then each merged range and each link
         /// a cell names taken through the lines given (rows or columns: a range's first and last line to their new ones, null
         /// where none is left), or through the map given, where it gives a range, the links of cells taken out let go of as
@@ -772,7 +790,7 @@ namespace GeometryHelper.Dxf
         /// <summary>The handle of the table's style: its 342 as written, else the drawing's style Standard, else nought.</summary>
         private string StyleHandle()
         {
-            DxfDimGroups g = Own();
+            DxfDimGroups g = Outside().Groups;
             string handle = g.Text(342, g.Sub)?.Trim();
 
             if (!string.IsNullOrEmpty(handle))

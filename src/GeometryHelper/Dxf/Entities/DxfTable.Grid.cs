@@ -406,7 +406,7 @@ namespace GeometryHelper.Dxf
             }
             else
             {
-                Read().CellOf(row, column);
+                Cell(row, column);
             }
 
             return new DxfCellRange(row, column, row, column);
@@ -419,20 +419,21 @@ namespace GeometryHelper.Dxf
         /// it, each property of the edge that holds the line, null for one it does not give.
         /// </summary>
         private string EdgeOverride(int row, int column, int edge, int kind) =>
-            EdgeOverride(Read(), row, column, edge, kind);
+            EdgeOverride(ReadCells(), row, column, edge, kind);
 
         /// <summary>A property of a line of a cell as <see cref="EdgeOverride(int, int, int, int)"/> reads it, from the layout given.</summary>
-        private static string EdgeOverride(Layout layout, int row, int column, int edge, int kind)
+        private static string EdgeOverride(ICells cells, int row, int column, int edge, int kind)
         {
-            (CellView cell, int side) = EdgeHolder(layout, row, column, edge);
+            (CellView cell, int side) = EdgeHolder(cells, row, column, edge);
             return cell?.EdgeText(side, kind);
         }
 
         // The cell that holds a line of a cell, and which of its edges the line is; null where neither cell beside it does.
-        private static (CellView Cell, int Edge) EdgeHolder(Layout layout, int row, int column, int edge)
+        private static (CellView Cell, int Edge) EdgeHolder(ICells cells, int row, int column, int edge)
         {
-            CellView own = layout.CellOf(row, column);
-            CellView beside = Beside(layout, row, column, edge);
+            CheckCell(row, column, cells.Rows, cells.Columns, cells.Count);
+            CellView own = cells.CellAt(row, column);
+            CellView beside = Beside(cells, row, column, edge);
 
             // The cell below or right of the line first: the cell itself for its top and left, the one beside it for its
             // bottom and right.
@@ -449,7 +450,7 @@ namespace GeometryHelper.Dxf
             return then != null && then.HoldsEdge(thenEdge) ? (then, thenEdge) : (null, 0);
         }
 
-        /// <summary>The true colour and the name of the colour <see cref="EdgeOverride(Layout, int, int, int, int)"/> reads; null for none.</summary>
+        /// <summary>The true colour and the name of the colour <see cref="EdgeOverride(ICells, int, int, int, int)"/> reads; null for none.</summary>
         private static List<KeyValuePair<int, string>> EdgeColour(Layout layout, int row, int column, int edge)
         {
             (CellView cell, int side) = EdgeHolder(layout, row, column, edge);
@@ -968,11 +969,8 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile.Rec record = file.RecordAt(Item, 0);
-            _layout = new Layout(new DxfDimGroups(g, groups));
+            Keep(new Layout(new DxfDimGroups(g, groups)), record);
             _pending.Clear();
-            _layoutBytes = record.Bytes;
-            _layoutStart = record.Start;
-            _layoutEnd = record.End;
             _writtenBytes = record.Bytes;
             _writtenStart = record.Start;
             _writtenEnd = record.End;
@@ -1502,7 +1500,7 @@ namespace GeometryHelper.Dxf
         /// <summary>The text of the table's own group of a line of the rows of a kind: its colour (0), lineweight (1) or showing (2); null where it has none.</summary>
         private string TableLine(int kind, int line, int rowKind)
         {
-            return OwnText(Read(), (kind + 1) * 100 + rowKind * 6 + line);
+            return OwnText(Outside(), (kind + 1) * 100 + rowKind * 6 + line);
         }
 
         /// <summary>
