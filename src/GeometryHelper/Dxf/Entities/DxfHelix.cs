@@ -496,7 +496,8 @@ namespace GeometryHelper.Dxf
         /// <returns>The pieces, in the order of the helix; a copy of it where nothing cuts it.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameters are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a parameter is past either end.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the helix has no shape, as one of no turns.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the helix has no shape, as one of no turns. Thrown
+        /// when the helix is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetSplitCurves(IReadOnlyList<double> parameters)
         {
             if (parameters == null)
@@ -628,7 +629,6 @@ namespace GeometryHelper.Dxf
         /// axis turned over, started where it ended, its two radii swapped, its turns, turn height, handedness and constraint as
         /// they were. A helix of radii 30 to 10, 40 high, is then based at (0, 0, 40) along (0, 0, -1), from radius 10 to 30.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the helix is erased.</exception>
         /// <exception cref="NotSupportedException">Thrown when the record holds no data of a helix.</exception>
         public override void ReverseCurve()
         {

@@ -313,7 +313,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentException">Thrown when it scales the MULTILEADER more one way than another, which ezdxf and AutoCAD refuse, or shears it, keeping its axes as long as each other but not square, which AutoCAD refuses too.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MULTILEADER is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (DxfOcsTransform.IsIdentity(transform))

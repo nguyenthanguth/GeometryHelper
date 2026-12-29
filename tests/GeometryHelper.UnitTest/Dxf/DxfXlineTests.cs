@@ -162,7 +162,7 @@ namespace GeometryHelper.UnitTest.Dxf
             xline.Erase();
 
             Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "72");
-            // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
             xline.UnitDir = new GeoVector3(1, 0, 0);
             Assert.Equal(1.0, xline.UnitDir.X, 9);
         }

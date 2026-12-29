@@ -84,8 +84,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the tag of the attribute (group 2), as AutoCAD's <c>Tag</c>: the name its block's definition gives it, such as <c>TAG1</c>.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the tag set is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the tag set is empty or has a space or line break in it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased.</exception>
+        /// <exception cref="ArgumentException">Thrown when the tag set is empty or has a line break in it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the attribute was erased on its own.</exception>
         public string Tag
         {
             get => TagValue;
@@ -93,7 +93,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the attribute is not drawn (flag 1 of group 70), as AutoCAD's <c>Invisible</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the attribute was erased on its own.</exception>
         public bool Invisible
         {
             get => Flag(1);
@@ -111,7 +111,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the length of the attribute's field (group 73), as AutoCAD's <c>FieldLength</c>; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the attribute was erased on its own.</exception>
         public int FieldLength
         {
             get => TextInt(73, 0);
@@ -123,7 +123,8 @@ namespace GeometryHelper.Dxf
         /// as AutoCAD's <c>LockPositionInBlock</c>; false where the record gives none, as in a file older than R2007, which keeps
         /// it in the extended data of <c>AcDbAttr</c>: saved as a later version, the attribute has its group.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased, or set in a file older than R2007 (AC1021).</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when set in a file older than R2007 (AC1021), or the attribute was erased on its own.</exception>
         public bool LockPositionInBlock
         {
             get => Locked;
@@ -145,7 +146,8 @@ namespace GeometryHelper.Dxf
         /// context too, as <see cref="MTextAttribute"/> says; made of one, its contexts are left as they are, as AutoCAD 2021
         /// leaves them (check D35b).
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased, or set true in a file older than R2000 (AC1015).</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when set true in a file older than R2000 (AC1015), or the attribute was erased on its own.</exception>
         public bool IsMTextAttribute
         {
             get => Embedded;
@@ -185,7 +187,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when null is set on an attribute of several lines: set
         /// <see cref="IsMTextAttribute"/> false to make it one of one line.</exception>
         /// <exception cref="ArgumentException">Thrown when the MTEXT's text style is not in the file's text style table.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased, or set in a file older than R2000 (AC1015).</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when set in a file older than R2000 (AC1015), or the attribute was erased on its own.</exception>
         public DxfMText MTextAttribute
         {
             get => MTextOf();
@@ -199,7 +202,7 @@ namespace GeometryHelper.Dxf
         /// direction, normal and style the text's; its attachment the text's justification, a baseline taken as the bottom;
         /// its words and width kept. Nothing changes for an attribute of one line, or one whose MTEXT agrees.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the attribute was erased on its own.</exception>
         public void UpdateMTextAttribute() => UpdateMText();
 
         /// <summary>
@@ -228,7 +231,7 @@ namespace GeometryHelper.Dxf
         /// <param name="blockTransform">The transformation that places the block.</param>
         /// <exception cref="ArgumentNullException">Thrown when the definition or the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation flattens the text.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the attribute was erased on its own.</exception>
         public void SetAttributeFromBlock(DxfAttributeDefinition definition, GeoTransform3 blockTransform)
         {
             if (definition == null)

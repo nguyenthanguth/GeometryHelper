@@ -154,7 +154,7 @@ namespace GeometryHelper.Dxf
         /// and <see cref="DxfAttributeDefinition.MTextAttributeDefinition"/> make it.</value>
         /// <exception cref="ArgumentNullException">Thrown when the words set are null.</exception>
         /// <exception cref="ArgumentException">Thrown when the words set have a line break in them.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public string TextString
         {
             get
@@ -262,7 +262,7 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the point; an annotative one's written into the context it is read at, and into its record where that
         /// context is the default, whose data the record holds, as AutoCAD 2021 writes it.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public GeoPoint3 Position
         {
             get
@@ -317,7 +317,7 @@ namespace GeometryHelper.Dxf
         /// AutoCAD 2021 wrote one centred on (0, 0) (check D30). An annotative one's written as <see cref="Position"/> writes
         /// it.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public GeoPoint3 AlignmentPoint
         {
             get
@@ -377,7 +377,7 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the height; an annotative one's record given the height at its default scale, 10 for 5 at 1:1 where 1:2
         /// is the default, as AutoCAD 2021 writes it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public double Height
         {
             get
@@ -410,7 +410,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, the angle; an annotative one's written as <see cref="Position"/> writes it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public double Rotation
         {
             get
@@ -443,7 +443,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how wide the letters are against their height (group 41), as AutoCAD's <c>WidthFactor</c>; 1 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public double WidthFactor
         {
             get => TextDouble(41, 1.0);
@@ -463,7 +463,7 @@ namespace GeometryHelper.Dxf
         /// from upright; nought where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public double Oblique
         {
             get => TextDouble(51, 0.0) * (Math.PI / 180.0);
@@ -488,7 +488,7 @@ namespace GeometryHelper.Dxf
         /// has none, as <see cref="Justify"/> says. An annotative one's written into the context it is read at, and into its
         /// record where that context is the default, as AutoCAD 2021 writes it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the mode set is not one of AutoCAD's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public DxfTextHorizontalMode HorizontalMode
         {
             get => (DxfTextHorizontalMode)Horizontal();
@@ -529,7 +529,7 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the mode; a text made other than left on its baseline is given the origin as its second point where it
         /// has none, as <see cref="Justify"/> says.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the mode set is not one of AutoCAD's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public DxfTextVerticalMode VerticalMode
         {
             get => (DxfTextVerticalMode)TextInt(VerticalCode, 0);
@@ -565,7 +565,7 @@ namespace GeometryHelper.Dxf
         /// is given the origin as one, written 11 0 21 0 31 0, as AutoCAD 2021 wrote the TEXT at (500, 500) it made centred on
         /// its middle (check D30). <see cref="HorizontalMode"/> and <see cref="VerticalMode"/> set write it so too.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the justification set is not one a text has, 1 to 24.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public DxfAttachmentPoint Justify
         {
             get
@@ -631,7 +631,7 @@ namespace GeometryHelper.Dxf
                 : TextInt(72, 0);
 
         /// <summary>Gets or sets whether the text is written backwards (flag 2 of group 71), as AutoCAD's <c>IsMirroredInX</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public bool IsMirroredInX
         {
             get => (TextInt(71, 0) & 2) != 0;
@@ -648,7 +648,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the text is written upside down (flag 4 of group 71), as AutoCAD's <c>IsMirroredInY</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public bool IsMirroredInY
         {
             get => (TextInt(71, 0) & 4) != 0;
@@ -665,7 +665,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name is one AutoCAD does not take, or the drawing has no text style
         /// of it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public string TextStyleName
         {
             get
@@ -696,7 +696,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the style set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the style set is erased, in no drawing, or of another drawing than the
         /// text's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public DxfTextStyleTableRecord TextStyle
         {
             get => TextStyleNamed(TextStyleName);
@@ -712,7 +712,7 @@ namespace GeometryHelper.Dxf
         /// 2021 writes them, so the text turns with the plane. A TEXT at (11, 12, 0) turned 0.3, given the normal (0, 0.6,
         /// 0.8), stands at (-11, -9.6, 7.2), still turned 0.3; an ATTDEF or an ATTRIB the same (check D35d).</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public GeoVector3 Normal
         {
             get => TextNormal();
@@ -762,7 +762,7 @@ namespace GeometryHelper.Dxf
         /// <param name="alignmentPoint">The second point, as <see cref="AlignmentPoint"/> takes it; null leaves it as it is.</param>
         /// <exception cref="ArgumentException">Thrown when the normal has no length, or a coordinate is not a finite number.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when an angle is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public void SetPlacement(
             GeoVector3 normal,
             double rotation,
@@ -870,7 +870,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number; nought takes the group out.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the thickness set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         public double Thickness
         {
             get => GetThickness();
@@ -906,7 +906,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation flattens the plane of the text, or shears an attribute
         /// of several lines, whose MTEXT cannot lean.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the text is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for an attribute that was erased on its own.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (transform == null)
@@ -1807,20 +1807,81 @@ namespace GeometryHelper.Dxf
             double width = WidthFactor;
             string narrowed = Same(width, 1.0) ? string.Empty : Narrowed(width);
             DxfMText made = Placed(new DxfMText { Contents = narrowed + AsContents(TextString) });
-            int horizontal = TextInt(72, 0);
+            HoldAsSeveral(made);
+            SetMText(made, true);
+        }
 
-            // Left, centred or right on its baseline, it is held by its top one height above, as AutoCAD 2021 makes it, whatever
-            // the font; its text's first point is kept whatever its justification (check D35c).
-            if (TextInt(VerticalCode, 0) == 0 && horizontal <= 2)
+        // Where AutoCAD 2021 holds the MTEXT it makes of a text on its baseline, and of one aligned, fitted or justified to
+        // its middle; its text's first point is kept whatever its justification (check D35c). On the baseline, left, centred or
+        // right, it is held by its top one height above the first point, moved along the baseline by nought, half or the whole
+        // of the MTEXT's width: of an attribute definition, drawn as its tag, that need not be the width of the text drawn.
+        // Aligned, fitted and justified to the middle are held centred, half the width along, by their top a height above the
+        // first point, by their middle half a height, or by their bottom on it. Where no font measures the words, the second
+        // point stands for where the width would put it: itself where the text is justified about it, else halfway between
+        // the two points it is stretched over.
+        private void HoldAsSeveral(DxfMText made)
+        {
+            int horizontal = TextInt(72, 0);
+            int vertical = TextInt(VerticalCode, 0);
+            bool stretched = horizontal >= 3;
+
+            if (!stretched && vertical != 0)
             {
-                GeoVector3 up = DxfOcsTransform.Cross(made.Normal, made.Direction);
-                GeoPoint3 at = made.Location;
-                double height = Height;
-                made.Location = new GeoPoint3(at.X + up.X * height, at.Y + up.Y * height, at.Z + up.Z * height);
-                made.Attachment = (DxfAttachmentPoint)(horizontal + 1);
+                return;
             }
 
-            SetMText(made, true);
+            double share =
+                horizontal == 0 ? 0.0
+                : horizontal == 2 ? 1.0
+                : 0.5;
+            double wide = 0.0;
+
+            // Left needs no width: its words are not laid out for it.
+            if (share > 0.0)
+            {
+                made.MeasuredIn = IsResident ? Item.File.Database : null;
+                wide = made.ActualWidth;
+                made.MeasuredIn = null;
+
+                // Letters that lean reach further by their height times the tangent, either way, as AutoCAD 2021 counts them.
+                double lean = Oblique;
+
+                if (wide > 0.0 && !Same(lean, 0.0))
+                {
+                    wide += Height * Math.Abs(Math.Tan(lean));
+                }
+            }
+
+            double high =
+                vertical == 1 ? 0.0
+                : vertical == 2 ? 0.5
+                : 1.0;
+            GeoPoint3 at = Position;
+
+            if (share > 0.0 && wide > 0.0)
+            {
+                GeoVector3 along = made.Direction;
+                at = at.Add(along.Multiply(share * wide));
+            }
+            else if (share > 0.0)
+            {
+                GeoPoint3 second = AlignmentPoint;
+                at =
+                    horizontal == 3 || horizontal == 5
+                        ? new GeoPoint3((at.X + second.X) / 2.0, (at.Y + second.Y) / 2.0, (at.Z + second.Z) / 2.0)
+                        : second;
+
+                // The second point of a text justified to its middle is in the middle of it already.
+                high -= horizontal == 4 ? 0.5 : 0.0;
+            }
+
+            GeoVector3 up = DxfOcsTransform.Cross(made.Normal, made.Direction);
+            made.Location = at.Add(up.Multiply(high * Height));
+            made.Attachment =
+                !stretched ? (DxfAttachmentPoint)(horizontal + 1)
+                : vertical == 1 ? DxfAttachmentPoint.BottomCenter
+                : vertical == 2 ? DxfAttachmentPoint.MiddleCenter
+                : DxfAttachmentPoint.TopCenter;
         }
 
         /// <summary>
@@ -2327,7 +2388,10 @@ namespace GeometryHelper.Dxf
             SetText(Pair(2, DxfReader.InCaretForm(value)));
         }
 
-        /// <summary>Refuses a tag AutoCAD does not take: null, empty, or with a space or line break in it.</summary>
+        /// <summary>
+        /// Refuses a tag AutoCAD does not take: null, empty, or with a line break in it; one with a space, as <c>PART NO</c>,
+        /// AutoCAD 2021's <c>Tag</c> takes.
+        /// </summary>
         private protected static void CheckTag(string value, string parameter)
         {
             if (value == null)
@@ -2335,10 +2399,10 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(parameter);
             }
 
-            if (value.Length == 0 || value.IndexOf(' ') >= 0 || value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0)
+            if (value.Length == 0 || value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0)
             {
                 throw new ArgumentException(
-                    "A tag is a word, with no space or line break in it: '" + value + "' is not one.",
+                    "A tag is a line of text, with no line break in it and not empty: '" + value + "' is not one.",
                     parameter
                 );
             }

@@ -70,7 +70,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the start of the first line (groups 13, 23, 33), as AutoCAD's <c>XLine1Start</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 XLine1Start
         {
             get => SubPoint(13);
@@ -79,7 +78,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the end of the first line (groups 14, 24, 34), as AutoCAD's <c>XLine1End</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 XLine1End
         {
             get => SubPoint(14);
@@ -88,7 +86,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the start of the second line (groups 15, 25, 35), as AutoCAD's <c>XLine2Start</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 XLine2Start
         {
             get => SubPoint(15);
@@ -97,7 +94,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the end of the second line (groups 10, 20, 30), as AutoCAD's <c>XLine2End</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 XLine2End
         {
             get => DefinitionPoint;
@@ -106,7 +102,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets a point of the dimension's arc (groups 16, 26, 36, written in the system of the normal), as AutoCAD's <c>ArcPoint</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 ArcPoint
         {
             get => SubPlanePoint(16);

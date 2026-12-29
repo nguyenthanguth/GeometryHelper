@@ -22,8 +22,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="direction">The sides: the left and the right, or the top and the bottom.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the direction is not one of <see cref="DxfTextAttachmentDirection"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when it is changed in a file older than R2010 (AC1024), when the
-        /// MULTILEADER has no context data, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when it is changed in a file older than R2010 (AC1024), or when the MULTILEADER has no context data.</exception>
         /// <remarks>
         /// Not public: turned to the top and bottom the points are AutoCAD 2021's in 40 cases of 40, turned back to the sides in
         /// 28, the other 12 off by 0.3 to 52 where AutoCAD lays the words out anew.

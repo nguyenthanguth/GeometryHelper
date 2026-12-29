@@ -48,7 +48,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets where the point is (groups 10, 20, 30), in world coordinates, as AutoCAD's <c>Position</c>; the origin where the record gives none.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the point is erased.</exception>
         public GeoPoint3 Position
         {
             get => GetPoint(10, Origin);
@@ -61,7 +60,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the point is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -71,7 +69,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets how far the point stands up along its <see cref="Normal"/> (group 39); nought where the record gives none.</summary>
         /// <value>Set, a finite number; nought takes the group out.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the thickness set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the point is erased.</exception>
         public double Thickness
         {
             get => GetThickness();
@@ -84,7 +81,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number of radians, written in degrees.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the point is erased.</exception>
         public double EcsRotation
         {
             get => GetDouble(50, 0.0) * Math.PI / 180.0;

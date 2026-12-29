@@ -90,7 +90,8 @@ namespace GeometryHelper.Dxf
         /// character or one of &lt; &gt; / " : ; ? * | = ` in it, which AutoCAD does not take in a name. A name with a | between
         /// other letters is taken where the drawing has a layer of its own of it, its flag 16 not set, as AutoCAD 2021 takes
         /// x|z; for an entity in no drawing it is taken, and the drawing it is added to has to have the record.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for a vertex or an attribute that was erased on its
+        /// own.</exception>
         public string Layer
         {
             get
@@ -137,7 +138,8 @@ namespace GeometryHelper.Dxf
         /// linetype, lineweight, linetype scale, visibility, true colour and transparency; a face of a polyface mesh keeps a
         /// colour of its own.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the colour set is below 0 or above 256.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for a vertex or an attribute that was erased on its
+        /// own.</exception>
         public int ColorIndex
         {
             get => Item.Colour ?? 256;
@@ -172,7 +174,9 @@ namespace GeometryHelper.Dxf
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is by pen, the foreground, a layer's off or frozen, or none, which an entity of DXF does not hold.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or a true colour is set on one of a file older than R2004 (AC1018).</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a true colour is set on one of a file older than R2004 (AC1018), or for a vertex or an attribute
+        /// that was erased on its own.</exception>
         public DxfColor Color
         {
             get
@@ -231,8 +235,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, from 0 to 0xFFFFFF; null takes it out.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the colour set is below 0 or above 0xFFFFFF.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or a colour is set on one of a file
-        /// older than R2004 (AC1018), which has no true colours.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a colour is set on one of a file older than R2004 (AC1018), which has no true colours, or for a
+        /// vertex or an attribute that was erased on its own.</exception>
         public int? TrueColor
         {
             get
@@ -258,7 +263,8 @@ namespace GeometryHelper.Dxf
         /// <value>Set, a linetype of the file's linetype table, letters of either case the same, or BYLAYER or BYBLOCK.</value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the linetype set is not in the file's linetype table.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for a vertex or an attribute that was erased on its
+        /// own.</exception>
         public string Linetype
         {
             get
@@ -288,8 +294,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number above nought.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or a scale is set on one of a file of
-        /// R12, which has no scale of an entity's own: R13 (AC1012) brought it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a scale is set on one of a file of R12, which has no scale of an entity's own: R13 (AC1012)
+        /// brought it, or for a vertex or an attribute that was erased on its own.</exception>
         public double LinetypeScale
         {
             get =>
@@ -318,8 +325,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, one of <see cref="DxfLineWeight"/>.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the weight set is not one of AutoCAD's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or a weight is set on one of a file
-        /// older than R2000 (AC1015), which has no lineweights.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a weight is set on one of a file older than R2000 (AC1015), which has no lineweights, or for a
+        /// vertex or an attribute that was erased on its own.</exception>
         public DxfLineWeight LineWeight
         {
             get => (DxfLineWeight)(Item.Lineweight ?? -1);
@@ -337,8 +345,9 @@ namespace GeometryHelper.Dxf
         /// Gets or sets whether the entity is drawn (group 60), as AutoCAD's <c>Visible</c>: false where the record writes it
         /// invisible, 1; true where it gives none.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or its visibility is changed in a file
-        /// of R12, which writes none: R13 (AC1012) brought it.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when its visibility is changed in a file of R12, which writes none: R13 (AC1012) brought it, or for a
+        /// vertex or an attribute that was erased on its own.</exception>
         public bool Visible
         {
             get => !Item.IsHidden;
@@ -362,8 +371,9 @@ namespace GeometryHelper.Dxf
         /// AutoCAD writes it. The transparency the entity has changes nothing.
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the transparency set is an error value.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or a transparency is set on one of a
-        /// file older than R2004 (AC1018), which has none.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a transparency is set on one of a file older than R2004 (AC1018), which has none, or for a
+        /// vertex or an attribute that was erased on its own.</exception>
         public DxfTransparency Transparency
         {
             get =>
@@ -459,8 +469,10 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the entity is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the layer's name is one AutoCAD does not take, or the linetype is not
         /// in the linetype table of this entity's file.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when this entity is erased, or the look has a true colour, a
-        /// lineweight, a linetype scale or an invisibility this entity's file is too old to hold, as their setters say.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the look has a true colour, a lineweight, a linetype scale or an invisibility this entity's file
+        /// is too old to hold, as their setters say, or this entity is a vertex or an attribute that was erased on its
+        /// own.</exception>
         public void SetPropertiesFrom(DxfEntity entity)
         {
             if (entity == null)
@@ -549,7 +561,8 @@ namespace GeometryHelper.Dxf
         /// <param name="database">The drawing whose header gives the look.</param>
         /// <exception cref="ArgumentNullException">Thrown when the drawing is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the look cannot be held by the entity, as its setters say.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown for a vertex or an attribute that was erased on its
+        /// own.</exception>
         public void SetDatabaseDefaults(DxfDatabase database)
         {
             if (database == null)
@@ -601,7 +614,8 @@ namespace GeometryHelper.Dxf
         /// of the drawing open in its window; an entity made in code is in no drawing until it is appended, so it is refused.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when the look cannot be held by the entity, as its setters say.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is in no drawing, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the entity is in no drawing, or for a vertex or an attribute that was erased on its own.</exception>
         public void SetDatabaseDefaults()
         {
             DxfDatabase database = IsResident ? Item.File.Database : null;
@@ -862,7 +876,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown where the class refuses the transformation, as an INSERT one that would
         /// shear it; nothing is written then.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a table is erased, or a vertex or an attribute that was erased on its own.</exception>
         /// <exception cref="NotSupportedException">Thrown for an entity whose type the library keeps as it is, a
         /// <see cref="DxfUnknownEntity"/> (an MLINE, a REGION, a 3DSOLID, a BODY, a SURFACE, a PLANESURFACE and a NURBSURFACE
         /// are moved by a transformation that scales alike).</exception>
@@ -1103,8 +1118,10 @@ namespace GeometryHelper.Dxf
         /// one does not take, closed, out of its plane, not along its line or of its circle, meeting neither end within the
         /// tolerance, running back over the piece at that end, having no vertices, or making an arc whole. Nothing is written
         /// then.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or has no ends to join at: a closed
-        /// polyline or spline, a whole ellipse, a fitted polyline, a line of no length, a polyline of no vertices.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the entity has no ends to join at: a closed polyline or spline, a whole ellipse, a fitted
+        /// polyline, a line of no length, a polyline of no vertices, or for a vertex or an attribute that was erased on
+        /// its own.</exception>
         /// <exception cref="NotSupportedException">Thrown for a class AutoCAD's JOIN joins nothing into, as a CIRCLE or a TEXT.</exception>
         public void JoinEntity(DxfEntity secondaryEntity)
         {
@@ -1132,8 +1149,9 @@ namespace GeometryHelper.Dxf
         /// <returns>The indices of the curves joined, in increasing order; none where none joins, and nothing is written then.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the list is null.</exception>
         /// <exception cref="ArgumentException">Thrown when a curve is null, erased or this entity.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or has no ends to join at, as
-        /// <see cref="JoinEntity"/> says.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the entity has no ends to join at, as <see cref="JoinEntity"/> says, or for a vertex or an
+        /// attribute that was erased on its own.</exception>
         /// <exception cref="NotSupportedException">Thrown for a class AutoCAD's JOIN joins nothing into, as a CIRCLE or a TEXT.</exception>
         public IReadOnlyList<int> JoinEntities(IReadOnlyList<DxfEntity> otherEntities)
         {

@@ -481,7 +481,10 @@ and the MTEXT's own context embedded after the 290, and `TransformBy` carries th
 the context it is read at, as tall as the attribute. Any attribute made of several lines (`IsMTextAttribute`) left,
 centred or right on its baseline is held by the top left, centre or right of its MTEXT one text height above its point,
 or its second point where it is not left, whatever the font, its first point kept: the value B-12 2.5 high at (50, 59)
-becomes the MTEXT held by its top left at (50, 61.5).
+becomes the MTEXT held by its top left at (50, 61.5). Where a font measures the words, the centre and the right are
+counted from the first point by the MTEXT's width, half and whole, as AutoCAD counts them; a definition, drawn as its tag,
+may so stand off its second point. An aligned, fitted or middle one is held centred (by its top on the baseline and for
+top, its middle, its bottom), half the MTEXT's width along its baseline from the first point.
 
 ### Copies of annotative objects
 

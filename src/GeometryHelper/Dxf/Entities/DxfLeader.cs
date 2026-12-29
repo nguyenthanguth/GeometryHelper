@@ -155,7 +155,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="value">The plane.</param>
         /// <exception cref="ArgumentException">Thrown when the plane is not valid: a point not finite, or a normal of no length.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the leader is erased.</exception>
         public void SetPlane(GeoPlane3 value)
         {
             if (!value.IsValid)
@@ -713,7 +712,6 @@ namespace GeometryHelper.Dxf
         /// <param name="pointToAdd">The vertex, in the world.</param>
         /// <returns>True, as AutoCAD answers for a vertex added.</returns>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the leader is erased.</exception>
         public bool AppendVertex(GeoPoint3 pointToAdd)
         {
             Valid(pointToAdd, nameof(pointToAdd));
@@ -735,7 +733,6 @@ namespace GeometryHelper.Dxf
         /// <returns>True, as AutoCAD answers for a vertex moved.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the leader has no vertex of the index.</exception>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the leader is erased.</exception>
         public bool SetVertexAt(int index, GeoPoint3 pointValue)
         {
             Valid(pointValue, nameof(pointValue));
@@ -778,7 +775,7 @@ namespace GeometryHelper.Dxf
         /// vertex is not taken out where fewer would be left. An annotative leader's context of the scale shown loses its last
         /// too, as <see cref="AppendVertex"/> says.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the leader has two vertices or fewer, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the leader has two vertices or fewer.</exception>
         public void RemoveLastVertex()
         {
             List<GeoPoint3> vertices = Vertices();
@@ -814,7 +811,6 @@ namespace GeometryHelper.Dxf
         #region The leader
 
         /// <summary>Gets or sets whether an arrow is drawn at the first vertex (group 71), as AutoCAD's <c>HasArrowHead</c>; true where the record gives none.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public bool HasArrowHead
         {
             get => GetInt(71, 1) != 0;
@@ -829,7 +825,6 @@ namespace GeometryHelper.Dxf
         public bool HasHookLine => GetInt(75, 0) != 0;
 
         /// <summary>Gets or sets whether the leader is drawn as a spline through its vertices (group 72 of 1), as AutoCAD's <c>IsSplined</c>, rather than straight.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public bool IsSplined
         {
             get => GetInt(72, 0) != 0;
@@ -865,7 +860,6 @@ namespace GeometryHelper.Dxf
         /// note takes the size alone.</remarks>
         /// <exception cref="ArgumentException">Thrown when the entity set is not an MTEXT, a TOLERANCE or an INSERT, or is not of
         /// the leader's drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public DxfEntity Annotation
         {
             get
@@ -981,7 +975,6 @@ namespace GeometryHelper.Dxf
         /// AutoCAD's <c>AnnotationOffset</c>, in the world; nought where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public GeoVector3 AnnotationOffset
         {
             get => GetPoint(213, new GeoPoint3(0.0, 0.0, 0.0)).ToVector();
@@ -995,7 +988,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the name of a style of the drawing's DIMSTYLE table, letters of either case the same, as the table names it.</value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the drawing has no dimension style of the name.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public string DimensionStyleName
         {
             get
@@ -1042,7 +1034,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the drawing has no dimension style of the name.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public string DimensionStyle
         {
             get => DimensionStyleName;
@@ -1055,7 +1046,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the size of the arrow (DIMASZ, 41), as AutoCAD's <c>Dimasz</c>: the leader's override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public double Dimasz
         {
             get => OverrideReal(41, 0.18);
@@ -1064,7 +1054,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the gap between the leader's hook and its words (DIMGAP, 147), as AutoCAD's <c>Dimgap</c>: the override, else the style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the gap set is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public double Dimgap
         {
             get => OverrideReal(147, 0.09);
@@ -1073,7 +1062,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the scale of the sizes of the style (DIMSCALE, 40), as AutoCAD's <c>Dimscale</c>: the override, else the style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is not a finite number of nought or more.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public double Dimscale
         {
             get => OverrideReal(40, 1.0);
@@ -1082,7 +1070,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the height of the words (DIMTXT, 140), as AutoCAD's <c>Dimtxt</c>: the override, else the style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public double Dimtxt
         {
             get => OverrideReal(140, 0.18);
@@ -1091,7 +1078,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets where the words stand against the hook (DIMTAD, 77), as AutoCAD's <c>Dimtad</c>: 0 centred, 1 above; the override, else the style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 4.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public int Dimtad
         {
             get => OverrideInteger(77, 0);
@@ -1103,7 +1089,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the arrows are blocks of their own (DIMSAH, 173), as AutoCAD's <c>Dimsah</c>: the override, else the style's.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public bool Dimsah
         {
             get => OverrideInteger(173, 0) != 0;
@@ -1112,7 +1097,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the lineweight of the leader (DIMLWD, 371), as AutoCAD's <c>Dimlwd</c>: the override, else the style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the lineweight set is not a defined <see cref="DxfLineWeight"/> value.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public DxfLineWeight Dimlwd
         {
             get => (DxfLineWeight)OverrideInteger(371, -2);
@@ -1138,7 +1122,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, BYLAYER, BYBLOCK or a colour of the index, written as its index; a true colour, which the variable does not hold, is refused.</value>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is not BYLAYER, BYBLOCK or one of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public DxfColor Dimclrd
         {
             get => DxfColor.OfIndex(OverrideInteger(176, 0));
@@ -1168,8 +1151,9 @@ namespace GeometryHelper.Dxf
         /// <value>Set, a block of the leader's drawing, its handle written as the override; null takes the override out, the arrow
         /// then the style's, which has to be the closed filled one.</value>
         /// <exception cref="ArgumentException">Thrown when the block set is not of the leader's drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when null is set on a leader whose style has a block of its own, or
-        /// the leader is erased or in no drawing.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when null is set on a leader whose style has a block of its own, or the leader is in no
+        /// drawing.</exception>
         public DxfBlockTableRecord Dimldrblk
         {
             get
@@ -1564,7 +1548,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentException">Thrown when it takes the plane of the leader to no plane.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the leader is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             if (DxfOcsTransform.IsIdentity(transform))

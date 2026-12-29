@@ -193,7 +193,8 @@ namespace GeometryHelper.UnitTest.Dxf
 
                 Assert.Throws<ArgumentException>(() => db.ModelSpace.AppendEntity(new DxfAttributeDefinition()));
                 Assert.Throws<ArgumentException>(() =>
-                    new DxfAttributeDefinition(new GeoPoint3(0, 0, 0), "v", "TWO WORDS", string.Empty, null)
+                    // A tag with a space AutoCAD 2021's Tag takes (DxfAttributeTagSpaceTests).
+                    new DxfAttributeDefinition(new GeoPoint3(0, 0, 0), "v", "TWO\nWORDS", string.Empty, null)
                 );
             }
         }

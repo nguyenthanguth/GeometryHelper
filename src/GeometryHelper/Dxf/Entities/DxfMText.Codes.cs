@@ -116,7 +116,6 @@ namespace GeometryHelper.Dxf
         /// <para>Set, as <see cref="SetContentsRtf"/>.</para>
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the RTF set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public string ContentsRTF
         {
             get
@@ -152,7 +151,6 @@ namespace GeometryHelper.Dxf
         /// <param name="value">The RTF.</param>
         /// <returns>How many characters the words have, codes among them, as <see cref="Contents"/> gives them.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the RTF is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public int SetContentsRtf(string value)
         {
             if (value == null)

@@ -89,7 +89,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, the underlay moves with its turn and scale kept.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public GeoPoint3 Position
         {
             get => OcsToWorld(Normal, GetPoint(10, Origin));
@@ -102,7 +101,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, each of the three above nought.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a scale set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public GeoVector3 ScaleFactors
         {
             get { return new GeoVector3(GetDouble(41, 1.0), GetDouble(42, 1.0), GetDouble(43, 1.0)); }
@@ -121,7 +119,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public double Rotation
         {
             get => GetDouble(50, 0.0) * Math.PI / 180.0;
@@ -144,7 +141,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of finite numbers and some length, made of unit length.</value>
         /// <exception cref="ArgumentException">Thrown when the direction has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -278,7 +274,6 @@ namespace GeometryHelper.Dxf
         /// <param name="definition">The definition, of the underlay's drawing; of any drawing for an underlay made in code in none.</param>
         /// <exception cref="ArgumentNullException">Thrown when the definition is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the definition is erased, in no drawing, or of another drawing than the underlay's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public void SetDefinition(DxfPdfDefinition definition)
         {
             if (definition == null)
@@ -335,7 +330,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the underlay is shown, as AutoCAD's <c>IsOn</c> (flag 2 of group 280); true as it is made.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public bool IsOn
         {
             get => (Flags & OnFlag) != 0;
@@ -346,7 +340,6 @@ namespace GeometryHelper.Dxf
         /// Gets or sets whether the underlay is clipped, as AutoCAD's <c>IsClipped</c> (flag 1): true as it is made, which clips
         /// nothing while the underlay has no boundary (<see cref="HasClipBoundary"/>), as AutoCAD 2021 keeps a new one.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public bool IsClipped
         {
             get => (Flags & ClipFlag) != 0;
@@ -357,7 +350,6 @@ namespace GeometryHelper.Dxf
         /// Gets or sets whether the underlay shows what lies outside its boundary and hides what lies inside, as AutoCAD's
         /// <c>IsClipInverted</c> (flag 16); false as it is made.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public bool IsClipInverted
         {
             get => (Flags & InvertFlag) != 0;
@@ -365,7 +357,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the underlay is shown in monochrome, as AutoCAD's <c>Monochrome</c> (flag 4); false as it is made.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public bool Monochrome
         {
             get => (Flags & MonochromeFlag) != 0;
@@ -373,7 +364,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the colours are adjusted for the background, as AutoCAD's <c>AdjustColorForBackground</c> (flag 8); true as it is made.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public bool AdjustColorForBackground
         {
             get => (Flags & AdjustFlag) != 0;
@@ -383,7 +373,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the contrast (group 281), as AutoCAD's <c>Contrast</c>: 0 to 100, 100 as it is made, where the colours are as the PDF has them.</summary>
         /// <value>Set, from 0 to 100.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the contrast set is outside 0 to 100.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public int Contrast
         {
             get => Level(281, 100);
@@ -393,7 +382,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets or sets the fade (group 282), as AutoCAD's <c>Fade</c>: 0 to 100, 0 as it is made, where the colours are as the PDF has them; 100 fades them into the background.</summary>
         /// <value>Set, from 0 to 100.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the fade set is outside 0 to 100.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public int Fade
         {
             get => Level(282, 0);
@@ -442,7 +430,6 @@ namespace GeometryHelper.Dxf
         /// <param name="corners">The corners, two or at least three of finite numbers.</param>
         /// <exception cref="ArgumentNullException">Thrown when the corners are null.</exception>
         /// <exception cref="ArgumentException">Thrown when there is one corner, or a corner is not of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public void SetClipBoundary(IReadOnlyList<GeoPoint2> corners)
         {
             if (corners == null)
@@ -481,7 +468,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Takes the clip boundary away, as AutoCAD's PDFCLIP Delete: the whole page is shown, the clip on as a new underlay has it.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public void ClearClipBoundary()
         {
             WriteBoundary(new List<GeoPoint2>());

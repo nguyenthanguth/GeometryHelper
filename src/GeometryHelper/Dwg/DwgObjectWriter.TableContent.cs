@@ -1136,16 +1136,19 @@ namespace GeometryHelper.Dwg
                 return;
             }
 
-            List<List<KeyValuePair<string, DwgCellValue>>> items = CellItemsOf(_record);
+            // What the TABLE entity does not hold, each cell's tooltip and custom data, is taken from the TABLECONTENT as it is.
+            List<CellData> held = CellDataOf(_record);
             int at = 0;
 
             foreach (DwgTableLine row in content.Rows)
             {
                 foreach (DwgTableCell cell in row.Cells)
                 {
-                    if (at < items.Count)
+                    if (at < held.Count)
                     {
-                        cell.Items.AddRange(items[at++]);
+                        cell.Tooltip = held[at].Tooltip;
+                        cell.Custom = held[at].Custom;
+                        cell.Items.AddRange(held[at++].Items);
                     }
                 }
             }
@@ -2020,16 +2023,25 @@ namespace GeometryHelper.Dwg
         private static string WordsOf(DwgCellValue value) =>
             !string.IsNullOrEmpty(value.Text) ? value.Text : value.Shown ?? string.Empty;
 
-        /// <summary>
-        /// The custom data of each cell of a TABLECONTENT in DXF, in the order of its cells: between
-        /// <c>LINKEDTABLEDATACELL_BEGIN</c> and its end, the items of its <c>DATAMAP</c>, each a name (300) and a value
-        /// between <c>DATAMAP_VALUE</c> and <c>ACVALUE_END</c>.
-        /// </summary>
-        private static List<List<KeyValuePair<string, DwgCellValue>>> CellItemsOf(DwgRecord content)
+        /// <summary>What a cell of a TABLECONTENT holds that its TABLE entity does not.</summary>
+        private sealed class CellData
         {
-            var cells = new List<List<KeyValuePair<string, DwgCellValue>>>();
+            public string Tooltip = string.Empty;
+            public int Custom;
+            public readonly List<KeyValuePair<string, DwgCellValue>> Items =
+                new List<KeyValuePair<string, DwgCellValue>>();
+        }
+
+        /// <summary>
+        /// The data of each cell of a TABLECONTENT in DXF, in the order of the cells: between its
+        /// <c>LINKEDTABLEDATACELL_BEGIN</c> and its end, the tooltip, the custom data's number and the items of its
+        /// <c>DATAMAP</c>, each a name (300) and a value between <c>DATAMAP_VALUE</c> and <c>ACVALUE_END</c>.
+        /// </summary>
+        private static List<CellData> CellDataOf(DwgRecord content)
+        {
+            var cells = new List<CellData>();
             List<KeyValuePair<int, string>> groups = content.Body;
-            List<KeyValuePair<string, DwgCellValue>> cell = null;
+            CellData cell = null;
 
             for (int i = 0; i < groups.Count; i++)
             {
@@ -2037,8 +2049,16 @@ namespace GeometryHelper.Dwg
 
                 if (groups[i].Key == 1 && value == "LINKEDTABLEDATACELL_BEGIN")
                 {
-                    cell = new List<KeyValuePair<string, DwgCellValue>>();
+                    cell = new CellData();
                     cells.Add(cell);
+
+                    // The cell's state (90), its tooltip (300) and its custom data's number (91) follow.
+                    if (i + 3 < groups.Count && groups[i + 2].Key == 300 && groups[i + 3].Key == 91)
+                    {
+                        cell.Tooltip = DxfReader.Carets(groups[i + 2].Value);
+                        cell.Custom = DwgRecord.Int(groups[i + 3].Value);
+                        i += 3;
+                    }
                 }
                 else if (groups[i].Key == 309 && value == "LINKEDTABLEDATACELL_END")
                 {
@@ -2052,7 +2072,7 @@ namespace GeometryHelper.Dwg
                     && groups[i + 1].Value.Trim() == "DATAMAP_VALUE"
                 )
                 {
-                    string name = groups[i].Value;
+                    string name = DxfReader.Carets(groups[i].Value);
                     // The value alone, up to its ACVALUE_END: all the groups after it for each cell took a time that grew with the
                     // square of the cells.
                     int end = groups.FindIndex(i + 2, group => group.Key == 304);
@@ -2067,7 +2087,7 @@ namespace GeometryHelper.Dwg
                     found.Unit = item.Int(94);
                     found.Format = item.Words(300);
                     found.Shown = ReadChunkedText(item, 303, 302);
-                    cell.Add(new KeyValuePair<string, DwgCellValue>(name, found));
+                    cell.Items.Add(new KeyValuePair<string, DwgCellValue>(name, found));
                 }
             }
 
@@ -2760,7 +2780,7 @@ namespace GeometryHelper.Dwg
 
             for (int i = 0; i < count; i++)
             {
-                string name = g.Text(300);
+                string name = DxfReader.Carets(g.Text(300));
                 Need(g, 301);
                 items.Add(new KeyValuePair<string, DwgCellValue>(name, ValueOf(g)));
             }

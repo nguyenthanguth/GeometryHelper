@@ -725,7 +725,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
             dim.Erase();
 
-            // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
             dim.DimensionText = "x";
             Assert.Equal("x", dim.DimensionText);
             string saved = db.ToText();

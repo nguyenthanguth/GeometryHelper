@@ -140,7 +140,7 @@ namespace GeometryHelper.UnitTest.Dxf
             point.Erase();
 
             Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "44");
-            // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+            // AutoCAD 2021 writes an entity opened erased, and it stays erased.
             point.Position = new GeoPoint3(1, 1, 1);
             Assert.Equal(1.0, point.Position.X, 9);
         }

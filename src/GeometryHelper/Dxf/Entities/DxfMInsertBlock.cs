@@ -65,7 +65,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how many columns the array has (group 70), as AutoCAD's <c>Columns</c>; 1 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the count set is below 1.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MINSERT is erased.</exception>
         public short Columns
         {
             get => (short)GetInt(70, 1);
@@ -81,7 +80,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how many rows the array has (group 71), as AutoCAD's <c>Rows</c>; 1 where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the count set is below 1.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MINSERT is erased.</exception>
         public short Rows
         {
             get => (short)GetInt(71, 1);
@@ -97,7 +95,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how far apart the columns stand (group 44), along the turned x axis, not scaled, as AutoCAD's <c>ColumnSpacing</c>; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MINSERT is erased.</exception>
         public double ColumnSpacing
         {
             get => GetDouble(44, 0.0);
@@ -106,7 +103,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets how far apart the rows stand (group 45), along the turned y axis, not scaled, as AutoCAD's <c>RowSpacing</c>; nought where the record gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the MINSERT is erased.</exception>
         public double RowSpacing
         {
             get => GetDouble(45, 0.0);

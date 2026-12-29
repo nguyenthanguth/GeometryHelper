@@ -189,9 +189,10 @@ that never does.
 
 An erased entity is still written, as AutoCAD 2021 writes one opened erased: its colour, layer, points, text, extended data
 and extension dictionary (also after a save, so that the contexts of an annotative entity follow it), and it comes back as
-written (`copy.Erase(); copy.ColorIndex = 3;`, brought back, is green). Making it annotative or not stays refused. What
-takes records out of it or puts them in (a vertex of a polyline, an attribute of an INSERT, a polyline's type), the cells
-of an erased table and its fields are refused, and so is every write of an erased record of a table or an erased object. An XRECORD
+written (`copy.Erase(); copy.ColorIndex = 3;`, brought back, is green). It is made annotative or not, and a POLYLINE takes
+vertices and a type, as AutoCAD 2021 does both. An INSERT takes no attribute while erased, a vertex is not erased from an
+erased POLYLINE, a HATCH is not tied to the objects it follows (AutoCAD keeps none for an erased one), the cells of an
+erased table and its fields are refused, and so is every write of an erased record of a table or an erased object. An XRECORD
 or a dictionary with an extension dictionary of XRECORDs and dictionaries alone comes back with it after a save too.
 
 ## Save

@@ -390,6 +390,8 @@ namespace GeometryHelper.Dxf
             // In a drawing now, its style is its own: nothing keeps the drawing it was copied from, or what was read there.
             _clonedFields = null;
             _copiedFrom = null;
+            List<HeldData> data = _copiedData;
+            _copiedData = null;
             _layout = null;
             _pending.Clear();
             _styleFlags = null;
@@ -398,6 +400,12 @@ namespace GeometryHelper.Dxf
             if (!madeInCode)
             {
                 BreakAsCopied();
+
+                if (data != null)
+                {
+                    WriteHeldData(data);
+                }
+
                 return;
             }
 

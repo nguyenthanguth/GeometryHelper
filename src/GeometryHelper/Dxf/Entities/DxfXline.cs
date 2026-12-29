@@ -41,7 +41,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point the xline is placed by (groups 10, 20, 30), in world coordinates, as AutoCAD's <c>BasePoint</c>; the origin where the record gives none.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the xline is erased.</exception>
         public GeoPoint3 BasePoint
         {
             get => GetPoint(10, Origin);
@@ -54,7 +53,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the xline is erased.</exception>
         public GeoVector3 UnitDir
         {
             get
@@ -70,7 +68,6 @@ namespace GeometryHelper.Dxf
         /// direction is made the way from the base point to it.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when the point set is the base point, or not of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the xline is erased.</exception>
         public GeoPoint3 SecondPoint
         {
             get => BasePoint.Add(UnitDir);
@@ -223,6 +220,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The one xline, of the same look, in no file.</returns>
         /// <exception cref="ArgumentException">Thrown when the normal has no length or runs along the xline.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the xline is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist
@@ -235,7 +233,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Turns the xline to run the other way, as AutoCAD's <c>ReverseCurve</c>: its direction turned over, its base point kept.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the xline is erased.</exception>
         public override void ReverseCurve() => UnitDir = UnitDir.Negate();
 
         /// <summary>Refuses, as AutoCAD does: an xline runs without end both ways and has no end to be extended.</summary>
@@ -340,7 +337,6 @@ namespace GeometryHelper.Dxf
         /// <param name="geCurve">The line, a <see cref="GeoXLine3"/> or a <see cref="GeoXLine2"/>.</param>
         /// <exception cref="ArgumentException">Thrown when the shape is not a <see cref="GeoXLine3"/> or a <see cref="GeoXLine2"/>,
         /// or not one of finite numbers and some direction.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the xline is erased.</exception>
         public override void SetFromGeCurve(object geCurve)
         {
             if (geCurve is GeoXLine2 flat)
@@ -369,7 +365,6 @@ namespace GeometryHelper.Dxf
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation takes the direction to no length.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the xline is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             DxfRay.Moved(transform, BasePoint, UnitDir, out GeoPoint3 origin, out GeoPoint3 direction);

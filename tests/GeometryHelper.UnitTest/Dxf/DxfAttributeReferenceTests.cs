@@ -228,7 +228,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnAttribErased_GoesAlone_AndOneIsNotAddedToABlockOrWithASpacedTag()
+        public void AnAttribErased_GoesAlone_AndOneIsNotAddedToABlockOrWithATagOfTwoLines()
         {
             foreach (string text in Drawings)
             {
@@ -259,7 +259,8 @@ namespace GeometryHelper.UnitTest.Dxf
                         .Handle
                 );
 
-                Assert.Throws<ArgumentException>(() => second.Tag = "TWO WORDS");
+                // A tag with a space AutoCAD 2021's Tag takes (DxfAttributeTagSpaceTests); one of two lines is refused.
+                Assert.Throws<ArgumentException>(() => second.Tag = "TWO\nWORDS");
                 var copy = (DxfAttributeReference)
                     second.GetTransformedCopy(GeoTransform3.Translation(new GeoVector3(1, 0, 0)));
                 Assert.Equal(Bits(new GeoPoint3(2.0, 2.0, 0.0)), Bits(copy.Position));

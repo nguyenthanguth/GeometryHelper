@@ -5919,7 +5919,7 @@ namespace GeometryHelper.Dxf
         /// or a linetype its table does not list.</exception>
         internal DxfItem InsertFollower(DxfItem parent, int index, DxfItem made)
         {
-            Standing(parent);
+            Vertexing(parent);
 
             // The records of an entity written anew already are put in in place, not copied: a copy for each of 20 000
             // vertices appended one by one would be a copy of up to 20 000 records each time.
@@ -6107,10 +6107,10 @@ namespace GeometryHelper.Dxf
         /// records after each. Every other record keeps its handle, bytes and item.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when an index is not that of a record that follows the entity.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, or a record is the SEQEND, which the entity keeps.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the entity is erased and no POLYLINE, or a record is the SEQEND, which the entity keeps.</exception>
         internal void RemoveFollowers(DxfItem parent, IReadOnlyList<int> indices)
         {
-            Standing(parent);
+            Vertexing(parent);
 
             if (indices.Count == 0)
             {
@@ -8095,7 +8095,7 @@ namespace GeometryHelper.Dxf
             IList<KeyValuePair<string, IList<KeyValuePair<int, string>>>> followers
         )
         {
-            Standing(item);
+            Vertexing(item);
             List<Rec> records = RecordsOf(item);
             Rec head = records[0];
             List<Pair> pairs = PairsOf(head);

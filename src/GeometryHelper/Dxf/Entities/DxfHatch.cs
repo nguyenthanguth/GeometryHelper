@@ -163,7 +163,6 @@ namespace GeometryHelper.Dxf
         /// through the point of elevation (groups 10, 20, 30) in the world, where its loops lie.
         /// </summary>
         /// <returns>The plane.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public override GeoPlane3 GetPlane()
         {
             Snapshot snapshot = Snap();
@@ -233,7 +232,6 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a finite number: the loops keep their coordinates in the plane, which moves along the normal.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the elevation set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public double Elevation
         {
             get => Snap().Elevation;
@@ -269,7 +267,6 @@ namespace GeometryHelper.Dxf
         /// normal, as a <see cref="DxfPolyline"/>'s vertices do, so the HATCH turns with the plane.
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -324,8 +321,9 @@ namespace GeometryHelper.Dxf
         /// file at the new scale and the angle it has, as AutoCAD's <c>SetHatchPattern</c> writes them after the scale is set.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when a scale other than the one it has is set on a solid fill or a
-        /// pattern made by the user, which have none, or on a HATCH that is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a scale other than the one it has is set on a solid fill or a pattern made by the user, which
+        /// have none.</exception>
         public double PatternScale
         {
             get => PatternType == DxfHatchPatternType.UserDefined ? 1.0 : Num(Record().Text(41), 1.0);
@@ -370,8 +368,8 @@ namespace GeometryHelper.Dxf
         /// degrees, offset (-6, 0).
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when an angle other than the one it has is set on a solid fill, which
-        /// has none, or on a HATCH that is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when an angle other than the one it has is set on a solid fill, which has none.</exception>
         public double PatternAngle
         {
             get => Num(Record().Text(52), 0.0) * (Math.PI / 180.0);
@@ -413,8 +411,9 @@ namespace GeometryHelper.Dxf
         /// <value>Set, a finite number above nought: written in group 41, and the lines of the pattern written anew, one family at
         /// <see cref="PatternAngle"/> that far apart and, where it is double, another square to it, as AutoCAD makes them.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when a spacing other than the one it has is set on a solid fill or a
-        /// pattern of a pattern file, or on a HATCH that is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a spacing other than the one it has is set on a solid fill or a pattern of a pattern
+        /// file.</exception>
         public double PatternSpace
         {
             get => PatternType == DxfHatchPatternType.UserDefined ? Num(Record().Text(41), 1.0) : 1.0;
@@ -450,8 +449,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, written in group 77; the lines of a pattern made by the user written anew to agree, and those of a pattern
         /// of a pattern file kept, as AutoCAD 2021 keeps them.</value>
-        /// <exception cref="InvalidOperationException">Thrown when it is changed on a solid fill, which has no pattern, or on a
-        /// HATCH that is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when it is changed on a solid fill, which has no pattern.</exception>
         public bool PatternDouble
         {
             get => Whole(Record().Text(77), 0) != 0;
@@ -495,7 +494,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name is empty or has a line break in it.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type is not one of <see cref="DxfHatchPatternType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public void SetHatchPattern(DxfHatchPatternType patternType, string patternName) =>
             Pattern(patternType, patternName, false);
 
@@ -802,8 +800,9 @@ namespace GeometryHelper.Dxf
         /// <param name="definitions">The lines, at least one.</param>
         /// <exception cref="ArgumentNullException">Thrown when the lines are null.</exception>
         /// <exception cref="ArgumentException">Thrown when there is no line.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is filled solid, its pattern is made by the user
-        /// (its lines follow its <see cref="PatternSpace"/>), or it is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the HATCH is filled solid, or its pattern is made by the user (its lines follow its <see
+        /// cref="PatternSpace"/>).</exception>
         public void SetPatternDefinitions(IEnumerable<DxfPatternDefinition> definitions)
         {
             if (definitions == null)
@@ -855,7 +854,6 @@ namespace GeometryHelper.Dxf
         /// <see cref="DxfHatchStyle.Normal"/> where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the style set is not one of <see cref="DxfHatchStyle"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public DxfHatchStyle HatchStyle
         {
             get => (DxfHatchStyle)Whole(Record().Text(75), 0);
@@ -894,7 +892,8 @@ namespace GeometryHelper.Dxf
         /// pattern, its gradient is taken out and it is filled solid, as <see cref="SetHatchPattern"/> fills it with SOLID.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type set is not one of <see cref="DxfHatchObjectType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased, or a gradient is set in a file older than R2004 (AC1018).</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when a gradient is set in a file older than R2004 (AC1018).</exception>
         public DxfHatchObjectType HatchObjectType
         {
             get => IsGradient ? DxfHatchObjectType.GradientObject : DxfHatchObjectType.HatchObject;
@@ -957,7 +956,8 @@ namespace GeometryHelper.Dxf
         /// record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when another angle is set on a HATCH with no gradient data, or one that is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when another angle is set on a HATCH with no gradient data.</exception>
         public double GradientAngle
         {
             get => Num(Gradient(Record())?.Text(460), 0.0);
@@ -969,7 +969,8 @@ namespace GeometryHelper.Dxf
         /// for a gradient centred, 1 for one shifted all the way; nought where the record gives none.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when another value is set on a HATCH with no gradient data, or one that is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when another value is set on a HATCH with no gradient data.</exception>
         public float GradientShift
         {
             get => (float)Num(Gradient(Record())?.Text(461), 0.0);
@@ -985,7 +986,8 @@ namespace GeometryHelper.Dxf
         /// two-colour mode, and a gradient of one colour only, are not touched.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when another value is set on a HATCH with no gradient data, or one that is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when another value is set on a HATCH with no gradient data.</exception>
         public float ShadeTintValue
         {
             get => (float)Num(Gradient(Record())?.Text(462), 0.0);
@@ -1013,7 +1015,8 @@ namespace GeometryHelper.Dxf
         /// Gets or sets whether the gradient runs from one colour to its tint (group 452 of 1), as AutoCAD's
         /// <c>GradientOneColorMode</c>, rather than between two colours; false where the record gives none.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when it is changed on a HATCH with no gradient data, or one that is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when it is changed on a HATCH with no gradient
+        /// data.</exception>
         public bool GradientOneColorMode
         {
             get => Whole(Gradient(Record())?.Text(452), 0) != 0;
@@ -1061,7 +1064,8 @@ namespace GeometryHelper.Dxf
         /// <param name="value">Where along the gradient, from 0 at its start to 1 at its end.</param>
         /// <returns>The colour, a true colour (<see cref="DxfColor.IsByColor"/>), a colour of the index given as its red, green and blue.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH has no gradient data or its gradient no colour, or it is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the HATCH has no gradient data or its gradient no colour.</exception>
         public DxfColor EvaluateGradientColorAt(float value)
         {
             Guard.Finite(value, nameof(value), "A value along a gradient has to be a finite number.");
@@ -1128,7 +1132,7 @@ namespace GeometryHelper.Dxf
         /// <param name="value">The colours, one or two: a true colour or one of AutoCAD's index.</param>
         /// <exception cref="ArgumentNullException">Thrown when the colours are null.</exception>
         /// <exception cref="ArgumentException">Thrown when there are none or more than two, or a colour is BYLAYER, BYBLOCK or of no red, green and blue.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH has no gradient data, or is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the HATCH has no gradient data.</exception>
         public void SetGradientColors(DxfGradientColor[] value)
         {
             if (value == null)
@@ -1164,7 +1168,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name is empty or has a line break in it, or is not one of AutoCAD's
         /// for <see cref="DxfGradientPatternType.PreDefinedGradient"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the file is older than R2004 (AC1018), which has no gradients, or the HATCH is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the file is older than R2004 (AC1018), which has no gradients.</exception>
         public void SetGradient(DxfGradientPatternType gradientType, string gradientName)
         {
             if (gradientName == null)
@@ -1244,7 +1249,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, a true colour, one of the index, BYLAYER or BYBLOCK; none takes the data out. The colour it has changes nothing.</value>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is by pen, or a layer's off or frozen.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public DxfColor BackgroundColor
         {
             get
@@ -1319,7 +1323,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Adds a seed point after the others, in the system of the normal, as ObjectARX's <c>appendSeedPoint</c>; its count written anew.</summary>
         /// <param name="point">The point.</param>
         /// <exception cref="ArgumentException">Thrown when a coordinate is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public void AppendSeedPoint(GeoPoint2 point)
         {
             if (!point.IsValid)
@@ -1340,7 +1343,6 @@ namespace GeometryHelper.Dxf
         /// <summary>Takes a seed point out, as ObjectARX's <c>removeSeedPointAt</c>; its count written anew.</summary>
         /// <param name="index">The index of the point, from nought.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the HATCH has no seed point of the index.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public void RemoveSeedPointAt(int index)
         {
             Parts record = Record();
@@ -1392,7 +1394,6 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// </remarks>
         /// <exception cref="ArgumentException">Thrown when it takes the plane of the HATCH to no plane.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
             // An annotative hatch takes its view context first, a move by nought too, as AutoCAD 2021's TransformBy writes it.
@@ -1440,7 +1441,6 @@ namespace GeometryHelper.Dxf
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="ArgumentException">Thrown when it takes the plane of the HATCH to no plane.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the HATCH is erased.</exception>
         public void TransformBy(GeoTransform3 transform, bool mirrorPattern)
         {
             using (mirrorPattern ? new PatternMirroring() : null)

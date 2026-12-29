@@ -133,7 +133,6 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the block set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the block set is in no file or another, is a layout, is erased, or would
         /// make the block the INSERT is in insert itself.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the INSERT is erased.</exception>
         public DxfBlockTableRecord BlockTableRecord
         {
             get
@@ -210,7 +209,6 @@ namespace GeometryHelper.Dxf
         /// it is read at, and into its record where that context is the default, whose data the record holds, as AutoCAD 2021
         /// writes it. So for its <see cref="Rotation"/>.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the INSERT is erased.</exception>
         public GeoPoint3 Position
         {
             get
@@ -257,7 +255,6 @@ namespace GeometryHelper.Dxf
         /// <value>Set, the angle the INSERT is turned to about its insertion point, its ATTRIBs turned with it; an annotative
         /// one's written as <see cref="Position"/> writes it.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the INSERT is erased.</exception>
         public double Rotation
         {
             get
@@ -296,7 +293,6 @@ namespace GeometryHelper.Dxf
         /// into every context, each the factors given times the scale of the context read over its own, and into its record so
         /// for its default, as AutoCAD 2021 writes them: 3 set at 1:1 is 3 in the context of 1:1 and 6 in that of 1:2.</value>
         /// <exception cref="ArgumentException">Thrown when a factor set is nought or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the INSERT is erased.</exception>
         public GeoVector3 ScaleFactors
         {
             get
@@ -453,7 +449,6 @@ namespace GeometryHelper.Dxf
         /// at (-300, -80, 60), still turned 0.3 (check D35d); the valve read at (113.883, 279.776, 0) at 1:1 stands at
         /// (-113.883, -223.821, 167.866) (check D35c).</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the INSERT is erased.</exception>
         public GeoVector3 Normal
         {
             get => GetNormal();
@@ -493,7 +488,6 @@ namespace GeometryHelper.Dxf
         /// (check D35c).</value>
         /// <exception cref="ArgumentNullException">Thrown when the transformation set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation set shears or flattens, which an INSERT does not hold.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the INSERT is erased.</exception>
         public GeoTransform3 BlockTransform
         {
             get => PlacedFrom(BlockTableRecord?.Origin ?? Origin);
@@ -2221,7 +2215,6 @@ namespace GeometryHelper.Dxf
         /// ACAD_FILTER with it where that holds nothing else. The extension dictionary stays, as AutoCAD leaves it. Nothing
         /// where the reference is not clipped.
         /// </summary>
-        /// <exception cref="InvalidOperationException">Thrown when the reference is erased.</exception>
         public void RemoveClip()
         {
             DxfDBDictionary extension = ExtensionDictionary;

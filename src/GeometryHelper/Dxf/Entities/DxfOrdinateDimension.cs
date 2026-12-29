@@ -55,7 +55,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the origin measured from (groups 10, 20, 30), as AutoCAD's <c>Origin</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 Origin
         {
             get => DefinitionPoint;
@@ -64,7 +63,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets the point measured (groups 13, 23, 33), as AutoCAD's <c>DefiningPoint</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 DefiningPoint
         {
             get => SubPoint(13);
@@ -73,7 +71,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets where the leader ends (groups 14, 24, 34), as AutoCAD's <c>LeaderEndPoint</c>, in world coordinates.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoPoint3 LeaderEndPoint
         {
             get => SubPoint(14);
@@ -81,7 +78,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the dimension measures along x (flag 64 of group 70), as AutoCAD's <c>UsingXAxis</c>.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public bool UsingXAxis
         {
             get => (Kind & 64) != 0;
