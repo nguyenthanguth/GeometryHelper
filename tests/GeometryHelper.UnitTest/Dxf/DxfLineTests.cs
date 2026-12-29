@@ -296,7 +296,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.DoesNotContain(line, db.ModelSpace);
             Assert.Equal(Bits(new GeoPoint3(100.125, 50.5, 3.0)), Bits(line.EndPoint));
             Assert.Throws<InvalidOperationException>(() => line.Erase());
-            Assert.Throws<InvalidOperationException>(() => line.StartPoint = new GeoPoint3(1, 1, 1));
+            // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+            line.StartPoint = new GeoPoint3(1, 1, 1);
+            Assert.Equal(Bits(new GeoPoint3(1, 1, 1)), Bits(line.StartPoint));
             Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == "3E" || HandleOf(r) == "92");
             Assert.Throws<InvalidOperationException>(() => new DxfLine().Erase());
         }

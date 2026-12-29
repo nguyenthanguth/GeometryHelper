@@ -58,6 +58,9 @@ namespace GeometryHelper.Dxf
             new[] { 100, 2, 10, 20, 30, 100, 280, 342, 343, 11, 21, 31, 90, 91, 92, 93, 94, 95, 96, 70, 141, 142 }
         );
 
+        private const string RowHeightMessage = "A row's height has to be a finite number above nought.";
+        private const string ColumnWidthMessage = "A column's width has to be a finite number above nought.";
+
         private static readonly GeoPoint3 Origin = new GeoPoint3(0.0, 0.0, 0.0);
 
         private Layout _layout;
@@ -571,8 +574,32 @@ namespace GeometryHelper.Dxf
             Layout layout = Outside();
             CheckCell(row, column, layout.Rows, layout.Columns, layout.CellStart.Count);
 
+            SortedDictionary<int, long> all = Spanned();
+            int[] owners = SpanOwners(layout.Rows, layout.Columns);
+
+            if (owners != null)
+            {
+                int owner = owners[row * layout.Columns + column] - 1;
+
+                if (owner < 0)
+                {
+                    return new DxfCellRange(this, row, column, row, column);
+                }
+
+                long span = all[owner];
+                int top = owner / layout.Columns;
+                int left = owner % layout.Columns;
+                return new DxfCellRange(
+                    this,
+                    top,
+                    left,
+                    LastOfSpan(top, (int)span, layout.Rows),
+                    LastOfSpan(left, (int)(span >> 32), layout.Columns)
+                );
+            }
+
             // The cells that span others, in their order: the first whose block reaches the cell asked for is its own.
-            foreach (KeyValuePair<int, long> spanned in Spanned())
+            foreach (KeyValuePair<int, long> spanned in all)
             {
                 int r = spanned.Key / layout.Columns;
                 int c = spanned.Key % layout.Columns;
@@ -1172,15 +1199,14 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetRowHeight(int row, double height)
         {
+            if (SetSizesAlone(false, row, height, nameof(height), RowHeightMessage))
+            {
+                return;
+            }
+
             Layout layout = ReadToWrite();
             CheckIndex(row, layout.RowAt.Count, nameof(row), "row");
-            SetSizes(
-                layout,
-                new[] { layout.RowAt[row] },
-                height,
-                nameof(height),
-                "A row's height has to be a finite number above nought."
-            );
+            SetSizes(layout, new[] { layout.RowAt[row] }, height, nameof(height), RowHeightMessage);
         }
 
         /// <summary>Sets the height of every row, as AutoCAD's <c>SetRowHeight(height)</c>.</summary>
@@ -1189,14 +1215,13 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetRowHeight(double height)
         {
+            if (SetSizesAlone(false, null, height, nameof(height), RowHeightMessage))
+            {
+                return;
+            }
+
             Layout layout = ReadToWrite();
-            SetSizes(
-                layout,
-                layout.RowAt,
-                height,
-                nameof(height),
-                "A row's height has to be a finite number above nought."
-            );
+            SetSizes(layout, layout.RowAt, height, nameof(height), RowHeightMessage);
         }
 
         /// <summary>Sets the width of a column (its 142), as AutoCAD's <c>SetColumnWidth</c>; the block AutoCAD drew the table with is not drawn anew.</summary>
@@ -1206,15 +1231,14 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetColumnWidth(int col, double width)
         {
+            if (SetSizesAlone(true, col, width, nameof(width), ColumnWidthMessage))
+            {
+                return;
+            }
+
             Layout layout = ReadToWrite();
             CheckIndex(col, layout.ColumnAt.Count, nameof(col), "column");
-            SetSizes(
-                layout,
-                new[] { layout.ColumnAt[col] },
-                width,
-                nameof(width),
-                "A column's width has to be a finite number above nought."
-            );
+            SetSizes(layout, new[] { layout.ColumnAt[col] }, width, nameof(width), ColumnWidthMessage);
         }
 
         /// <summary>Sets the width of every column, as AutoCAD's <c>SetColumnWidth(width)</c>.</summary>
@@ -1223,14 +1247,13 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
         public void SetColumnWidth(double width)
         {
+            if (SetSizesAlone(true, null, width, nameof(width), ColumnWidthMessage))
+            {
+                return;
+            }
+
             Layout layout = ReadToWrite();
-            SetSizes(
-                layout,
-                layout.ColumnAt,
-                width,
-                nameof(width),
-                "A column's width has to be a finite number above nought."
-            );
+            SetSizes(layout, layout.ColumnAt, width, nameof(width), ColumnWidthMessage);
         }
 
         /// <summary>
@@ -2405,6 +2428,20 @@ namespace GeometryHelper.Dxf
         /// <summary>The table's head and cells, as the list of its own groups places them.</summary>
         private sealed class Layout : ICells
         {
+            private Layout(Layout like)
+            {
+                Groups = new DxfDimGroups(like.Groups, new List<KeyValuePair<int, string>>(like.Groups.List));
+                Rows = like.Rows;
+                Columns = like.Columns;
+                RowAt = like.RowAt;
+                ColumnAt = like.ColumnAt;
+                CellStart = like.CellStart;
+                CellsEnd = like.CellsEnd;
+            }
+
+            /// <summary>This layout with a list of groups of its own, its places the same, to be changed where it stands.</summary>
+            internal Layout OfItsOwn() => new Layout(this);
+
             internal Layout(DxfDimGroups groups)
             {
                 Groups = groups;

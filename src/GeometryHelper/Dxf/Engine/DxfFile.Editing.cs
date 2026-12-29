@@ -278,6 +278,9 @@ namespace GeometryHelper.Dxf
             private readonly Rec _record;
             private readonly int[] _from;
             private readonly byte[][] _put;
+
+            // The groups of the head given other bytes, by where each begins in the record: where it ends, and the bytes.
+            private SortedDictionary<int, KeyValuePair<int, byte[]>> _head;
             private int _length;
 
             /// <summary>
@@ -324,13 +327,37 @@ namespace GeometryHelper.Dxf
                 _put[index] = bytes;
             }
 
-            /// <summary>The record with the cells put in their places, the rest of its bytes copied as they are.</summary>
+            /// <summary>
+            /// Gives the bytes to be written in the place of those of a group of the head, before the first cell, from
+            /// <paramref name="from"/> to <paramref name="to"/> in the record the cells were counted from: a row's height or a
+            /// column's width.
+            /// </summary>
+            internal void ReplaceHead(int from, int to, byte[] bytes)
+            {
+                _head = _head ?? new SortedDictionary<int, KeyValuePair<int, byte[]>>();
+                _length += bytes.Length - (_head.TryGetValue(from, out var was) ? was.Value.Length : to - from);
+                _head[from] = new KeyValuePair<int, byte[]>(to, bytes);
+            }
+
+            /// <summary>The record with the cells and the groups of the head put in their places, the rest of its bytes copied as they are.</summary>
             internal override Rec Settle(Rec record)
             {
                 var bytes = new byte[_length];
                 var from = new int[_from.Length];
                 int at = 0;
                 int taken = 0;
+
+                if (_head != null)
+                {
+                    foreach (KeyValuePair<int, KeyValuePair<int, byte[]>> group in _head)
+                    {
+                        Buffer.BlockCopy(_record.Bytes, _record.Start + taken, bytes, at, group.Key - taken);
+                        at += group.Key - taken;
+                        Buffer.BlockCopy(group.Value.Value, 0, bytes, at, group.Value.Value.Length);
+                        at += group.Value.Value.Length;
+                        taken = group.Value.Key;
+                    }
+                }
 
                 for (int k = 0; k < _from.Length; k++)
                 {
@@ -1268,18 +1295,50 @@ namespace GeometryHelper.Dxf
 
         #region Changing an entity
 
-        /// <summary>An entity removed is not changed.</summary>
+        /// <summary>
+        /// An item taken out of the file is not changed, but for an entity erased from its space
+        /// (<see cref="IsErasedEntity"/>), which AutoCAD 2021 writes where it is opened erased.
+        /// </summary>
         private void Editable(DxfItem item)
         {
             if (item.IsRemoved)
             {
-                throw new InvalidOperationException(
-                    "The " + item.Type + " was removed from its space, and is not changed."
-                );
+                if (!IsErasedEntity(item))
+                {
+                    Refuse(item);
+                }
+
+                // What the change may have pointed at the entity, as a new extension dictionary of its own or a reactor of an
+                // entity of the drawing, goes at the next saving as at its erasing.
+                _cleaned = -1;
             }
 
             NoteChanged(item);
         }
+
+        /// <summary>
+        /// Whether an item is an entity erased from its space, or a record that follows one (a VERTEX, an ATTRIB): one that
+        /// can be brought back with what was written into it. An object of the OBJECTS section, a record of a table and a
+        /// follower taken out of its entity are none.
+        /// </summary>
+        internal static bool IsErasedEntity(DxfItem item) =>
+            item.Parent == null ? item.Space != null && item.Piece != null : item.Parent.IsRemoved;
+
+        /// <summary>As <see cref="Editable"/>, for what takes records out or puts them in, which an erased entity is refused.</summary>
+        private void Standing(DxfItem item)
+        {
+            if (item.IsRemoved)
+            {
+                Refuse(item);
+            }
+
+            NoteChanged(item);
+        }
+
+        private static void Refuse(DxfItem item) =>
+            throw new InvalidOperationException(
+                "The " + item.Type + " was removed from its space, and is not changed."
+            );
 
         /// <summary>
         /// Notes a table of a drawing that is changed: a DWG writer makes its content anew. One in no file is not noted: the

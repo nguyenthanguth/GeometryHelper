@@ -517,13 +517,6 @@ namespace GeometryHelper.Dxf
                     nameof(value),
                     "The width of an MTEXT has to be a finite number of nought or more."
                 );
-
-                if (IsErased)
-                {
-                    throw new InvalidOperationException(
-                        "The MTEXT " + (Handle ?? string.Empty) + " is erased, and is not changed."
-                    );
-                }
             }
         }
 

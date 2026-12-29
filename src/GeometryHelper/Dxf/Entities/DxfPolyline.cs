@@ -57,6 +57,9 @@ namespace GeometryHelper.Dxf
             internal byte[] Bytes;
             internal int Start;
             internal int End;
+
+            // Where the polyline's own groups begin in the record, from its start (DxfFile.SameOwn).
+            internal int OwnAt;
             internal List<int> Starts;
             internal int CountFrom;
             internal int CountTo;
@@ -139,7 +142,13 @@ namespace GeometryHelper.Dxf
                 || record.End != placed.End
             )
             {
-                placed = new Placed(Normal, Elevation, record);
+                // After a write of its colour or layer the two are those read; read anew otherwise.
+                int own = reading.OwnAt;
+                placed =
+                    placed != null
+                    && DxfFile.SameOwn(placed.Bytes, placed.Start, placed.End, placed.OwnAt, record, out int moved)
+                        ? new Placed(placed.Normal, placed.Elevation, placed.OwnAt + moved, record)
+                        : new Placed(Normal, Elevation, own, record);
                 Volatile.Write(ref reading.Placed, placed);
             }
 
@@ -149,10 +158,11 @@ namespace GeometryHelper.Dxf
         /// <summary>The normal and the elevation of a polyline, and where the record they were read from stands.</summary>
         private sealed class Placed
         {
-            internal Placed(GeoVector3 normal, double elevation, DxfFile.Rec record)
+            internal Placed(GeoVector3 normal, double elevation, int ownAt, DxfFile.Rec record)
             {
                 Normal = normal;
                 Elevation = elevation;
+                OwnAt = ownAt;
                 Bytes = record.Bytes;
                 Start = record.Start;
                 End = record.End;
@@ -161,6 +171,8 @@ namespace GeometryHelper.Dxf
             internal GeoVector3 Normal { get; }
 
             internal double Elevation { get; }
+
+            internal int OwnAt { get; }
 
             internal byte[] Bytes { get; }
 
@@ -1826,14 +1838,59 @@ namespace GeometryHelper.Dxf
         {
             Reading reading = Volatile.Read(ref _reading);
 
+            if (reading == null || reading.Read == null)
+            {
+                return null;
+            }
+
             return
-                reading != null
-                && reading.Read != null
-                && ReferenceEquals(record.Bytes, reading.Bytes)
+                ReferenceEquals(record.Bytes, reading.Bytes)
                 && record.Start == reading.Start
                 && record.End == reading.End
                 ? reading.Read
-                : null;
+                : Moved(reading, record);
+        }
+
+        /// <summary>
+        /// The vertices read, where the record since written differs before the polyline's own groups alone, as after its colour
+        /// or layer is set (<see cref="DxfFile.SameOwn"/>): where each vertex and the count stand moved by what the groups
+        /// before them grew or shrank by. Null, the record to be read, where it differs further.
+        /// </summary>
+        private static List<List<KeyValuePair<int, string>>> Moved(Reading reading, DxfFile.Rec record)
+        {
+            // One thread moves the places: another meets them moved.
+            lock (reading)
+            {
+                if (
+                    ReferenceEquals(record.Bytes, reading.Bytes)
+                    && record.Start == reading.Start
+                    && record.End == reading.End
+                )
+                {
+                    return reading.Read;
+                }
+
+                if (
+                    reading.Read == null
+                    || !DxfFile.SameOwn(reading.Bytes, reading.Start, reading.End, reading.OwnAt, record, out int moved)
+                )
+                {
+                    return null;
+                }
+
+                for (int i = 0; reading.Starts != null && i < reading.Starts.Count; i++)
+                {
+                    reading.Starts[i] += moved;
+                }
+
+                reading.CountFrom += moved;
+                reading.CountTo += moved;
+                reading.OwnAt += moved;
+                reading.Bytes = record.Bytes;
+                reading.Start = record.Start;
+                reading.End = record.End;
+                return reading.Read;
+            }
         }
 
         /// <summary>
@@ -1920,6 +1977,7 @@ namespace GeometryHelper.Dxf
                 reading.Starts = null;
             }
 
+            reading.OwnAt = groups.Count > 0 && groups[0].TypeCode == 100 ? places[0] : -1;
             reading.Read = vertices;
             reading.Bytes = record.Bytes;
             reading.Start = record.Start;

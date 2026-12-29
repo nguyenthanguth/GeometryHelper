@@ -291,7 +291,7 @@ namespace GeometryHelper.Dxf
         /// AutoCAD reads a spline of fit points as (<see cref="NurbsData"/>), 7 for five fit points alone (its D32 c1-fitonly).
         /// </summary>
         public int NumControlPoints =>
-            ReadsAsFit(out DxfNurbsData refit) ? refit.GetControlPoints().Count : Points(10).Count;
+            ReadsAsFit(out DxfNurbsData refit) ? refit.GetControlPoints().Count : Runs().Points.Count;
 
         /// <summary>
         /// Gets how many fit points the spline has, as AutoCAD's <c>NumFitPoints</c>: its groups 11, or where it has none and the
@@ -302,8 +302,9 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                int count = Points(11).Count;
-                return count > 0 || (GetInt(70, 0) & FitByKnots) == 0 ? count : FitKnots(out _).Count;
+                Reading runs = Runs();
+                int count = runs.Fit.Count;
+                return count > 0 || (Whole(runs.First(70), 0) & FitByKnots) == 0 ? count : FitKnots(out _).Count;
             }
         }
 
@@ -769,7 +770,9 @@ namespace GeometryHelper.Dxf
         {
             if (!ReadsAsFit(out DxfNurbsData refit))
             {
-                return Read(At(Points(10), index));
+                List<GeoPoint3> record = Runs().Points;
+                CheckIndex(record, index);
+                return record[index];
             }
 
             IReadOnlyList<GeoPoint3> points = refit.GetControlPoints();
@@ -1037,11 +1040,12 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when there is no point of the index.</exception>
         public GeoPoint3 GetFitPointAt(int index)
         {
-            List<List<KeyValuePair<int, string>>> points = Points(11);
+            Reading runs = Runs();
 
-            if (points.Count > 0 || (GetInt(70, 0) & FitByKnots) == 0)
+            if (runs.Fit.Count > 0 || (Whole(runs.First(70), 0) & FitByKnots) == 0)
             {
-                return Read(At(points, index));
+                CheckIndex(runs.Fit, index);
+                return runs.Fit[index];
             }
 
             List<GeoPoint3> atKnots = KnotPoints();
@@ -1991,6 +1995,12 @@ namespace GeometryHelper.Dxf
         {
             internal DxfItem Item;
             internal int Edits;
+
+            // The record read, and where the spline's own groups begin in it (DxfFile.SameOwn).
+            internal byte[] Bytes;
+            internal int Start;
+            internal int End;
+            internal int OwnAt;
             internal readonly List<GeoPoint3> Points = new List<GeoPoint3>();
             internal readonly List<GeoPoint3> Fit = new List<GeoPoint3>();
             internal readonly List<double> Knots = new List<double>();
@@ -2011,7 +2021,8 @@ namespace GeometryHelper.Dxf
         /// The record's runs of control points (groups 10, 20, 30), fit points (11, 21, 31), knots (40) and weights (41), read in one
         /// pass over its groups as <see cref="Points"/>, <see cref="Read(List{List{KeyValuePair{int, string}}})"/> and
         /// <see cref="NumberList"/> read them, and the cubic AutoCAD reads it as (<see cref="ReadsAsFit"/>): the one read last
-        /// where the spline's file has not changed since.
+        /// where the spline's file has not changed since, or the spline's own groups have not (its record the same but before
+        /// them, as after its colour or layer is set, or after a write of any other entity).
         /// </summary>
         private Reading Runs()
         {
@@ -2024,9 +2035,34 @@ namespace GeometryHelper.Dxf
                 return kept;
             }
 
-            var reading = new Reading { Item = item, Edits = edits };
+            DxfFile.Rec record = item.File.RecordAt(item, 0);
 
-            foreach (DxfTypedValue group in GetOwnGroups(0))
+            if (kept != null && ReferenceEquals(kept.Item, item))
+            {
+                bool same =
+                    ReferenceEquals(record.Bytes, kept.Bytes) && record.Start == kept.Start && record.End == kept.End;
+
+                if (same || DxfFile.SameOwn(kept.Bytes, kept.Start, kept.End, kept.OwnAt, record, out _))
+                {
+                    // The record kept stays the one compared with: its own bytes are those of the record as it stands.
+                    kept.Edits = edits;
+                    return kept;
+                }
+            }
+
+            var places = new List<int>();
+            IReadOnlyList<DxfTypedValue> own = item.File.OwnGroupsOf(item, 0, places);
+            var reading = new Reading
+            {
+                Item = item,
+                Edits = edits,
+                Bytes = record.Bytes,
+                Start = record.Start,
+                End = record.End,
+                OwnAt = own.Count > 0 && own[0].TypeCode == 100 ? places[0] : -1,
+            };
+
+            foreach (DxfTypedValue group in own)
             {
                 int code = group.TypeCode;
 
