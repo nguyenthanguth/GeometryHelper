@@ -85,6 +85,70 @@ namespace GeometryHelper.Dxf
         internal double Area => Loops.Sum(l => l.IsHole ? -l.Area(Normal) : l.Area(Normal));
 
         internal double Perimeter => Loops.Sum(l => l.Perimeter);
+
+        private bool _boxed;
+        private AcisVec _low;
+        private AcisVec _high;
+
+        /// <summary>The corner of the face's outline in a plane of the normal <see cref="CornerNormal"/>, kept for the order of a union.</summary>
+        internal GeoPoint2 Corner { get; set; }
+
+        /// <summary>The normal <see cref="Corner"/> was worked out for; none of length before it is.</summary>
+        internal AcisVec CornerNormal { get; set; }
+
+        /// <summary>The box of the face, no smaller than it: of an arc its whole ellipse, of a spline its control points.</summary>
+        internal (AcisVec Low, AcisVec High) Box
+        {
+            get
+            {
+                if (!_boxed)
+                {
+                    double x0 = double.MaxValue,
+                        y0 = double.MaxValue,
+                        z0 = double.MaxValue;
+                    double x1 = double.MinValue,
+                        y1 = double.MinValue,
+                        z1 = double.MinValue;
+
+                    void Take(AcisVec p, double reach)
+                    {
+                        x0 = Math.Min(x0, p.X - reach);
+                        y0 = Math.Min(y0, p.Y - reach);
+                        z0 = Math.Min(z0, p.Z - reach);
+                        x1 = Math.Max(x1, p.X + reach);
+                        y1 = Math.Max(y1, p.Y + reach);
+                        z1 = Math.Max(z1, p.Z + reach);
+                    }
+
+                    foreach (AcisLoop loop in Loops)
+                    {
+                        foreach (AcisCurve curve in loop.Curves)
+                        {
+                            Take(curve.Start, 0.0);
+                            Take(curve.End, 0.0);
+
+                            if (curve.IsSpline)
+                            {
+                                foreach (GeoPoint3 point in curve.Spline.Points)
+                                {
+                                    Take(new AcisVec(point.X, point.Y, point.Z), 0.0);
+                                }
+                            }
+                            else if (curve.IsConic)
+                            {
+                                Take(curve.Center, curve.Major.Length * Math.Max(1.0, curve.Ratio));
+                            }
+                        }
+                    }
+
+                    _low = new AcisVec(x0, y0, z0);
+                    _high = new AcisVec(x1, y1, z1);
+                    _boxed = true;
+                }
+
+                return (_low, _high);
+            }
+        }
     }
 
     /// <summary>
@@ -1100,13 +1164,28 @@ namespace GeometryHelper.Dxf
         /// holding the face on its plane, and for each loop its coedges, their edges and curves, and the vertices and points,
         /// numbered as ASM numbers them.
         /// </summary>
+        /// <summary>The records of the data of no body, as AutoCAD 2021 keeps an empty region: its header's alone.</summary>
+        internal static List<AcisRecord> NoRecords(AcisFormat format)
+        {
+            var roots = new List<AcisRecord>();
+
+            if (format.History)
+            {
+                roots.Add(Header());
+            }
+
+            return AcisWriter.Number(roots);
+        }
+
+        private static AcisRecord Header() => new AcisRecord("asmheader").Pointer(null).Whole(-1).Text("226.0.0.65535");
+
         internal List<AcisRecord> Records(AcisFormat format)
         {
             var roots = new List<AcisRecord>();
 
             if (format.History)
             {
-                roots.Add(new AcisRecord("asmheader").Pointer(null).Whole(-1).Text("226.0.0.65535"));
+                roots.Add(Header());
             }
 
             AcisRecord body = Start("body", format);

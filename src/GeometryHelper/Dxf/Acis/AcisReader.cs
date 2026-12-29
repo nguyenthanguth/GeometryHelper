@@ -245,6 +245,24 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Whether bytes are SAB of no body: the records of an empty region, its header's alone.</summary>
+        internal static bool HasNoBody(byte[] sab)
+        {
+            try
+            {
+                return !SabRecords(sab, true).Exists(r => r.Name == "body");
+            }
+            catch (Exception e)
+                when (e is FormatException
+                    || e is ArgumentException
+                    || e is IndexOutOfRangeException
+                    || e is NotSupportedException
+                )
+            {
+                return false;
+            }
+        }
+
         /// <summary>The wires of the body in SAB bytes, as <see cref="WiresFromSat"/> gives them; null where the bytes are not SAB as AutoCAD writes it.</summary>
         internal static AcisWires WiresFromSab(byte[] sab)
         {

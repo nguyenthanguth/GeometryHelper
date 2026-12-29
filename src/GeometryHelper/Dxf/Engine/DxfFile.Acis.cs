@@ -118,10 +118,11 @@ namespace GeometryHelper.Dxf
         // that place would lose them.
         private bool Stands(ref Dictionary<ulong, AcisPlace> places, ulong key, ref AcisPlace place)
         {
+            // A record with its bytes still to be made stands where it did, and is not made to be looked at.
             if (
-                place.Piece == null
-                    ? _slots?[place.Slot] == null
-                    : place.At < place.Piece.Records.Count && AcisHandleOf(place.Piece.Records[place.At]) == key
+                place.Piece == null ? _slots?[place.Slot] == null
+                : place.Piece.Pending is PendingSab waiting && waiting.At == place.At ? true
+                : place.At < place.Piece.Records.Count && AcisHandleOf(place.Piece.Records[place.At]) == key
             )
             {
                 return true;

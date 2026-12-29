@@ -22,32 +22,28 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         public DxfCellState GetCellState(int row, int column)
         {
-            Read().CellOf(row, column);
+            Cell(row, column);
             int state = 0;
 
-            if (IsResident)
-            {
-                EditContent(true, null, grid =>
-                {
-                    if (row < grid.Rows.Count && column < grid.Rows[row].Cells.Count)
-                    {
-                        List<KeyValuePair<int, string>> groups = grid.Rows[row].Cells[column].Groups;
-                        int at = StateAt(groups);
+            ContentGrid grid = ContentToRead();
 
-                        if (
-                            at >= 0
-                            && int.TryParse(
-                                groups[at].Value.Trim(),
-                                NumberStyles.Integer,
-                                CultureInfo.InvariantCulture,
-                                out int read
-                            )
-                        )
-                        {
-                            state = read;
-                        }
-                    }
-                });
+            if (grid != null && row < grid.Rows.Count && column < grid.Rows[row].Cells.Count)
+            {
+                List<KeyValuePair<int, string>> groups = grid.Rows[row].Cells[column].Groups;
+                int at = StateAt(groups);
+
+                if (
+                    at >= 0
+                    && int.TryParse(
+                        groups[at].Value.Trim(),
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out int read
+                    )
+                )
+                {
+                    state = read;
+                }
             }
 
             return (DxfCellState)state;
@@ -70,7 +66,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased or not in a drawing, the drawing is one before R2007 (AC1021), which holds no TABLECONTENT, or the TABLECONTENT has no such cell.</exception>
         public void SetCellState(int row, int column, DxfCellState state)
         {
-            Read().CellOf(row, column);
+            Cell(row, column);
             CheckEditable();
 
             if (!IsResident || !Item.File.Supports(1021))
@@ -164,7 +160,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(range));
             }
 
-            CheckRange(range, Read(), nameof(range));
+            CheckRange(range, Outside(), nameof(range));
             int foundRow = -1;
             int foundColumn = -1;
 
@@ -226,29 +222,19 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         public int GetCellStyleId(int row, int column)
         {
-            Read().CellOf(row, column);
+            Cell(row, column);
             int id = 0;
+            ContentGrid grid = ContentToRead();
 
-            if (IsResident)
+            if (grid != null && row < grid.Rows.Count && column < grid.Rows[row].Cells.Count)
             {
-                EditContent(true, null, grid =>
-                {
-                    if (row < grid.Rows.Count && column < grid.Rows[row].Cells.Count)
-                    {
-                        List<KeyValuePair<int, string>> groups = grid.Rows[row].Cells[column].Groups;
-                        int at = StyleIdAt(groups);
+                List<KeyValuePair<int, string>> groups = grid.Rows[row].Cells[column].Groups;
+                int at = StyleIdAt(groups);
 
-                        if (at >= 0)
-                        {
-                            int.TryParse(
-                                groups[at].Value.Trim(),
-                                NumberStyles.Integer,
-                                CultureInfo.InvariantCulture,
-                                out id
-                            );
-                        }
-                    }
-                });
+                if (at >= 0)
+                {
+                    int.TryParse(groups[at].Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out id);
+                }
             }
 
             return id;
@@ -266,7 +252,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the table is erased or not in a drawing, the drawing is one before R2007, or the TABLECONTENT has no such cell.</exception>
         public void SetCellStyleId(int row, int column, int id)
         {
-            Read().CellOf(row, column);
+            Cell(row, column);
             CheckEditable();
 
             if (!IsResident || !Item.File.Supports(1021))
@@ -357,7 +343,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(block));
             }
 
-            Read().CellOf(row, column);
+            Cell(row, column);
             CheckEditable();
 
             if (!IsResident || !ReferenceEquals(block.Item?.File, Item.File) || block.Handle == null)

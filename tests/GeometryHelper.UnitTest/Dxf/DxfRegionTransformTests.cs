@@ -298,7 +298,13 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(handle, region.Handle);
             Assert.Equal(Math.PI * 9.0, Saved(database).GetRegionShape().Area, 9);
-            Assert.Throws<ArgumentNullException>(() => region.SetRegionShape(null));
+
+            // Null empties it, as AutoCAD 2021 leaves the region a union has taken in: a REGION of no body, read as none.
+            region.SetRegionShape(null);
+            Assert.Null(region.GetRegionShape());
+            Assert.Null(Saved(database).GetRegionShape());
+            region.SetRegionShape(disc);
+            Assert.Equal(Math.PI * 9.0, Saved(database).GetRegionShape().Area, 9);
         }
 
         [Fact]

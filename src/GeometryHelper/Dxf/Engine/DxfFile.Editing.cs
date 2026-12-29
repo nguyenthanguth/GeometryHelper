@@ -160,7 +160,7 @@ namespace GeometryHelper.Dxf
                         {
                             if (ReferenceEquals(_pending, pending))
                             {
-                                _records[0] = pending.Settle(_records[0]);
+                                _records[pending.At] = pending.Settle(_records[pending.At]);
                                 Volatile.Write(ref _pending, null);
                             }
                         }
@@ -178,7 +178,7 @@ namespace GeometryHelper.Dxf
             /// <summary>How many records there are, none of them put together to be counted.</summary>
             internal int Count => _records.Count;
 
-            /// <summary>What is written into the first record and not yet put in it; null where there is nothing.</summary>
+            /// <summary>What is written into a record of the piece and not yet put in it; null where there is nothing.</summary>
             internal PendingRecord Pending => Volatile.Read(ref _pending);
 
             /// <summary>Keeps what is to be put into the first record when it is next read, the record as it stands now being the one it was counted from.</summary>
@@ -188,6 +188,9 @@ namespace GeometryHelper.Dxf
         /// <summary>What is written into the first record of an entity and put in it when the record is next read.</summary>
         internal abstract class PendingRecord
         {
+            /// <summary>The place among its piece's records of the record written into: the first, but for data of ACIS.</summary>
+            internal virtual int At => 0;
+
             /// <summary>The record that was written into, as it stood before.</summary>
             internal abstract Rec Base { get; }
 

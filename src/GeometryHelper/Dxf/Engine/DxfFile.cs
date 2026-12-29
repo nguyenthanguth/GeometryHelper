@@ -1001,6 +1001,12 @@ namespace GeometryHelper.Dxf
                         shown = 1;
                     }
 
+                    // Nothing after a table's marker is of its look or its handle, and its cells are megabytes.
+                    if (stopAtBody)
+                    {
+                        break;
+                    }
+
                     continue;
                 }
 

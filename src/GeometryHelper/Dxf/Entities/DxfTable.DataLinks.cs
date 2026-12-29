@@ -309,7 +309,7 @@ namespace GeometryHelper.Dxf
         /// TABLECONTENT with no such cell, or the cell is in a range linked otherwise.</exception>
         public void SetDataLink(int row, int column, DxfDataLink dataLink)
         {
-            Read().CellOf(row, column);
+            Cell(row, column);
             SetDataLink(new DxfCellRange(row, column, row, column), dataLink);
         }
 
@@ -527,7 +527,7 @@ namespace GeometryHelper.Dxf
         /// <summary>The first linked range, by its top left cell row by row, that holds a cell and whose DATALINK the drawing has; null where none does.</summary>
         private LinkedRange Covering(int row, int column, out DxfDataLink found)
         {
-            Read().CellOf(row, column);
+            Cell(row, column);
             found = null;
 
             foreach (LinkedRange link in CurrentLinks())
