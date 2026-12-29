@@ -542,6 +542,7 @@ namespace GeometryHelper.Dxf
             }
 
             var entries = new List<KeyValuePair<string, DxfItem>>();
+            item.File.StandByExtension(item);
             string handle = item.File.ExtensionDictionaryOf(item);
             DxfItem extension = handle == null ? null : item.File.ObjectItem(handle);
             DxfDBDictionary contexts = ChildDictionary(

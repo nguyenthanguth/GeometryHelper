@@ -127,7 +127,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
                 face.Erase();
                 Assert.DoesNotContain(Records(db.ToText()), r => HandleOf(r) == face.Handle);
-                Assert.Throws<InvalidOperationException>(() => face.SetVertexAt(0, new GeoPoint3(1, 1, 1)));
+                // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+                face.SetVertexAt(0, new GeoPoint3(1, 1, 1));
+                Assert.True(face.IsErased);
             }
         }
 

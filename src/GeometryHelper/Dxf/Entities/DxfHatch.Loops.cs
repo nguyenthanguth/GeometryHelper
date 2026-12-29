@@ -729,6 +729,9 @@ namespace GeometryHelper.Dxf
 
             internal int End { get; set; }
 
+            // Where the HATCH's own groups begin in the record, from its start (DxfFile.SameOwn).
+            internal int OwnAt { get; set; }
+
             internal List<List<KeyValuePair<int, string>>> Loops { get; set; }
 
             internal double Elevation { get; set; }
@@ -753,6 +756,28 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The same lines as the stretches the loops cut, when asked for.</summary>
             internal LineRuns HatchLineRuns { get; set; }
+
+            /// <summary>
+            /// The same of a record whose own groups stand <paramref name="moved"/> bytes further from its start: a snapshot of
+            /// its own, the one before being still read by whoever holds it.
+            /// </summary>
+            internal Snapshot MovedTo(DxfFile.Rec record, int moved)
+            {
+                var made = (Snapshot)MemberwiseClone();
+                made.Bytes = record.Bytes;
+                made.Start = record.Start;
+                made.End = record.End;
+                made.OwnAt = OwnAt + moved;
+
+                if (Starts != null)
+                {
+                    made.Starts = Starts.ConvertAll(at => at + moved);
+                    made.CountFrom = CountFrom + moved;
+                    made.CountTo = CountTo + moved;
+                }
+
+                return made;
+            }
         }
 
         /// <summary>
@@ -774,6 +799,15 @@ namespace GeometryHelper.Dxf
                 return snapshot;
             }
 
+            // After a write of its colour or layer the loops are those read, with what was worked out of them.
+            if (
+                snapshot != null
+                && DxfFile.SameOwn(snapshot.Bytes, snapshot.Start, snapshot.End, snapshot.OwnAt, record, out int moved)
+            )
+            {
+                return _snapshot = snapshot.MovedTo(record, moved);
+            }
+
             var places = new List<int>();
             IReadOnlyList<DxfTypedValue> own = Item.File.OwnGroupsOf(Item, 0, places);
             List<KeyValuePair<int, string>> run = Run(own);
@@ -783,6 +817,7 @@ namespace GeometryHelper.Dxf
                 Bytes = record.Bytes,
                 Start = record.Start,
                 End = record.End,
+                OwnAt = own.Count > 0 && own[0].TypeCode == 100 ? places[0] : -1,
                 Loops = Loops(parts),
                 Elevation = Num(parts.Text(30), 0.0),
                 Normal = GetNormal(),

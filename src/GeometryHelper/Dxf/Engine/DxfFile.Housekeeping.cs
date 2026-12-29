@@ -445,7 +445,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void HandOver(DxfItem item, DxfItem from, bool keepData, bool keepDictionary)
         {
-            Editable(item);
+            Standing(item);
             DxfSpace space = item.Space;
             List<Rec> old = RecordsOf(item);
             Rec oldHead = old[0];

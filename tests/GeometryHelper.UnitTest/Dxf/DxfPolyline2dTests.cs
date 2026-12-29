@@ -246,7 +246,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(polyline.IsErased);
             Assert.True(polyline.First().IsErased);
             Assert.True(vertex.IsErased);
-            Assert.Throws<InvalidOperationException>(() => vertex.Bulge = 1.0);
+            // AutoCAD 2021 writes an entity opened erased (g57/acad, ms/probe/qa.cs), and it stays erased.
+            vertex.Bulge = 1.0;
+            Assert.Equal(1.0, vertex.Bulge, 9);
         }
 
         #endregion

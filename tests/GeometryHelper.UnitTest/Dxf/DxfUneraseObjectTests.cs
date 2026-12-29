@@ -99,6 +99,70 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.False(read.Contains("B"));
         }
 
+        // Saved, the extension dictionary goes with the erased object; brought back, it is written again, what it held and what
+        // that held with it.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AnObjectWithAnExtensionDictionary_ComesBackWithIt_AfterASave(bool dictionary)
+        {
+            var db = new DxfDatabase("AC1032");
+
+            if (dictionary)
+            {
+                db.NamedObjectsDictionary.SetAt("K", new DxfDBDictionary());
+            }
+            else
+            {
+                db.NamedObjectsDictionary.SetAt("K", Record("one"));
+            }
+
+            DxfDBObject value = db.NamedObjectsDictionary.GetAt("K");
+            value.CreateExtensionDictionary();
+            value.ExtensionDictionary.SetAt("X", Record("inner"));
+            value.ExtensionDictionary.GetAt("X").CreateExtensionDictionary();
+            value.ExtensionDictionary.GetAt("X").ExtensionDictionary.SetAt("Y", Record("deep"));
+            string handle = value.ExtensionDictionary.Handle;
+
+            if (value is DxfXrecord record)
+            {
+                record.Erase();
+            }
+            else
+            {
+                db.NamedObjectsDictionary.Remove("K");
+            }
+
+            Assert.False(Saved(db).NamedObjectsDictionary.Contains("K"));
+            Assert.Null(db.UneraseRefusal(value));
+            db.UneraseObjects(new[] { value });
+
+            DxfDatabase read = Saved(db);
+            Assert.Equal(0, read.Audit(false).Count);
+            DxfDBObject back = read.NamedObjectsDictionary.GetAt("K");
+            Assert.Equal(handle, back.ExtensionDictionary.Handle);
+            Assert.Equal("inner", Text(back.ExtensionDictionary, "X"));
+            Assert.Equal("deep", Text(back.ExtensionDictionary.GetAt("X").ExtensionDictionary, "Y"));
+            Assert.Equal(handle, value.ExtensionDictionary.Handle);
+        }
+
+        // An extension dictionary that holds what is neither a dictionary nor an XRECORD is not written again, and the object is
+        // refused after a save.
+        [Fact]
+        public void AnExtensionDictionaryOfOtherObjects_IsNotKept_AndSaysSo()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.NamedObjectsDictionary.SetAt("K", Record("one"));
+            var record = (DxfXrecord)db.NamedObjectsDictionary.GetAt("K");
+            record.CreateExtensionDictionary();
+            record.ExtensionDictionary.SetAt("G", new DxfGroup("g", true));
+            record.Erase();
+            Assert.Null(db.UneraseRefusal(record));
+            Saved(db);
+
+            Assert.Contains("extension dictionary", db.UneraseRefusal(record));
+        }
+
         [Fact]
         public void WhatCannotComeBack_IsRefused_AndNothingDoes()
         {

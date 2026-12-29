@@ -290,7 +290,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void RemoveRecord(DxfItem item)
         {
-            Editable(item);
+            Standing(item);
             bool isObject = IsObject(item);
             List<Rec> records = RecordsOf(item);
 

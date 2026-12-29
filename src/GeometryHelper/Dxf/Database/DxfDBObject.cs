@@ -100,8 +100,12 @@ namespace GeometryHelper.Dxf
         public string OwnerHandle => IsResident ? _item.File.OwnerOf(_item) : null;
 
         /// <summary>
-        /// Gets whether the object has been erased from its file: it is read still, as it was, but is no longer saved and is
-        /// not changed.
+        /// Gets whether the object has been erased from its file: it is read still, as it was, but is no longer saved. An erased
+        /// object of the OBJECTS section and an erased record of a table are not changed; an erased entity is written, as
+        /// AutoCAD 2021 writes one opened erased, and <see cref="DxfDatabase.UneraseObjects(IEnumerable{DxfEntity})"/> brings it
+        /// back as written: a LINE 10 long erased, given colour 3 and brought back is that LINE in green. What takes records
+        /// out of an erased entity or puts them in (a vertex of a polyline, an attribute of an INSERT) is refused, as are the
+        /// cells of an erased table.
         /// </summary>
         public bool IsErased => _item != null && _item.IsRemoved;
 
@@ -125,6 +129,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
+                _item?.File.StandByExtension(_item);
                 string handle = _item == null ? null : _item.File.ExtensionDictionaryOf(_item);
                 DxfItem dictionary = handle == null ? null : _item.File.ObjectItem(handle);
                 return dictionary == null ? null : OfObject(dictionary) as DxfDBDictionary;
@@ -147,7 +152,8 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            DxfFile file = InFile("be given an extension dictionary");
+            // AutoCAD 2021 gives an erased entity its dictionary too; an erased object or record has none made.
+            DxfFile file = InFile("be given an extension dictionary", _item != null && DxfFile.IsErasedEntity(_item));
             OfObject(DxfTable.MakeExtensionDictionary(file, _item, true));
         }
 
@@ -817,7 +823,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The file of the object, which it is in and not erased from, for what is to be done.</summary>
-        private protected DxfFile InFile(string what)
+        private protected DxfFile InFile(string what, bool erasedToo = false)
         {
             if (_item == null || !IsResident || HasNoRecord)
             {
@@ -826,7 +832,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (IsErased)
+            if (IsErased && !erasedToo)
             {
                 throw new InvalidOperationException(
                     "The " + GetType().Name + " " + (Handle ?? string.Empty) + " is erased, and is not changed."

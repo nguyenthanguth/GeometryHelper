@@ -468,13 +468,6 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(entity));
             }
 
-            if (IsErased)
-            {
-                throw new InvalidOperationException(
-                    "The " + Item.Type + " " + (Handle ?? string.Empty) + " is erased, and is not changed."
-                );
-            }
-
             string layer = entity.Layer;
             int colour = entity.ColorIndex;
             int? trueColour = entity.TrueColor;
