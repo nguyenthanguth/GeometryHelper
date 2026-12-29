@@ -42,7 +42,7 @@ namespace GeometryHelper.UnitTest.Dxf
         /// on 20 October 2026 at 13:31:10.484 and owning an XRECORD (A02); each cell given names it after its 92, made odd, by
         /// the run LibreDWG gives a TABLECONTENT cell's linked data (340, 93, 94, 96), of the rows and columns given.
         /// </summary>
-        private static string Linked(string text, int option, params (string Cell, int Rows, int Columns)[] cells)
+        internal static string Linked(string text, int option, params (string Cell, int Rows, int Columns)[] cells)
         {
             string linked = text.Replace("$HANDSEED\n  5\n10A\n", "$HANDSEED\n  5\nA03\n")
                 .Replace("  3\nEZDXF_META\n350\n2D\n", "  3\nACAD_DATALINK\n350\nA00\n  3\nEZDXF_META\n350\n2D\n")

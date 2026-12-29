@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 
 namespace GeometryHelper.Dxf
@@ -443,11 +444,50 @@ namespace GeometryHelper.Dxf
         /// handle (344). False where the cell has an override the new form is not known to flag (a border's), a group that is none
         /// of those of a text, a field or a block cell, or text in several groups.
         /// </summary>
+        /// <summary>
+        /// Converts one cell of the pre-R2007 form into the R2007+ form, the rules of <see cref="CellUpCore"/>, so that
+        /// <see cref="DxfTable"/> appended into an R2007 drawing or later shares them. False, nothing added, where the cell
+        /// is not of the old form.
+        /// </summary>
+        internal static bool TryCellUp(
+            IReadOnlyList<KeyValuePair<int, string>> cell,
+            bool padded,
+            Func<string, bool> isField,
+            List<KeyValuePair<int, string>> made
+        )
+        {
+            var converted = new List<Group>(cell.Count + 12);
+
+            if (
+                !CellUpCore(
+                    cell.Select(g => new Group(g.Key, g.Value)).ToList(),
+                    isField,
+                    (code, value) => Whole(code, value, padded),
+                    converted,
+                    null
+                )
+            )
+            {
+                return false;
+            }
+
+            made.AddRange(converted.Select(g => new KeyValuePair<int, string>(g.Code, g.Value)));
+            return true;
+        }
+
         private bool CellUp(
             List<Group> cell,
             List<Group> made,
             bool heldElsewhere,
             (double Checksum, List<Group> Value)? kept = null
+        ) => CellUpCore(cell, h => IsCellField(h, heldElsewhere), Whole, made, kept);
+
+        private static bool CellUpCore(
+            List<Group> cell,
+            Func<string, bool> isField,
+            Func<int, int, Group> wholeGroup,
+            List<Group> made,
+            (double Checksum, List<Group> Value)? kept
         )
         {
             // The reader of a DWG gives the overrides of a cell between its state (178) and its rotation (145), AutoCAD's DXF after
@@ -484,12 +524,23 @@ namespace GeometryHelper.Dxf
             {
                 // A cell that shows a field has the field's handle where its words would stand (see CellDown). A field the
                 // drawing does not hold is none: the cell then has no words, as on the way down.
-                if (IsCellField(cell[from].Value, heldElsewhere))
+                if (isField(cell[from].Value))
                 {
                     field = cell[from].Value;
                 }
 
                 from++;
+
+                // The words the field came to, which SetFieldValue writes after the handle: the newer form keeps them in the
+                // field alone, and in a cell of a field the drawing does not hold they are the cell's own.
+                var words = new StringBuilder();
+
+                while (from < cell.Count && (cell[from].Code == 3 || cell[from].Code == 1))
+                {
+                    words.Append(cell[from++].Value);
+                }
+
+                text = field == null ? words.ToString() : string.Empty;
             }
             else if (!block)
             {
@@ -530,7 +581,7 @@ namespace GeometryHelper.Dxf
             // flag has no copy four bits up (that bit is the content's), nor the cell with only a top border: 17 472 stays 17 472.
             flags &= 0xFFFF;
             bool content = (!block && (text.Length > 0 || field != null)) || (flags & 0x8800) != 0;
-            made.Add(Whole(91, flags | (content ? ContentBit : 0) | ((flags & 0x3000) << 4)));
+            made.Add(wholeGroup(91, flags | (content ? ContentBit : 0) | ((flags & 0x3000) << 4)));
             made.Add(cell[7]);
             made.Add(cell[8]);
 
@@ -540,7 +591,7 @@ namespace GeometryHelper.Dxf
             }
 
             made.AddRange(cell.GetRange(from, cell.Count - from));
-            made.Add(Whole(92, 0));
+            made.Add(wholeGroup(92, 0));
             made.Add(new Group(301, "CELL_VALUE"));
 
             // A number, date, point or general value comes back where the words are still those it showed (check g10).
@@ -553,14 +604,14 @@ namespace GeometryHelper.Dxf
 
             // AutoCAD 2021 writes the value of a field cell as that of a block cell, 93 1 and 90 4, with no words.
             made.Add(
-                Whole(
+                wholeGroup(
                     93,
                     block || field != null ? 1
                         : has ? 6
                         : 7
                 )
             );
-            made.Add(Whole(90, has || field != null ? 4 : 0));
+            made.Add(wholeGroup(90, has || field != null ? 4 : 0));
 
             if (!block && has)
             {
@@ -570,7 +621,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            made.Add(Whole(94, 0));
+            made.Add(wholeGroup(94, 0));
             made.Add(new Group(300, string.Empty));
 
             foreach (Group part in Chunked(text, 303))
@@ -1902,7 +1953,27 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void FieldDown(Record field)
         {
-            List<Group> groups = field.Groups;
+            if (FieldDownCore(field.Groups, Whole) is List<Group> made)
+            {
+                field.Groups = made;
+            }
+        }
+
+        /// <summary>
+        /// The groups of a FIELD in the form of R2004, the rules of <see cref="FieldDown"/>, so that a copy of a field into a
+        /// drawing of R2004 shares them; null where the groups are not of a shape that is known.
+        /// </summary>
+        internal static List<KeyValuePair<int, string>> FieldOfR2004(
+            IEnumerable<KeyValuePair<int, string>> field,
+            bool padded
+        ) =>
+            FieldDownCore(field.Select(g => new Group(g.Key, g.Value)).ToList(), (code, value) =>
+                Whole(code, value, padded)
+            )
+                ?.ConvertAll(g => new KeyValuePair<int, string>(g.Code, g.Value));
+
+        private static List<Group> FieldDownCore(List<Group> groups, Func<int, int, Group> wholeGroup)
+        {
             var made = new List<Group>(groups.Count);
             string format = string.Empty;
 
@@ -1926,7 +1997,7 @@ namespace GeometryHelper.Dxf
 
                 if (unit < 0 || groups[unit + 1].Code != 300)
                 {
-                    return;
+                    return null;
                 }
 
                 string type = groups[i + 2].Value.Trim();
@@ -1937,7 +2008,7 @@ namespace GeometryHelper.Dxf
 
                     if (type == "8" && group.Code == 92)
                     {
-                        group = Whole(92, 8);
+                        group = wholeGroup(92, 8);
                     }
                     else if (type == "8" && group.Code == 310)
                     {
@@ -1949,7 +2020,7 @@ namespace GeometryHelper.Dxf
 
                 if (type == "0" && unit == i + 3)
                 {
-                    made.Add(Whole(91, 0));
+                    made.Add(wholeGroup(91, 0));
                 }
 
                 if (own)
@@ -1968,8 +2039,10 @@ namespace GeometryHelper.Dxf
             if (at > 0 && at < made.Count && made[at].Code == 91)
             {
                 made.Insert(at, new Group(4, format));
-                field.Groups = made;
+                return made;
             }
+
+            return null;
         }
 
         /// <summary>

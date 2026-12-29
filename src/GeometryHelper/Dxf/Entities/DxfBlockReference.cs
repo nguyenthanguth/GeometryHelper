@@ -767,6 +767,7 @@ namespace GeometryHelper.Dxf
             if (!ended)
             {
                 InsertFollowerAt(RecordCount, new DxfUnknownEntity(DxfFile.Detached("SEQEND", new DxfTypedValue[0])));
+                GiveSeqendCurrentLook();
             }
 
             // A record put among an entity's takes the entity's layer; an ATTRIB keeps its own, as AutoCAD keeps it.

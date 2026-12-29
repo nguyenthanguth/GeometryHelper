@@ -221,6 +221,13 @@ namespace GeometryHelper.Dxf
             }
 
             bool madeInCode = Item.File.IsMadeInCode;
+            _clonedFields = _copiedFrom != null && !FieldsComeWithCaller ? FieldPointers() : null;
+
+            if (madeInCode)
+            {
+                CheckShownWhenAdded(database);
+            }
+
             DxfDimGroups g = Own();
             bool changed = false;
 
@@ -273,6 +280,37 @@ namespace GeometryHelper.Dxf
                         g.List.InsertRange(from, converted);
                         changed = true;
                     }
+                }
+            }
+            else if (!g.List.Exists(group => group.Key == 301))
+            {
+                // A copy from a drawing before R2007 holds its cells in that form, which AutoCAD 2021 reads as empty cells
+                // from a DXF of R2007 or later: they are given the newer form, all of them or, where one holds more than the
+                // converter knows, none.
+                var layout = new Layout(g);
+                var converted = new List<List<KeyValuePair<int, string>>>();
+                bool all = true;
+
+                for (int k = 0; k < layout.CellStart.Count && all; k++)
+                {
+                    int from = layout.CellStart[k];
+                    int to = k + 1 < layout.CellStart.Count ? layout.CellStart[k + 1] : layout.CellsEnd;
+                    converted.Add(new List<KeyValuePair<int, string>>());
+                    all = DxfVersionConverter.TryCellUp(
+                        g.List.GetRange(from, to - from),
+                        file.IsPadded,
+                        h => true,
+                        converted[k]
+                    );
+                }
+
+                for (int k = converted.Count - 1; k >= 0 && all; k--)
+                {
+                    int from = layout.CellStart[k];
+                    int to = k + 1 < layout.CellStart.Count ? layout.CellStart[k + 1] : layout.CellsEnd;
+                    g.List.RemoveRange(from, to - from);
+                    g.List.InsertRange(from, converted[k]);
+                    changed = true;
                 }
             }
 
@@ -342,7 +380,15 @@ namespace GeometryHelper.Dxf
         /// <summary>A table made in code, now in its drawing: its first row merged across as AutoCAD's title, and drawn in its block.</summary>
         internal override void Appended(bool madeInCode)
         {
+            // A copy of Clone appended by itself is given fields of its own, as AutoCAD 2021's deep clone gives them: its
+            // cells name the original's, which within a drawing go with the original and in another are no fields at all.
+            if (_clonedFields?.Count > 0)
+            {
+                Item.File.CopyClonedFields(_copiedFrom.Item.File, _copiedFrom, this, _clonedFields);
+            }
+
             // In a drawing now, its style is its own: nothing keeps the drawing it was copied from, or what was read there.
+            _clonedFields = null;
             _copiedFrom = null;
             _layout = null;
             _pending.Clear();
@@ -354,6 +400,8 @@ namespace GeometryHelper.Dxf
                 BreakAsCopied();
                 return;
             }
+
+            ShowWhatWasSetShown();
 
             if (NumColumns > 1 && !IsTitleSuppressed)
             {

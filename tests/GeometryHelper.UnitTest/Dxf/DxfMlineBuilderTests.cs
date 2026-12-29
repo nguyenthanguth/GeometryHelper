@@ -287,9 +287,14 @@ namespace GeometryHelper.UnitTest.Dxf
                 new DxfMlineStyleElement(1.0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2), "BYLAYER"),
                 new DxfMlineStyleElement(0.25, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2), "BYLAYER")
             );
-            settings.StartAngle = 0.0;
-            settings.EndAngle = 0.0;
-            var builder = new DxfMlineBuilder(db.AddMlineStyle("GHUNS", settings));
+            db.AddMlineStyle("GHUNS", settings);
+
+            // Angles of 0 are refused of a new style, as AutoCAD refuses them; a drawing that holds one is read and built on.
+            string text = db.ToText().Replace("\r\n", "\n");
+            int at = text.IndexOf("\nGHUNS\n", StringComparison.Ordinal);
+            string style = text.Substring(at).Replace(" 51\n90\n 52\n90\n", " 51\n0\n 52\n0\n");
+            db = DxfDatabase.Parse(text.Substring(0, at) + style);
+            var builder = new DxfMlineBuilder((DxfMlineStyle)db.MLStyleDictionary.GetAt("GHUNS"));
             builder.Points.Add(P(0, 0));
             builder.Points.Add(P(100, 0));
             builder.Points.Add(P(100, 100));
@@ -620,9 +625,8 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfDatabase db = Blank();
 
             Assert.Throws<ArgumentException>(() => Builder(db, 1.0, DxfMlineJustification.Top, P(0, 0)).Build());
-            Assert.Throws<ArgumentException>(() =>
-                Builder(db, 1.0, DxfMlineJustification.Top, P(0, 0), P(0, 0.0001)).Build()
-            );
+            // Two points within the tolerance are a segment of no length, which AutoCAD 2021 keeps.
+            Assert.NotNull(Builder(db, 1.0, DxfMlineJustification.Top, P(0, 0), P(0, 0.0001)).Build());
             DxfMlineBuilder closed = Builder(db, 1.0, DxfMlineJustification.Top, P(0, 0), P(10, 0));
             closed.IsClosed = true;
             Assert.Throws<ArgumentException>(() => closed.Build());

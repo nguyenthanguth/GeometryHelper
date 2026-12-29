@@ -39,9 +39,10 @@ namespace GeometryHelper.Dxf
     /// values its block cells give their blocks' attributes where the block comes with it, as it does to a drawing that has no
     /// block of its name: each pointer to an attribute definition (331) names the copy of that definition, as AutoCAD's deep
     /// clone maps it. Where the drawing has a block of the name, which the cell then shows, a pointer is left out with its
-    /// value (300) and the cell's count (179) made to agree, as AutoCAD reads the pairs by that count. A copy in the table's own
-    /// drawing shares the original's fields (344): a field one lets go of is kept while the other holds it, but erasing the
-    /// original table leaves the copy's 344s naming nothing, a limit listed for later.
+    /// value (300) and the cell's count (179) made to agree, as AutoCAD reads the pairs by that count. <c>WblockCloneObjects</c>,
+    /// <c>CloneWithConstraints</c> and <c>Insert</c> give the copy fields of its own (344) and its data links, as AutoCAD
+    /// 2021's deep clone does. A copy of <see cref="DxfEntity.Clone"/> appended by itself is given fields of its own as well,
+    /// those its original has when it is appended, and no data link.
     /// </para>
     /// <para>
     /// AutoCAD 2021 merges across a table some rows it reads unmerged, the first among them, when it loads a file, and saves
@@ -253,7 +254,9 @@ namespace GeometryHelper.Dxf
         /// it out again, as AutoCAD's own DXF of it does.
         /// </summary>
         /// <value>Set, the table's own flag, none where its style says the same, and the kinds of its rows with it, as AutoCAD 2021
-        /// writes them; the block the table is drawn with stays as it is until <see cref="RecomputeTableBlock"/>.</value>
+        /// writes them; the block the table is drawn with stays as it is until <see cref="RecomputeTableBlock"/>. Set false on a
+        /// table in no drawing, it is shown once added over a style that leaves it out, which a drawing older than R2007 refuses
+        /// as the table is added. A DWG of R2007 keeps the title shown over its style, not the header.</value>
         /// <exception cref="InvalidOperationException">Thrown when set on a table that is erased.</exception>
         public bool IsTitleSuppressed
         {
@@ -416,7 +419,7 @@ namespace GeometryHelper.Dxf
         /// <param name="col">The column, from nought.</param>
         /// <returns>The text, with its codes, as <c>\P</c> for a new line.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        public string TextString(int row, int col) => Cell(row, col).Words();
+        public string TextString(int row, int col) => Shown(row, col).Words();
 
         /// <summary>
         /// Gets the text of a cell as the editor opens it, as AutoCAD 2021's <c>GetTextString(FormatOption.ForEditing)</c>: a
@@ -434,7 +437,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         public string TextStringForEditing(int row, int col)
         {
-            CellView cell = Cell(row, col);
+            CellView cell = Shown(row, col);
 
             if (cell.ValueFrom < 0 || cell.Whole(171, 1) == (int)DxfTableCellType.BlockCell)
             {
@@ -499,7 +502,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         public object Value(int row, int col)
         {
-            CellView cell = Cell(row, col);
+            CellView cell = Shown(row, col);
 
             // A date or a time is the DateTime AutoCAD 2021's Value gave (D42): 1/1/2020 12:30 the 1st of January 2020 at 12:30,
             // 12:30 alone the 30th of December 1899 at 12:30.
@@ -1481,6 +1484,13 @@ namespace GeometryHelper.Dxf
             _copiedBreaks = source.IsResident && !source.MayBeBroken() ? null : source.ReadBreaks()?.OfCopy();
             _copiedFrom = source.IsResident ? source : source._copiedFrom;
         }
+
+        // The fields the cells of a copy named as it was appended, records of the drawing of the table it was copied from, of
+        // which it is given its own once it is in a drawing.
+        private List<(int Row, int Column, string Handle)> _clonedFields;
+
+        /// <summary>Set on a copy whose caller copies the fields of its cells itself, as <c>WblockCloneObjects</c> does.</summary>
+        internal bool FieldsComeWithCaller { get; set; }
 
         /// <summary>The table whose style gives this one its looks: itself in a drawing, else the one it was copied from; null where neither is in a drawing.</summary>
         private DxfTable Styled =>

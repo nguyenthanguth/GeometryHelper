@@ -642,7 +642,7 @@ namespace GeometryHelper.Dxf
                     BlockTable.Add(made);
 
                     // An annotative block stays one, as AutoCAD 2021's Insert merges it (check D35d).
-                    if (block.Annotative == DxfAnnotativeStates.True && File.Supports(1021))
+                    if (block.Annotative == DxfAnnotativeStates.True && File.Supports(1015))
                     {
                         made.WriteXData(block.GetXDataForApplication("AcadAnnotative"), false);
                     }

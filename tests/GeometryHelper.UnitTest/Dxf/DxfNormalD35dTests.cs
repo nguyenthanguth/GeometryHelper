@@ -431,14 +431,16 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnAnnotativeCopyAddedToADrawingOfNoScales_IsPlacedWhereItIsRead_AsBefore()
+        public void AnAnnotativeCopyAddedToADrawingOfR2000_KeepsItsScales_PlacedWhereItIsRead()
         {
-            // A drawing of R2000 holds no list of scales: the copy is given the placing it is read at, its contexts left.
+            // AutoCAD 2021 saves the scales of annotative objects in R2000 and R2004 (16 of 16 in its DXF of R2000, and it
+            // shows the objects on reopening; G58 read the library's copies there annotative, ACDB_ANNOTATIONSCALES holding
+            // 1:1 and 1:50): the copy keeps them.
             DxfDatabase source = DxfDatabase.Parse(Drawing(false));
             DxfDatabase target = new DxfDatabase("AC1015");
             var copy = (DxfDBText)Grid(source).Clone();
             target.ModelSpace.AppendEntity(copy);
-            Assert.Empty(ShownAt(target, copy));
+            Assert.Equal(new[] { "1:1", "1:2" }, ShownAt(target, copy));
             Assert.Equal(new GeoPoint3(11.0, 12.0, 0.0), copy.Position);
             Assert.Equal(1.25, copy.Height);
         }
