@@ -80,7 +80,8 @@ namespace GeometryHelper.Dxf
                     DxfItem dependency = ObjectItem(reactor);
                     bool geometry = dependency?.Type == "ACDBASSOCGEOMDEPENDENCY";
 
-                    if (!geometry && dependency?.Type != "ACDBASSOCDEPENDENCY")
+                    // Those of an entity that left the plane are cut when the file is saved: a copy takes none of them.
+                    if (!geometry && dependency?.Type != "ACDBASSOCDEPENDENCY" || _leftPlane?.Contains(reactor) == true)
                     {
                         continue;
                     }

@@ -57,8 +57,17 @@ gives where the boxes of two entities meet.
 as AutoCAD 2021 writes them: a block held by a constraint goes with its geometry, and the line of a constraint between two
 points with its first. The library solves no constraint. Where the constraints are no longer met, a line moved without the
 others it is tied to, or turned with a horizontal constraint on it, AutoCAD drops the constraints when it opens such a DXF
-and keeps them of a DWG. A length or a radius is not solved after a scale. An entity moved out of the plane of the
-constraints keeps them as they were: AutoCAD's MOVE removes them there, and its AUDIT counts errors in such a drawing.
+and keeps them of a DWG, where its AUDIT counts an error for an object of a tied pair moved alone. A length or a radius is
+not solved after a scale.
+
+An entity taken out of the plane of the constraints, a line moved 5 in z or a circle tilted, loses them when the drawing is
+saved, as at AutoCAD 2021's MOVE: a dimensional constraint goes with its dimension and variable, and a geometry with no
+constraint left goes too. Moving it back before the save does not bring them back. A line tilted about itself stays in the
+plane and keeps them. A scale that differs along the axes of the plane keeps the nodes as they were.
+
+A Fix goes with its entity too, so that the drawing stays consistent; AutoCAD 2021 keeps the point a Fix holds where it
+was, even when all the objects are moved through its API: of a line from (0, 0) to (10, 0) held at its start and moved by
+(3, 2) it makes one from (0, 0) to (13, 2), where the library's runs from (3, 2) to (13, 2), held at (3, 2).
 
 ## Curves
 

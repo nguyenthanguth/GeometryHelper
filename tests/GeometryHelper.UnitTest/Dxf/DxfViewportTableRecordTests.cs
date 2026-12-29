@@ -1,10 +1,12 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
+using static GeometryHelper.UnitTest.Dxf.DxfModel;
 
 namespace GeometryHelper.UnitTest.Dxf
 {
@@ -209,6 +211,139 @@ namespace GeometryHelper.UnitTest.Dxf
             string updated = db.ToText();
             string vport = updated.Substring(updated.IndexOf("*Active", StringComparison.Ordinal), 900);
             Assert.Contains("\n 73\n1\n 74\n3\n 75\n", vport, StringComparison.Ordinal);
+        }
+
+        private static DxfViewportTableRecord Tile(double left, double right)
+        {
+            return new DxfViewportTableRecord
+            {
+                Name = "Two",
+                LowerLeftCorner = new GeoPoint2(left, 0),
+                UpperRightCorner = new GeoPoint2(right, 1),
+                Height = 200,
+                Width = 300,
+                CenterPoint = new GeoPoint2(50, 60),
+                Target = new GeoPoint3(1, 2, 3),
+                ViewDirection = new GeoVector3(1, -1, 1),
+                ViewTwist = Math.PI / 6,
+                LensLength = 35,
+                FrontClipDistance = 5,
+                BackClipDistance = -7,
+                PerspectiveEnabled = true,
+                FrontClipEnabled = true,
+                BackClipEnabled = true,
+                FrontClipAtEye = false,
+                UcsFollowMode = true,
+            };
+        }
+
+        private static void IsTheTile(DxfViewportTableRecord tile, double left)
+        {
+            Assert.Equal("Two", tile.Name);
+            Assert.Equal(new GeoPoint2(left, 0), tile.LowerLeftCorner);
+            Assert.Equal(200, tile.Height);
+            Assert.Equal(300, tile.Width, 9);
+            Assert.Equal(new GeoPoint2(50, 60), tile.CenterPoint);
+            Assert.Equal(new GeoPoint3(1, 2, 3), tile.Target);
+            Assert.Equal(new GeoVector3(1, -1, 1), tile.ViewDirection);
+            Assert.Equal(Math.PI / 6, tile.ViewTwist, 12);
+            Assert.Equal(35, tile.LensLength);
+            Assert.Equal(5, tile.FrontClipDistance);
+            Assert.Equal(-7, tile.BackClipDistance);
+            Assert.True(tile.PerspectiveEnabled);
+            Assert.True(tile.FrontClipEnabled);
+            Assert.True(tile.BackClipEnabled);
+            Assert.False(tile.FrontClipAtEye);
+            Assert.True(tile.UcsFollowMode);
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ATiledConfigurationMadeInCode_IsAddedToTheVportTable_AndComesBackFromDxfAndDwg(string version)
+        {
+            var db = new DxfDatabase(version);
+
+            db.ViewportTable.Add(Tile(0, 0.5));
+            db.ViewportTable.Add(Tile(0.5, 1));
+
+            foreach (
+                DxfDatabase read in new[]
+                {
+                    db,
+                    Opened(Saved(db)),
+                    DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version, out _))),
+                }
+            )
+            {
+                DxfViewportTableRecord[] tiles = read.ViewportTable.Where(v => v.Name == "Two").ToArray();
+                Assert.Equal(2, tiles.Length);
+                IsTheTile(tiles[0], 0);
+                IsTheTile(tiles[1], 0.5);
+            }
+
+            string text = db.ToText().Replace("\r\n", "\n");
+            Assert.Contains(" 71\n31\n", text, StringComparison.Ordinal);
+            Assert.Contains(" 41\n1.5\n", text, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ASecondActive_IsAddedBesideTheFirst()
+        {
+            var db = new DxfDatabase("AC1032");
+
+            db.ViewportTable.Add(
+                new DxfViewportTableRecord { Name = "*Active", LowerLeftCorner = new GeoPoint2(0.5, 0) }
+            );
+
+            Assert.Equal(2, db.ViewportTable.Count(v => v.Name == "*Active"));
+            Assert.Throws<ArgumentException>(() => db.ViewportTable.Add(new DxfViewportTableRecord { Name = "a|b*" }));
+        }
+
+        [Fact]
+        public void TheWidthStays_WhereTheHeightIsSet_AsAutoCadKeepsIt()
+        {
+            DxfViewportTableRecord active = new DxfDatabase("AC1032").ViewportTable["*Active"];
+
+            active.Height = 10;
+            active.Width = 30;
+            active.Height = 20;
+
+            Assert.Equal(30, active.Width, 9);
+            Assert.Throws<ArgumentException>(() => active.Height = 0);
+            Assert.Throws<ArgumentException>(() => active.Width = -1);
+            Assert.Throws<ArgumentException>(() => active.LensLength = 0);
+            Assert.Throws<ArgumentException>(() => active.ViewDirection = new GeoVector3(0, 0, 0));
+            Assert.Throws<ArgumentException>(() => active.CenterPoint = new GeoPoint2(double.NaN, 0));
+
+            // AutoCAD 2021's AUDIT: "Tilemode Viewport Corners Invalid".
+            Assert.Throws<ArgumentException>(() => active.LowerLeftCorner = new GeoPoint2(2, -1));
+            var db = new DxfDatabase("AC1032");
+            var inverted = new DxfViewportTableRecord { Name = "i", UpperRightCorner = new GeoPoint2(0, 0) };
+            Assert.Throws<ArgumentException>(() => db.ViewportTable.Add(inverted));
+        }
+
+        [Fact]
+        public void ANewViewportsGrid_IsAutoCad2021s_AndOneSetIsNotLeftOutOfAnOlderDrawing()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ViewportTable.Add(new DxfViewportTableRecord { Name = "new" });
+
+            // AutoCAD 2021 (review of G55) writes a new record 60 of 3 and 61 of 5; a DWG gave one of no 60 a 7.
+            using (var stream = new MemoryStream())
+            {
+                DwgWriter.Write(db, stream, "AC1032");
+                stream.Position = 0;
+                DxfViewportTableRecord again = DwgReader.Open(stream).ViewportTable["new"];
+                Assert.Equal(3, again.GridDisplay);
+                Assert.Equal(5, again.GridMajor);
+            }
+
+            var old = new DxfDatabase("AC1018");
+            var set = new DxfViewportTableRecord { Name = "set", GridMajor = 3 };
+            Assert.Throws<InvalidOperationException>(() => old.ViewportTable.Add(set));
+            Assert.False(old.ViewportTable.Has("set"));
         }
     }
 }

@@ -35,6 +35,10 @@ namespace GeometryHelper.Dxf
             internal double? VerticalMargin { get; set; }
 
             internal double? HorizontalMargin { get; set; }
+
+            internal double? BottomMargin { get; set; }
+
+            internal double? RightMargin { get; set; }
         }
 
         /// <summary>
@@ -181,6 +185,26 @@ namespace GeometryHelper.Dxf
                     )
                     {
                         (format ?? (format = new CellFormat())).HorizontalMargin = horizontal;
+                    }
+
+                    if (
+                        i + 4 < to
+                        && (!overridden || (flags & MarginSideFlags[2]) != 0)
+                        && Numbers.TryRead(value(i + 3), out double bottom)
+                        && bottom >= 0.0
+                    )
+                    {
+                        (format ?? (format = new CellFormat())).BottomMargin = bottom;
+                    }
+
+                    if (
+                        i + 4 < to
+                        && (!overridden || (flags & MarginSideFlags[3]) != 0)
+                        && Numbers.TryRead(value(i + 4), out double right)
+                        && right >= 0.0
+                    )
+                    {
+                        (format ?? (format = new CellFormat())).RightMargin = right;
                     }
                 }
                 else if (code(i) == 95 && i + 2 < to && code(i + 1) == 302 && value(i + 1).Trim() == "GRIDFORMAT")

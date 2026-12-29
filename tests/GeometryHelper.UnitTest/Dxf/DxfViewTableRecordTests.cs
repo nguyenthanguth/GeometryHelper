@@ -1,8 +1,11 @@
 using System;
+using System.IO;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
+using static GeometryHelper.UnitTest.Dxf.DxfModel;
 
 namespace GeometryHelper.UnitTest.Dxf
 {
@@ -119,6 +122,71 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Empty(again.ViewTable);
             Assert.False(again.TryGetObject(dictionary, out _));
             Assert.Empty(DxfDatabase.Parse(again.ToText()).ViewTable);
+        }
+
+        private static void SetLook(DxfViewTableRecord view)
+        {
+            view.ViewDirection = new GeoVector3(1, -2, 3);
+            view.LensLength = 35;
+            view.FrontClipDistance = 5;
+            view.BackClipDistance = -7;
+            view.PerspectiveEnabled = true;
+            view.FrontClipEnabled = true;
+            view.BackClipEnabled = true;
+            view.FrontClipAtEye = false;
+        }
+
+        private static void HasLook(DxfViewTableRecord view)
+        {
+            Assert.Equal(new GeoVector3(1, -2, 3), view.ViewDirection);
+            Assert.Equal(35, view.LensLength);
+            Assert.Equal(5, view.FrontClipDistance);
+            Assert.Equal(-7, view.BackClipDistance);
+            Assert.True(view.PerspectiveEnabled);
+            Assert.True(view.FrontClipEnabled);
+            Assert.True(view.BackClipEnabled);
+            Assert.False(view.FrontClipAtEye);
+        }
+
+        [Theory]
+        [InlineData("AC1015", false)]
+        [InlineData("AC1024", true)]
+        [InlineData("AC1032", false)]
+        public void AViewsDirectionLensAndClips_SetBeforeOrAfterItIsAdded_ComeBackFromDxfAndDwg(
+            string version,
+            bool before
+        )
+        {
+            var db = new DxfDatabase(version);
+            var view = new DxfViewTableRecord { Name = "Look" };
+
+            if (before)
+            {
+                SetLook(view);
+                HasLook(view);
+            }
+
+            db.ViewTable.Add(view);
+
+            if (!before)
+            {
+                SetLook(view);
+            }
+
+            HasLook(view);
+            HasLook(Opened(Saved(db)).ViewTable["Look"]);
+            HasLook(DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version, out _))).ViewTable["Look"]);
+            Assert.Contains(" 71\n23\n", db.ToText().Replace("\r\n", "\n"), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void AViewRefusesALensAndADirectionOfNought()
+        {
+            var view = new DxfViewTableRecord { Name = "A" };
+
+            Assert.Throws<ArgumentException>(() => view.LensLength = 0);
+            Assert.Throws<ArgumentException>(() => view.ViewDirection = new GeoVector3(0, 0, 0));
+            Assert.Throws<ArgumentException>(() => view.FrontClipDistance = double.PositiveInfinity);
         }
     }
 }

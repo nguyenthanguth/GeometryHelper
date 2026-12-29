@@ -647,7 +647,10 @@ namespace GeometryHelper.Dxf
 
             var before = graph.Dependencies.ToList();
             var vertices = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
-            var gone = new HashSet<string>(before.Where(d => IsGone(d, vertices)), StringComparer.OrdinalIgnoreCase);
+            var gone = new HashSet<string>(
+                before.Where(d => _leftPlane?.Contains(d) == true || IsGone(d, vertices)),
+                StringComparer.OrdinalIgnoreCase
+            );
 
             if (gone.Count == 0)
             {

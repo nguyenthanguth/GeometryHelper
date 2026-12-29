@@ -20,11 +20,17 @@ namespace GeometryHelper.Dxf
     /// a sheet 594 by 420. What is plotted and how is set as the validator and AutoCAD's <c>PlotSettings</c> set it too: the
     /// plotter's name (<see cref="PlotConfigurationName"/>), the plot style table, <see cref="PlotType"/> and the window, the
     /// scale standard or custom, and the flags of centring, plot styles and lineweights; a page setup of A3 at 1:20 with
-    /// monochrome.ctb is read back as written. The rest is read and not written: a change to it is AutoCAD's plotting to see to.
+    /// monochrome.ctb is read back as written. The flags of hidden lines, viewport borders, plot styles shown and viewports
+    /// first, the shade plot and the transparency are set as AutoCAD's <c>PlotSettings</c> sets them, and every setter works on
+    /// a page setup made in code before it is added to a drawing, as AutoCAD sets a <c>PlotSettings</c> of no database: what
+    /// was set is written when it is added.
     /// </remarks>
     public class DxfPlotSettings : DxfDBObject
     {
         private const string Marker = "AcDbPlotSettings";
+
+        // The application AutoCAD keeps the plot's transparency in.
+        private const string Transparency = "PLOTTRANSPARENCY";
 
         // The groups of AcDbPlotSettings in the order AutoCAD writes them, a 100 where the marker stands.
         private static readonly IReadOnlyList<int> PlotOrder = Array.AsReadOnly(
@@ -81,6 +87,108 @@ namespace GeometryHelper.Dxf
         /// </summary>
         public DxfPlotSettings() { }
 
+        // What a page setup in no drawing has been set to, over the defaults of one; null for a group taken out.
+        private Dictionary<int, string> _made;
+
+        // Whether the shade plot was set on it in no drawing, which a drawing of R2000 does not keep.
+        private bool _shadeSet;
+
+        /// <summary>
+        /// Refuses to add, to a drawing before R2004, a page setup whose shade plot was set in no drawing to what the drawing
+        /// does not keep: wireframe or rendered, or a level or dots per inch of its own. Hidden is kept in its flags.
+        /// </summary>
+        internal void CheckKeptBeforeR2004(DxfFile file)
+        {
+            if (
+                _shadeSet
+                && (
+                    ShadePlot == DxfPlotSettingsShadePlotType.Wireframe
+                    || ShadePlot == DxfPlotSettingsShadePlotType.Rendered
+                    || ShadePlotResLevel != DxfShadePlotResLevel.Normal
+                    || ShadePlotCustomDpi != 300
+                )
+            )
+            {
+                file.Requires(1018, "a shade plot", "R2004 (AC1018)");
+            }
+        }
+
+        /// <summary>
+        /// The groups a new page setup is written with, after its marker: an ISO A3 sheet on its side and no plotter, as AutoCAD
+        /// writes a new layout, with what was set on it in no drawing over them. The shade plot (76 to 78) is written from R2004,
+        /// the file's <paramref name="shaded"/>; AutoCAD leaves it out of a drawing of R2000.
+        /// </summary>
+        internal IEnumerable<KeyValuePair<int, string>> MadeGroups(string name, bool shaded)
+        {
+            foreach (int code in CopiedCodes)
+            {
+                if (!shaded && (code == 76 || code == 77 || code == 78))
+                {
+                    continue;
+                }
+
+                string value = code == 1 ? name : PartValue(Marker, code);
+
+                if (value != null)
+                {
+                    yield return Pair(code, value);
+                }
+            }
+        }
+
+        /// <summary>The value of a group of a new page setup.</summary>
+        private static string Default(int code)
+        {
+            switch (code)
+            {
+                case 1:
+                case 6:
+                case 7:
+                    return string.Empty;
+                case 2:
+                    return "none_device";
+                case 4:
+                    return "ISO_A3_(420.00_x_297.00_MM)";
+                case 40:
+                case 42:
+                    return "7.5";
+                case 41:
+                case 43:
+                    return "20.0";
+                case 44:
+                    return "420.0";
+                case 45:
+                    return "297.0";
+                case 70:
+                    return "688";
+                case 72:
+                    return "1";
+                case 73:
+                case 76:
+                    return "0";
+                case 74:
+                    return "5";
+                case 75:
+                    return "16";
+                case 77:
+                    return "2";
+                case 78:
+                    return "300";
+                case 142:
+                case 143:
+                case 147:
+                    return "1.0";
+                default:
+                    return "0.0";
+            }
+        }
+
+        /// <summary>
+        /// The file the settings are written to; null for a page setup made in code and in no drawing, which keeps what is set
+        /// on it until it is added. A layout in no drawing, and settings erased, are refused as <paramref name="doing"/> says.
+        /// </summary>
+        private DxfFile Writable(string doing) => Item == null && !(this is DxfLayout) ? null : InFile(doing);
+
         /// <summary>
         /// Gets or sets the name of the page setup (group 1), as AutoCAD's <c>PlotSettingsName</c>; empty where it has none. A page
         /// setup added to the drawing's page setups has the name of its entry; a layout has the name of the page setup copied
@@ -88,8 +196,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, the group written as it is; the name it has changes nothing, and the entry that names a page setup is not renamed.</value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public string PlotSettingsName
         {
             get => Text(Marker, 1);
@@ -103,8 +211,8 @@ namespace GeometryHelper.Dxf
         /// <see cref="CanonicalMediaName"/>. The name it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public string PlotConfigurationName
         {
             get => Text(Marker, 2);
@@ -130,8 +238,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the name set does not end in a size in millimetres above nought, as
         /// <c>_(594.00_x_420.00_MM)</c>, after letters, digits, <c>_</c>, <c>.</c> and <c>-</c>; or the margins leave no room on
         /// a sheet of that size.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public string CanonicalMediaName
         {
             get => Text(Marker, 4);
@@ -152,7 +260,7 @@ namespace GeometryHelper.Dxf
                         + value
                         + "' is not one."
                 );
-                DxfFile file = InFile("be given a sheet");
+                DxfFile file = Writable("be given a sheet");
 
                 if (string.Equals(value, CanonicalMediaName, StringComparison.Ordinal))
                 {
@@ -175,8 +283,8 @@ namespace GeometryHelper.Dxf
         /// The name it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public string PlotViewName
         {
             get => Text(Marker, 6);
@@ -190,8 +298,8 @@ namespace GeometryHelper.Dxf
         /// table is the plotter's to find. The name it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public string CurrentStyleSheet
         {
             get => Text(Marker, 7);
@@ -212,8 +320,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a margin set is not a finite number of nought or more.</exception>
         /// <exception cref="ArgumentException">Thrown when the margins set leave no room on the sheet: the left and right as
         /// wide as it or wider, or the bottom and top as high.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public DxfExtents2d PlotPaperMargins
         {
             get =>
@@ -228,7 +336,7 @@ namespace GeometryHelper.Dxf
                 Guard.NonNegative(value.MinPoint.Y, nameof(value), Message);
                 Guard.NonNegative(value.MaxPoint.X, nameof(value), Message);
                 Guard.NonNegative(value.MaxPoint.Y, nameof(value), Message);
-                DxfFile file = InFile("be given margins");
+                DxfFile file = Writable("be given margins");
                 DxfExtents2d was = PlotPaperMargins;
 
                 if (value.Equals(was))
@@ -259,8 +367,8 @@ namespace GeometryHelper.Dxf
         /// side moved by (5, 0) has limits (-12.5, -20) to (407.5, 277). The origin it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the origin set is not of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public GeoPoint2 PlotOrigin
         {
             get => new GeoPoint2(Real(Marker, 46, 0.0), Real(Marker, 47, 0.0));
@@ -268,7 +376,7 @@ namespace GeometryHelper.Dxf
             {
                 Guard.Finite(value.X, nameof(value), "The origin of a plot is of finite numbers of millimetres.");
                 Guard.Finite(value.Y, nameof(value), "The origin of a plot is of finite numbers of millimetres.");
-                DxfFile file = InFile("be moved on its sheet");
+                DxfFile file = Writable("be moved on its sheet");
                 GeoPoint2 was = PlotOrigin;
                 var values = new List<KeyValuePair<int, string>>();
                 Changed(values, 46, value.X, was.X);
@@ -288,8 +396,8 @@ namespace GeometryHelper.Dxf
         /// set apart, by <see cref="PlotType"/>. The window it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a corner set is not of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public DxfExtents2d PlotWindowArea
         {
             get =>
@@ -304,7 +412,7 @@ namespace GeometryHelper.Dxf
                 Guard.Finite(value.MinPoint.Y, nameof(value), Message);
                 Guard.Finite(value.MaxPoint.X, nameof(value), Message);
                 Guard.Finite(value.MaxPoint.Y, nameof(value), Message);
-                DxfFile file = InFile("be given a window to plot");
+                DxfFile file = Writable("be given a window to plot");
                 DxfExtents2d was = PlotWindowArea;
                 var values = new List<KeyValuePair<int, string>>();
                 Changed(values, 48, value.MinPoint.X, was.MinPoint.X);
@@ -322,8 +430,8 @@ namespace GeometryHelper.Dxf
         /// <see cref="UseStandardScale"/> is off. The scale it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when either number set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public DxfCustomScale CustomPrintScale
         {
             get => new DxfCustomScale(Real(Marker, 142, 1.0), Real(Marker, 143, 1.0));
@@ -332,7 +440,7 @@ namespace GeometryHelper.Dxf
                 const string Message = "A scale is of finite numbers above nought.";
                 Guard.Positive(value.Numerator, nameof(value), Message);
                 Guard.Positive(value.Denominator, nameof(value), Message);
-                DxfFile file = InFile("be given a scale");
+                DxfFile file = Writable("be given a scale");
                 DxfCustomScale was = CustomPrintScale;
                 var values = new List<KeyValuePair<int, string>>();
                 Changed(values, 142, value.Numerator, was.Numerator);
@@ -349,8 +457,8 @@ namespace GeometryHelper.Dxf
         /// has change nothing.
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the units set are none of <see cref="DxfPlotPaperUnit"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public DxfPlotPaperUnit PlotPaperUnits
         {
             get => (DxfPlotPaperUnit)Whole(Marker, 72, 0);
@@ -361,7 +469,7 @@ namespace GeometryHelper.Dxf
                     nameof(value),
                     "The units of a sheet are inches (0), millimetres (1) or pixels (2)."
                 );
-                DxfFile file = InFile("be given units");
+                DxfFile file = Writable("be given units");
 
                 if (value != PlotPaperUnits)
                 {
@@ -384,8 +492,8 @@ namespace GeometryHelper.Dxf
         /// left one. The turn it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the turn set is none of <see cref="DxfPlotRotation"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public DxfPlotRotation PlotRotation
         {
             get => (DxfPlotRotation)Whole(Marker, 73, 0);
@@ -396,7 +504,7 @@ namespace GeometryHelper.Dxf
                     nameof(value),
                     "A plot is turned by 0 (0), 90 (1), 180 (2) or 270 (3) degrees."
                 );
-                DxfFile file = InFile("be turned");
+                DxfFile file = Writable("be turned");
 
                 if (value != PlotRotation)
                 {
@@ -417,8 +525,8 @@ namespace GeometryHelper.Dxf
         /// <see cref="PlotWindowArea"/>, <see cref="DxfPlotType.Layout"/> the sheet of a layout. The type it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the type set is none of <see cref="DxfPlotType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public DxfPlotType PlotType
         {
             get => (DxfPlotType)Whole(Marker, 74, 0);
@@ -429,7 +537,7 @@ namespace GeometryHelper.Dxf
                     nameof(value),
                     "What is plotted is the display (0), the extents (1), the limits (2), a view (3), a window (4) or the layout (5)."
                 );
-                DxfFile file = InFile("be given what to plot");
+                DxfFile file = Writable("be given what to plot");
 
                 if (value != PlotType)
                 {
@@ -452,8 +560,8 @@ namespace GeometryHelper.Dxf
         /// The scale it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the scale set is none of <see cref="DxfStdScaleType"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public DxfStdScaleType StdScaleType
         {
             get => (DxfStdScaleType)Whole(Marker, 75, 0);
@@ -464,7 +572,7 @@ namespace GeometryHelper.Dxf
                     nameof(value),
                     "A standard scale is one of DxfStdScaleType, 0 to 33."
                 );
-                DxfFile file = InFile("be given a standard scale");
+                DxfFile file = Writable("be given a standard scale");
                 var values = new List<KeyValuePair<int, string>>();
 
                 if (value != StdScaleType)
@@ -484,33 +592,211 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets the standard scale of the plot as a number (group 147), as AutoCAD's <c>StdScale</c>; 1 where it gives none.</summary>
         public double StdScale => Real(Marker, 147, 1.0);
 
-        /// <summary>Gets how the viewports are shaded when plotted (group 76), as AutoCAD's <c>ShadePlot</c>.</summary>
-        public DxfPlotSettingsShadePlotType ShadePlot => (DxfPlotSettingsShadePlotType)Whole(Marker, 76, 0);
+        /// <summary>Gets or sets how the viewports are shaded when plotted (group 76), as AutoCAD's <c>ShadePlot</c>.</summary>
+        /// <value>
+        /// Set, as AutoCAD 2021 sets it: <see cref="DxfPlotSettingsShadePlotType.Hidden"/> turns <see cref="PlotHidden"/> on,
+        /// every other turns it off. <see cref="DxfPlotSettingsShadePlotType.VisualStyle"/> and
+        /// <see cref="DxfPlotSettingsShadePlotType.RenderPreset"/> need the style or preset they shade by, which the library does
+        /// not write, and are refused, as AutoCAD refuses them without one. The type it has changes nothing.
+        /// </value>
+        /// <exception cref="ArgumentException">Thrown when the type set is not as displayed, wireframe, hidden or rendered.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added, or the drawing is one of R2000, which holds no shade plot.</exception>
+        public DxfPlotSettingsShadePlotType ShadePlot
+        {
+            get => (DxfPlotSettingsShadePlotType)Whole(Marker, 76, 0);
+            set
+            {
+                Guard.Argument(
+                    value >= DxfPlotSettingsShadePlotType.AsDisplayed && value <= DxfPlotSettingsShadePlotType.Rendered,
+                    nameof(value),
+                    "A viewport is shaded as displayed (0), as wires (1), hidden (2) or rendered (3); a visual style (4) or a "
+                        + "render preset (5) is shaded by an object the library does not write."
+                );
+                DxfFile file = Writable("be shaded");
 
-        /// <summary>Gets how finely a shaded plot is made (group 77), as AutoCAD's <c>ShadePlotResLevel</c>; normal where it gives none.</summary>
-        public DxfShadePlotResLevel ShadePlotResLevel => (DxfShadePlotResLevel)Whole(Marker, 77, 2);
+                if (value == ShadePlot)
+                {
+                    return;
+                }
 
-        /// <summary>Gets the dots per inch of a shaded plot of the custom level (group 78), as AutoCAD's <c>ShadePlotCustomDpi</c>; 300 where it gives none.</summary>
-        public short ShadePlotCustomDpi => (short)Whole(Marker, 78, 300);
+                file?.Requires(1018, "a shade plot", "R2004 (AC1018)");
+                _shadeSet |= file == null;
+                int flags = value == DxfPlotSettingsShadePlotType.Hidden ? Flags() | 8 : Flags() & ~8;
+                var values = new List<KeyValuePair<int, string>>
+                {
+                    Pair(70, flags.ToString(CultureInfo.InvariantCulture)),
+                    Pair(76, ((int)value).ToString(CultureInfo.InvariantCulture)),
+                };
 
-        /// <summary>Gets whether the borders of the viewports are plotted (flag 1 of group 70), as AutoCAD's <c>PlotViewportBorders</c>.</summary>
-        public bool PlotViewportBorders => (Flags() & 1) != 0;
+                // The visual style or preset shaded by before goes with its type.
+                if (PartValue(Marker, 333) != null)
+                {
+                    values.Add(Pair(333, null));
+                }
 
-        /// <summary>Gets whether the plot styles are shown on the sheet (flag 2), as AutoCAD's <c>ShowPlotStyles</c>.</summary>
-        public bool ShowPlotStyles => (Flags() & 2) != 0;
+                Write(file, values);
+            }
+        }
+
+        /// <summary>Gets or sets how finely a shaded plot is made (group 77), as AutoCAD's <c>ShadePlotResLevel</c>; normal where it gives none.</summary>
+        /// <exception cref="ArgumentException">Thrown when the level set is none of <see cref="DxfShadePlotResLevel"/>.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added, or the drawing is one of R2000, which holds no shade plot.</exception>
+        public DxfShadePlotResLevel ShadePlotResLevel
+        {
+            get => (DxfShadePlotResLevel)Whole(Marker, 77, 2);
+            set
+            {
+                Guard.Argument(
+                    Enum.IsDefined(typeof(DxfShadePlotResLevel), value),
+                    nameof(value),
+                    "A shaded plot is made as a draft (0), a preview (1), normal (2), for presentation (3), at its maximum (4) "
+                        + "or at a level of its own (5)."
+                );
+                SetShadeNumber(77, (int)value, (int)ShadePlotResLevel);
+            }
+        }
+
+        /// <summary>Gets or sets the dots per inch of a shaded plot of the custom level (group 78), as AutoCAD's <c>ShadePlotCustomDpi</c>; 300 where it gives none.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is below 100, as AutoCAD refuses it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added, or the drawing is one of R2000, which holds no shade plot.</exception>
+        public short ShadePlotCustomDpi
+        {
+            get => (short)Whole(Marker, 78, 300);
+            set
+            {
+                if (value < 100)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        value,
+                        "A shaded plot is made at 100 to 32767 dots per inch."
+                    );
+                }
+
+                SetShadeNumber(78, value, ShadePlotCustomDpi);
+            }
+        }
+
+        private void SetShadeNumber(int code, int value, int now)
+        {
+            DxfFile file = Writable("be shaded");
+
+            if (value != now)
+            {
+                file?.Requires(1018, "a shade plot", "R2004 (AC1018)");
+                _shadeSet |= file == null;
+                Write(
+                    file,
+                    new List<KeyValuePair<int, string>> { Pair(code, value.ToString(CultureInfo.InvariantCulture)) }
+                );
+            }
+        }
+
+        /// <summary>Gets or sets whether the borders of the viewports are plotted (flag 1 of group 70), as AutoCAD's <c>PlotViewportBorders</c>.</summary>
+        /// <value>Set, the flag alone written. The flag it has changes nothing.</value>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
+        public bool PlotViewportBorders
+        {
+            get => (Flags() & 1) != 0;
+            set => SetFlag(1, value, "plot the borders of its viewports");
+        }
+
+        /// <summary>Gets or sets whether the plot styles are shown on the sheet (flag 2), as AutoCAD's <c>ShowPlotStyles</c>.</summary>
+        /// <value>Set, the flag alone written. The flag it has changes nothing.</value>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
+        public bool ShowPlotStyles
+        {
+            get => (Flags() & 2) != 0;
+            set => SetFlag(2, value, "show its plot styles");
+        }
+
+        /// <summary>
+        /// Gets or sets whether the transparency of the entities is plotted, as AutoCAD's <c>PlotTransparency</c>: the extended
+        /// data of the application PLOTTRANSPARENCY (1071 of 1), which AutoCAD 2021 keeps it in; false where there is none.
+        /// </summary>
+        /// <value>Set, the data written or taken out. The value it has changes nothing.</value>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
+        public bool PlotTransparency
+        {
+            get
+            {
+                IReadOnlyList<DxfTypedValue> data = GetXDataForApplication(Transparency);
+                return data != null && data.Count > 1 && data[1].Value.Trim() != "0";
+            }
+            set
+            {
+                Writable("plot transparency");
+
+                if (value == PlotTransparency)
+                {
+                    return;
+                }
+
+                var data = new List<DxfTypedValue> { new DxfTypedValue(1001, Transparency) };
+
+                if (value)
+                {
+                    data.Add(new DxfTypedValue(1071, "1"));
+                }
+
+                WriteXData(data, false);
+            }
+        }
 
         /// <summary>Gets or sets whether the plot is centred on the sheet (flag 4), as AutoCAD's <c>PlotCentered</c>.</summary>
         /// <value>Set, as AutoCAD's <c>PlotSettingsValidator.SetPlotCentered</c> sets it, the flag alone written, the other flags of group 70 kept. The flag it has changes nothing.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public bool PlotCentered
         {
             get => (Flags() & 4) != 0;
             set => SetFlag(4, value, "be centred");
         }
 
-        /// <summary>Gets whether the lines behind are hidden in the plot (flag 8), as AutoCAD's <c>PlotHidden</c>.</summary>
-        public bool PlotHidden => (Flags() & 8) != 0;
+        /// <summary>Gets or sets whether the lines behind are hidden in the plot (flag 8), as AutoCAD's <c>PlotHidden</c>.</summary>
+        /// <value>
+        /// Set, as AutoCAD 2021 sets it, with the shade plot: on, <see cref="ShadePlot"/> is hidden; off, wireframe. A drawing
+        /// of R2000 holds the flag alone. The value it has changes nothing.
+        /// </value>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
+        public bool PlotHidden
+        {
+            get => (Flags() & 8) != 0;
+            set
+            {
+                DxfFile file = Writable("hide the lines behind");
+
+                if (value == PlotHidden)
+                {
+                    return;
+                }
+
+                int flags = value ? Flags() | 8 : Flags() & ~8;
+                var values = new List<KeyValuePair<int, string>>
+                {
+                    Pair(70, flags.ToString(CultureInfo.InvariantCulture)),
+                };
+
+                if (file == null || file.Supports(1018))
+                {
+                    values.Add(Pair(76, value ? "2" : "1"));
+
+                    if (PartValue(Marker, 333) != null)
+                    {
+                        values.Add(Pair(333, null));
+                    }
+                }
+
+                Write(file, values);
+            }
+        }
 
         /// <summary>Gets or sets whether the plot is at its standard scale (flag 16), as AutoCAD's <c>UseStandardScale</c>.</summary>
         /// <value>
@@ -518,8 +804,8 @@ namespace GeometryHelper.Dxf
         /// <see cref="StdScaleType"/>, scaled to fit where that is <see cref="DxfStdScaleType.ScaleToFit"/>; off, at
         /// <see cref="CustomPrintScale"/>. The flag it has changes nothing.
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public bool UseStandardScale
         {
             get => (Flags() & 16) != 0;
@@ -528,8 +814,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets whether the plot styles are plotted (flag 32), as AutoCAD's <c>PlotPlotStyles</c>.</summary>
         /// <value>Set as AutoCAD's <c>PlotPlotStyles</c> is, the flag alone written. The flag it has changes nothing.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public bool PlotPlotStyles
         {
             get => (Flags() & 32) != 0;
@@ -538,8 +824,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets whether the lineweights are scaled with the plot (flag 64), as AutoCAD's <c>ScaleLineweights</c>.</summary>
         /// <value>Set as AutoCAD's <c>ScaleLineweights</c> is, the flag alone written. The flag it has changes nothing.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public bool ScaleLineweights
         {
             get => (Flags() & 64) != 0;
@@ -548,16 +834,23 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets or sets whether the lineweights of the entities are plotted (flag 128), as AutoCAD's <c>PrintLineweights</c>.</summary>
         /// <value>Set as AutoCAD's <c>PrintLineweights</c> is, the flag alone written. The flag it has changes nothing.</value>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a layout made in code before
-        /// it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public bool PrintLineweights
         {
             get => (Flags() & 128) != 0;
             set => SetFlag(128, value, "plot its lineweights");
         }
 
-        /// <summary>Gets whether the viewports are plotted before the rest of paper space (flag 512), as AutoCAD's <c>DrawViewportsFirst</c>.</summary>
-        public bool DrawViewportsFirst => (Flags() & 512) != 0;
+        /// <summary>Gets or sets whether the viewports are plotted before the rest of paper space (flag 512), as AutoCAD's <c>DrawViewportsFirst</c>.</summary>
+        /// <value>Set, the flag alone written. The flag it has changes nothing.</value>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
+        public bool DrawViewportsFirst
+        {
+            get => (Flags() & 512) != 0;
+            set => SetFlag(512, value, "plot its viewports first");
+        }
 
         /// <summary>Gets or sets whether the settings are those of model space (flag 1024), as AutoCAD's <c>ModelType</c>: true for the layout Model.</summary>
         /// <value>
@@ -567,8 +860,8 @@ namespace GeometryHelper.Dxf
         /// layout Model is of the kind the program sets here. A program does not set it on a layout: that would leave a drawing
         /// with two layouts Model or none.
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a page setup made in code
-        /// before it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added.</exception>
         public bool ModelType
         {
             get => (Flags() & 1024) != 0;
@@ -613,14 +906,15 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Copies every setting of other page settings into these, as AutoCAD's <c>CopyFrom</c> does, the name with them: the
         /// plotter, the sheet and its margins, the origin and turn, what is plotted and its window, the scale, the plot style
-        /// table, the flags of centring, plot styles and lineweights, and the shade plot. What is kept is whether the settings
+        /// table, the flags, the shade plot and the transparency. What is kept is whether the settings
         /// are those of model space (flag 1024), so that a page setup copied into the layout Model leaves it model space's. A
         /// layout's limits follow its sheet again, as <see cref="DxfLayout"/> makes them. Copying a page setup into a layout is
         /// AutoCAD's Set Current; copying a layout into a new page setup, its New.
         /// </summary>
         /// <param name="source">The settings copied, of this drawing or another.</param>
         /// <exception cref="ArgumentNullException">Thrown when the source is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when these settings or the source are in no drawing, as a page setup made in code before it is added, or are erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when these settings or the source are erased, or are a layout made in
+        /// code and not yet added.</exception>
         public void CopyFrom(DxfPlotSettings source)
         {
             if (source == null)
@@ -628,9 +922,9 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(source));
             }
 
-            DxfFile file = InFile("be copied into");
+            DxfFile file = Writable("be copied into");
 
-            if (source.Item == null || source.IsErased)
+            if ((source.Item == null && source is DxfLayout) || source.IsErased)
             {
                 throw new InvalidOperationException(
                     "The settings to copy are erased or in no drawing: add them to one first."
@@ -642,7 +936,7 @@ namespace GeometryHelper.Dxf
 
             foreach (int code in CopiedCodes)
             {
-                if (!file.Supports(1018) && (code == 76 || code == 77 || code == 78))
+                if (file != null && !file.Supports(1018) && (code == 76 || code == 77 || code == 78))
                 {
                     continue;
                 }
@@ -670,6 +964,8 @@ namespace GeometryHelper.Dxf
             {
                 SetSheet(file, values);
             }
+
+            PlotTransparency = source.PlotTransparency;
         }
 
         /// <summary>Gives the settings as a line for debugging: their type, handle and name.</summary>
@@ -691,7 +987,7 @@ namespace GeometryHelper.Dxf
         /// <summary>One flag of group 70 set or cleared, the others kept; nothing written where it is as asked.</summary>
         private void SetFlag(int bit, bool on, string doing)
         {
-            DxfFile file = InFile(doing);
+            DxfFile file = Writable(doing);
             int was = Flags();
             int now = on ? was | bit : was & ~bit;
 
@@ -713,7 +1009,7 @@ namespace GeometryHelper.Dxf
             }
 
             DxfTypedValue.CheckSingleLine(value, nameof(value));
-            DxfFile file = InFile(doing);
+            DxfFile file = Writable(doing);
 
             if (!string.Equals(value, Text(Marker, code), StringComparison.Ordinal))
             {
@@ -726,6 +1022,18 @@ namespace GeometryHelper.Dxf
         {
             if (values.Count == 0)
             {
+                return;
+            }
+
+            if (file == null)
+            {
+                _made = _made ?? new Dictionary<int, string>();
+
+                foreach (KeyValuePair<int, string> value in values)
+                {
+                    _made[value.Key] = value.Value;
+                }
+
                 return;
             }
 
@@ -839,7 +1147,11 @@ namespace GeometryHelper.Dxf
         private void SetSheet(DxfFile file, List<KeyValuePair<int, string>> values)
         {
             Write(file, values);
-            SheetSet(file);
+
+            if (file != null)
+            {
+                SheetSet(file);
+            }
         }
 
         /// <summary>A size of a sheet's name, as <c>594.00</c>; nought where it is not a finite number.</summary>
@@ -914,6 +1226,13 @@ namespace GeometryHelper.Dxf
         /// <summary>The value of the first group of a code in the part of a subclass, as the file writes it; null where it has none.</summary>
         private protected string PartValue(string marker, int code)
         {
+            if (Item == null && !(this is DxfLayout) && marker == Marker)
+            {
+                return _made != null && _made.TryGetValue(code, out string made) ? made
+                    : code == 333 ? null
+                    : Default(code);
+            }
+
             int at = PartIndex(marker, code);
             return at < 0 ? null : Item.File.GroupsOf(Item)[at].Value;
         }

@@ -860,6 +860,9 @@ namespace GeometryHelper.Dxf
         /// another drawing points to none, its <see cref="AnnoType"/> <see cref="DxfAnnotationType.NoAnnotation"/>, unless it is
         /// copied with its annotation by <see cref="DxfDatabase.WblockCloneObjects(System.Collections.Generic.IEnumerable{DxfEntity}, DxfBlockTableRecord)"/>, which points it to the annotation's copy.
         /// </value>
+        /// <remarks>Set to null, the hook line goes (<see cref="HasHookLine"/> false, its start out of the vertices) and the size of
+        /// the note (<see cref="AnnoHeight"/>, <see cref="AnnoWidth"/>) reads nought, as AutoCAD 2021 leaves them; erasing the
+        /// note takes the size alone.</remarks>
         /// <exception cref="ArgumentException">Thrown when the entity set is not an MTEXT, a TOLERANCE or an INSERT, or is not of
         /// the leader's drawing.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
@@ -882,6 +885,7 @@ namespace GeometryHelper.Dxf
 
                 if (value == null)
                 {
+                    DropHookAndNoteSize();
                     SetGroups(new KeyValuePair<int, string>(340, null), new KeyValuePair<int, string>(73, "3"));
                     React(was, false);
                     return;
@@ -919,6 +923,30 @@ namespace GeometryHelper.Dxf
                 React(value, true);
             }
         }
+
+        // The note gone, its hook goes with it, the hook's start out of the vertices, and the note's size (40, 41), as AutoCAD
+        // 2021 leaves a leader told to point at none.
+        private void DropHookAndNoteSize()
+        {
+            List<GeoPoint3> vertices = Vertices();
+
+            if (HasHookVertex(vertices))
+            {
+                vertices.RemoveAt(vertices.Count - 2);
+                WriteVertices(vertices, -1);
+            }
+
+            if (GetInt(75, 0) != 0)
+            {
+                SetInt(75, 0, -1);
+            }
+
+            ForgetNoteSize();
+        }
+
+        /// <summary>The size of the note taken out (40, 41), as AutoCAD 2021 leaves a leader whose note is erased.</summary>
+        internal void ForgetNoteSize() =>
+            SetGroups(new KeyValuePair<int, string>(40, null), new KeyValuePair<int, string>(41, null));
 
         /// <summary>
         /// The handle of the annotation as the record gives it (group 340), whether the drawing has an entity of it or not; null

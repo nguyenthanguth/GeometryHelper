@@ -308,46 +308,21 @@ namespace GeometryHelper.Dxf
                 case DxfPlotSettings plotSettings when !(plotSettings is DxfLayout):
                     DxfFile planned = Resident();
                     bool shaded = planned.Supports(1018);
+
+                    if (!shaded)
+                    {
+                        plotSettings.CheckKeptBeforeR2004(planned);
+                    }
+
                     string pageSetupName = searchKey.Trim();
                     newValue.Bind(Add(searchKey, "PLOTSETTINGS", b =>
                         {
-                            // A page setup as a new layout is, an ISO A3 sheet on its side and no plotter, as AutoCAD writes it.
                             b.Group(100, "AcDbPlotSettings");
-                            b.Group(1, pageSetupName);
-                            b.Group(2, "none_device");
-                            b.Group(4, "ISO_A3_(420.00_x_297.00_MM)");
-                            b.Group(6, string.Empty);
-                            b.Group(40, "7.5");
-                            b.Group(41, "20.0");
-                            b.Group(42, "7.5");
-                            b.Group(43, "20.0");
-                            b.Group(44, "420.0");
-                            b.Group(45, "297.0");
 
-                            foreach (int code in new[] { 46, 47, 48, 49, 140, 141 })
+                            foreach (KeyValuePair<int, string> pair in plotSettings.MadeGroups(pageSetupName, shaded))
                             {
-                                b.Group(code, "0.0");
+                                b.Group(pair.Key, pair.Value);
                             }
-
-                            b.Group(142, "1.0");
-                            b.Group(143, "1.0");
-                            b.Group(70, "688");
-                            b.Group(72, "1");
-                            b.Group(73, "0");
-                            b.Group(74, "5");
-                            b.Group(7, string.Empty);
-                            b.Group(75, "16");
-
-                            if (shaded)
-                            {
-                                b.Group(76, "0");
-                                b.Group(77, "2");
-                                b.Group(78, "300");
-                            }
-
-                            b.Group(147, "1.0");
-                            b.Group(148, "0.0");
-                            b.Group(149, "0.0");
                         }));
 
                     // Listed and counted in CLASSES, as AutoCAD 2021 lists it and passes over a class it counts 0.

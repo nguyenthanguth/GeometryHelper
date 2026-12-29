@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -389,6 +391,43 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfTable read = Table(DxfDatabase.Parse(text));
             Assert.True(read.IsTitleSuppressed);
             Assert.Equal(DxfRowType.HeaderRow, read.RowType(0));
+        }
+
+        [Fact]
+        public void ACellStylesMargins_AreSetSideBySide_AsAutoCad2021SetsThem()
+        {
+            DxfDatabase db = Metric("AC1032");
+            var style = new DxfTableStyle();
+            db.TableStyleDictionary.SetAt("M", style);
+
+            style.SetMargin(DxfCellMargins.Left, 2.25, "Data");
+            style.SetMargin(DxfCellMargins.Top, 1.5, "Data");
+            style.SetMargin(DxfCellMargins.Top | DxfCellMargins.Bottom, 0.3, "Title");
+
+            foreach (
+                DxfDatabase read in new[]
+                {
+                    db,
+                    DxfDatabase.Parse(db.ToText()),
+                    DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, "AC1032", out _))),
+                }
+            )
+            {
+                var again = (DxfTableStyle)read.TableStyleDictionary["M"];
+                Assert.Equal(2.25, again.Margin(DxfCellMargins.Left, "Data"));
+                Assert.Equal(2.25, again.HorizontalCellMargin);
+                Assert.Equal(1.5, again.VerticalCellMargin);
+                Assert.Equal(0.3, again.Margin(DxfCellMargins.Top, "Title"));
+                Assert.Equal(0.3, again.Margin(DxfCellMargins.Bottom, "Title"));
+                Assert.Equal(1.5, again.Margin(DxfCellMargins.Left, "Title"));
+                Assert.Equal(1.5, again.Margin(DxfCellMargins.Top, "Header"));
+            }
+
+            Assert.Throws<ArgumentException>(() => style.SetMargin(DxfCellMargins.Top, 1, "nope"));
+            Assert.Throws<ArgumentOutOfRangeException>(() => style.SetMargin(DxfCellMargins.Top, -1, "Data"));
+            Assert.Throws<InvalidOperationException>(() =>
+                new DxfTableStyle().SetMargin(DxfCellMargins.Top, 1, "Data")
+            );
         }
     }
 }

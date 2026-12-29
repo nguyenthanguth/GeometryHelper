@@ -431,9 +431,17 @@ namespace GeometryHelper.Dwg
 
             drawing.DropUnusedAnonymousBlocks(NamedBlocks(file));
 
+            // AutoCAD 2021's own DWG of R2010 and later keeps no table style's left-out title or header: the save says so.
+            int suppressing =
+                target < 1024
+                    ? 0
+                    : file.Database?.TableStyleDictionary?.Count(entry =>
+                        entry.Value is DxfTableStyle style && (style.IsTitleSuppressed || style.IsHeaderSuppressed)
+                    ) ?? 0;
+
             // What was broken in the DWG the drawing was read from is not in it, and so is left out of this one; so are the
             // groups of 2D constraints an erasure took out of it.
-            if (file.BrokenObjects?.Count > 0 || file.ConstraintGroupsDropped > 0)
+            if (file.BrokenObjects?.Count > 0 || file.ConstraintGroupsDropped > 0 || suppressing > 0)
             {
                 var left =
                     drawing.LeftByVersion == null
@@ -451,6 +459,11 @@ namespace GeometryHelper.Dwg
                 if (file.ConstraintGroupsDropped > 0)
                 {
                     Leave("ACDBASSOC2DCONSTRAINTGROUP", file.ConstraintGroupsDropped);
+                }
+
+                if (suppressing > 0)
+                {
+                    Leave("TABLESTYLE title or header suppression", suppressing);
                 }
 
                 drawing.LeftByVersion = left;

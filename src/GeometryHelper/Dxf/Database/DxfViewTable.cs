@@ -147,6 +147,9 @@ namespace GeometryHelper.Dxf
         private string _ucsHandle;
         private string _ucsName;
 
+        // The direction, lens, clips and view mode of a view made in code, by their codes, over AutoCAD's own.
+        private readonly Dictionary<int, string> _made = new Dictionary<int, string>();
+
         /// <summary>Initializes a view made in code, of model space about the origin, to be added to a <see cref="DxfViewTable"/> with its <see cref="DxfSymbolTableRecord.Name"/> given.</summary>
         public DxfViewTableRecord() { }
 
@@ -250,9 +253,144 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets the direction the view looks from towards its target (groups 11, 21, 31), as AutoCAD's <c>ViewDirection</c>; Z where the record gives none.</summary>
-        public GeoVector3 ViewDirection =>
-            Item == null ? GeoVector3.ZAxis : new GeoVector3(Real(11, 0.0), Real(21, 0.0), Real(31, 1.0));
+        /// <summary>Gets or sets the direction the view looks from towards its target (groups 11, 21, 31), as AutoCAD's <c>ViewDirection</c>; Z where the record gives none.</summary>
+        /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public GeoVector3 ViewDirection
+        {
+            get => new GeoVector3(Real(11, 0.0), Real(21, 0.0), Real(31, 1.0));
+            set
+            {
+                CheckDirection(value);
+
+                if (
+                    !(
+                        Same(value.X, ViewDirection.X)
+                        && Same(value.Y, ViewDirection.Y)
+                        && Same(value.Z, ViewDirection.Z)
+                    )
+                )
+                {
+                    SetTriple(11, value.X, value.Y, value.Z);
+                }
+            }
+        }
+
+        /// <summary>Gets or sets the length of the lens of a perspective view (group 42), as AutoCAD's <c>LensLength</c>, in millimetres; 50 where the record gives none.</summary>
+        /// <exception cref="ArgumentException">Thrown when the length set is not a finite number above nought.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public double LensLength
+        {
+            get => Real(42, 50.0);
+            set
+            {
+                if (!(Guard.IsFinite(value) && value > 0.0))
+                {
+                    throw new ArgumentException(
+                        "A lens has a length, a finite number above nought: "
+                            + value.ToString("R", CultureInfo.InvariantCulture)
+                            + " is not.",
+                        nameof(value)
+                    );
+                }
+
+                SetReal(42, value, LensLength);
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets how far the front clipping plane stands from the target towards the eye (group 43), as AutoCAD's
+        /// <c>FrontClipDistance</c>; nought where the record gives none. It clips where <see cref="FrontClipEnabled"/> is on.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when the distance set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public double FrontClipDistance
+        {
+            get => Real(43, 0.0);
+            set
+            {
+                Guard.Argument(Guard.IsFinite(value), nameof(value), "A clipping plane's distance is a finite number.");
+                SetReal(43, value, FrontClipDistance);
+            }
+        }
+
+        /// <summary>Gets or sets how far the back clipping plane stands from the target (group 44), as AutoCAD's <c>BackClipDistance</c>; nought where the record gives none.</summary>
+        /// <exception cref="ArgumentException">Thrown when the distance set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public double BackClipDistance
+        {
+            get => Real(44, 0.0);
+            set
+            {
+                Guard.Argument(Guard.IsFinite(value), nameof(value), "A clipping plane's distance is a finite number.");
+                SetReal(44, value, BackClipDistance);
+            }
+        }
+
+        /// <summary>Gets or sets whether the view is a perspective one (bit 1 of group 71), as AutoCAD's <c>PerspectiveEnabled</c> and VIEWMODE 1.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public bool PerspectiveEnabled
+        {
+            get => (Whole(71, 0) & 1) != 0;
+            set => SetMode(1, value);
+        }
+
+        /// <summary>Gets or sets whether the view is clipped at the front (bit 2 of group 71), as AutoCAD's <c>FrontClipEnabled</c> and VIEWMODE 2.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public bool FrontClipEnabled
+        {
+            get => (Whole(71, 0) & 2) != 0;
+            set => SetMode(2, value);
+        }
+
+        /// <summary>Gets or sets whether the view is clipped at the back (bit 4 of group 71), as AutoCAD's <c>BackClipEnabled</c> and VIEWMODE 4.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public bool BackClipEnabled
+        {
+            get => (Whole(71, 0) & 4) != 0;
+            set => SetMode(4, value);
+        }
+
+        /// <summary>
+        /// Gets or sets whether the front clipping plane is at the eye, its distance not read (bit 16 of group 71 off), as
+        /// AutoCAD's <c>FrontClipAtEye</c> and VIEWMODE 16; true where the record gives none.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased.</exception>
+        public bool FrontClipAtEye
+        {
+            get => (Whole(71, 0) & 16) == 0;
+            set => SetMode(16, !value);
+        }
+
+        private void SetMode(int bit, bool on)
+        {
+            int now = Whole(71, 0);
+            int then = on ? now | bit : now & ~bit;
+
+            if (then != now)
+            {
+                SetValues(new KeyValuePair<int, string>(71, then.ToString(CultureInfo.InvariantCulture)));
+            }
+        }
+
+        private void SetReal(int code, double value, double now)
+        {
+            if (!Same(value, now))
+            {
+                SetValues(new KeyValuePair<int, string>(code, Numbers.Exact(value + 0.0)));
+            }
+        }
+
+        private static void CheckDirection(GeoVector3 value)
+        {
+            if (!(Guard.IsFinite(value.X) && Guard.IsFinite(value.Y) && Guard.IsFinite(value.Z)) || value.Length <= 0.0)
+            {
+                throw new ArgumentException(
+                    "A view looks along a direction of finite numbers and some length: " + value + " is not one.",
+                    nameof(value)
+                );
+            }
+        }
 
         /// <summary>
         /// Gets or sets the twist of the view about its direction (group 50), as AutoCAD's <c>ViewTwist</c>, in radians.
@@ -827,17 +965,17 @@ namespace GeometryHelper.Dxf
                 b.Group(10, Numbers.Exact(_center.X + 0.0));
                 b.Group(20, Numbers.Exact(_center.Y + 0.0));
                 b.Group(41, Numbers.Exact(_width));
-                b.Group(11, "0.0");
-                b.Group(21, "0.0");
-                b.Group(31, "1.0");
+                b.Group(11, Made(11, "0.0"));
+                b.Group(21, Made(21, "0.0"));
+                b.Group(31, Made(31, "1.0"));
                 b.Group(12, Written(_target.X));
                 b.Group(22, Written(_target.Y));
                 b.Group(32, Written(_target.Z));
-                b.Group(42, "50.0");
-                b.Group(43, "0.0");
-                b.Group(44, "0.0");
+                b.Group(42, Made(42, "50.0"));
+                b.Group(43, Made(43, "0.0"));
+                b.Group(44, Made(44, "0.0"));
                 b.Group(50, Written(_twist * 180.0 / Math.PI));
-                b.Group(71, "0");
+                b.Group(71, Made(71, "0"));
 
                 if (since2000)
                 {
@@ -959,9 +1097,24 @@ namespace GeometryHelper.Dxf
 
         private void SetValues(params KeyValuePair<int, string>[] values)
         {
+            if (Item == null)
+            {
+                foreach (KeyValuePair<int, string> value in values)
+                {
+                    _made[value.Key] = value.Value;
+                }
+
+                return;
+            }
+
             CheckNotErased();
             Item.File.SetValues(Item, values, Order, false);
         }
+
+        private string Made(int code, string otherwise) => _made.TryGetValue(code, out string made) ? made : otherwise;
+
+        // The text of a group of the record, or of the direction, lens, clips and mode of a view not yet added.
+        private string Value(int code) => Item == null ? Made(code, null) : Item.File.ValueOf(Item, code);
 
         private void CheckNotErased()
         {
@@ -1122,19 +1275,12 @@ namespace GeometryHelper.Dxf
         }
 
         private int Whole(int code, int fallback) =>
-            int.TryParse(
-                Item.File.ValueOf(Item, code)?.Trim(),
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out int value
-            )
+            int.TryParse(Value(code)?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
                 ? value
                 : fallback;
 
         private double Real(int code, double fallback) =>
-            Numbers.TryRead(Item.File.ValueOf(Item, code), out double value) && Guard.IsFinite(value)
-                ? value
-                : fallback;
+            Numbers.TryRead(Value(code), out double value) && Guard.IsFinite(value) ? value : fallback;
 
         private static bool Same(double a, double b) =>
             BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);

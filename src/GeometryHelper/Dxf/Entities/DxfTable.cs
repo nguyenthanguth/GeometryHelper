@@ -252,14 +252,27 @@ namespace GeometryHelper.Dxf
         /// AutoCAD 2021 shows it, and a copy of the table does; no DXF holds that, so the drawing read from a DXF of it leaves
         /// it out again, as AutoCAD's own DXF of it does.
         /// </summary>
-        public bool IsTitleSuppressed => LeftOut(280);
+        /// <value>Set, the table's own flag, none where its style says the same, and the kinds of its rows with it, as AutoCAD 2021
+        /// writes them; the block the table is drawn with stays as it is until <see cref="RecomputeTableBlock"/>.</value>
+        /// <exception cref="InvalidOperationException">Thrown when set on a table that is erased.</exception>
+        public bool IsTitleSuppressed
+        {
+            get => LeftOut(280);
+            set => SetSuppressed(280, value);
+        }
 
         /// <summary>
         /// Gets whether the table leaves its header out (its own 281, after its cells or in its head, where AutoCAD 2021 wrote
         /// <c>93 2</c> ... <c>96 0</c>, <c>281 1</c>), as AutoCAD's <c>IsHeaderSuppressed</c>, or its table style leaves it
         /// out (<see cref="DxfTableStyle.IsHeaderSuppressed"/>), as <see cref="IsTitleSuppressed"/> reads the title.
         /// </summary>
-        public bool IsHeaderSuppressed => LeftOut(281);
+        /// <value>Set as <see cref="IsTitleSuppressed"/> is.</value>
+        /// <exception cref="InvalidOperationException">Thrown when set on a table that is erased.</exception>
+        public bool IsHeaderSuppressed
+        {
+            get => LeftOut(281);
+            set => SetSuppressed(281, value);
+        }
 
         /// <summary>
         /// Gets which way the rows follow one another (its own 70, after its cells or in its head: 0 down, 1 up), as AutoCAD's
@@ -307,7 +320,14 @@ namespace GeometryHelper.Dxf
         /// before its heights, a margin of 3 as <c>93 8</c> ... <c>96 0</c>, <c>40 3.0</c>, <c>141 ...</c> (D28b s3), and both
         /// are read.
         /// </summary>
-        public double HorizontalCellMargin => Margin(40);
+        /// <value>Set, the table's own, written in its record and in its TABLECONTENT, which AutoCAD reads it from.</value>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the margin set is not a finite number of nought or more.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set on a table that is erased.</exception>
+        public double HorizontalCellMargin
+        {
+            get => Margin(40);
+            set => SetTableMargin(40, value);
+        }
 
         /// <summary>
         /// Gets the margin above and below a cell's content (its own 41, after its cells or in its head, as
@@ -315,7 +335,14 @@ namespace GeometryHelper.Dxf
         /// its own, its table style's (the style's 41), else AutoCAD's own Standard's, 1.5 in a drawing of millimetres and 0.06
         /// in one of inches.
         /// </summary>
-        public double VerticalCellMargin => Margin(41);
+        /// <value>Set as <see cref="HorizontalCellMargin"/> is.</value>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the margin set is not a finite number of nought or more.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set on a table that is erased.</exception>
+        public double VerticalCellMargin
+        {
+            get => Margin(41);
+            set => SetTableMargin(41, value);
+        }
 
         /// <summary>Gets the height of a row (the row's group 141), as AutoCAD's <c>RowHeight</c>: 10 for the title row of the table above.</summary>
         /// <param name="row">The row, from nought.</param>
@@ -1106,21 +1133,16 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>
-        /// <param name="value">The text, with its codes, as <c>\P</c> for a new line.</param>
+        /// <param name="value">The text, with its codes, as <c>\P</c> for a new line; a line break is kept, as AutoCAD 2021 keeps it,
+        /// written <c>^J</c> or <c>^M</c> in the file.</param>
         /// <exception cref="ArgumentNullException">Thrown when the text is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        /// <exception cref="ArgumentException">Thrown when the text has a line break in it, which a group does not hold.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the cell is a block cell, or the table is erased.</exception>
         public void SetTextString(int row, int col, string value)
         {
             if (value == null)
             {
                 throw new ArgumentNullException(nameof(value));
-            }
-
-            if (value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0)
-            {
-                throw new ArgumentException("A cell's text is written on one line: a new line is \\P.", nameof(value));
             }
 
             CellView cell = CellToEdit(row, col);
@@ -1163,7 +1185,6 @@ namespace GeometryHelper.Dxf
         /// <param name="text">The text.</param>
         /// <exception cref="ArgumentNullException">Thrown when the text is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's, or the content is not nought.</exception>
-        /// <exception cref="ArgumentException">Thrown when the text has a line break in it.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the cell is a block cell, or the table is erased.</exception>
         public void SetTextString(int row, int column, int contentIndex, string text)
         {
@@ -1875,11 +1896,27 @@ namespace GeometryHelper.Dxf
         /// AutoCAD 2021 read a table of its own <c>93 1</c>, <c>280 0</c> in a style that leaves the title out without its
         /// title all the same.
         /// </summary>
-        private bool LeftOut(int code) => TableWhole(code, 0) != 0 || (StyleLeavesOut(code) && !ShownOverStyle(code));
+        private bool LeftOut(int code) =>
+            TableWhole(code, 0) != 0 || (StyleLeavesOut(code) && !ShownOverStyle(code) && !ShownByItsOwn(Read(), code));
 
         /// <summary>Whether the table leaves its title (280) or its header (281) out, its own read of a layout of its record.</summary>
         private bool LeftOut(Layout layout, int code) =>
-            TableWhole(layout, code, 0) != 0 || (StyleLeavesOut(code) && !ShownOverStyle(code));
+            TableWhole(layout, code, 0) != 0
+            || (StyleLeavesOut(code) && !ShownOverStyle(code) && !ShownByItsOwn(layout, code));
+
+        // Its own 280 0 or 281 0 over a style that leaves it out, where a row of its TABLECONTENT is of that kind: AutoCAD
+        // 2021 wrote a table so for one shown over such a style and read it shown (probe of G55).
+        private bool ShownByItsOwn(Layout layout, int code)
+        {
+            if (TableText(layout, code)?.Trim() != "0")
+            {
+                return false;
+            }
+
+            DxfItem content = IsResident ? ContentItem() : null;
+            ContentKinds kinds = content == null ? null : ContentKindsOf(content);
+            return kinds != null && (code == 280 ? kinds.Titles : kinds.Headers) > 0;
+        }
 
         // The title a table of a DWG of R2000 to R2007 shows over a style that leaves titles out (DxfFile.ShowsTitle).
         private bool ShownOverStyle(int code) => code == 280 && IsResident && Item.File.ShowsTitle(Item);

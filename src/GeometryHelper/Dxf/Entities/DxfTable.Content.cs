@@ -862,9 +862,17 @@ namespace GeometryHelper.Dxf
             groups.Add(new KeyValuePair<int, string>(100, "AcDbFormattedTableData"));
             groups.Add(new KeyValuePair<int, string>(300, "TABLEFORMAT"));
             groups.Add(new KeyValuePair<int, string>(1, "TABLEFORMAT_BEGIN"));
+            int format = groups.Count - 1;
             groups.Add(G(90, 4));
             groups.Add(G(170, 0));
             groups.Add(new KeyValuePair<int, string>(309, "TABLEFORMAT_END"));
+
+            // The table's own margins, which AutoCAD reads from its TABLECONTENT before its own groups.
+            if (TableText(layout, 40) != null || TableText(layout, 41) != null)
+            {
+                PutMargins(groups, format, new[] { Margin(41), Margin(40), Margin(41), Margin(40) }, _ => true);
+            }
+
             ContentGrid.AddMerges(groups, merges);
             groups.Add(new KeyValuePair<int, string>(100, "AcDbTableContent"));
             groups.Add(new KeyValuePair<int, string>(340, style));

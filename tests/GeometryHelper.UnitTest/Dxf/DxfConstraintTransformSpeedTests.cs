@@ -17,10 +17,51 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void EightHundredConstrainedEntitiesAreMovedInNoTime()
         {
+            DxfDatabase drawing = Many(80);
+            GeoTransform3 move = GeoTransform3.Translation(new GeoVector3(7, 12, 0));
+            var all = drawing.ModelSpace.ToList();
+            var watch = Stopwatch.StartNew();
+
+            foreach (DxfEntity entity in all)
+            {
+                entity.TransformBy(move);
+            }
+
+            drawing.ToText();
+
+            Assert.Equal(800, all.Count);
+            Assert.True(watch.ElapsedMilliseconds < 5000, watch.ElapsedMilliseconds + " ms");
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ATransformationTheGroupRefuses_IsAsQuick(bool outOfPlane)
+        {
+            DxfDatabase drawing = Many(160);
+            GeoTransform3 refused = outOfPlane
+                ? GeoTransform3.Translation(new GeoVector3(0, 0, 5))
+                : GeoTransform3.Scaling(2, 1, 1);
+            var lines = drawing.ModelSpace.OfType<DxfLine>().ToList();
+            var watch = Stopwatch.StartNew();
+
+            foreach (DxfLine line in lines)
+            {
+                line.TransformBy(refused);
+            }
+
+            drawing.ToText();
+
+            Assert.True(watch.ElapsedMilliseconds < 5000, watch.ElapsedMilliseconds + " ms for " + lines.Count);
+        }
+
+        // Copies of the sample side by side, their constraints in one group: ten entities each.
+        private static DxfDatabase Many(int copies)
+        {
             DxfDatabase source = Sample();
             var drawing = new DxfDatabase("AC1032");
 
-            for (int i = 0; i < 80; i++)
+            for (int i = 0; i < copies; i++)
             {
                 GeoTransform3 aside = GeoTransform3.Translation(new GeoVector3(1000 * i, 0, 0));
                 var made = source.CloneWithConstraints(
@@ -36,19 +77,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 }
             }
 
-            GeoTransform3 move = GeoTransform3.Translation(new GeoVector3(7, 12, 0));
-            var all = drawing.ModelSpace.ToList();
-            var watch = Stopwatch.StartNew();
-
-            foreach (DxfEntity entity in all)
-            {
-                entity.TransformBy(move);
-            }
-
-            drawing.ToText();
-
-            Assert.Equal(800, all.Count);
-            Assert.True(watch.ElapsedMilliseconds < 5000, watch.ElapsedMilliseconds + " ms");
+            return drawing;
         }
 
         private static DxfDatabase Sample()
