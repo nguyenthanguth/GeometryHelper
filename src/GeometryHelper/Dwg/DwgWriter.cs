@@ -439,9 +439,27 @@ namespace GeometryHelper.Dwg
                         entry.Value is DxfTableStyle style && (style.IsTitleSuppressed || style.IsHeaderSuppressed)
                     ) ?? 0;
 
+            // Nor, before R2010, a multileader style's vertical text attachment: its own of R2007 is read back horizontal.
+            int vertical =
+                target >= 1024
+                    ? 0
+                    : file.Database?.MLeaderStyleDictionary?.Count(entry =>
+                        entry.Value is DxfMLeaderStyle style
+                        && style.TextAttachmentDirection == DxfTextAttachmentDirection.AttachmentVertical
+                    ) ?? 0;
+
+            // From R2004 a page setup or a layout names the view to plot by its record: a name of no view goes.
+            int unnamed = target < 1018 ? 0 : ViewsNotHeld(file.Database);
+
             // What was broken in the DWG the drawing was read from is not in it, and so is left out of this one; so are the
             // groups of 2D constraints an erasure took out of it.
-            if (file.BrokenObjects?.Count > 0 || file.ConstraintGroupsDropped > 0 || suppressing > 0)
+            if (
+                file.BrokenObjects?.Count > 0
+                || file.ConstraintGroupsDropped > 0
+                || suppressing > 0
+                || vertical > 0
+                || unnamed > 0
+            )
             {
                 var left =
                     drawing.LeftByVersion == null
@@ -466,11 +484,39 @@ namespace GeometryHelper.Dwg
                     Leave("TABLESTYLE title or header suppression", suppressing);
                 }
 
+                if (vertical > 0)
+                {
+                    Leave("MLEADERSTYLE vertical text attachment", vertical);
+                }
+
+                if (unnamed > 0)
+                {
+                    Leave("page setup's or layout's name of a view to plot", unnamed);
+                }
+
                 drawing.LeftByVersion = left;
             }
             drawing.ChangedTables = file.ChangedTables.Select(item => item.Handle);
             drawing.MakeChangedContents();
             return drawing;
+        }
+
+        // How many page setups and layouts name a view to plot that the drawing has not.
+        private static int ViewsNotHeld(DxfDatabase database)
+        {
+            if (database == null)
+            {
+                return 0;
+            }
+
+            return new[] { database.PlotSettingsDictionary, database.LayoutDictionary }
+                .Where(dictionary => dictionary != null)
+                .SelectMany(dictionary => dictionary)
+                .Count(entry =>
+                    entry.Value is DxfPlotSettings setup
+                    && setup.PlotViewName.Trim().Length > 0
+                    && !database.ViewTable.Has(setup.PlotViewName.Trim())
+                );
         }
 
         // The handles of the block records of the drawing itself whose names are not anonymous ones.

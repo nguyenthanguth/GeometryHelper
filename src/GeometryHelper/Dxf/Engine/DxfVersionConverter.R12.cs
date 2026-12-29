@@ -520,6 +520,9 @@ namespace GeometryHelper.Dxf
             return Math.Abs(x) < 1E-12 && Math.Abs(y) < 1E-12 && Math.Abs(z - 1.0) < 1E-12;
         }
 
+        private static bool IsAnnotativeApplication(string name) =>
+            string.Equals(name?.Trim(), "AcadAnnotative", StringComparison.OrdinalIgnoreCase);
+
         /// <summary>A record as R12 holds it: the groups it has, names in capitals; null where R12 has no such record.</summary>
         private Record R12Record(Record record)
         {
@@ -536,6 +539,7 @@ namespace GeometryHelper.Dxf
             bool anonymousBlock = false;
             bool own = false;
             bool acadData = false;
+            bool annotativeData = false;
             bool dimensionStyleData = false;
             var flags = new List<string>(2);
             string handleOf = HandleOf(record);
@@ -608,8 +612,14 @@ namespace GeometryHelper.Dxf
 
                 if (group.Code >= 1000)
                 {
+                    // AutoCAD 2021's DXFOUT of R12 writes no mark of an annotative object (AcadAnnotative).
+                    if (group.Code == 1001)
+                    {
+                        annotativeData = IsAnnotativeApplication(group.Value);
+                    }
+
                     // Only an entity keeps its extended data in R12: a record of a table and a block lose it.
-                    if (R12NoExtendedData.Contains(type))
+                    if (annotativeData || R12NoExtendedData.Contains(type))
                     {
                         continue;
                     }
@@ -976,6 +986,8 @@ namespace GeometryHelper.Dxf
             {
                 records["APPID"] = appList = new List<Record>();
             }
+
+            appList.RemoveAll(a => IsAnnotativeApplication(Name(a)));
 
             // Ensure ACAD is present in the APPID table whenever R12 output emits 1001 ACAD extended data.
             if (

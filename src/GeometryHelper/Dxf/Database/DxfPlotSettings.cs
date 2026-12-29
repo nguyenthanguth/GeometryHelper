@@ -280,7 +280,8 @@ namespace GeometryHelper.Dxf
         /// <value>
         /// Set, as AutoCAD's <c>PlotSettingsValidator.SetPlotViewName</c> sets it, to a name written as group 6, or empty for
         /// none. What is plotted is set apart, by <see cref="PlotType"/>; the name is not checked against the drawing's views.
-        /// The name it has changes nothing.
+        /// The name it has changes nothing. A DWG of R2004 and later names the view by its record, so a name of no view of the
+        /// drawing is not kept in one, and the save says so.
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not

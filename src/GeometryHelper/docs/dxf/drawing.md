@@ -633,7 +633,8 @@ AutoCAD writes one, its name in capitals (`ghLow` is `GHLOW` in the record, `ghL
 caps, fill and joints (a start line 16, an end arc 1024, the fill 1, joints 2), the angles in degrees (51, 52) and the
 elements from the greatest offset to the least; `style.GetSettings()` reads them back and `style.Apply(settings)` rewrites them,
 keeping the name and handle. A multiline is built by [`DxfMlineBuilder`](xref:GeometryHelper.Dxf.DxfMlineBuilder), as AutoCAD's
-`new Mline()` with `AppendSegment`, `MoveVertexAt` and `IsClosed`: `Points`, `Scale`, `Justification` and `Normal` set, `Build()`
+`new Mline()` with `AppendSegment`, `MoveVertexAt` and `IsClosed` (a point given twice is a segment of no length, which
+AutoCAD keeps; the angles of a style are 10 to 170 degrees): `Points`, `Scale`, `Justification` and `Normal` set, `Build()`
 giving the MLINE (a `DxfUnknownEntity`) and `Rebuild(mline)` writing the record of one anew after a point is moved. The record
 is AutoCAD's own: for STANDARD at scale 1 through (0, 0), (100, 0), (100, 100) the corner's miter is (-0.7071, 0.7071) and its
 second element at -1.4142 (the offset from the top, -1, over the cosine of the half angle); at scale 20 and justified at the

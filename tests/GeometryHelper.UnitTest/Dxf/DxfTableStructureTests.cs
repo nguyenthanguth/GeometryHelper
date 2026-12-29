@@ -958,8 +958,12 @@ namespace GeometryHelper.UnitTest.Dxf
                 original.SetTextString(2, 0, "x");
 
                 string saved = db.ToText();
-                Assert.Contains(Records(saved), r => HandleOf(r) == "FA1");
-                Assert.Contains(Records(saved), r => HandleOf(r) == "FA2");
+
+                // Clone shares the original's fields, which are kept for it. WblockCloneObjects gives the copy fields of
+                // its own, as AutoCAD 2021's deep clone does (G58: a table with fields wblockcloned came out with FIELDs of
+                // other handles), so that the original's go with the cell that let them go.
+                Assert.Equal(name == "clone", Records(saved).Any(r => HandleOf(r) == "FA1"));
+                Assert.Equal(name == "clone", Records(saved).Any(r => HandleOf(r) == "FA2"));
                 DxfTable copied = DxfDatabase.Parse(saved).ModelSpace.OfType<DxfTable>().Single(t => t.Handle != "F6");
                 Assert.Equal("=1+2", copied.GetFormula(2, 0, 0));
             }

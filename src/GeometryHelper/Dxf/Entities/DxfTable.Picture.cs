@@ -221,6 +221,12 @@ namespace GeometryHelper.Dxf
             }
 
             bool madeInCode = Item.File.IsMadeInCode;
+
+            if (madeInCode)
+            {
+                CheckShownWhenAdded(database);
+            }
+
             DxfDimGroups g = Own();
             bool changed = false;
 
@@ -354,6 +360,8 @@ namespace GeometryHelper.Dxf
                 BreakAsCopied();
                 return;
             }
+
+            ShowWhatWasSetShown();
 
             if (NumColumns > 1 && !IsTitleSuppressed)
             {

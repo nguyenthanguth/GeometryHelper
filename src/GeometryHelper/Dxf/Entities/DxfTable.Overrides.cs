@@ -8,6 +8,59 @@ namespace GeometryHelper.Dxf
     // What a table holds of its own over its style, set: its title and header left out, its margins, and a cell's margins.
     public sealed partial class DxfTable
     {
+        // Which of the title (1) and the header (2) were set shown while the table was in no drawing.
+        private int _shownWhenAdded;
+
+        // Refuses a title or header set shown before adding that the drawing cannot show: over a style that leaves it out, only
+        // the TABLECONTENT of R2007 on does.
+        private void CheckShownWhenAdded(DxfDatabase database)
+        {
+            if (_shownWhenAdded == 0 || database.File.Supports(1021))
+            {
+                return;
+            }
+
+            string current = database.Tablestyle;
+            var style =
+                (
+                    database.TableStyleDictionary?.Contains(current) == true
+                        ? database.TableStyleDictionary[current]
+                        : null
+                ) as DxfTableStyle
+                ?? (
+                    database.TableStyleDictionary?.Contains("Standard") == true
+                        ? database.TableStyleDictionary["Standard"] as DxfTableStyle
+                        : null
+                );
+
+            if (
+                (_shownWhenAdded & 1) != 0 && style?.IsTitleSuppressed == true
+                || (_shownWhenAdded & 2) != 0 && style?.IsHeaderSuppressed == true
+            )
+            {
+                throw new InvalidOperationException(
+                    "The table's title or header was set shown over a table style that leaves it out, which only a drawing of "
+                        + "R2007 (AC1021) or later shows: set the style's instead."
+                );
+            }
+        }
+
+        private void ShowWhatWasSetShown()
+        {
+            int shown = _shownWhenAdded;
+            _shownWhenAdded = 0;
+
+            if ((shown & 1) != 0)
+            {
+                IsTitleSuppressed = false;
+            }
+
+            if ((shown & 2) != 0)
+            {
+                IsHeaderSuppressed = false;
+            }
+        }
+
         // The flags of a cell's TABLEFORMAT (91) for its margins, in the order CELLMARGIN lists them: top, left, bottom, right.
         private static readonly int[] MarginSideFlags = { 0x800, 0x400, 0x2000, 0x1000 };
 
@@ -17,6 +70,13 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void SetSuppressed(int code, bool value)
         {
+            // In no drawing a table has no style to show a title over: that it is to be shown is kept, and done once added.
+            if (!IsResident)
+            {
+                int bit = 1 << (code - 280);
+                _shownWhenAdded = value ? _shownWhenAdded & ~bit : _shownWhenAdded | bit;
+            }
+
             if (value == LeftOut(code))
             {
                 return;

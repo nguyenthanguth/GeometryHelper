@@ -1982,6 +1982,36 @@ namespace GeometryHelper.Dxf
         internal virtual void Appended(bool madeInCode) { }
 
         /// <summary>
+        /// Gives the SEQEND of an INSERT with attributes or of an old polyline, made now, the drawing's current linetype and
+        /// colour (CELTYPE, CECOLOR), as AutoCAD 2021 gives it them: a CELTYPE of DASHED and a CECOLOR of red write
+        /// <c>6 DASHED</c> and <c>62 1</c>, CELTYPE Continuous writes it too, ByLayer neither. It is never drawn; its layer
+        /// is the entity's.
+        /// </summary>
+        internal void GiveSeqendCurrentLook()
+        {
+            DxfDatabase database = IsResident ? Item.File.Database : null;
+
+            if (database == null || RecordCount < 2 || RecordType(RecordCount - 1) != "SEQEND")
+            {
+                return;
+            }
+
+            DxfEntity end = FollowerAt(RecordCount - 1);
+            string linetype = database.Celtype;
+            DxfColor colour = database.CurrentColor;
+
+            if (!string.Equals(linetype, "ByLayer", StringComparison.OrdinalIgnoreCase))
+            {
+                end.Linetype = linetype;
+            }
+
+            if (colour.ColorIndex != 256)
+            {
+                end.Color = colour;
+            }
+        }
+
+        /// <summary>
         /// The codes of the type's own groups in the order AutoCAD writes them, a 100 where a subclass marker stands: where a
         /// group the record has not is put. Empty where a class sets none of its own.
         /// </summary>

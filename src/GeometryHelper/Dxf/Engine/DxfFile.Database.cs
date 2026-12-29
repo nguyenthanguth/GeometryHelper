@@ -1322,7 +1322,7 @@ namespace GeometryHelper.Dxf
 
                 // An annotative block stays one, as AutoCAD 2021 brings it (check D35d).
                 IReadOnlyList<DxfTypedValue> annotative =
-                    own?.Annotative == DxfAnnotativeStates.True && Supports(1021)
+                    own?.Annotative == DxfAnnotativeStates.True && Supports(1015)
                         ? own.GetXDataForApplication("AcadAnnotative")
                         : null;
 

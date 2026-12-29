@@ -6,6 +6,28 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** Data loss: a table copied (`WblockCloneObjects`, `CloneWithConstraints`, `Insert`) lost the fields and
+  formulas of its cells in another drawing, shared them with the original in its own, and lost its data links. The copy
+  has fields of its own, a field that reads a copied object reads the copy (none in another drawing where it was left
+  behind), and it stays linked, the DATALINK brought along, as AutoCAD 2021 copies one. So do the fields of texts in the
+  blocks brought along.
+- **FIXED.** A number given to a formula or field cell (`SetFieldValue`) is kept in its FIELD, worked out, in four places
+  for a formula (`30.0000`, `%lu6`), as AutoCAD 2021 keeps it: AutoCAD showed the cell of our file as `####`, and a DWG
+  read back an empty text with no format. A cell of no words of its own, as AutoCAD writes a formula, reads what its field
+  came to (`TextString`, `GetValue`, `Format`, `DataType`).
+- **FIXED.** A copy of an annotative object into a drawing of R2000 or R2004 keeps its scales, as AutoCAD 2021; a DXF of
+  R12 saved, and a copy into a drawing of R12, carry no `AcadAnnotative`.
+- **FIXED.** The SEQEND of a new INSERT with attributes and of a new old polyline takes the drawing's current linetype and
+  colour, as AutoCAD 2021.
+- **CHANGED.** `DxfMlineStyleSettings` takes angles of 10 to 170 degrees, as AutoCAD 2021, which discards a whole DXF of
+  a style of 0, and takes a style of no element. `DxfMlineBuilder` takes a point given twice, a segment of no length written
+  as AutoCAD 2021 writes it, in place of throwing.
+- **FIXED.** `ExtendLeaderToText` set false on a multileader before it is added, and a table's title or header set shown
+  before it is added over a style that leaves it out, were lost as it was added. The latter is refused in a drawing older
+  than R2007, which cannot show it.
+- **FIXED.** A DWG says what it does not keep, as AutoCAD 2021's own does not: before R2010, a multileader style's vertical
+  text attachment; from R2004, the name of a view to plot that the drawing has not.
+
 - **NEW.** `DxfDatabase.UneraseObjects` and `UneraseRefusal` take XRECORDs and dictionaries (`DxfDBObject`): each comes
   back under its name, with its handle, as AutoCAD 2021's `Erase(false)` within the transaction of the erasure; a
   dictionary comes back empty, as AutoCAD gives it back. A name taken since is refused.

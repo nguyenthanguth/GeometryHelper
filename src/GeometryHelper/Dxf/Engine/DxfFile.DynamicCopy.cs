@@ -464,6 +464,8 @@ namespace GeometryHelper.Dxf
             nulled = 0;
             int written = 0;
 
+            var fields = new List<DxfItem>();
+
             foreach (Unit unit in units)
             {
                 foreach (DxfItem item in unit.Order)
@@ -482,6 +484,11 @@ namespace GeometryHelper.Dxf
                     TryHex(item.Handle, out ulong was);
                     AddCopiedObject(record, unit.Made[was]);
                     written++;
+
+                    if (record.Type == "FIELD")
+                    {
+                        fields.Add(ObjectItem(unit.Made[was]));
+                    }
 
                     if (!classes.Contains(record.Type))
                     {
@@ -508,6 +515,11 @@ namespace GeometryHelper.Dxf
             foreach (string type in classes)
             {
                 origin.CopyClass(this, type);
+            }
+
+            if (fields.Count > 0)
+            {
+                DxfField.Register(this, fields);
             }
 
             return written;
@@ -672,12 +684,11 @@ namespace GeometryHelper.Dxf
             return made;
         }
 
-        // The entries of the extension dictionary of an entity that this copy leaves out: those another copy makes (its fields,
-        // CopyFields; its annotation contexts; what stands for a dynamic block, CopyDynamicBlocks), and the association of a
+        // The entries of the extension dictionary of an entity that this copy leaves out: those another copy makes (its
+        // annotation contexts; what stands for a dynamic block, CopyDynamicBlocks), and the association of a
         // dimension, which is a persistent reactor of the dimension and of every object it is tied to, not an object to copy.
         private static readonly string[] LeftOut =
         {
-            "ACAD_FIELD",
             DxfDimAssoc.Key,
             "AcDbContextDataManager",
             "AcDbBlockRepresentation",
@@ -688,13 +699,19 @@ namespace GeometryHelper.Dxf
         /// copied (<paramref name="from"/>, whose copies are <paramref name="to"/>), as AutoCAD's deep clone copies the objects an
         /// entity owns: each entry with every object it owns, given a handle of its own here, every handle among them naming
         /// the copy of what it named (see <see cref="Mapped"/>), or its own where the copy is in the same drawing. The entries
-        /// that another copy makes (fields, annotation contexts, the representation of a dynamic block) are left to it, and so is
+        /// that another copy makes (annotation contexts, the representation of a dynamic block) are left to it, and so is
         /// the association of a dimension (<see cref="DxfDimAssoc.Key"/>), and the round trip of a table (ACAD_XREC_ROUNDTRIP, its
         /// content and geometry), which a table without an extension dictionary is given anew when it is saved: a clipped INSERT
         /// (ACAD_FILTER, a SPATIAL filter) comes out clipped. An object is copied only with the one that owns it:
         /// a pointer of 350 to 369 at an object owned by another (a GROUP, an object of the named object dictionary) is a pointer as
         /// 340 is: it names the copy where that was copied, else it is left as it is in the same drawing and null in another. Nothing in a
         /// drawing that holds no objects.
+        /// <para>
+        /// Fields come so too (ACAD_FIELD, of the entities and of their attributes), and the fields the cells of a table point
+        /// at (344): each copy has fields of its own, listed in the drawing's list of fields, a field that reads an object
+        /// reading its copy, or none in another drawing where it was left behind. A drawing older than R2004, which has no
+        /// fields, takes the words alone.
+        /// </para>
         /// </summary>
         internal void CopyExtensionEntries(
             DxfFile origin,
@@ -709,11 +726,13 @@ namespace GeometryHelper.Dxf
             }
 
             var units = new List<Unit>();
+            List<KeyValuePair<DxfItem, DxfItem>> owners = WithAttributes(from, to);
+            bool fields = Supports(1018);
 
-            for (int i = 0; i < from.Count; i++)
+            foreach (KeyValuePair<DxfItem, DxfItem> pair in owners)
             {
-                DxfItem was = from[i];
-                DxfItem now = to[i];
+                DxfItem was = pair.Key;
+                DxfItem now = pair.Value;
                 string xdictionary = origin.Xdictionary(was);
                 DxfItem root = xdictionary == null ? null : origin.ObjectItem(xdictionary);
 
@@ -725,13 +744,14 @@ namespace GeometryHelper.Dxf
                 Rec dictionary = origin.RecordAt(root, 0);
                 var entries = new List<string>();
 
-                foreach (Pair pair in PairsOf(dictionary))
+                foreach (Pair group in PairsOf(dictionary))
                 {
-                    string name = pair.Code == 3 ? origin.Text(dictionary, pair).Trim() : null;
+                    string name = group.Code == 3 ? origin.Text(dictionary, group).Trim() : null;
 
                     if (
                         name != null
                         && Array.IndexOf(LeftOut, name) < 0
+                        && (fields || name != "ACAD_FIELD")
                         && !(was.Type == "ACAD_TABLE" && name == "ACAD_XREC_ROUNDTRIP")
                     )
                     {
@@ -749,22 +769,183 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (units.Count == 0)
+            List<(DxfTable Copy, DxfTable Original, List<(int Row, int Column, string Handle)> Cells)> tables =
+                PlanCellFields(origin, from, to, units);
+
+            if (units.Count > 0)
+            {
+                if (copies == null)
+                {
+                    copies = new InsertCopies();
+
+                    foreach (KeyValuePair<DxfItem, DxfItem> pair in owners)
+                    {
+                        copies.Entity(pair.Key, pair.Value);
+                    }
+                }
+
+                WriteUnits(origin, copies, new Dictionary<ulong, string>(), units, out _);
+            }
+
+            foreach ((DxfTable copy, DxfTable original, List<(int, int, string)> cells) in tables)
+            {
+                copy.PointFields(cells, original);
+            }
+
+            CopyDataLinks(origin, from, to);
+        }
+
+        // Links the ranges of each copied table as its original's are, as AutoCAD 2021 keeps the data links of a table it
+        // clones: to the same DATALINK within a drawing, and in another to the one of its name there, or a copy of it in
+        // ACAD_DATALINK. A drawing older than R2007, whose tables keep no links, takes the words alone.
+        private void CopyDataLinks(DxfFile origin, IReadOnlyList<DxfItem> from, IReadOnlyList<DxfItem> to)
+        {
+            if (!Supports(1021))
             {
                 return;
             }
 
-            if (copies == null)
+            for (int i = 0; i < from.Count; i++)
             {
-                copies = new InsertCopies();
-
-                for (int i = 0; i < from.Count; i++)
+                if (
+                    from[i].Type != "ACAD_TABLE"
+                    || to[i].Type != "ACAD_TABLE"
+                    || origin.Xdictionary(from[i]) == null
+                    || !(DxfEntity.Of(from[i]) is DxfTable was)
+                    || !(DxfEntity.Of(to[i]) is DxfTable now)
+                )
                 {
-                    copies.Entity(from[i], to[i]);
+                    continue;
+                }
+
+                foreach ((DxfCellRange range, DxfDataLink link) in was.LinkedRanges())
+                {
+                    DxfDataLink here = link;
+
+                    if (!ReferenceEquals(origin, this))
+                    {
+                        string name = link.Name;
+                        string made = name == null ? null : BringDefinition(origin, "ACAD_DATALINK", name, link.Item);
+                        here = made == null ? null : DxfDBObject.OfObject(ObjectItem(made)) as DxfDataLink;
+                    }
+
+                    var cells = new DxfCellRange(range.TopRow, range.LeftColumn, range.BottomRow, range.RightColumn);
+
+                    if (here != null && now.GetDataLink(cells).Count == 0)
+                    {
+                        now.SetDataLink(cells, here);
+                    }
+                }
+            }
+        }
+
+        // The entities copied with their copies, the attributes of an INSERT after it with theirs.
+        private static List<KeyValuePair<DxfItem, DxfItem>> WithAttributes(
+            IReadOnlyList<DxfItem> from,
+            IReadOnlyList<DxfItem> to
+        )
+        {
+            var pairs = new List<KeyValuePair<DxfItem, DxfItem>>(from.Count);
+
+            for (int i = 0; i < from.Count; i++)
+            {
+                pairs.Add(new KeyValuePair<DxfItem, DxfItem>(from[i], to[i]));
+
+                if (
+                    from[i].Type == "INSERT"
+                    && DxfEntity.Of(from[i]) is DxfBlockReference was
+                    && DxfEntity.Of(to[i]) is DxfBlockReference now
+                )
+                {
+                    pairs.AddRange(
+                        was.AttributeCollection.Zip(now.AttributeCollection, (a, b) =>
+                            new KeyValuePair<DxfItem, DxfItem>(a.Item, b.Item)
+                        )
+                    );
                 }
             }
 
-            WriteUnits(origin, copies, new Dictionary<ulong, string>(), units, out _);
+            return pairs;
+        }
+
+        // Plans a copy of each field the cells of the tables copied point at (344), as AutoCAD's deep clone takes the fields a
+        // table holds; gives for each copied table what its cells are to point at once the fields are written. A field that
+        // comes with something else copied (the text of the table's block that holds it) is that one.
+        private List<(
+            DxfTable Copy,
+            DxfTable Original,
+            List<(int Row, int Column, string Handle)> Cells
+        )> PlanCellFields(DxfFile origin, IReadOnlyList<DxfItem> from, IReadOnlyList<DxfItem> to, List<Unit> units)
+        {
+            var tables = new List<(DxfTable, DxfTable, List<(int, int, string)>)>();
+            Dictionary<ulong, string> planned = null;
+
+            for (int i = 0; i < from.Count; i++)
+            {
+                if (
+                    from[i].Type != "ACAD_TABLE"
+                    || to[i].Type != "ACAD_TABLE"
+                    || !(DxfEntity.Of(from[i]) is DxfTable was)
+                    || !(DxfEntity.Of(to[i]) is DxfTable now)
+                )
+                {
+                    continue;
+                }
+
+                List<(int Row, int Column, string Handle)> cells = was.FieldPointers();
+
+                if (cells.Count == 0)
+                {
+                    continue;
+                }
+
+                if (planned == null)
+                {
+                    planned = new Dictionary<ulong, string>();
+
+                    foreach (KeyValuePair<ulong, string> made in units.SelectMany(u => u.Made))
+                    {
+                        planned[made.Key] = made.Value;
+                    }
+                }
+
+                for (int k = 0; k < cells.Count; k++)
+                {
+                    string handle = cells[k].Handle;
+                    string copy = null;
+
+                    if (TryHex(handle, out ulong key) && !planned.TryGetValue(key, out copy))
+                    {
+                        if (Supports(1018) && origin.ObjectItem(handle) is DxfItem field && field.Type == "FIELD")
+                        {
+                            var unit = new Unit(null, field, null);
+                            Collect(origin, field, null, unit);
+
+                            // The field's owner there, the table or a text of its block, is the copy of the table here.
+                            if (TryHex(origin.OwnerOf(field) ?? string.Empty, out ulong owner) && owner != 0)
+                            {
+                                unit.Made[owner] = to[i].Handle;
+                            }
+
+                            units.Add(unit);
+
+                            foreach (KeyValuePair<ulong, string> made in unit.Made)
+                            {
+                                planned[made.Key] = made.Value;
+                            }
+
+                            copy = unit.Made[key];
+                        }
+                    }
+
+                    // A pointer at no field of the drawing, or into a drawing that has none, is taken out.
+                    cells[k] = (cells[k].Row, cells[k].Column, copy);
+                }
+
+                tables.Add((now, was, cells));
+            }
+
+            return tables;
         }
 
         /// <summary>
@@ -806,9 +987,31 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void Collect(DxfFile origin, DxfItem item, string[] kept, Unit unit)
         {
+            // One object within another, however deep, as a field holds fields, without going as deep on the stack.
+            var open = new Stack<IEnumerator<DxfItem>>();
+            open.Push(Owned(origin, item, kept, unit).GetEnumerator());
+
+            while (open.Count > 0)
+            {
+                IEnumerator<DxfItem> at = open.Peek();
+
+                if (at.MoveNext())
+                {
+                    open.Push(Owned(origin, at.Current, null, unit).GetEnumerator());
+                }
+                else
+                {
+                    open.Pop().Dispose();
+                }
+            }
+        }
+
+        // Collect at one object: it is noted, and each object it owns given in turn.
+        private IEnumerable<DxfItem> Owned(DxfFile origin, DxfItem item, string[] kept, Unit unit)
+        {
             if (!TryHex(item.Handle ?? string.Empty, out ulong handle) || handle == 0 || unit.Made.ContainsKey(handle))
             {
-                return;
+                yield break;
             }
 
             if (item == unit.Root && unit.Existing != null)
@@ -820,6 +1023,7 @@ namespace GeometryHelper.Dxf
                 unit.Made.Add(handle, NewHandle());
                 unit.Order.Add(item);
             }
+
             Rec record = origin.RecordAt(item, 0);
             List<Pair> pairs = PairsOf(record);
             int data = DataAt(record, pairs);
@@ -840,7 +1044,7 @@ namespace GeometryHelper.Dxf
                     && IsOwnedBy(origin, owned, handle)
                 )
                 {
-                    Collect(origin, owned, null, unit);
+                    yield return owned;
                 }
             }
         }

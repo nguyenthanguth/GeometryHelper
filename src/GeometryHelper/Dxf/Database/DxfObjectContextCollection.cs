@@ -97,7 +97,10 @@ namespace GeometryHelper.Dxf
         /// already, has no name, or has the name of a scale of the list, as AutoCAD answers eDuplicateKey.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the drawing has no OBJECTS section, or has no ACAD_SCALELIST and
         /// is older than R2007, or holds an ACAD_SCALELIST that is not a dictionary.</exception>
-        public void AddContext(DxfObjectContext context)
+        public void AddContext(DxfObjectContext context) => Add(context, false);
+
+        // AddContext, also for the scales a copy brings, which a drawing of R2000 or R2004 takes too.
+        internal void Add(DxfObjectContext context, bool brought)
         {
             if (context == null)
             {
@@ -132,7 +135,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            DxfDBDictionary list = List(true);
+            DxfDBDictionary list = List(true, brought);
             string name = scale.Name;
             string paper = Numbers.Exact(scale.PaperUnits);
             string drawing = Numbers.Exact(scale.DrawingUnits);
@@ -357,7 +360,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The dictionary ACAD_SCALELIST, made where it is to be and the drawing has none.</summary>
-        private DxfDBDictionary List(bool make)
+        private DxfDBDictionary List(bool make, bool brought = false)
         {
             DxfDBDictionary list = ListOf(_database);
 
@@ -384,7 +387,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (!_database.File.Supports(1021))
+            if (!_database.File.Supports(brought ? 1015 : 1021))
             {
                 throw new InvalidOperationException(
                     "A DXF older than R2007 (AC1021) has no list of scales: AutoCAD 2008, which saves R2007, brought it."

@@ -331,7 +331,7 @@ namespace GeometryHelper.Dxf
         /// <param name="col">The column, from nought.</param>
         /// <returns>The kind.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        public DxfDataType DataType(int row, int col) => KindOf(Cell(row, col));
+        public DxfDataType DataType(int row, int col) => KindOf(Shown(row, col));
 
         /// <summary>
         /// Gets what a cell's number measures, as AutoCAD's <c>UnitType(row, col)</c>: from R2007 on its value's 94;
@@ -341,7 +341,7 @@ namespace GeometryHelper.Dxf
         /// <param name="col">The column, from nought.</param>
         /// <returns>The unit.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        public DxfUnitType UnitType(int row, int col) => UnitOf(Cell(row, col));
+        public DxfUnitType UnitType(int row, int col) => UnitOf(Shown(row, col));
 
         /// <summary>
         /// Gets the format of a cell's value, as AutoCAD's <c>Format(row, col)</c>: from R2007 on its value's 300, as
@@ -351,7 +351,7 @@ namespace GeometryHelper.Dxf
         /// <param name="col">The column, from nought.</param>
         /// <returns>The format, as AutoCAD writes it.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        public string Format(int row, int col) => Cell(row, col).InValue(300) ?? string.Empty;
+        public string Format(int row, int col) => Shown(row, col).InValue(300) ?? string.Empty;
 
         /// <summary>Gets the format of a cell's value, as AutoCAD's <c>GetDataFormat(row, column)</c>: as <see cref="Format(int, int)"/>.</summary>
         /// <param name="row">The row, from nought.</param>
@@ -385,7 +385,7 @@ namespace GeometryHelper.Dxf
         public DxfDataTypeParameter GetDataType(int row, int column, int contentIndex)
         {
             CheckContent(contentIndex);
-            CellView cell = Cell(row, column);
+            CellView cell = Shown(row, column);
             return new DxfDataTypeParameter(KindOf(cell), UnitOf(cell));
         }
 
@@ -1019,7 +1019,7 @@ namespace GeometryHelper.Dxf
         /// shown 7; a value of none becomes the empty one of no kind (<c>93 5</c>, <c>90 512</c>), even for an empty format;
         /// a block cell keeps no format and loses the flag of its kind of value (0x40000) alone (D33b s01 to s19). No other
         /// flag of the cell's overrides is set, and <see cref="GetOverrides(int, int, int)"/> gives what it gave. A cell
-        /// before R2007 holds no value to give a format.
+        /// before R2007 holds no value to give a format. The format of a cell of a field is given to its FIELD too.
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>
@@ -1041,6 +1041,14 @@ namespace GeometryHelper.Dxf
             }
 
             CellView cell = CellToEdit(row, col);
+
+            if (cell.Head(344)?.Trim() is string field && IsResident)
+            {
+                CheckEditable();
+                KeepFormatInField(field, format);
+                cell = CellToEdit(row, col);
+            }
+
             string now = cell.InValue(300) ?? string.Empty;
             int flags = int.TryParse(
                 cell.InValue(93)?.Trim(),

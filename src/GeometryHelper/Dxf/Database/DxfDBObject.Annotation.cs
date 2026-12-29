@@ -495,6 +495,15 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The extended data <c>AcadAnnotative</c> of an annotative style, as AutoCAD writes it.</summary>
+        // Takes out the mark of an annotative object, its extended data AcadAnnotative, where it has one.
+        internal void DropAnnotativeMark()
+        {
+            if (GetXDataForApplication(AnnotativeApplication) != null)
+            {
+                WriteXData(new[] { new DxfTypedValue(1001, AnnotativeApplication) }, false);
+            }
+        }
+
         private static DxfTypedValue[] AnnotativeOn() =>
             new[]
             {
@@ -1510,14 +1519,15 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Whether a drawing holds a list of scales a copy's contexts can stand on: one of R2007 (AC1021) or later, of an OBJECTS
-        /// section, whose ACAD_SCALELIST is a dictionary or is not there yet.
+        /// Whether a drawing holds a list of scales a copy's contexts can stand on: one of R2000 (AC1015) or later, of an OBJECTS
+        /// section, whose ACAD_SCALELIST is a dictionary or is not there yet. AutoCAD 2021 saves the scales of annotative
+        /// objects in R2000 and R2004 too, and shows them when the drawing is opened again.
         /// </summary>
         internal static bool HoldsScales(DxfFile file)
         {
             DxfDBDictionary root = file.Database?.NamedObjectsDictionary;
             return root != null
-                && file.Supports(1021)
+                && file.Supports(1015)
                 && (!root.Contains("ACAD_SCALELIST") || root.GetAt("ACAD_SCALELIST") is DxfDBDictionary);
         }
 
@@ -1570,7 +1580,7 @@ namespace GeometryHelper.Dxf
                             PaperUnits = theirs.PaperUnits,
                             DrawingUnits = theirs.DrawingUnits,
                         };
-                        list.AddContext(ours);
+                        list.Add(ours, true);
                     }
 
                     scaleOf[handle] = ours.Handle;

@@ -533,7 +533,10 @@ namespace GeometryHelper.Dxf
         /// Sets what a cell with a field (<see cref="SetFieldCode"/>, <see cref="SetFormula"/>) shows, as AutoCAD 2021 keeps the
         /// words a field came to in its cell: the value written as <see cref="SetValue(int, int, object)"/> writes one, a number a
         /// <see cref="DxfDataType.Double"/> or <see cref="DxfDataType.Long"/>, any other words a text, the cell's 344 left as it
-        /// is, so that the field is still there to be evaluated again. Nothing is written where the cell shows that already.
+        /// is, so that the field is still there to be evaluated again. The value is kept in the FIELD too, worked out (its
+        /// status 95 of 2), as AutoCAD 2021 keeps it and shows the cell by; a formula's number is in the format <c>%lu6</c>,
+        /// so that 30 reads <c>30.0000</c>, unless the cell or the field has another. Nothing is written where the cell shows
+        /// that already.
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="column">The column, from nought.</param>
@@ -559,7 +562,22 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            string shown = written.Value is double real && cell.ValueFrom >= 0 ? RealText(real, null) : written.Text;
+            string handle = cell.Head(344).Trim();
+            DxfField kept = IsResident ? CellField(handle, out _) : null;
+            string format =
+                written.Kind == DxfDataType.Double || written.Kind == DxfDataType.Long
+                    ? FieldFormat(cell, kept, written.Value)
+                    : string.Empty;
+            string shown = written.Value is double real
+                ? (format.Length == 0 ? null : Formatted(real, format)) ?? RealText(real, null)
+                : written.Text;
+
+            if (IsResident)
+            {
+                CheckEditable();
+                KeepInField(handle, written, format, shown);
+                cell = CellToEdit(row, column);
+            }
 
             if (cell.ValueFrom < 0)
             {
@@ -578,6 +596,7 @@ namespace GeometryHelper.Dxf
 
             if (
                 KindOf(cell) == written.Kind
+                && (written.Kind == DxfDataType.String || (cell.InValue(300) ?? string.Empty) == format)
                 && (
                     SameValue(now, written.Value)
                     || (now is string text && SameValue(DxfReader.Decode(text), written.Value))
@@ -588,18 +607,62 @@ namespace GeometryHelper.Dxf
             }
 
             CheckEditable();
-            string field = cell.Head(344);
             Typed(cell);
             cell.WriteValue(
                 ((int)written.Kind).ToString(CultureInfo.InvariantCulture),
                 written.Data,
                 shown,
                 null,
-                string.Empty,
+                format,
                 true
             );
             cell.Groups.Write(Order);
-            _ = field;
+        }
+
+        /// <summary>The fields the cells point at (344): each cell, row by row, with the handle it names.</summary>
+        internal List<(int Row, int Column, string Handle)> FieldPointers()
+        {
+            var found = new List<(int, int, string)>();
+
+            foreach (DxfCellRange cell in GetFieldCells())
+            {
+                found.Add((cell.TopRow, cell.LeftColumn, Cell(cell.TopRow, cell.LeftColumn).Head(344).Trim()));
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// Points cells at fields (344), as a copy of a table is given the copies of its cells' fields; a null takes the pointer
+        /// out, a cell of no words of its own taking the words given for it (the ones its field showed). The cells are given
+        /// row by row, and the record is written once.
+        /// </summary>
+        internal void PointFields(IReadOnlyList<(int Row, int Column, string Handle)> cells, DxfTable original = null)
+        {
+            Layout layout = ReadToWrite();
+
+            // From the last cell back, so that a group put into one leaves the places of those before it.
+            for (int i = cells.Count - 1; i >= 0; i--)
+            {
+                CellView cell = layout.CellOf(cells[i].Row, cells[i].Column);
+
+                if (cells[i].Handle == null)
+                {
+                    cell.DropField();
+                    string words = cell.Text().Length == 0 ? original?.TextString(cells[i].Row, cells[i].Column) : null;
+
+                    if (!string.IsNullOrEmpty(words))
+                    {
+                        cell.SetText(DxfReader.InCaretForm(words));
+                    }
+                }
+                else
+                {
+                    cell.SetHead(344, cells[i].Handle);
+                }
+            }
+
+            layout.Groups.Write(Order);
         }
 
         /// <summary>
