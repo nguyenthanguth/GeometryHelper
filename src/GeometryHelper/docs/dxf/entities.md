@@ -60,6 +60,10 @@ others it is tied to, or turned with a horizontal constraint on it, AutoCAD drop
 and keeps them of a DWG. A length or a radius is not solved after a scale. An entity moved out of the plane of the
 constraints keeps them as they were: AutoCAD's MOVE removes them there, and its AUDIT counts errors in such a drawing.
 
+A Fix goes with its entity too, so that the drawing stays consistent; AutoCAD 2021 keeps the point a Fix holds where it
+was, even when all the objects are moved through its API: of a line from (0, 0) to (10, 0) held at its start and moved by
+(3, 2) it makes one from (0, 0) to (13, 2), where the library's runs from (3, 2) to (13, 2), held at (3, 2).
+
 ## Curves
 
 ### Lines, circles, arcs and the rest
