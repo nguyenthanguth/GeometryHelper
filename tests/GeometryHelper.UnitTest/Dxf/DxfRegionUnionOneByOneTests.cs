@@ -102,6 +102,57 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(20.0, ends[1].Y, 9);
         }
 
+        // A shape whose corner is open by 0.0001 is not kept as written, and the save that makes its data must not leave the shape
+        // read before it as the region's.
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void AShapeNotKeptAsWritten_IsReadFromItsDataOnceSaved(string version)
+        {
+            var db = new DxfDatabase(version);
+            DxfUnknownEntity region = DxfUnknownEntity.CreateRegion(Box(0, 0), db);
+            db.ModelSpace.AppendEntity(region);
+            Assert.Equal(100.0, region.GetRegionShape().Area, 9);
+            var curves = new DxfCurve[]
+            {
+                new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(30, 0, 0)),
+                new DxfLine(new GeoPoint3(30.0001, 0, 0), new GeoPoint3(30, 20, 0)),
+                new DxfLine(new GeoPoint3(30, 20, 0), new GeoPoint3(0, 20, 0)),
+                new DxfLine(new GeoPoint3(0, 20, 0), new GeoPoint3(0, 0, 0)),
+            };
+
+            region.SetRegionShape(DxfRegionShape.Create(curves, null, Tolerance.Default));
+            var stream = new MemoryStream();
+            db.Save(stream);
+            DxfUnknownEntity opened = DxfDatabase
+                .Open(new MemoryStream(stream.ToArray()))
+                .ModelSpace.OfType<DxfUnknownEntity>()
+                .Single();
+
+            Assert.Equal(Outlines(opened.GetRegionShape()), Outlines(region.GetRegionShape()));
+            Assert.Equal(600.0, region.GetRegionShape().Area, 2);
+        }
+
+        // AutoCAD 2021 moves, scales, mirrors and copies the region a union left empty, with no error (IsNull stays true).
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ARegionLeftEmpty_IsMovedAsAutoCadMovesIt(string version)
+        {
+            var db = new DxfDatabase(version);
+            DxfUnknownEntity region = DxfUnknownEntity.CreateRegion(Box(0, 0), db);
+            db.ModelSpace.AppendEntity(region);
+            region.SetRegionShape(null);
+
+            region.TransformBy(GeoTransform3.Translation(new GeoVector3(7, 0, 0)));
+            region.TransformBy(GeoTransform3.Scaling(2.0));
+            var copy = (DxfUnknownEntity)region.GetTransformedCopy(GeoTransform3.Translation(new GeoVector3(7, 0, 0)));
+            db.ModelSpace.AppendEntity(copy);
+
+            Assert.Null(region.GetRegionShape());
+            Assert.Null(copy.GetRegionShape());
+        }
+
         // 40 unions one by one, with circles that meet some boxes: what is read after each is what was written, and what the
         // drawing saved and opened reads.
         [Theory]

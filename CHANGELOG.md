@@ -10,7 +10,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   back under its name, with its handle, as AutoCAD 2021's `Erase(false)` within the transaction of the erasure; a
   dictionary comes back empty, as AutoCAD gives it back. A name taken since is refused.
 - **CHANGED.** `DxfUnknownEntity.SetRegionShape(null)` leaves a region empty, as AutoCAD 2021 leaves the region a union
-  takes in, in place of throwing `ArgumentNullException`.
+  takes in, in place of throwing `ArgumentNullException`; an empty region is moved, scaled and copied with no error.
 - **CHANGED.** A union of regions leaves a face that meets no other as it is, with its edges, as AutoCAD 2021: two boxes of
   eight lines united apart were two faces of four lines, and are two of eight.
 - **FIXED.** A boolean of regions whose side is two lines that run on straight, met by an arc, could end the arc 0.0001

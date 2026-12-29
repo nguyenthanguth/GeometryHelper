@@ -19,8 +19,8 @@ namespace GeometryHelper.Dxf
         private string _madeFor;
         private bool _copied;
 
-        // The body the data of a region of a drawing holds, as it was read or written last, and what stood for that data then
-        // (DxfFile.AcisStamp): read anew only once the data is another.
+        // The body the data of a region of a drawing holds, as it was written last, and what stood for that data then
+        // (DxfFile.AcisStamp): read anew once the data is another.
         private AcisBody _body;
         private object _bodyStamp;
         private bool _bodyBinary;
@@ -223,15 +223,10 @@ namespace GeometryHelper.Dxf
                 return new DxfRegionShape(_body);
             }
 
-            AcisBody body = ReadBody(out bool binary);
-
-            if (body == null)
-            {
-                return null;
-            }
-
-            Keep(body, binary);
-            return new DxfRegionShape(body);
+            // A reading is not kept, only a writing (KeepWritten): 5 000 regions of 20 sides read once would hold 20 MB of bodies
+            // for nothing, beside the data they were read from.
+            AcisBody body = ReadBody();
+            return body == null ? null : new DxfRegionShape(body);
         }
 
         private object BodyStamp(bool binary) => Item.File.AcisStamp(Item, binary ? Handle : null);
@@ -353,19 +348,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The body of the ACIS data of the entity, null where it holds none that is readable.</summary>
         private AcisBody ReadBody() => ReadAcis(AcisReader.FromSab, AcisReader.FromSat);
-
-        private AcisBody ReadBody(out bool binary)
-        {
-            List<string> lines = SatLines(out binary);
-
-            if (binary)
-            {
-                byte[] sab = SabOfRegion();
-                return sab == null ? null : AcisReader.FromSab(sab);
-            }
-
-            return lines.Count == 0 ? null : AcisReader.FromSat(lines);
-        }
 
         /// <summary>
         /// The lines, arcs and points AutoCAD writes for a REGION, a 3DSOLID, a BODY or a surface saved as R12, read from the ACIS data of the entity:
@@ -534,6 +516,12 @@ namespace GeometryHelper.Dxf
                         return;
                     }
 
+                    // A region left empty (SetRegionShape(null)) has nothing to move, and AutoCAD 2021 moves it with no error.
+                    if (IsEmptyRegion())
+                    {
+                        return;
+                    }
+
                     break;
             }
 
@@ -629,6 +617,20 @@ namespace GeometryHelper.Dxf
             ReplaceGroups(0, new[] { 350 }, new KeyValuePair<int, string>(350, "0"));
         }
 
+        // Whether a REGION holds data of no body: in the text form no line, in the binary form the header alone.
+        private bool IsEmptyRegion()
+        {
+            List<string> lines = SatLines(out bool binary);
+
+            if (!binary)
+            {
+                return lines.Count == 0;
+            }
+
+            byte[] sab = SabOfRegion();
+            return sab != null && AcisReader.HasNoBody(sab);
+        }
+
         private NotSupportedException NotMoved() =>
             new NotSupportedException(
                 "The "
@@ -639,7 +641,7 @@ namespace GeometryHelper.Dxf
             );
 
         // Leaves the data of a body of lines and arcs to be made when it is next read or saved, where the region's data is the
-        // one it read or wrote last, so that its form is known: 500 boxes united one by one wrote 125,000 faces, and write 501.
+        // one it wrote last, so that its form is known: 500 boxes united one by one wrote 125,000 faces, and write 501.
         // A spline's data may not be writable, which is said at once. False where it has to be written now.
         private bool Deferred(AcisBody body, AcisFormat format)
         {
@@ -655,7 +657,9 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile file = Item.File;
-            Action<DxfFile.Rec> settled = made => _bodyStamp = made.Bytes;
+            // The stamp moves to the record made only where the body written is kept: a stamp given where none is kept would pass
+            // the body read before the write for that of the record.
+            Action<DxfFile.Rec> settled = made => _bodyStamp = _bodyStamp == null ? null : made.Bytes;
 
             if (format.Binary)
             {

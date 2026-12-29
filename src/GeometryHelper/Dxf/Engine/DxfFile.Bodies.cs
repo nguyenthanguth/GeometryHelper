@@ -198,6 +198,9 @@ namespace GeometryHelper.Dxf
             UsageChanged();
             _editCount++;
             item.Changed(item.Type);
+
+            // As the writing of the lines at once leaves it (ReplaceOwn): what a block holds and where it is placed is read again.
+            TableEdited(item);
             return true;
         }
     }
