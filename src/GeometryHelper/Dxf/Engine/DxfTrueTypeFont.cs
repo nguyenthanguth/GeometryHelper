@@ -53,6 +53,9 @@ namespace GeometryHelper.Dxf
         private bool _symbol;
         private readonly string[] _families;
         private readonly int _style;
+
+        // Whether the face is as heavy as Windows calls bold, usWeightClass 600 or more: Arial Black, whose macStyle says not.
+        private readonly bool _heavy;
         private readonly int _em;
         private readonly int _cell;
         private readonly Dictionary<int, Glyph> _glyphs = new Dictionary<int, Glyph>();
@@ -75,6 +78,11 @@ namespace GeometryHelper.Dxf
             _symbol = tables.Symbol;
             _families = tables.Families;
             _style = tables.Style;
+            int at = Face(bytes, 0);
+            _heavy =
+                at >= 0
+                && Table(bytes, at, U16(bytes, at + 4), "OS/2", 6, out int os2, out _)
+                && U16(bytes, os2 + 4) >= 600;
             _em = tables.Em;
             _cell = tables.Cell;
             AverageWidth = tables.Average;
@@ -110,7 +118,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal bool IsFace(string typeFace, bool bold, bool italic)
         {
-            if (bold != ((_style & 1) != 0) || italic != ((_style & 2) != 0))
+            if ((bold != ((_style & 1) != 0) && !(bold && _heavy)) || italic != ((_style & 2) != 0))
             {
                 return false;
             }
@@ -124,6 +132,102 @@ namespace GeometryHelper.Dxf
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// The font a text style of the file is given by AutoCAD 2021, as Windows describes the face (GDI's <c>LOGFONT</c>):
+        /// its family in English (arialbd.ttf: Arial), bold for a weight of 600 or more or where its macStyle says so, italic, the character set 2 of a font
+        /// of symbols, else 0 where its code pages have Latin 1 and 1 where not, and the pitch and family of its PANOSE:
+        /// arial.ttf 34, times.ttf 18, cour.ttf 49, wingding.ttf 2, as measured on 437 fonts of Windows. An empty typeface
+        /// where the face has no family or no <c>OS/2</c>.
+        /// </summary>
+        internal DxfFontDescriptor Describe()
+        {
+            int at = Face(_bytes, 0);
+            int count = at < 0 ? 0 : U16(_bytes, at + 4);
+
+            if (at < 0 || !Table(_bytes, at, count, "OS/2", 64, out int os2, out int os2Length) || TypeFace.Length == 0)
+            {
+                return default;
+            }
+
+            string family = TypeFace;
+
+            if (Table(_bytes, at, count, "name", 6, out int name, out int nameLength))
+            {
+                family = English(_bytes, name, nameLength) ?? family;
+            }
+
+            bool symbols = false;
+            bool letters = false;
+
+            if (Table(_bytes, at, count, "cmap", 4, out int cmap, out int cmapLength))
+            {
+                for (int i = 0; i < U16(_bytes, cmap + 2) && 4 + (8 * (i + 1)) <= cmapLength; i++)
+                {
+                    if (U16(_bytes, cmap + 4 + (8 * i)) == 3)
+                    {
+                        symbols |= U16(_bytes, cmap + 6 + (8 * i)) == 0;
+                        letters |= U16(_bytes, cmap + 6 + (8 * i)) != 0;
+                    }
+                }
+            }
+
+            bool latin = U16(_bytes, os2) == 0 || os2Length < 82 || (U32(_bytes, os2 + 78) & 1) != 0;
+            bool fixedPitch = Table(_bytes, at, count, "post", 16, out int post, out _) && U32(_bytes, post + 12) != 0;
+            int kind = _bytes[os2 + 32];
+            int serif = _bytes[os2 + 33];
+            int shape =
+                kind == 3 ? 0x40
+                : kind == 4 ? 0x50
+                : kind == 2 && _bytes[os2 + 35] == 9 ? 0x30
+                : kind != 0 && serif >= 2 && serif <= 10 ? 0x10
+                : kind != 0 && serif >= 11 && serif <= 15 ? 0x20
+                : fixedPitch ? 0x30
+                : 0;
+            return new DxfFontDescriptor(
+                family,
+                U16(_bytes, os2 + 4) >= 600 || (_style & 1) != 0,
+                (_style & 2) != 0,
+                symbols && !letters ? 2
+                    : latin ? 0
+                    : 1,
+                shape | (fixedPitch ? 1 : 2)
+            );
+        }
+
+        // The family (name 1) of the platform 3 in the English of the United States; null where the table has none.
+        private static string English(byte[] bytes, int name, int length)
+        {
+            int count = U16(bytes, name + 2);
+            long strings = name + (long)U16(bytes, name + 4);
+
+            for (int i = 0; i < count && 6 + (12L * (i + 1)) <= length; i++)
+            {
+                int record = name + 6 + (12 * i);
+                int size = U16(bytes, record + 8);
+                long start = strings + U16(bytes, record + 10);
+
+                if (
+                    U16(bytes, record) == 3
+                    && U16(bytes, record + 4) == 0x409
+                    && U16(bytes, record + 6) == 1
+                    && size % 2 == 0
+                    && start + size <= name + (long)length
+                )
+                {
+                    var letters = new char[size / 2];
+
+                    for (int k = 0; k < letters.Length; k++)
+                    {
+                        letters[k] = (char)U16(bytes, (int)start + (2 * k));
+                    }
+
+                    return new string(letters);
+                }
+            }
+
+            return null;
         }
 
         /// <summary>

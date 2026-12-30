@@ -215,7 +215,6 @@ namespace GeometryHelper.Dxf
         /// <returns>The one ray, of the same look, in no file.</returns>
         /// <exception cref="ArgumentException">Thrown when the normal has no length or runs along the ray.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist
@@ -288,7 +287,6 @@ namespace GeometryHelper.Dxf
         /// <returns>The pieces, in the order of the ray.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameters are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a parameter is below nought, or not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the ray is erased.</exception>
         public override IReadOnlyList<DxfCurve> GetSplitCurves(IReadOnlyList<double> parameters)
         {
             if (parameters == null)

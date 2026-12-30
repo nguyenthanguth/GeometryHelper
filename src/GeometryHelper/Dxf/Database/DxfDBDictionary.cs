@@ -329,6 +329,22 @@ namespace GeometryHelper.Dxf
                     planned.AddClass("PLOTSETTINGS", "AcDbPlotSettings", 0);
                     planned.CountClass("PLOTSETTINGS");
                     break;
+                case DxfSpatialFilter filter:
+                    DxfFile clipped = Resident();
+                    List<KeyValuePair<int, string>> bounded = filter.MadeGroups();
+                    newValue.Bind(Add(searchKey, "SPATIAL_FILTER", b =>
+                        {
+                            b.Group(100, "AcDbFilter");
+                            b.Group(100, "AcDbSpatialFilter");
+
+                            foreach (KeyValuePair<int, string> pair in bounded)
+                            {
+                                b.Group(pair.Key, pair.Value);
+                            }
+                        }));
+                    clipped.AddClass("SPATIAL_FILTER", "AcDbSpatialFilter", 0);
+                    clipped.CountClass("SPATIAL_FILTER");
+                    break;
                 case DxfTableStyle style:
                     DxfFile styled = Resident();
                     List<KeyValuePair<int, string>> written = style.MadeGroups(

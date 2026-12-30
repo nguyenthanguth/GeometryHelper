@@ -275,8 +275,9 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void AnOpenMeshSmoothedAtSixAndSix_HasSevenRowsOfSevenPoints_AsAutoCADsPeditMakes()
         {
-            // AutoCAD 2021's PEDIT Smooth of the open mesh 4 by 4 at SURFTYPE 6, SURFU 6 and SURFV 6: 65 vertices, 16 of the
-            // frame and 49 of the surface. Its corners stay on the frame's corners, and its explosion has 6 by 6 faces.
+            // AutoCAD 2021's PEDIT Smooth of the open mesh 4 by 4 at SURFTYPE 6, SURFU 6 and SURFV 6: 65 vertices, the first of
+            // the frame, the 49 of the surface and the 15 others of the frame. Its MSurfaceDensity is 7, the rows of the
+            // surface, and its explosion has 36 faces (measured in accoreconsole, G60).
             DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
             var grid = new List<GeoPoint3>();
 
@@ -293,19 +294,19 @@ namespace GeometryHelper.UnitTest.Dxf
             List<DxfPolygonMeshVertex> vertices = mesh.Cast<DxfPolygonMeshVertex>().ToList();
             Assert.Equal(65, vertices.Count);
             var tolerance = new Tolerance(1E-9, 1E-9, 1E-9);
-            Assert.True(vertices[16].Position.IsEqualTo(new GeoPoint3(0, 0, 0), tolerance));
-            Assert.True(vertices[64].Position.IsEqualTo(new GeoPoint3(30, 30, 0), tolerance));
-            Assert.Equal(6, mesh.MSurfaceDensity);
+            Assert.True(vertices[1].Position.IsEqualTo(new GeoPoint3(0, 0, 0), tolerance));
+            Assert.True(vertices[49].Position.IsEqualTo(new GeoPoint3(30, 30, 0), tolerance));
+            Assert.Equal(7, mesh.MSurfaceDensity);
 
-            // AutoCAD 2021's Explode reads the 49 points as a grid of 6 by 6 (plugin v4, point 58): 25 faces.
-            Assert.Equal(25, mesh.Explode().Count);
+            // The 49 points are a grid of 7 by 7.
+            Assert.Equal(36, mesh.Explode().Count);
 
-            // Closed along N, the 4 points of a row round it: 7 rows of 6, exploded as a grid of 6 by 6 closed along N.
+            // Closed along N, the 4 points of a row round it: 7 rows of 6, exploded as a grid of 7 by 6 closed along N.
             var ring = new DxfPolygonMesh(DxfPolyMeshType.SimpleMesh, 4, 4, grid, false, true);
             db.ModelSpace.AppendEntity(ring);
             ring.SurfaceFit(DxfPolyMeshType.CubicSurfaceMesh, 6, 6);
             Assert.Equal(16 + 42, ring.Cast<DxfEntity>().Count());
-            Assert.Equal(30, ring.Explode().Count);
+            Assert.Equal(36, ring.Explode().Count);
         }
 
         [Fact]

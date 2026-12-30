@@ -854,7 +854,7 @@ namespace GeometryHelper.Dwg
 
             if (R2007Plus)
             {
-                H(4, 0);
+                H(4, plot.Handle(333));
             }
         }
 

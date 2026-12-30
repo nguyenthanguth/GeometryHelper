@@ -252,7 +252,14 @@ CLASSES section lists no DICTIONARYVAR, as one the library makes new with `new D
 as AutoCAD 2021 lists it when its first variable is set (`AcDbDictionaryVar` of ObjectDBX Classes, proxy flags 0, counted
 once from R2004 on), so that `db.MLeaderstyle = "GH_NOTES"` in a new drawing is read by AutoCAD as CMLEADERSTYLE GH_NOTES;
 a drawing with no CLASSES section, as one of R12, has none to set. `ThumbnailBitmap` reads
-the bytes of the THUMBNAILIMAGE section.
+and sets the bytes of the THUMBNAILIMAGE section: a bitmap of 8 bits a pixel without the header of a file, as AutoCAD 2021
+keeps every thumbnail (convert a `System.Drawing.Bitmap` to `Format8bppIndexed` first); another depth is refused. A layout's
+preview picture, which AutoCAD keeps as a PNG in the drawing's data store, is neither read nor written.
+
+A plot style is named by its object with `PlotStyleNameId`, as AutoCAD's, of an entity (its 380 or 390) and of the drawing
+(`$CEPSNTYPE` and `$CEPSNID`), in a drawing that plots by named styles:
+`line.PlotStyleNameId = new DxfPlotStyleDescriptor(db.PlotStyleNameDictionary.GetAt("Normal"), DxfPlotStyleNameType.ById)`.
+A drawing that plots by colour (`PlotStyleMode`) refuses it on an entity, as AutoCAD 2021 does.
 
 The drawing's properties are `db.SummaryInfo`, set as AutoCAD sets them:
 `db.SummaryInfo = new DxfDatabaseSummaryInfoBuilder(db.SummaryInfo) { Title = "Plate B-12" }.ToDatabaseSummaryInfo()`. A
@@ -799,7 +806,9 @@ its sheet, scale and plotter, and AutoCAD 2021 reads both the DXF and the DWG, A
 Every setter of a page setup works before it is added to a drawing: `var setup = new DxfPlotSettings { PlotHidden = true,
 PlotTransparency = true }` and then `db.PlotSettingsDictionary.SetAt("Lines", setup)`. `PlotHidden` and `ShadePlot` go
 together as in AutoCAD 2021: hidden on shades the viewports hidden, hidden off shades them as wires. A shade plot by a
-visual style or a render preset is refused, as is one set on a drawing of R2000, which holds none, and the adding to such
+visual style or a render preset takes its object, which `SetShadePlot(type, object)` writes (333) and `ShadePlotId` reads:
+`layout.SetShadePlot(DxfPlotSettingsShadePlotType.VisualStyle, db.VisualStyleDictionary.GetAt("Conceptual"))`; with none, or
+a visual style that is none, it is refused, as is one set on a drawing of R2000, which holds none, and the adding to such
 a drawing of a page setup that was set to wires or rendered before.
 
 A tiled configuration is two records of one name:

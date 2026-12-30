@@ -597,8 +597,8 @@ namespace GeometryHelper.Dxf
         /// <value>
         /// Set, as AutoCAD 2021 sets it: <see cref="DxfPlotSettingsShadePlotType.Hidden"/> turns <see cref="PlotHidden"/> on,
         /// every other turns it off. <see cref="DxfPlotSettingsShadePlotType.VisualStyle"/> and
-        /// <see cref="DxfPlotSettingsShadePlotType.RenderPreset"/> need the style or preset they shade by, which the library does
-        /// not write, and are refused, as AutoCAD refuses them without one. The type it has changes nothing.
+        /// <see cref="DxfPlotSettingsShadePlotType.RenderPreset"/> need the style or preset they shade by and are set by
+        /// <see cref="SetShadePlot"/>, as AutoCAD refuses them without one. The type it has changes nothing.
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the type set is not as displayed, wireframe, hidden or rendered.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
@@ -612,7 +612,7 @@ namespace GeometryHelper.Dxf
                     value >= DxfPlotSettingsShadePlotType.AsDisplayed && value <= DxfPlotSettingsShadePlotType.Rendered,
                     nameof(value),
                     "A viewport is shaded as displayed (0), as wires (1), hidden (2) or rendered (3); a visual style (4) or a "
-                        + "render preset (5) is shaded by an object the library does not write."
+                        + "render preset (5) is shaded by its object, which SetShadePlot takes."
                 );
                 DxfFile file = Writable("be shaded");
 
@@ -638,6 +638,76 @@ namespace GeometryHelper.Dxf
 
                 Write(file, values);
             }
+        }
+
+        /// <summary>Gets the visual style or render preset the viewports are shaded by (group 333), as AutoCAD's <c>ShadePlotId</c>; null where the settings name none, or the drawing has it not.</summary>
+        public DxfDBObject ShadePlotId
+        {
+            get
+            {
+                string handle = PartValue(Marker, 333)?.Trim();
+                DxfItem held = handle == null || Item == null ? null : Item.File.ObjectItem(handle);
+                return held == null ? null : OfObject(held);
+            }
+        }
+
+        /// <summary>
+        /// Sets how the viewports are shaded when plotted and by what (groups 76 and 333), as AutoCAD's <c>SetShadePlot</c>:
+        /// a visual style of the drawing (<c>db.VisualStyleDictionary.GetAt("Conceptual")</c>) for
+        /// <see cref="DxfPlotSettingsShadePlotType.VisualStyle"/>, an object of it for
+        /// <see cref="DxfPlotSettingsShadePlotType.RenderPreset"/>. The other types take no object, as AutoCAD drops one, and
+        /// are set as <see cref="ShadePlot"/> sets them.
+        /// </summary>
+        /// <param name="type">How the viewports are shaded.</param>
+        /// <param name="shadePlotObject">The visual style or render preset; read for those two types alone.</param>
+        /// <exception cref="ArgumentException">Thrown when the type is none of <see cref="DxfPlotSettingsShadePlotType"/>, or a
+        /// visual style or render preset is shaded by no object of the settings' drawing, or a visual style by another kind of
+        /// object, as AutoCAD answers eInvalidInput.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are erased, or are a layout made in code and not
+        /// yet added, or the drawing is one of R2000, which holds no shade plot.</exception>
+        public void SetShadePlot(DxfPlotSettingsShadePlotType type, DxfDBObject shadePlotObject)
+        {
+            if (type != DxfPlotSettingsShadePlotType.VisualStyle && type != DxfPlotSettingsShadePlotType.RenderPreset)
+            {
+                ShadePlot = type;
+                return;
+            }
+
+            DxfFile file = Writable("be shaded");
+
+            if (
+                file == null
+                || shadePlotObject?.Handle == null
+                || shadePlotObject.IsErased
+                || shadePlotObject.Item.File != file
+                || (type == DxfPlotSettingsShadePlotType.VisualStyle && shadePlotObject.Item.Type != "VISUALSTYLE")
+            )
+            {
+                throw new ArgumentException(
+                    "A visual style or a render preset shades by its object, one of the drawing of the settings, as AutoCAD answers eInvalidInput.",
+                    nameof(shadePlotObject)
+                );
+            }
+
+            file.Requires(1021, "a shade plot by a visual style", "R2007 (AC1021)");
+
+            if (
+                type == ShadePlot
+                && DxfDatabase.SameHandle(PartValue(Marker, 333)?.Trim() ?? "0", shadePlotObject.Handle)
+            )
+            {
+                return;
+            }
+
+            Write(
+                file,
+                new List<KeyValuePair<int, string>>
+                {
+                    Pair(70, (Flags() & ~8).ToString(CultureInfo.InvariantCulture)),
+                    Pair(76, ((int)type).ToString(CultureInfo.InvariantCulture)),
+                    Pair(333, shadePlotObject.Handle),
+                }
+            );
         }
 
         /// <summary>Gets or sets how finely a shaded plot is made (group 77), as AutoCAD's <c>ShadePlotResLevel</c>; normal where it gives none.</summary>

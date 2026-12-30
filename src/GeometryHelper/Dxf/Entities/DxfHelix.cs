@@ -496,8 +496,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The pieces, in the order of the helix; a copy of it where nothing cuts it.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameters are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a parameter is past either end.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the helix has no shape, as one of no turns. Thrown
-        /// when the helix is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the helix has no shape, as one of no turns.</exception>
         public override IReadOnlyList<DxfCurve> GetSplitCurves(IReadOnlyList<double> parameters)
         {
             if (parameters == null)

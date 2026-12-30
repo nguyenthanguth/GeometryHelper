@@ -28,6 +28,9 @@ namespace GeometryHelper.Dxf
         private int _removed;
         private int _version;
 
+        // How many entities were appended: the number each is given, its place among them (see DxfItem.Order).
+        private int _added;
+
         internal DxfSpace(
             DxfFile file,
             List<DxfItem> items,
@@ -253,105 +256,49 @@ namespace GeometryHelper.Dxf
         internal void Append(DxfItem item)
         {
             item.Space = this;
+            item.Added = ++_added;
             _items.Add(item);
             _version++;
             _file.Joined(item);
         }
 
         /// <summary>
-        /// Puts entities that were removed back into the list, each after the entity that stood before it (the nearest of those
-        /// before it that is in the list, or comes back with it), so that they stand where they stood. The new item of each is
-        /// made by <paramref name="make"/>, given the removed item and the item before it in the list (null where it comes first),
-        /// in the order of the list, so that the item before is made first.
+        /// Puts entities that were removed back into the list, each where it stood: before the first entity of the list that
+        /// came after it (<see cref="DxfItem.Order"/>), whether that one never left or was brought back before, as AutoCAD keeps
+        /// an erased entity in its place. The new item of each is made by <paramref name="make"/>, given the removed item and
+        /// the item before it in the list (null where it comes first), in the order of the list, so that the item before is made
+        /// first.
         /// </summary>
         internal void Reinsert(IReadOnlyList<DxfItem> batch, Func<DxfItem, DxfItem, DxfItem> make)
         {
             Compact();
-            var coming = new HashSet<DxfItem>(batch);
-            var front = new List<DxfItem>();
-            var after = new Dictionary<DxfItem, List<DxfItem>>();
+            var coming = new List<DxfItem>(batch);
+            coming.Sort((a, b) => a.Order.CompareTo(b.Order));
 
-            foreach (DxfItem old in batch)
+            var result = new List<DxfItem>(_items.Count + coming.Count);
+            var made = new List<DxfItem>(coming.Count);
+            int next = 0;
+
+            void PutBefore(long order)
             {
-                DxfItem before = old.After;
-
-                // The nearest entity before it that is in the list: one brought back since is followed to the item it is now.
-                while (before != null && !coming.Contains(before))
+                while (next < coming.Count && coming[next].Order < order)
                 {
-                    if (before.ReplacedBy != null)
-                    {
-                        before = before.ReplacedBy;
-                    }
-                    else if (before.IsRemoved)
-                    {
-                        before = before.After;
-                    }
-                    else
-                    {
-                        break;
-                    }
-                }
-
-                if (before == null)
-                {
-                    front.Add(old);
-                    continue;
-                }
-
-                if (!after.TryGetValue(before, out List<DxfItem> list))
-                {
-                    list = new List<DxfItem>();
-                    after.Add(before, list);
-                }
-
-                list.Add(old);
-            }
-
-            var result = new List<DxfItem>(_items.Count + batch.Count);
-            var made = new List<DxfItem>(batch.Count);
-
-            // Walked with a stack of its own: a hundred thousand entities erased in a row make a chain as long.
-            void Put(List<DxfItem> olds, DxfItem before)
-            {
-                var pending = new Stack<KeyValuePair<IEnumerator<DxfItem>, DxfItem>>();
-                pending.Push(new KeyValuePair<IEnumerator<DxfItem>, DxfItem>(olds.GetEnumerator(), before));
-
-                while (pending.Count > 0)
-                {
-                    KeyValuePair<IEnumerator<DxfItem>, DxfItem> top = pending.Peek();
-
-                    if (!top.Key.MoveNext())
-                    {
-                        pending.Pop();
-                        continue;
-                    }
-
-                    DxfItem old = top.Key.Current;
-                    DxfItem to = make(old, top.Value);
-                    old.ReplacedBy = to;
+                    DxfItem old = coming[next++];
+                    DxfItem to = make(old, result.Count == 0 ? null : result[result.Count - 1]);
                     to.Space = this;
+                    to.Added = old.Added;
                     result.Add(to);
                     made.Add(to);
-
-                    if (after.TryGetValue(old, out List<DxfItem> next))
-                    {
-                        pending.Push(new KeyValuePair<IEnumerator<DxfItem>, DxfItem>(next.GetEnumerator(), to));
-                    }
                 }
             }
-
-            Put(front, null);
 
             foreach (DxfItem item in _items)
             {
+                PutBefore(item.Order);
                 result.Add(item);
-
-                if (after.TryGetValue(item, out List<DxfItem> next))
-                {
-                    Put(next, item);
-                }
             }
 
+            PutBefore(long.MaxValue);
             _items.Clear();
             _items.AddRange(result);
             _version++;
@@ -377,8 +324,6 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            // Each entity dropped notes the one before it in the list, so that it can come back to its place.
-            DxfItem before = null;
             int kept = 0;
 
             for (int i = 0; i < _items.Count; i++)
@@ -389,12 +334,6 @@ namespace GeometryHelper.Dxf
                 {
                     _items[kept++] = item;
                 }
-                else if (!item.AfterKnown)
-                {
-                    item.NoteAfter(before);
-                }
-
-                before = item;
             }
 
             _items.RemoveRange(kept, _items.Count - kept);

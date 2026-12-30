@@ -778,6 +778,15 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The attributes an INSERT comes with are named a style as the INSERT joins the drawing, as each appended alone is.
+        internal override void NameStyleWhereStandardIsGone()
+        {
+            foreach (DxfAttributeReference attribute in AttributeCollection.OfType<DxfAttributeReference>().ToList())
+            {
+                attribute.NameStyleWhereStandardIsGone();
+            }
+        }
+
         /// <summary>
         /// Gets or sets the units the block is drawn in, as <see cref="DxfBlockTableRecord.Units"/> reads them and as AutoCAD's
         /// <c>BlockUnit</c>; <see cref="DxfUnits.Undefined"/> where the drawing gives none.

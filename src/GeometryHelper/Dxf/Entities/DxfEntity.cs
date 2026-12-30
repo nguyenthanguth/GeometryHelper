@@ -30,7 +30,7 @@ namespace GeometryHelper.Dxf
     /// block on layer 0 is on layer 0.
     /// </para>
     /// </remarks>
-    public abstract class DxfEntity : DxfDBObject
+    public abstract partial class DxfEntity : DxfDBObject
     {
         private static readonly IReadOnlyList<object> NoShapes = Array.AsReadOnly(new object[0]);
 
@@ -982,6 +982,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(transform));
             }
 
+            RefuseCopyOfErased();
             DxfEntity copy = Copy();
 
             // Where the caller knows the kind of owner the copy goes into, an attribute definition is placed for it first.
@@ -1045,8 +1046,12 @@ namespace GeometryHelper.Dxf
         /// scales, older than R2007, it leaves them behind, given the placing it is read at, its ATTRIBs read at their records.
         /// </remarks>
         /// <returns>The copy.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, as AutoCAD refuses an erased object.</exception>
-        public DxfEntity Clone() => Copy();
+        /// <exception cref="InvalidOperationException">Thrown when the entity is erased.</exception>
+        public DxfEntity Clone()
+        {
+            RefuseCopyOfErased();
+            return Copy();
+        }
 
         /// <summary>
         /// Gets the entities the entity breaks into, as AutoCAD's <c>Explode</c>: new entities in no file. A
@@ -2843,14 +2848,24 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The current text style's name where an entity names no style (<paramref name="written"/>, its group 7) and its
-        /// drawing has no style Standard, which that says; null otherwise.
+        /// The style an entity made in code that names none (<paramref name="written"/>, its group 7) is given as it joins a
+        /// drawing whose first text style is not Standard, where a file would read it as of that one: Standard, and the current
+        /// style where the drawing has no Standard; null where it needs none.
         /// </summary>
         private protected string CurrentStyleInPlaceOfStandard(string written)
         {
-            if (!string.IsNullOrEmpty(written) || !IsResident || TextStyleNamed("Standard") != null)
+            if (
+                !string.IsNullOrEmpty(written)
+                || !IsResident
+                || string.Equals(Item.File.FirstTextStyle(), "Standard", StringComparison.OrdinalIgnoreCase)
+            )
             {
                 return null;
+            }
+
+            if (TextStyleNamed("Standard") != null)
+            {
+                return "Standard";
             }
 
             DxfDatabase database = Item.File.Database;
@@ -2971,9 +2986,9 @@ namespace GeometryHelper.Dxf
             );
         }
 
-        /// <summary>A copy of the entity in no file, of the same class, as <see cref="GetTransformedCopy"/> gives one.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the entity is erased, as AutoCAD refuses an erased object.</exception>
-        private protected DxfEntity Copy()
+        // Clone and GetTransformedCopy give no copy of an erased entity; the splits and offsets of curves, which copy too, run on
+        // one, as AutoCAD 2021's do.
+        private void RefuseCopyOfErased()
         {
             if (IsErased)
             {
@@ -2981,7 +2996,11 @@ namespace GeometryHelper.Dxf
                     "The " + Item.Type + " " + (Handle ?? string.Empty) + " is erased, and is not copied."
                 );
             }
+        }
 
+        /// <summary>A copy of the entity in no file, of the same class, as <see cref="GetTransformedCopy"/> gives one; of an erased one too.</summary>
+        private protected DxfEntity Copy()
+        {
             DxfItem copy = Item.File.CopyOf(Item);
 
             // The copy is of the entity's own class, whatever the classes registered for its type would make of a record that
