@@ -6,10 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-- **FIXED.** A drawing whose first text style is not Standard, with 50,000 texts that name no style, took 183 ms to open
-  (100 before G60), 139 ms to save as DXF (41) and 99 ms to undo (20). The style is now written into one copy of the file's
-  bytes at the places the reading found, and a save writes the bytes read: a save and a state cost what they did, and an
-  opening a few milliseconds more.
+## 15.2.0 (2026-12-30)
+
 - **FIXED.** A layer named by a layer group filter can be erased and purged, as AutoCAD 2021's `PURGE` takes it; a save
   takes the erased layer out of the filter. AutoCAD keeps the pointer at the layer it erased, and its own DXF with a nested
   group purged empty then fails to give its `LayerFilters`; the library's is read, AUDIT finding no error.
@@ -22,9 +20,6 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   of R12 do with `SAVEFIDELITY` 1; the mark was left out.
 - **FIXED.** The INSERT of an annotative HATCH saved for R12 says it is not annotative (`ACADANNOTATIVE`, 1070 1 and 1070 0),
   as AutoCAD 2021's DXF of R12 does, and the application is listed in the APPID table.
-- **FIXED.** A drawing saved on one thread was changed while it was written, so that another thread reading it could be
-  given bytes of another place in the file (in a drawing whose first text style is not Standard and whose texts name
-  none). A save writes from a view of the bytes read and leaves the drawing as it is.
 - **FIXED.** After an undo, a table made in code carried the TABLECONTENT, and its style the cell style map, that only a
   save adds: a state now holds what the drawing holds, and the drawing read from it saves the same bytes.
 - **FIXED.** A copy of a clip turned inside out (`IsInverted`) came out as an ordinary clip: the filter's extension

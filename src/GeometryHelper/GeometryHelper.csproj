@@ -13,32 +13,36 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 15.1.0
+      NEW IN 15.2.0
 
-      Nothing public of 15.0.0 is gone. Take it if you use booleans of polygons or regions: 15.0.0 could give a wrong result there
-      without a word. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released with it.
+      Nothing public of 15.1.0 is gone. Take it if you copy tables between drawings or save constrained drawings: 15.1.0 could lose
+      data there without a word. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released with it.
 
-      FIXED, wrong without a word in 15.0.0
-      - Booleans of polygons and regions: a notch or a hole that touches the outline was filled, a union could cover more than the two,
-        an island in a hole could take the hole for its own, and what two regions share could be lost where it is thinner than a few
-        tolerances.
-      - DxfDatabase.Save to a path ending in .dwg wrote a DXF; it writes a DWG.
-      - Dynamic blocks and constraints: a value AutoCAD 2021 works otherwise is set as AutoCAD sets it, or refused by name
-        (NotSupportedException) with nothing written.
+      FIXED, wrong without a word in 15.1.0
+      - A table copied into another drawing lost the fields and formulas of its cells; one copied from a drawing before R2007 lost its
+        words in AutoCAD.
+      - A drawing of AutoCAD's with a spline under a constraint, saved in another version of DXF, was thrown away by AutoCAD; a
+        constraint on the insert of a block lost its object in a DWG.
+      - A text that names no style is read as of the first style of the table, as AutoCAD 2021 reads it.
+      - Letters beyond U+FFFF, such as an emoji, in the names and texts of a DWG.
+      - The width and height of an MTEXT in a TrueType style with a height change or a stack inside its words were nought.
 
       NEW
-      - DwgReader.Recover opens a damaged DWG as AutoCAD's RECOVER does; DxfDatabase.Audit, DxfDatabase.Recover and
-        DwgReader.Recover say how far they are and can be stopped; DxfDatabase.Unread lists what a reading left out.
-      - Solids and surfaces: their faces (GetBodyFaces), a closed triangle mesh (GetTriangles), Explode into regions and surfaces,
-        and the history of a primitive or a sweep, kept through a DWG and through a copy.
-      - DxfHelix; DxfSpline.GetSelfIntersections; regions edged by splines.
-      - A table broken into pieces is one DxfTable (GetBreakPieces). LEADERs shown at annotation scales. DWF and DGN underlays in a DWG.
+      - Tables: tooltips and custom data of cells, rows and columns, margins of a cell, merged ranges, cell styles of a row and of a
+        column.
+      - Plot styles by their object, shade plots by a visual style, settable page setups, preview pictures, viewport table records,
+        spatial filters, grips and stretch points of splines, and more setters of multileaders and their styles.
+      - WblockCloneObjects, Insert, CloneWithConstraints and BindXref say how far they are and can be stopped.
+      - An erased entity can be written, and UneraseObjects brings it back as written, where it stood in the draw order; XRECORDs and
+        dictionaries too.
 
       CHANGED
-      - Splines of a DXF are read as AutoCAD 2021 reads them, the periodic ones too; hatches with loops that do not close, or that run
-        through one another, are filled as AutoCAD fills them.
-      - Header variables a drawing does not hold read as AutoCAD shows them, and a drawing made in code says that it is metric.
-      - Undo states, draw orders, booleans of many circles, and setting properties on thousands of inserts are faster.
+      - Every setter of a page setup, a multileader or an erased entity that threw because the object is in no drawing, or erased, works
+        now as in AutoCAD 2021.
+      - IntersectWith asked to extend, closed and periodic splines edited, unions of regions, and text styles given another font file
+        answer as AutoCAD 2021 does.
+      - A new name of a layer, block or style refuses the invisible characters AutoCAD refuses (U+200B, U+200D and the like).
+      - Tables of thousands of rows, unions of many regions and colours set on many polylines are many times faster.
 
       The full list is in CHANGELOG.md of the repository.
 
