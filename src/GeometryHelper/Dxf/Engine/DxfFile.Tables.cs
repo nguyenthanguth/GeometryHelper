@@ -399,11 +399,40 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Writes a text style name (group 7) into each TEXT, MTEXT, ATTDEF and ATTRIB that has none, and into the MTEXT an
-        /// attribute of several lines holds embedded: what named Standard by naming nothing, when Standard is renamed.
+        /// The text style of a TEXT, MTEXT, ATTRIB or ATTDEF of a DXF that names none (no group 7): the first record of the
+        /// STYLE table, those of shape files left out, as AutoCAD 2021 reads one; Standard where the table has none.
         /// </summary>
-        internal void NameUnnamedStyles(string name)
+        internal string FirstTextStyle()
         {
+            foreach (DxfItem style in TableItems("STYLE"))
+            {
+                string name = DxfReader.NameOf(ValueOf(style, 2) ?? string.Empty);
+
+                if (name.Length > 0)
+                {
+                    return name;
+                }
+            }
+
+            return "Standard";
+        }
+
+        /// <summary>
+        /// Writes a text style name (group 7) into each TEXT, MTEXT, ATTDEF and ATTRIB that has none, and into the MTEXT an
+        /// attribute of several lines holds embedded: what named a style by naming nothing, as Standard when it is renamed, and
+        /// the first style of a drawing read where that is not Standard.
+        /// </summary>
+        /// <param name="name">The style.</param>
+        /// <param name="keepAsRead">Whether the records named are still to be saved as they stood (<see cref="AsRead"/>): a
+        /// naming that only says what the file already means.</param>
+        internal void NameUnnamedStyles(string name, bool keepAsRead = false)
+        {
+            if (keepAsRead)
+            {
+                _asRead = new Dictionary<byte[], Rec>();
+                _asReadStyle = name;
+            }
+
             foreach (Section section in _sections)
             {
                 if (section.Name != "ENTITIES" && section.Name != "BLOCKS")
@@ -473,12 +502,80 @@ namespace GeometryHelper.Dxf
                     }
 
                     now = b.Done(record.Type);
+
+                    if (keepAsRead)
+                    {
+                        _asRead[now.Value.Bytes] = record;
+                    }
+
                     return true;
                 });
             }
 
             ForgetReadings();
             Edited();
+        }
+
+        // The records named the first text style as the drawing was read (NameUnnamedStyles), each as it stood by the bytes of
+        // it as named, which any later writing into it replaces; and that style. Null where none was named.
+        private Dictionary<byte[], Rec> _asRead;
+        private string _asReadStyle;
+
+        /// <summary>
+        /// Puts back, while the file is written, each text record that was only named the first text style as the drawing was
+        /// read, so that what is not edited is saved as it was: disposed, they are named again. Null where there is none, or the
+        /// first style is another by now, when the records say what a file without the name would not.
+        /// </summary>
+        internal IDisposable AsRead()
+        {
+            if (_asRead == null || !string.Equals(FirstTextStyle(), _asReadStyle, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            Flush();
+            EndBulkPlace();
+            var back = new TextsAsRead();
+
+            for (int i = 0; _slots != null && i < _slots.Length; i++)
+            {
+                for (int p = 0; _slots[i] != null && p < _slots[i].Count; p++)
+                {
+                    Piece piece = _slots[i][p];
+                    List<Rec> named = piece.Records;
+                    List<Rec> read = null;
+
+                    for (int r = 0; r < named.Count; r++)
+                    {
+                        if (_asRead.TryGetValue(named[r].Bytes, out Rec was))
+                        {
+                            read = read ?? new List<Rec>(named);
+                            read[r] = was;
+                        }
+                    }
+
+                    if (read != null)
+                    {
+                        back.Pieces.Add(new KeyValuePair<Piece, List<Rec>>(piece, named));
+                        piece.Records = read;
+                    }
+                }
+            }
+
+            return back;
+        }
+
+        private sealed class TextsAsRead : IDisposable
+        {
+            internal List<KeyValuePair<Piece, List<Rec>>> Pieces { get; } = new List<KeyValuePair<Piece, List<Rec>>>();
+
+            public void Dispose()
+            {
+                foreach (KeyValuePair<Piece, List<Rec>> pair in Pieces)
+                {
+                    pair.Key.Records = pair.Value;
+                }
+            }
         }
 
         // What the records of the file use, counted, as the erasing of a block asks of every record: read in one walk of the file

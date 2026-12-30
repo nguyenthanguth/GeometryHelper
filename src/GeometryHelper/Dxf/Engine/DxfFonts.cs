@@ -364,6 +364,41 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// The font a text style of a TrueType file is given (see <see cref="DxfTrueTypeFont.Describe"/>), the file read from
+        /// the first folder that has it, with nothing kept and nothing said: the fonts are asked of it again, and speak then,
+        /// where its words are measured. Empty where no folder has the file or it is no font read.
+        /// </summary>
+        internal DxfFontDescriptor DescriptorOf(string fileName)
+        {
+            try
+            {
+                string file = Path.GetFileName(fileName);
+
+                foreach (string folder in _folders)
+                {
+                    string path = Path.GetFullPath(Path.Combine(folder, file));
+
+                    if (Has(folder, path))
+                    {
+                        byte[] bytes = File.ReadAllBytes(path);
+                        return DxfTrueTypeFont.IsCff(bytes, 0)
+                            ? default
+                            : DxfTrueTypeFont.Read(bytes, 0)?.Describe() ?? default;
+                    }
+                }
+            }
+            catch (Exception e)
+                when (e is ArgumentException
+                    || e is NotSupportedException
+                    || e is IOException
+                    || e is UnauthorizedAccessException
+                    || e is System.Security.SecurityException
+                ) { }
+
+            return default;
+        }
+
         // The families, and the bold and italic, of each face of each TrueType file of the folders, read from its head and name
         // tables when a typeface is first asked for: by folder, then by name, then by the face's place in its file.
         private List<(string Path, int Face, string[] Families, int Style)> _faces;

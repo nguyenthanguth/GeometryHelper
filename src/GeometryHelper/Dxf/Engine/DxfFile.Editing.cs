@@ -1554,6 +1554,97 @@ namespace GeometryHelper.Dxf
             SetGroup(item, 370, value?.ToString(CultureInfo.InvariantCulture), false);
         }
 
+        /// <summary>The text of the first group of a code among those every entity has (AcDbEntity), outside the groups of the applications; null where it has none.</summary>
+        internal string CommonValue(DxfItem item, int code)
+        {
+            Rec record = RecordAt(item, 0);
+            List<Pair> pairs = PairsOf(record);
+            int data = DataAt(record, pairs);
+            int body = BodyAt(record, pairs, data);
+            bool braced = false;
+
+            for (int i = 1; i < (body >= 0 ? body : data); i++)
+            {
+                if (pairs[i].Code == 102)
+                {
+                    braced = Text(record, pairs[i]).Trim().StartsWith("{", StringComparison.Ordinal);
+                }
+                else if (!braced && pairs[i].Code == code)
+                {
+                    return Text(record, pairs[i]);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Writes the plot style of an entity, its groups 380 and 390 where AutoCAD writes them, last of those every entity has; each left out where null.</summary>
+        internal void SetPlotStyle(DxfItem item, string type, string handle)
+        {
+            if (
+                string.Equals(CommonValue(item, 380)?.Trim(), type, StringComparison.Ordinal)
+                && DxfDatabase.SameHandle(CommonValue(item, 390)?.Trim() ?? string.Empty, handle ?? string.Empty)
+            )
+            {
+                return;
+            }
+
+            Editable(item);
+            List<Rec> records = RecordsOf(item);
+            Rec record = records[0];
+            List<Pair> pairs = PairsOf(record);
+            int data = DataAt(record, pairs);
+            int body = BodyAt(record, pairs, data);
+            int end = body >= 0 ? body : data;
+            var b = new Builder(this);
+            bool braced = false;
+
+            void Put()
+            {
+                if (type != null)
+                {
+                    b.Group(380, type);
+                }
+
+                if (handle != null)
+                {
+                    b.Group(390, handle);
+                }
+            }
+
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                if (i == end)
+                {
+                    Put();
+                }
+
+                if (i > 0 && i < end)
+                {
+                    if (pairs[i].Code == 102)
+                    {
+                        braced = Text(record, pairs[i]).Trim().StartsWith("{", StringComparison.Ordinal);
+                    }
+                    else if (!braced && (pairs[i].Code == 380 || pairs[i].Code == 390))
+                    {
+                        continue;
+                    }
+                }
+
+                b.Raw(record, pairs[i]);
+            }
+
+            if (end == pairs.Count)
+            {
+                Put();
+            }
+
+            records[0] = b.Done(record.Type);
+            SetRecords(item, records);
+            item.Changed(records[0].Type);
+            EntityEdited(item);
+        }
+
         internal void SetThickness(DxfItem item, double value)
         {
             if (BitConverter.DoubleToInt64Bits(value) == BitConverter.DoubleToInt64Bits(item.Thickness))

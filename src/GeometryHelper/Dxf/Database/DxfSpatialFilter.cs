@@ -9,7 +9,9 @@ namespace GeometryHelper.Dxf
     /// <summary>
     /// The clip boundary of a block reference or an external reference, as AutoCAD's XCLIP keeps it: a SPATIAL_FILTER in the
     /// dictionary ACAD_FILTER of the reference's extension dictionary, under the name SPATIAL. Reached by
-    /// <see cref="DxfBlockReference.SpatialFilter"/>; made by <see cref="DxfBlockReference.ClipTo"/>.
+    /// <see cref="DxfBlockReference.SpatialFilter"/>; made by <see cref="DxfBlockReference.ClipTo"/>, or in code as AutoCAD's
+    /// <c>new SpatialFilter()</c>, given its boundary by <see cref="Define"/> and added to the dictionary ACAD_FILTER by
+    /// <see cref="DxfDBDictionary.SetAt"/> under the name SPATIAL.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -50,6 +52,86 @@ namespace GeometryHelper.Dxf
 
         internal DxfSpatialFilter(DxfItem item)
             : base(item) { }
+
+        /// <summary>
+        /// Initializes a filter made in code, as AutoCAD's <c>new SpatialFilter()</c>: on, with no boundary, its matrices those
+        /// that change nothing, to be given its boundary by <see cref="Define"/>.
+        /// </summary>
+        public DxfSpatialFilter()
+        {
+            _made = new State();
+        }
+
+        // What a filter made in code holds until it is added to a drawing.
+        private readonly State _made;
+
+        // The groups a filter made in code is written with.
+        internal List<KeyValuePair<int, string>> MadeGroups() => _made.Groups();
+
+        /// <summary>
+        /// Gives the filter its boundary, as AutoCAD 2021's <c>Definition</c> setter: the points in the plane at a height along
+        /// a normal, and the clipping planes. <see cref="Points"/>, <see cref="Normal"/>, <see cref="FrontClip"/> and
+        /// <see cref="BackClip"/> are those given, <see cref="Origin"/> nought, and <see cref="WorldToClip"/> the system of the
+        /// normal (by the arbitrary axis algorithm) moved by the height: at a normal of (0, 0, 1) and a height of 5, the world
+        /// less 5 in z. <see cref="InverseBlockTransform"/> stays as it is, that which changes nothing for a filter made in
+        /// code, and an inverted filter stays inverted, as AutoCAD keeps them.
+        /// </summary>
+        /// <param name="points">The corners of the boundary: two of a rectangle, three or more of a polygon.</param>
+        /// <param name="normal">The direction the boundary is looked along.</param>
+        /// <param name="elevation">The height of the boundary's plane along the normal.</param>
+        /// <param name="frontClip">The distance of the front clipping plane from the boundary's; null for none.</param>
+        /// <param name="backClip">The distance of the back clipping plane; null for none.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the points are null.</exception>
+        /// <exception cref="ArgumentException">Thrown when there are fewer than two points, a number is not finite or the normal
+        /// has no length.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the filter is erased.</exception>
+        public void Define(
+            IReadOnlyList<GeoPoint2> points,
+            GeoVector3 normal,
+            double elevation,
+            double? frontClip = null,
+            double? backClip = null
+        )
+        {
+            if (points == null)
+            {
+                throw new ArgumentNullException(nameof(points));
+            }
+
+            Guard.Argument(
+                points.Count >= 2 && Guard.AreValid(points),
+                nameof(points),
+                "A clip boundary has two points, the corners of a rectangle, or three or more, of finite coordinates."
+            );
+            Guard.Argument(
+                normal.Length > 0.0 && Guard.IsFinite(normal.Length),
+                nameof(normal),
+                "A normal has a length."
+            );
+            Guard.Finite(elevation, nameof(elevation), "The height of a boundary has to be a finite number.");
+            Guard.Finite(frontClip ?? 0.0, nameof(frontClip), "A clipping plane distance has to be a finite number.");
+            Guard.Finite(backClip ?? 0.0, nameof(backClip), "A clipping plane distance has to be a finite number.");
+
+            GeoVector3 n = normal.Normalize();
+            GeoPoint3 u = DxfEntity.OcsToWorld(n, new GeoPoint3(1.0, 0.0, 0.0));
+            GeoPoint3 v = DxfEntity.OcsToWorld(n, new GeoPoint3(0.0, 1.0, 0.0));
+            State state = Read();
+            var plain = new List<GeoPoint2>(points);
+            state.Normal = n;
+            state.Origin = new GeoPoint3(0.0, 0.0, 0.0);
+            state.Front = frontClip;
+            state.Back = backClip;
+            state.Clip = new[] { u.X, u.Y, u.Z, 0.0, v.X, v.Y, v.Z, 0.0, n.X, n.Y, n.Z, 0.0 - elevation };
+            state.Points = plain;
+
+            if (state.Inverted)
+            {
+                state.InvertedBoundary = plain;
+                state.Points = BuildSlitPolygon(plain, state);
+            }
+
+            Write(state);
+        }
 
         /// <summary>
         /// Gets the points of the boundary stored in the record (groups 10 and 20 of 70 of them) in the clip coordinate system:
@@ -205,13 +287,59 @@ namespace GeometryHelper.Dxf
         /// Gets the 3 by 4 matrix, row by row, that carries a point of the world into the block's own coordinates, as its entities
         /// have them (the block's origin included), as the reference stood when it was clipped (the first twelve groups 40).
         /// </summary>
-        public IReadOnlyList<double> InverseBlockTransform => Array.AsReadOnly(Read().Inverse);
+        /// <value>Set, twelve finite numbers, written into the record.</value>
+        /// <exception cref="ArgumentException">Thrown when the numbers set are not twelve finite ones.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the filter is erased.</exception>
+        public IReadOnlyList<double> InverseBlockTransform
+        {
+            get => Array.AsReadOnly(Read().Inverse);
+            set
+            {
+                State state = Read();
+                state.Inverse = Matrix(value);
+                Write(state);
+            }
+        }
 
         /// <summary>
         /// Gets the 3 by 4 matrix, row by row, that carries a point of the world into the clip coordinate system (the second
         /// twelve groups 40).
         /// </summary>
-        public IReadOnlyList<double> WorldToClip => Array.AsReadOnly(Read().Clip);
+        /// <value>Set, twelve finite numbers, written into the record.</value>
+        /// <exception cref="ArgumentException">Thrown when the numbers set are not twelve finite ones.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the filter is erased.</exception>
+        public IReadOnlyList<double> WorldToClip
+        {
+            get => Array.AsReadOnly(Read().Clip);
+            set
+            {
+                State state = Read();
+                state.Clip = Matrix(value);
+                Write(state);
+            }
+        }
+
+        private static double[] Matrix(IReadOnlyList<double> value)
+        {
+            if (value == null)
+            {
+                throw new ArgumentNullException(nameof(value));
+            }
+
+            var matrix = new double[value.Count];
+
+            for (int i = 0; i < matrix.Length; i++)
+            {
+                matrix[i] = value[i];
+            }
+
+            Guard.Argument(
+                matrix.Length == 12 && Array.TrueForAll(matrix, Guard.IsFinite),
+                nameof(value),
+                "A matrix of a filter is twelve finite numbers, its three rows one after another."
+            );
+            return matrix;
+        }
 
         /// <summary>
         /// Gets the boundary as a ring of points in the block's own coordinates, as its entities have them: its points taken out of the clip
@@ -673,12 +801,12 @@ namespace GeometryHelper.Dxf
         /// <summary>The record read: the points, the normal and origin, the flags, the planes and the two matrices.</summary>
         private State Read()
         {
-            var state = new State();
-
             if (Item == null)
             {
-                return state;
+                return _made;
             }
+
+            var state = new State();
 
             List<DxfTypedValue> groups = Item.File.TailOf(Item, Start());
             var matrices = new List<double>();
@@ -1278,6 +1406,12 @@ namespace GeometryHelper.Dxf
         /// <summary>Writes a state into the record, after its subclass marker.</summary>
         private void Write(State state)
         {
+            // Made in code and in no drawing, the state is the filter's own.
+            if (Item == null)
+            {
+                return;
+            }
+
             DxfFile file = InFile("be changed");
 
             if (state.Inverted && !state.HasRoundtrip && state.HasGroup290)

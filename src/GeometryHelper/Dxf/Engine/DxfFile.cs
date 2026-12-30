@@ -569,7 +569,8 @@ namespace GeometryHelper.Dxf
                 return item.Piece.Records[index];
             }
 
-            return _slots?[item.First] == null
+            // A record that follows may be written into alone, as a rename of the text style writes an ATTRIB of an INSERT.
+            return _slots?[item.First] == null && _slots?[item.First + index] == null
                 ? Original(item.First + index)
                 : Current(item.First, item.First + item.Count)[index];
         }

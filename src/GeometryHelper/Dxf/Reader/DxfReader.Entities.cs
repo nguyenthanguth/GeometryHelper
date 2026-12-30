@@ -2373,9 +2373,13 @@ namespace GeometryHelper.Dxf
                 int n = r.Int(72, 0);
                 var points = new List<GeoPoint3>();
 
+                // Of a smoothed mesh, its frame (flag 16): AutoCAD writes the points of the surface (flag 8) after the first of
+                // them, so that the first M by N of the records are no grid.
+                bool smoothed = vertices.Exists(v => (v.Int(70, 0) & 8) != 0);
+
                 foreach (Record v in vertices)
                 {
-                    if (TryPoint(v, 0, out GeoPoint3 p))
+                    if ((!smoothed || (v.Int(70, 0) & 16) != 0) && TryPoint(v, 0, out GeoPoint3 p))
                     {
                         points.Add(Place(p));
                     }

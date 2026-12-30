@@ -24,10 +24,10 @@ namespace GeometryHelper.Dxf
         /// is put back when that record comes back.
         /// </para>
         /// <para>
-        /// It stands where it stood: LINEs 1, 2 and 3 of a drawing, 1 erased and brought back, are 1, 2 and 3 again in the
-        /// order of the block, as AutoCAD's OOPS leaves them (probed with <c>entnext</c> in accoreconsole); two erased in a
-        /// row come back in their order. Where the entity before it is erased too, it stands after the nearest of those before it
-        /// that is there, and in a block made in code last.
+        /// It stands where it stood, as AutoCAD keeps an erased entity in its place: LINEs 1, 2 and 3 of a drawing, 1 erased
+        /// and brought back, are 1, 2 and 3 again in the order of the block (probed with <c>entnext</c> in accoreconsole).
+        /// That holds whatever was erased, saved or read in between, and in whatever order the entities come back: 1 erased, the
+        /// drawing saved, 2 erased, then 1 brought back and after it 2, are 1, 2 and 3.
         /// </para>
         /// <para>
         /// The entity objects are the same objects: the <see cref="DxfEntity"/> that was erased reads as the entity from then

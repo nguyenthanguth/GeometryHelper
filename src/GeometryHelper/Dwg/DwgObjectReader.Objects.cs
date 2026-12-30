@@ -112,6 +112,27 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>A LAYER_FILTER, the layers an external reference is loaded with: how many, and their names.</summary>
+        private void ReadLayerFilter()
+        {
+            // From R2007 on the names are in the string stream, and the data holds no bit for them that Count could hold the
+            // number against: AutoCAD keeps at most 32 767 layers.
+            int count = _data.BitLong();
+
+            if (count < 0 || count > short.MaxValue)
+            {
+                throw new FormatException("A layer filter names more layers than a drawing holds.");
+            }
+
+            _object.Add(100, "AcDbFilter");
+            _object.Add(100, "AcDbLayerFilter");
+
+            for (int i = 0; i < count; i++)
+            {
+                _object.Add(8, T());
+            }
+        }
+
         /// <summary>The RASTERVARIABLES of the drawing: its class version, whether frames show, the quality and the unit of images.</summary>
         private void ReadRasterVariables()
         {
@@ -803,10 +824,8 @@ namespace GeometryHelper.Dwg
                 plotView = new DwgName(H());
             }
 
-            if (R2007Plus)
-            {
-                H();
-            }
+            // The visual style or render preset the plot is shaded by (333).
+            ulong shadePlot = R2007Plus ? H() : 0;
 
             return () =>
             {
@@ -848,6 +867,11 @@ namespace GeometryHelper.Dwg
 
                 _object.Add(148, imageX);
                 _object.Add(149, imageY);
+
+                if (shadePlot != 0)
+                {
+                    _object.Add(333, shadePlot);
+                }
             };
         }
 

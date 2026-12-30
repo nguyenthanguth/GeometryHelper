@@ -418,7 +418,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought to <see cref="NumDashes"/> less one.</param>
         /// <param name="value">Its length: above nought a dash, below nought a gap, nought a dot.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern, or the length is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the value set differs from the dash\'s and the linetype is erased; the value it has changes nothing, erased or not.</exception>
         public void SetDashLengthAt(int index, double value)
         {
             Guard.Finite(value, nameof(value), "The length of a dash has to be a finite number.");
@@ -462,7 +462,7 @@ namespace GeometryHelper.Dxf
         /// <param name="value">The style, of the same file, or null.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
         /// <exception cref="ArgumentException">Thrown when the style is in no file, or another file than the linetype's.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased, or of a file of R12.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the value set differs from the dash's and the linetype is erased, or of a file of R12; the value it has changes nothing, erased or not.</exception>
         public void SetShapeStyleAt(int index, DxfTextStyleTableRecord value)
         {
             if (
@@ -502,7 +502,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <param name="shapeNumber">The number, nought or more.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern, or the number is below nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased, or of a file of R12.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the value set differs from the dash's and the linetype is erased, or of a file of R12; the value it has changes nothing, erased or not.</exception>
         public void SetShapeNumberAt(int index, int shapeNumber)
         {
             if (shapeNumber < 0)
@@ -532,7 +532,7 @@ namespace GeometryHelper.Dxf
         /// <param name="offset">The offset, along the line and across it.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
         /// <exception cref="ArgumentException">Thrown when the offset is not of finite numbers.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased, or of a file of R12.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the value set differs from the dash's and the linetype is erased, or of a file of R12; the value it has changes nothing, erased or not.</exception>
         public void SetShapeOffsetAt(int index, GeoVector2 offset)
         {
             if (!Guard.IsFinite(offset.X) || !Guard.IsFinite(offset.Y))
@@ -563,7 +563,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <param name="rotation">The rotation, in radians.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern, or the rotation is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased, or of a file of R12.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the value set differs from the dash's and the linetype is erased, or of a file of R12; the value it has changes nothing, erased or not.</exception>
         public void SetShapeRotationAt(int index, double rotation)
         {
             Guard.Finite(rotation, nameof(rotation), "A rotation has to be a finite number.");
@@ -592,7 +592,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <param name="scale">The scale, a finite number.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern, or the scale is not a finite number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased, or of a file of R12.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the value set differs from the dash's and the linetype is erased, or of a file of R12; the value it has changes nothing, erased or not.</exception>
         public void SetShapeScaleAt(int index, double scale)
         {
             Guard.Finite(scale, nameof(scale), "A scale has to be a finite number.");
@@ -614,7 +614,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the text is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
         /// <exception cref="ArgumentException">Thrown when the text has a line break in it.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased, or of a file of R12.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the value set differs from the dash's and the linetype is erased, or of a file of R12; the value it has changes nothing, erased or not.</exception>
         public void SetTextAt(int index, string value)
         {
             if (value == null)
@@ -643,7 +643,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <param name="isOriented">Whether it is.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased, or of a file of R12.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the value set differs from the dash's and the linetype is erased, or of a file of R12; the value it has changes nothing, erased or not.</exception>
         public void SetShapeIsUcsOrientedAt(int index, bool isOriented) => Change(index, d => d.Absolute = isOriented);
 
         /// <summary>
@@ -660,7 +660,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <param name="isUpright">Whether it is.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased, or of a file of R12.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the value set differs from the dash's and the linetype is erased, or of a file of R12; the value it has changes nothing, erased or not.</exception>
         public void SetShapeIsUprightAt(int index, bool isUpright) => Change(index, d => d.Upright = isUpright);
 
         /// <summary>

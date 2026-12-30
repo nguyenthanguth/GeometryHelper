@@ -661,17 +661,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The entity that stood before this one in its space when it was taken out of the list of the space (itself taken out or
-        /// not), kept so that an entity erased comes back to its place; null where it stood first or where <see cref="AfterKnown"/>
-        /// is false.
-        /// </summary>
-        internal DxfItem After
-        {
-            get => _extras == null ? null : _extras.After;
-            private set => Extra().After = value;
-        }
-
-        /// <summary>
         /// The record of the file an entity brought back by <see cref="DxfDatabase.UneraseObjects(IEnumerable{DxfEntity})"/> was read from, whose place it
         /// was written in again; -1 for any other.
         /// </summary>
@@ -681,22 +670,21 @@ namespace GeometryHelper.Dxf
             set => Extra().OriginPlusOne = value + 1;
         }
 
-        /// <summary>The item an entity erased was brought back as; null where it was not, or as long as the item is the entity's.</summary>
-        internal DxfItem ReplacedBy
+        /// <summary>The number <see cref="DxfSpace.Append"/> gave an entity added, the first 1; kept by the item it is brought back as.</summary>
+        internal int Added
         {
-            get => _extras == null ? null : _extras.ReplacedBy;
-            set => Extra().ReplacedBy = value;
+            get => _extras == null ? 0 : _extras.Added;
+            set => Extra().Added = value;
         }
 
-        /// <summary>Whether <see cref="After"/> was noted: the space has dropped the entity from its list.</summary>
-        internal bool AfterKnown => _extras != null && _extras.AfterKnown;
-
-        /// <summary>Notes the entity that stood before this one in the list of its space as it is dropped from it.</summary>
-        internal void NoteAfter(DxfItem before)
-        {
-            After = before;
-            Extra().AfterKnown = true;
-        }
+        /// <summary>
+        /// Where the entity stands among all its space ever held, the erased ones with them, which an erasure does not change:
+        /// the record of the file it was read from, and after those the entities added, in the order they were added.
+        /// </summary>
+        internal long Order =>
+            _first >= 0 ? _first
+            : OriginSlot >= 0 ? OriginSlot
+            : (long)int.MaxValue + Added;
 
         /// <summary>The space of the drawing the entity is in, to be removed from; null for one of paper space or a block.</summary>
         internal DxfSpace Space { get; set; }
@@ -902,10 +890,8 @@ namespace GeometryHelper.Dxf
             internal string KeptImageDef;
             internal bool? PlacedInSpace;
             internal DxfFile.Piece Piece;
-            internal DxfItem After;
-            internal bool AfterKnown;
+            internal int Added;
             internal int OriginPlusOne;
-            internal DxfItem ReplacedBy;
         }
 
         /// <summary>

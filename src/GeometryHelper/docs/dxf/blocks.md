@@ -28,7 +28,10 @@ MTEXT joined by spaces, whatever its group 1 holds, as AutoCAD 2021 reads both: 
 definition above, and of an ATTRIB AutoCAD wrote with an empty group 1. Setting it sets the words of the MTEXT, which keeps
 its place and look, its backslashes and braces written as codes, and its group 1 made to agree: the ATTRIB of three lines set
 to `M24 GALV` is an MTEXT of one line `M24 GALV`, still an attribute of several lines. `UpdateMTextAttribute()` places the MTEXT
-again where the text stands, after the attribute is moved or set from its definition. `TransformBy` takes along the point
+again where the text stands, after the attribute is moved or set from its definition. Where the attribute's normal is not the
+world z, AutoCAD 2021 places the MTEXT of a centred, right, aligned, middle or fit one off its text along the baseline as
+it makes it several lines (an attribute definition 2.5 high, centred at (1930, 20) on the normal (0, 0, -1), is moved to
+(1943, 12)); the library places it by the same rule as on the world z, along the text's own direction. `TransformBy` takes along the point
 AutoCAD reads the attribute at, which R2018 writes after its 72. Saved before R2018, each line is a text of its own: set
 `FontSearchPath` to the fonts of its style and each stands left on its baseline where its letters do, as AutoCAD 2021 saves
 one; with no fonts a centred or right line keeps its justification, and AutoCAD reads the attribute off by its width, which the save tells. A MINSERT is a [`DxfMInsertBlock`](xref:GeometryHelper.Dxf.DxfMInsertBlock) with
@@ -54,6 +57,10 @@ whose origin is (10, 20) clipped to the rectangle that covers its lower left cor
 (10, 50), whatever the INSERT is moved to. `insert.SpatialFilter` reads the filter, null for an INSERT not clipped: its
 `Points`, `Normal` and `Origin`, the matrices `InverseBlockTransform` and `WorldToClip` (twelve numbers each, row by row), and
 `IsEnabled`, `IsInverted`, `InvertedBoundary`, `FrontClip` and `BackClip`, which are set (the clip off, inverted, or the planes at a distance from the boundary or none).
+A filter is also made and changed in code, as AutoCAD's `SpatialFilter`: `var filter = new DxfSpatialFilter();`,
+`filter.Define(points, normal, elevation, front, back)`, then added to the dictionary ACAD_FILTER of the INSERT's extension
+dictionary with `filters.SetAt("SPATIAL", filter)`. `Define` writes the system of the normal moved by the height into
+`WorldToClip` and leaves `InverseBlockTransform`, that which changes nothing for a new filter; both matrices can be set.
 `insert.RemoveClip()` takes the filter off, and the dictionary ACAD_FILTER with it where that holds nothing else, leaving the
 extension dictionary as AutoCAD leaves it. A clip turned inside out (`IsInverted`) is persisted across R2000 to R2018 DXF and DWG by writing the slit polygon (5% margin around the block's extents, slit width 4E-5) into groups 10 and 20 together with `ACAD_XREC_ROUNDTRIP` (`ACAD_INVERTEDCLIP_ROUNDTRIP` and `ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE`) in the filter's extension dictionary, as AutoCAD 2021 writes it (never emitting group 290 into DXF, which AutoCAD 2021 rejects): `Points`, `GetRing()` and `ClipOutline` keep returning the stored groups 10 and 20 (the slit polygon), while `InvertedBoundary` exposes the plain boundary. A
 filter is read from and written to a DWG of R2000 and later with the rest of the objects, and AutoCAD 2021 reads both, its AUDIT

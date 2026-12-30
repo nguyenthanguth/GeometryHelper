@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -203,8 +204,21 @@ namespace GeometryHelper.Dxf
                 case DxfPolyMeshType.QuadSurfaceMesh:
                 case DxfPolyMeshType.CubicSurfaceMesh:
                 case DxfPolyMeshType.BezierSurfaceMesh:
-                    int u = MSurfaceDensity >= 2 ? MSurfaceDensity : DxfPolylineFit.Header(Item, "$SURFU", 6);
-                    int v = NSurfaceDensity >= 2 ? NSurfaceDensity : DxfPolylineFit.Header(Item, "$SURFV", 6);
+                    // A smoothed mesh records the points of its surface, one more than the spans along an open direction.
+                    bool recorded =
+                        (GetInt(70, 0) & 4) != 0
+                        && DxfFollowers.Vertices(Item).Count(p => (DxfFollowers.Whole(p.Value, 70, 0) & 8) != 0)
+                            == MSurfaceDensity * NSurfaceDensity;
+                    int u =
+                        MSurfaceDensity >= 2
+                            ? MSurfaceDensity - (recorded && !IsMClosed ? 1 : 0)
+                            : DxfPolylineFit.Header(Item, "$SURFU", 6);
+                    int v =
+                        NSurfaceDensity >= 2
+                            ? NSurfaceDensity - (recorded && !IsNClosed ? 1 : 0)
+                            : DxfPolylineFit.Header(Item, "$SURFV", 6);
+                    u = Math.Max(u, 2);
+                    v = Math.Max(v, 2);
                     SurfaceFit(newVal, u, v);
                     break;
 
@@ -220,7 +234,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Straightens a smoothed mesh, as AutoCAD's <c>Straighten</c> (PEDIT Desmooth): the points the smoothing made (flag 8 of
         /// their group 70) taken out, those of the grid (16) points of the mesh again, flag 4 of the mesh's group 70 and its
-        /// group 75 taken out; its densities (73 and 74) kept. A mesh that is not smoothed is left as it is.
+        /// group 75 taken out; its densities (73 and 74) written 0, as AutoCAD writes them. A mesh that is not smoothed is left
+        /// as it is.
         /// </summary>
         public void Straighten()
         {
@@ -260,6 +275,8 @@ namespace GeometryHelper.Dxf
 
             SetGroups(
                 new KeyValuePair<int, string>(70, (GetInt(70, 0) & ~4).ToString(CultureInfo.InvariantCulture)),
+                new KeyValuePair<int, string>(73, "0"),
+                new KeyValuePair<int, string>(74, "0"),
                 new KeyValuePair<int, string>(75, null)
             );
         }
@@ -285,7 +302,9 @@ namespace GeometryHelper.Dxf
         /// each point's group 70, each keeping its handle), and the points of the surface added after them (flag 8), a grid of
         /// <paramref name="surfU"/> spans by <paramref name="surfV"/> spread evenly from end to end of an open direction and
         /// round a closed one, as AutoCAD's PEDIT makes it: an open mesh smoothed at 6 and 6 is given 7 rows of 7 points, 49, one
-        /// closed both ways 6 of 6; flag 4 of the mesh's group 70, its densities in groups 73 and 74 and the surface in 75. A quadratic
+        /// closed both ways 6 of 6; flag 4 of the mesh's group 70, the rows and the points of a row of the surface in groups 73 and
+        /// 74 (7 and 7 for that open grid) and the surface in 75, the points of the surface standing after the first point of the
+        /// grid, as AutoCAD 2021 writes them. A quadratic
         /// or cubic surface is the uniform B-spline on the grid of that degree each way (one less than the rows or points where
         /// they are fewer), clamped to the edges of an open direction; a Bezier surface the Bernstein one of the whole grid, which
         /// AutoCAD takes up to 11 by 11. A smoothed mesh is straightened first. The reader reads a smoothed mesh as the grid of its
@@ -430,7 +449,9 @@ namespace GeometryHelper.Dxf
             }
 
             SetGroupsAtMany(changes, VertexOrder);
-            int place = RecordCount > 1 && RecordType(RecordCount - 1) == "SEQEND" ? RecordCount - 1 : RecordCount;
+
+            // The points of the surface follow the first of the frame, as AutoCAD keeps them.
+            int place = vertices[0].Key + 1;
 
             foreach (DxfPolygonMeshVertex vertex in made)
             {
@@ -439,8 +460,9 @@ namespace GeometryHelper.Dxf
 
             SetGroups(
                 new KeyValuePair<int, string>(70, (GetInt(70, 0) | 4).ToString(CultureInfo.InvariantCulture)),
-                new KeyValuePair<int, string>(73, surfU.ToString(CultureInfo.InvariantCulture)),
-                new KeyValuePair<int, string>(74, surfV.ToString(CultureInfo.InvariantCulture)),
+                // AutoCAD records the rows and the points of a row of the surface, 7 and 7 for an open grid at 6 and 6.
+                new KeyValuePair<int, string>(73, rows.ToString(CultureInfo.InvariantCulture)),
+                new KeyValuePair<int, string>(74, points.ToString(CultureInfo.InvariantCulture)),
                 new KeyValuePair<int, string>(75, ((int)surfType).ToString(CultureInfo.InvariantCulture))
             );
         }
@@ -489,12 +511,12 @@ namespace GeometryHelper.Dxf
         /// 3DFACE for each cell of its grid, row after row, from its corner (m, n) to (m + 1, n), (m + 1, n + 1) and (m, n + 1),
         /// the last row joined to the first where it is closed in M and the last point of each row to its first where it is
         /// closed in N; each with the mesh's look, every edge drawn. A grid of 3 rows of 4 points gives 6 faces, closed both ways
-        /// 12. A smoothed mesh breaks as AutoCAD 2021's <c>Explode</c> breaks one: its points the smoothing made (flag 8), a
-        /// grid of one point more than <see cref="MSurfaceDensity"/> and <see cref="NSurfaceDensity"/> along an open direction,
-        /// are read as a grid of the densities themselves, row after row from the first, each cell from (m, n) to (m, n + 1),
-        /// (m + 1, n + 1) and (m + 1, n): the 7 by 7 points of densities 6 and 6 give 25 faces, the first of the points 0, 1, 7
-        /// and 6, the last row of the points left out and the cells running across the ends of the rows, as AutoCAD's do. Where
-        /// those points fill neither grid, it breaks into the cells of its frame.
+        /// 12. A smoothed mesh breaks as AutoCAD 2021's <c>Explode</c> breaks one: its points the smoothing made (flag 8) are
+        /// read as a grid of <see cref="MSurfaceDensity"/> rows of <see cref="NSurfaceDensity"/> points, row after row from the
+        /// first, each cell from (m, n) to (m, n + 1), (m + 1, n + 1) and (m + 1, n): an open mesh smoothed at 6 and 6, which
+        /// records 7 and 7, gives 36 faces. One the library smoothed before it wrote the densities so records 6 and 6 over the
+        /// same 49 points and gives 25, the last row of the points left out and the cells running across the ends of the rows,
+        /// as AutoCAD's <c>Explode</c> does with it. Where those points fill neither grid, it breaks into the cells of its frame.
         /// </summary>
         /// <returns>The entities, in no file, to be added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>.</returns>
         /// <exception cref="InvalidOperationException">Thrown when the mesh has sizes below 2, or fewer points than its sizes ask

@@ -170,14 +170,14 @@ namespace GeometryHelper.UnitTest.Dxf
 
             DxfFace[] faces = mesh.Explode().Cast<DxfFace>().ToArray();
 
-            // 5 by 6 spans of an open mesh, 6 rows of 7 points as AutoCAD's PEDIT smooths (check 14), read as a grid of 5 by 6
-            // points as AutoCAD 2021's Explode reads them (plugin v4, point 58): 4 by 5 faces, from (0, 1, 7, 6) to (22, 23, 29, 28).
+            // 5 by 6 spans of an open mesh, 6 rows of 7 points as AutoCAD's PEDIT smooths (check 14), its densities 6 and 7 as
+            // AutoCAD records them: 5 by 6 faces, from (0, 1, 8, 7) to (33, 34, 41, 40).
             Assert.Equal(42, surface.Count);
-            Assert.Equal(4 * 5, faces.Length);
+            Assert.Equal(5 * 6, faces.Length);
             Assert.Equal(Bits(surface[0]), Bits(faces[0].GetVertexAt(0)));
             Assert.Equal(Bits(surface[1]), Bits(faces[0].GetVertexAt(1)));
-            Assert.Equal(Bits(surface[7]), Bits(faces[0].GetVertexAt(2)));
-            Assert.Equal(Bits(surface[29]), Bits(faces[19].GetVertexAt(2)));
+            Assert.Equal(Bits(surface[8]), Bits(faces[0].GetVertexAt(2)));
+            Assert.Equal(Bits(surface[41]), Bits(faces[29].GetVertexAt(2)));
 
             mesh.Straighten();
             Assert.Equal(9, mesh.Explode().Count);

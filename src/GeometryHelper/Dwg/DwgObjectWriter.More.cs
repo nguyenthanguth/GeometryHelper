@@ -239,6 +239,18 @@ namespace GeometryHelper.Dwg
             _data.RawPoint2(definition.Point(11, 1, 1));
         }
 
+        /// <summary>A LAYER_FILTER from the groups DXF gives, as the reader's <c>ReadLayerFilter</c> reads them: the count of the layers' names (8) and the names.</summary>
+        private void WriteLayerFilter()
+        {
+            List<string> names = _record.Of("AcDbLayerFilter").Each(8);
+            _data.BitLong(names.Count);
+
+            foreach (string name in names)
+            {
+                T(name);
+            }
+        }
+
         /// <summary>
         /// A SPATIAL_FILTER from the groups DXF gives, as the reader's <c>ReadSpatialFilter</c> reads them: the points, the normal
         /// and origin, the flags with the distances of the planes, and the last twenty-four groups 40, the two matrices.

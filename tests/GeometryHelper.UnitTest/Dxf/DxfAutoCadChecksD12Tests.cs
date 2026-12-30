@@ -577,10 +577,11 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AMeshSmoothedAtSixAndSix_ExplodesAsAGridOfSixBySixOfItsPoints_AsAutoCadExplodesIt()
+        public void AMeshSmoothedAtSixAndSix_ExplodesAsAGridOfItsSevenBySevenPoints_AsAutoCadExplodesIt()
         {
-            // 58, mesh 9B: AutoCAD 2021's Explode of the 7 by 7 points of the open mesh 4 by 4 smoothed at 6 and 6: 25 faces,
-            // the first of the points 0, 1, 7 and 6, the last of 28, 29, 35 and 34.
+            // AutoCAD 2021's Explode of the open mesh 4 by 4 smoothed at 6 and 6, as AutoCAD writes it, its densities 7 and 7:
+            // 36 faces of the 7 by 7 points, the first of the points 0, 1, 8 and 7, the last of 40, 41, 48 and 47 (G60; the 25
+            // faces measured before were of a record of densities 6 and 6, as the library wrote it then).
             DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
             var grid = new List<GeoPoint3>();
 
@@ -592,13 +593,16 @@ namespace GeometryHelper.UnitTest.Dxf
             var mesh = new DxfPolygonMesh(DxfPolyMeshType.SimpleMesh, 4, 4, grid, false, false);
             db.ModelSpace.AppendEntity(mesh);
             mesh.SurfaceFit(DxfPolyMeshType.CubicSurfaceMesh, 6, 6);
-            List<GeoPoint3> points = mesh.Cast<DxfPolygonMeshVertex>().Skip(16).Select(v => v.Position).ToList();
+            List<GeoPoint3> points = mesh.Cast<DxfPolygonMeshVertex>()
+                .Where(v => v.VertexType == DxfVertex3dType.FitVertex)
+                .Select(v => v.Position)
+                .ToList();
 
             DxfFace[] faces = mesh.Explode().Cast<DxfFace>().ToArray();
 
-            Assert.Equal(25, faces.Length);
-            int[][] expected = { new[] { 0, 1, 7, 6 }, new[] { 28, 29, 35, 34 } };
-            DxfFace[] ends = { faces[0], faces[24] };
+            Assert.Equal(36, faces.Length);
+            int[][] expected = { new[] { 0, 1, 8, 7 }, new[] { 40, 41, 48, 47 } };
+            DxfFace[] ends = { faces[0], faces[35] };
 
             for (int f = 0; f < 2; f++)
             {

@@ -1003,8 +1003,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The pieces, in the order of the polyline.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameters are null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when a parameter is past either end.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices. Thrown
-        /// when the polyline is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices.</exception>
         public override IReadOnlyList<DxfCurve> GetSplitCurves(IReadOnlyList<double> parameters)
         {
             List<DxfPolyVertex> v = Model();
@@ -1053,8 +1052,7 @@ namespace GeometryHelper.Dxf
         /// <param name="offsetDist">The distance.</param>
         /// <returns>The polylines, of the same look, in no file.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices. Thrown
-        /// when the polyline is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurves(double offsetDist)
         {
             Guard.Finite(offsetDist, nameof(offsetDist), "An offset has to be a finite number.");
@@ -1086,8 +1084,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The polylines, of the same look, in no file.</returns>
         /// <exception cref="ArgumentException">Thrown when the normal is not along the polyline's within the vector tolerance.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices. Thrown
-        /// when the polyline is erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the polyline has fewer than two vertices.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurvesGivenPlaneNormal(
             GeoVector3 planeNormal,
             double offsetDist

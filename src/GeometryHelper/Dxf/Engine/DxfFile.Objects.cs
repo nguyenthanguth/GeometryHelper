@@ -1116,30 +1116,110 @@ namespace GeometryHelper.Dxf
         /// <summary>The bytes of the THUMBNAILIMAGE section: its groups 310 one after another; null where the file has none.</summary>
         internal byte[] Thumbnail()
         {
+            IEnumerable<Rec> records = null;
+
+            if (_thumbnailAdded != null)
+            {
+                records = _thumbnailAdded.Records;
+            }
+            else
+            {
+                foreach (Section section in _sections)
+                {
+                    if (section.Name == "THUMBNAILIMAGE")
+                    {
+                        records = Current(section.First, section.Last);
+                        break;
+                    }
+                }
+            }
+
+            if (records == null)
+            {
+                return null;
+            }
+
+            var bytes = new List<byte>();
+
+            foreach (Rec record in records)
+            {
+                EachGroup(record, (code, start, end) =>
+                {
+                    if (code == 310)
+                    {
+                        bytes.AddRange(DxfBinary.Bytes(Text(record, start, end)));
+                    }
+                });
+            }
+
+            return bytes.Count == 0 ? null : bytes.ToArray();
+        }
+
+        // The THUMBNAILIMAGE put into a file that was read with none; no section is made of it until the file is read again.
+        private Piece _thumbnailAdded;
+        private Piece _thumbnailEnd;
+
+        /// <summary>Writes the THUMBNAILIMAGE section of the bytes given, in the place of the one there is; takes it out where null.</summary>
+        internal void SetThumbnail(byte[] picture)
+        {
+            Rec Of(string name)
+            {
+                var b = new Builder(this);
+                b.Group(0, name);
+
+                if (name == "SECTION")
+                {
+                    b.Group(2, "THUMBNAILIMAGE");
+                    b.Group(90, picture.Length);
+
+                    foreach (string line in DxfBinary.Lines(picture))
+                    {
+                        b.Group(310, line);
+                    }
+                }
+
+                return b.Done(name);
+            }
+
             foreach (Section section in _sections)
             {
-                if (section.Name != "THUMBNAILIMAGE")
+                if (section.Name != "THUMBNAILIMAGE" || _thumbnailAdded != null)
                 {
                     continue;
                 }
 
-                var bytes = new List<byte>();
-
-                foreach (Rec record in Current(section.First, section.Last))
-                {
-                    EachGroup(record, (code, start, end) =>
-                    {
-                        if (code == 310)
-                        {
-                            bytes.AddRange(DxfBinary.Bytes(Text(record, start, end)));
-                        }
-                    });
-                }
-
-                return bytes.ToArray();
+                // The groups of the picture are of the record SECTION: the section is written anew, or emptied.
+                Put(
+                    section.First,
+                    picture == null ? new List<Piece>() : new List<Piece> { new Piece(new List<Rec> { Of("SECTION") }) }
+                );
+                Put(
+                    section.Last,
+                    picture == null ? new List<Piece>() : new List<Piece> { new Piece(new List<Rec> { Of("ENDSEC") }) }
+                );
+                _editCount++;
+                return;
             }
 
-            return null;
+            if (_thumbnailAdded != null)
+            {
+                _thumbnailAdded.Records = picture == null ? new List<Rec>() : new List<Rec> { Of("SECTION") };
+                _thumbnailEnd.Records = picture == null ? new List<Rec>() : new List<Rec> { Of("ENDSEC") };
+                _editCount++;
+                return;
+            }
+
+            if (picture == null)
+            {
+                return;
+            }
+
+            // No section: it goes before the EOF, the last record of the file.
+            _thumbnailAdded = new Piece(new List<Rec> { Of("SECTION") });
+            _thumbnailEnd = new Piece(new List<Rec> { Of("ENDSEC") });
+            PutBefore(_starts.Length - 1, _thumbnailAdded);
+            PutBefore(_starts.Length - 1, _thumbnailEnd);
+            _editCount++;
         }
 
         /// <summary>

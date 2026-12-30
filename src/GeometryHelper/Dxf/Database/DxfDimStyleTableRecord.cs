@@ -1033,6 +1033,13 @@ namespace GeometryHelper.Dxf
             }
 
             string text = Text(variable);
+
+            // A record with no 340 reads as of the style Standard, by name, as AutoCAD 2021 reads it.
+            if (text == null && variable.Kind == DxfDimKind.TextStyle && Item.File.Supports(variable.Since))
+            {
+                return Item.File.Database?.TextStyleTable.Named("Standard") as DxfTextStyleTableRecord;
+            }
+
             return variable.IsReference ? Resolve(Item.File, variable, text) : variable.Read(text);
         }
 

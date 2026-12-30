@@ -1576,7 +1576,8 @@ namespace GeometryHelper.Dxf
             DxfMText value,
             bool keepPoint = false,
             bool checkStyle = true,
-            int? reallyLocked = null
+            int? reallyLocked = null,
+            bool converted = false
         )
         {
             // Null, what an attribute of one line reads, changes nothing on one.
@@ -1624,6 +1625,13 @@ namespace GeometryHelper.Dxf
             int horizontal = attachment >= 1 && attachment <= 9 ? (attachment - 1) % 3 : 0;
             int vertical = attachment >= 1 && attachment <= 9 ? 3 - (attachment - 1) / 3 : 3;
             string text = value.Text;
+            // Made of the attribute's own text, the MTEXT of one written backwards is turned over, the text's part left as it
+            // was: its angle, normal, slant and mirroring, as AutoCAD 2021 keeps them.
+            if (converted)
+            {
+                TurnAsMirrored(value);
+            }
+
             var embedded = new List<DxfTypedValue> { DxfTypedValue.Read(101, "Embedded Object") };
             embedded.AddRange(DxfMText.EmbeddedOf(value));
             ShownContexts contexts = TextContexts();
@@ -1652,8 +1660,8 @@ namespace GeometryHelper.Dxf
                         : Pair(7, style),
                     NumberGroup(40, height, contexts == null ? Height : TextDouble(40, 2.5)),
                     keepPoint ? new KeyValuePair<int, string>[0] : OpeningWidth(value),
-                    TextValue(51) != null ? Pair(51, null) : new KeyValuePair<int, string>[0],
-                    TextValue(71) != null ? Pair(71, null) : new KeyValuePair<int, string>[0]
+                    !converted && TextValue(51) != null ? Pair(51, null) : new KeyValuePair<int, string>[0],
+                    !converted && TextValue(71) != null ? Pair(71, null) : new KeyValuePair<int, string>[0]
                 ),
                 null,
                 embedded,
@@ -1808,7 +1816,7 @@ namespace GeometryHelper.Dxf
             string narrowed = Same(width, 1.0) ? string.Empty : Narrowed(width);
             DxfMText made = Placed(new DxfMText { Contents = narrowed + AsContents(TextString) });
             HoldAsSeveral(made);
-            SetMText(made, true);
+            SetMText(made, true, converted: true);
         }
 
         // Where AutoCAD 2021 holds the MTEXT it makes of a text on its baseline, and of one aligned, fitted or justified to
@@ -1836,11 +1844,12 @@ namespace GeometryHelper.Dxf
                 : 0.5;
             double wide = 0.0;
 
-            // Left needs no width: its words are not laid out for it.
+            // Left needs no width: its words are not laid out for it. They are measured in the style's font at the width factor
+            // their code gives them alone, whatever the style's own width and slant, as AutoCAD 2021 measures them.
             if (share > 0.0)
             {
                 made.MeasuredIn = IsResident ? Item.File.Database : null;
-                wide = made.ActualWidth;
+                wide = made.PlainWidth;
                 made.MeasuredIn = null;
 
                 // Letters that lean reach further by their height times the tangent, either way, as AutoCAD 2021 counts them.
@@ -1884,6 +1893,21 @@ namespace GeometryHelper.Dxf
                 : DxfAttachmentPoint.TopCenter;
         }
 
+        // The MTEXT AutoCAD 2021 holds for an attribute written backwards (IsMirroredInX): turned over, on the normal opposite to
+        // the attribute's and along the opposite of its direction, so that its letters run backwards from the same location with
+        // the same up.
+        private void TurnAsMirrored(DxfMText made)
+        {
+            if (!IsMirroredInX)
+            {
+                return;
+            }
+
+            GeoVector3 along = made.Direction;
+            made.Normal = made.Normal.Negate();
+            made.Direction = along.Negate();
+        }
+
         /// <summary>
         /// Places the attribute's embedded MTEXT again where its text stands, as AutoCAD's <c>UpdateMTextAttribute</c> does after
         /// the attribute is moved or set from its definition: its location, height, direction, normal, style and attachment
@@ -1899,6 +1923,7 @@ namespace GeometryHelper.Dxf
             }
 
             DxfMText placed = Placed(DxfMText.OfEmbedded(tail));
+            TurnAsMirrored(placed);
             var moved = new List<DxfTypedValue> { DxfTypedValue.Read(101, "Embedded Object") };
             moved.AddRange(DxfMText.OwnOf(placed));
             List<DxfTypedValue> now = new List<DxfTypedValue> { DxfTypedValue.Read(101, "Embedded Object") };
