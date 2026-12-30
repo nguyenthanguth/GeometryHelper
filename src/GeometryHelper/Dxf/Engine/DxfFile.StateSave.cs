@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 
 namespace GeometryHelper.Dxf
 {
@@ -36,6 +37,69 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The records the bytes were copied from: the piece holding others, the copy is of no use.</summary>
             internal Rec[] Of { get; }
+        }
+
+        // What a step of an undo list holds after the EOF: the tables and table styles written since the drawing was read, whose
+        // TABLECONTENT and cell style map a save makes in its copy. The step holds neither, as the drawing has neither.
+        private const string WrittenMark = "999\nGeometryHelper written ";
+
+        /// <summary>
+        /// The handles of the tables and table styles written into the drawing before it was kept as the state it was read from
+        /// (<see cref="TakeWritten"/>), which count as written still (<see cref="WrittenHandles"/>); null for none.
+        /// </summary>
+        internal List<string> CarriedHandles { get; set; }
+
+        /// <summary>
+        /// Notes after a state, where the drawing holds any, the handles of the tables and table styles written into it, which
+        /// the drawing read from the state takes back (<see cref="TakeWritten"/>).
+        /// </summary>
+        /// <param name="stream">The stream the state was written to.</param>
+        internal void NoteWrittenAfter(Stream stream)
+        {
+            if (!Supports(1021))
+            {
+                return;
+            }
+
+            List<string> written = WrittenHandles("ACAD_TABLE", "TABLESTYLE");
+
+            if (written.Count > 0)
+            {
+                // On a line of its own: a file cut after its EOF ends it with none.
+                string before = _length > 0 && _bytes[_length - 1] == '\n' ? string.Empty : "\n";
+                byte[] note = Encoding.ASCII.GetBytes(before + WrittenMark + string.Join(",", written) + "\n");
+                stream.Write(note, 0, note.Length);
+            }
+        }
+
+        /// <summary>
+        /// Takes the note <see cref="NoteWrittenAfter"/> left off the end of a state just read, before anything is written.
+        /// </summary>
+        internal void TakeWritten()
+        {
+            // The last line, and the lines of the mark before it.
+            if (_length < WrittenMark.Length || _bytes[_length - 1] != '\n')
+            {
+                return;
+            }
+
+            int line = Array.LastIndexOf(_bytes, (byte)'\n', _length - 2) + 1;
+            int from = line - "999\n".Length;
+            int handles = from + WrittenMark.Length;
+
+            if (
+                from < 0
+                || handles >= _length
+                || Encoding.ASCII.GetString(_bytes, from, WrittenMark.Length) != WrittenMark
+            )
+            {
+                return;
+            }
+
+            CarriedHandles = new List<string>(
+                Encoding.ASCII.GetString(_bytes, handles, _length - 1 - handles).Split(',')
+            );
+            _length = from;
         }
 
         /// <summary>

@@ -1901,6 +1901,13 @@ namespace GeometryHelper.Dxf
             var dictionary = value as DxfDBDictionary;
             var held = new HeldEntry { Type = value.Item.Type };
 
+            // Its own extension dictionary, which its groups from the first marker on do not hold: a clip turned inside out
+            // keeps the round trip there.
+            if (value.ExtensionDictionary is DxfDBDictionary extension)
+            {
+                held.Extension = Held(extension);
+            }
+
             // A dictionary's entries are held by themselves.
             for (int i = start; i < groups.Count && !(dictionary != null && groups[i].TypeCode == 3); i++)
             {
@@ -1930,13 +1937,27 @@ namespace GeometryHelper.Dxf
                 }
             });
 
-            if (held.Entries != null)
+            if (held.Entries == null && held.Extension == null)
             {
-                var copy = (DxfDBDictionary)DxfDBObject.OfObject(made);
+                return;
+            }
 
-                foreach (KeyValuePair<string, HeldEntry> entry in held.Entries)
+            DxfDBObject copy = DxfDBObject.OfObject(made);
+
+            foreach (
+                KeyValuePair<string, HeldEntry> entry in held.Entries ?? new List<KeyValuePair<string, HeldEntry>>()
+            )
+            {
+                Write((DxfDBDictionary)copy, entry.Key, entry.Value);
+            }
+
+            if (held.Extension != null)
+            {
+                copy.CreateExtensionDictionary();
+
+                foreach (KeyValuePair<string, HeldEntry> entry in held.Extension.Entries)
                 {
-                    Write(copy, entry.Key, entry.Value);
+                    Write(copy.ExtensionDictionary, entry.Key, entry.Value);
                 }
             }
         }
@@ -1949,6 +1970,9 @@ namespace GeometryHelper.Dxf
         {
             DxfItem source = original.Item;
 
+            // A copy of a piece in no file carries the clip the piece does.
+            Item.ClippedAs = source.ClippedAs;
+
             Item.CopiedRepresentation = source.CopiedRepresentation
                 ?? (
                     original.IsResident
@@ -1958,6 +1982,44 @@ namespace GeometryHelper.Dxf
                         ? Held(value)
                         : null
                 );
+        }
+
+        /// <summary>
+        /// Writes the clip a piece of an exploded reference carried (<see cref="KeepsClipsOfNested"/>), once it is in a
+        /// drawing.
+        /// </summary>
+        /// <param name="nested">The INSERT the piece was made of, taken from the piece before it was added; null for none. Its
+        /// clip is read only now: an explode made to draw or measure by reads none.</param>
+        internal void WriteCopiedClip(DxfBlockReference nested)
+        {
+            if (
+                nested == null
+                || nested.IsErased
+                || !Item.File.HasMarkers
+                || !(DxfDynamicProperties.Entry(nested.ExtensionDictionary, FilterEntry) is DxfDBDictionary filters)
+                || SpatialFilter != null
+            )
+            {
+                return;
+            }
+
+            CreateExtensionDictionary();
+
+            if (DxfDynamicProperties.Entry(ExtensionDictionary, FilterEntry) == null)
+            {
+                CopyEntry(ExtensionDictionary, FilterEntry, filters);
+            }
+        }
+
+        // Whether exploding the reference keeps the clips of the INSERTs in its block, as AutoCAD 2021's EXPLODE does: its three
+        // factors alike in size. 1 and 1.0000000000001 keep them, 1 and 1.00000000001 do not.
+        private bool KeepsClipsOfNested()
+        {
+            GeoVector3 scale = OwnScale();
+            var alike = new Tolerance(1E-12, 1E-12);
+            double x = Math.Abs(scale.X);
+            return Math.Abs(x - Math.Abs(scale.Y)) <= alike.EqualPoint
+                && Math.Abs(x - Math.Abs(scale.Z)) <= alike.EqualPoint;
         }
 
         /// <summary>
@@ -1987,6 +2049,7 @@ namespace GeometryHelper.Dxf
         internal sealed class HeldEntry
         {
             internal string Type;
+            internal HeldEntry Extension;
             internal readonly List<DxfTypedValue> Groups = new List<DxfTypedValue>();
             internal List<KeyValuePair<string, HeldEntry>> Entries;
         }
@@ -3654,7 +3717,20 @@ namespace GeometryHelper.Dxf
                 {
                     try
                     {
-                        slots.Add(TransformExploded(entity, placing, intoSpace));
+                        DxfEntity moved = TransformExploded(entity, placing, intoSpace);
+
+                        if (
+                            depth == 0
+                            && moved is DxfBlockReference
+                            && entity is DxfBlockReference clipped
+                            && clipped.Item.File.OpensWithExtensionDictionary(clipped.Item)
+                            && KeepsClipsOfNested()
+                        )
+                        {
+                            moved.Item.ClippedAs = clipped;
+                        }
+
+                        slots.Add(moved);
                         continue;
                     }
                     catch (Exception e)

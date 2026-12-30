@@ -525,11 +525,17 @@ namespace GeometryHelper.Dxf
             group.Group(7, name);
             byte[] named = group.ToArray();
 
-            // Where the walk found a group to go in; none where the file was edited before this, which no reading is.
             List<int> after = _unnamedTexts;
             _unnamedTexts = null;
 
-            if (after != null && after.Count > 0)
+            // Null where the walk did not take the first style to be this one: written record by record.
+            if (after == null)
+            {
+                NameUnnamedStyles(name);
+                return;
+            }
+
+            if (after.Count > 0)
             {
                 var bytes = new byte[_length + after.Count * named.Length];
                 int from = 0;
@@ -574,31 +580,37 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Puts back, while the file is written, the bytes it was read from, so that a text that was only named the first text
-        /// style as the drawing was read is saved as it was: disposed, it is named again. Null where none was named, or the
-        /// first style is another by now, when the records say what a file without the name would not.
+        /// The file to write this one from: itself, or, where the first text style was only written into its texts that name
+        /// none (<see cref="NameFirstStyle"/>) and is the first still, a view of it over the bytes it was read from, so that
+        /// what is not edited is saved as it was. A first style that is another by now is written, as the records then say what
+        /// a file without the name would not. The file itself is not touched: another thread may read it while it is written.
         /// </summary>
-        internal IDisposable AsRead()
+        internal DxfFile AsRead()
         {
             if (
                 _readBytes == null
                 || !string.Equals(FirstTextStyle(), _asReadStyle, StringComparison.OrdinalIgnoreCase)
             )
             {
-                return null;
+                return this;
             }
 
             FlushToWrite();
             EndBulkPlace();
-            var back = new TextsAsRead(this);
+            var view = (DxfFile)MemberwiseClone();
+            view._bytes = _readBytes;
+            view._starts = _readStarts;
+            view._length = _readLength;
+            view._readBytes = null;
+            List<Piece>[] slots = null;
 
-            // A record put among others as it stood, its neighbour having been written, is as read too.
+            // A record put among others as it stood, its neighbour having been written, is as read too: its place in the view
+            // holds a piece of its own with the record as read.
             for (int i = 0; _slots != null && i < _slots.Length; i++)
             {
                 for (int p = 0; _slots[i] != null && p < _slots[i].Count; p++)
                 {
-                    Piece piece = _slots[i][p];
-                    List<Rec> standing = piece.Records;
+                    List<Rec> standing = _slots[i][p].Records;
                     List<Rec> read = null;
 
                     for (int r = 0; r < standing.Count; r++)
@@ -610,18 +622,24 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    if (read != null)
+                    if (read == null)
                     {
-                        back.Pieces.Add(new KeyValuePair<Piece, List<Rec>>(piece, standing));
-                        piece.Records = read;
+                        continue;
                     }
+
+                    slots = slots ?? (List<Piece>[])_slots.Clone();
+
+                    if (slots[i] == _slots[i])
+                    {
+                        slots[i] = new List<Piece>(_slots[i]);
+                    }
+
+                    slots[i][p] = new Piece(read);
                 }
             }
 
-            _bytes = _readBytes;
-            _starts = _readStarts;
-            _length = _readLength;
-            return back;
+            view._slots = slots ?? _slots;
+            return view;
         }
 
         // A whole record of the bytes the style was written into, as it stands in the bytes read.
@@ -645,36 +663,6 @@ namespace GeometryHelper.Dxf
             int readEnd = i + 1 < _readStarts.Length ? _readStarts[i + 1] : _readLength;
             was = new Rec(_readBytes, _readStarts[i], readEnd, record.Type);
             return true;
-        }
-
-        private sealed class TextsAsRead : IDisposable
-        {
-            private readonly DxfFile _file;
-            private readonly byte[] _bytes;
-            private readonly int[] _starts;
-            private readonly int _length;
-
-            internal TextsAsRead(DxfFile file)
-            {
-                _file = file;
-                _bytes = file._bytes;
-                _starts = file._starts;
-                _length = file._length;
-            }
-
-            internal List<KeyValuePair<Piece, List<Rec>>> Pieces { get; } = new List<KeyValuePair<Piece, List<Rec>>>();
-
-            public void Dispose()
-            {
-                _file._bytes = _bytes;
-                _file._starts = _starts;
-                _file._length = _length;
-
-                foreach (KeyValuePair<Piece, List<Rec>> pair in Pieces)
-                {
-                    pair.Key.Records = pair.Value;
-                }
-            }
         }
 
         // What the records of the file use, counted, as the erasing of a block asks of every record: read in one walk of the file

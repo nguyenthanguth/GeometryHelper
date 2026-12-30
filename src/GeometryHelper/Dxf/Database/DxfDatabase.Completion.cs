@@ -88,7 +88,9 @@ namespace GeometryHelper.Dxf
             }
 
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
-            bool needTables = effectiveTarget != DxfVersions.R12 && File.Supports(1021);
+            // A state holds no TABLECONTENT or cell style map a save makes: the drawing has none, and the state says which
+            // tables were written (DxfFile.NoteWrittenAfter).
+            bool needTables = !forState && effectiveTarget != DxfVersions.R12 && File.Supports(1021);
             bool mayNeedMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032;
 
             // A drawing saved again as it stands (to another version, say) is completed once: what was made is kept, weakly, for as
@@ -278,6 +280,7 @@ namespace GeometryHelper.Dxf
             copy.File.CurrentTrueColor = File.CurrentTrueColor;
             copy.File.DwgIsolines = File.DwgIsolines;
             copy.File.MTextSizes = File.MTextSizes;
+            copy.File.CarriedHandles = File.CarriedHandles;
             return copy;
         }
 

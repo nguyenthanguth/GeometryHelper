@@ -63,6 +63,12 @@ namespace GeometryHelper.Dxf
             File = file;
             file.Database = this;
 
+            // A state's note of what was written into its drawing (SaveState).
+            if (!asFile)
+            {
+                file.TakeWritten();
+            }
+
             // Before anything is read of its entities, which would keep the records as they stood.
             if (!asWritten)
             {
@@ -939,6 +945,12 @@ namespace GeometryHelper.Dxf
             File.BrokenObjects = from.File.BrokenObjects;
             File.ReadLosses = from.File.ReadLosses;
             File.SetSkippedHandles(from.File.SkippedHandles);
+
+            // A copy read from a text of the drawing holds no note of what was written into it.
+            List<string> written = from.File.Supports(1021)
+                ? from.File.WrittenHandles("ACAD_TABLE", "TABLESTYLE")
+                : null;
+            File.CarriedHandles = written != null && written.Count > 0 ? written : File.CarriedHandles;
         }
 
         /// <summary>
@@ -1072,7 +1084,7 @@ namespace GeometryHelper.Dxf
 
         private void SaveFile(DxfFile file, Stream stream, bool filterSkipped)
         {
-            using IDisposable asRead = file.AsRead();
+            file = file.AsRead();
 
             if (filterSkipped)
             {
@@ -1237,10 +1249,7 @@ namespace GeometryHelper.Dxf
         {
             DxfFile file = File.InPeriodicForm() ?? File;
 
-            using (file.AsRead())
-            {
-                return file.ToText();
-            }
+            return file.AsRead().ToText();
         }
 
         #endregion

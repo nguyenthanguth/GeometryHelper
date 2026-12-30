@@ -569,6 +569,22 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// The INSERT a piece in no file of an exploded reference was made of, one that opens with an extension dictionary,
+        /// whose clip the piece is given once it is added to a drawing; null for any other item.
+        /// </summary>
+        internal DxfBlockReference ClippedAs
+        {
+            get => _extras?.ClippedAs;
+            set
+            {
+                if (value != null || _extras != null)
+                {
+                    Extra().ClippedAs = value;
+                }
+            }
+        }
+
         /// <summary>The history a copy in no file of a 3DSOLID carries of its original, until it is added to a drawing; null for none.</summary>
         internal DxfSolidHistory CopiedHistory
         {
@@ -887,6 +903,7 @@ namespace GeometryHelper.Dxf
             internal DxfSolidHistory CopiedHistory;
             internal bool ShowsTitle;
             internal DxfBlockReference.HeldEntry CopiedRepresentation;
+            internal DxfBlockReference ClippedAs;
             internal string KeptImageDef;
             internal bool? PlacedInSpace;
             internal DxfFile.Piece Piece;

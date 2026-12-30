@@ -546,6 +546,7 @@ namespace GeometryHelper.Dxf
             bool own = false;
             bool acadData = false;
             bool annotativeData = false;
+            int annotativeFlags = 0;
             bool dimensionStyleData = false;
             var flags = new List<string>(2);
             string handleOf = HandleOf(record);
@@ -618,16 +619,33 @@ namespace GeometryHelper.Dxf
 
                 if (group.Code >= 1000)
                 {
-                    // AutoCAD 2021's DXFOUT of R12 writes no mark of an annotative object (AcadAnnotative).
                     if (group.Code == 1001)
                     {
                         annotativeData = IsAnnotativeApplication(group.Value);
+                        annotativeFlags = 0;
                     }
 
-                    // Only an entity keeps its extended data in R12: a record of a table and a block lose it.
-                    if (annotativeData || R12NoExtendedData.Contains(type))
+                    // Only an entity keeps its extended data in R12: a record of a table and a block lose it. The mark of an
+                    // annotative object (AcadAnnotative) stays where AutoCAD 2021's DXF of R12 has it, on a TEXT, an ATTRIB and
+                    // an ATTDEF (and the INSERT of a hatch, HatchData).
+                    if (
+                        R12NoExtendedData.Contains(type)
+                        || (annotativeData && type != "TEXT" && type != "ATTRIB" && type != "ATTDEF")
+                    )
                     {
                         continue;
+                    }
+
+                    if (annotativeData)
+                    {
+                        _annotativeApplication = true;
+
+                        // The second 1070, whether the object is annotative: nought but for a definition.
+                        if (group.Code == 1070 && ++annotativeFlags == 2 && type != "ATTDEF")
+                        {
+                            made.Groups.Add(Whole(1070, 0));
+                            continue;
+                        }
                     }
 
                     // The overrides of a dimension name an arrowhead's block by its handle (343, 344, 342) from R2007: R12 by its name (6, 7, 5).
@@ -993,7 +1011,7 @@ namespace GeometryHelper.Dxf
                 records["APPID"] = appList = new List<Record>();
             }
 
-            // The mark of an annotative object is kept where the INSERT of a hatch holds it, its application with it.
+            // The application of the mark of an annotative object, listed where the mark is written.
             if (!_annotativeApplication)
             {
                 appList.RemoveAll(a => IsAnnotativeApplication(Name(a)));

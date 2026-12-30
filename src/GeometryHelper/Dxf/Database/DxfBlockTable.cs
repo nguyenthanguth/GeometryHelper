@@ -6666,8 +6666,8 @@ namespace GeometryHelper.Dxf
         /// name and <c>_1</c> (or <c>_2</c> and on, the first the list has not): a context of S7 of 1:3 copied into a drawing
         /// whose S7 is 1:7 stands on an S7_1 of 1:3 added for it (check D35d). A drawing that holds no list of scales, older
         /// than R2000, takes the copy without them, given the placing it is read at; one of R2000 or R2004 takes them, as
-        /// AutoCAD 2021 saves them there, and one of R12 no mark of an annotative object either. The extents of the header are not grown by
-        /// what is appended to a block.
+        /// AutoCAD 2021 saves them there, and one of R12, which holds no scales, no mark of an annotative object either. The extents of
+        /// the header are not grown by what is appended to a block.
         /// </para>
         /// <para>
         /// A drawing of an older version than the entity's is given what it can hold, as AutoCAD's SAVEAS to that version gives
@@ -6745,11 +6745,15 @@ namespace GeometryHelper.Dxf
             bool crossed = entity is DxfAttributeDefinition definition && definition.CrossesTo(this);
             DxfBlockReference.HeldEntry set = origin == _file ? entity.Item.CopiedRepresentation : null;
             entity.Item.CopiedRepresentation = null;
+            DxfBlockReference clipped = entity.Item.ClippedAs;
+            entity.Item.ClippedAs = null;
             entity.Bind(_file.Adopt(space, entity.Item));
             DxfDBObject.WriteCopiedContexts(entity.Item, carried, origin);
             (entity as DxfBlockReference)?.WriteCopiedRepresentation(set);
+            (entity as DxfBlockReference)?.WriteCopiedClip(clipped);
 
-            // A drawing of R12 has no mark of an annotative object, as AutoCAD 2021's DXF of R12 writes none.
+            // A drawing of R12 holds no scales: a copy brought into one is annotative no longer. (A later drawing saved as R12 keeps
+            // the mark on its texts and attributes saying so, as AutoCAD 2021's DXF of R12 does.)
             if (!_file.HasMarkers && !madeInCode)
             {
                 entity.DropAnnotativeMark();

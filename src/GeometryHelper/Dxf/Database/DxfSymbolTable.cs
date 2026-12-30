@@ -174,6 +174,17 @@ namespace GeometryHelper.Dxf
             CheckName(inside ? name.Replace('|', '_') : name, parameter);
         }
 
+        // The characters past ASCII AutoCAD 2021 takes in no name (ValidateSymbolName): the controls 7F to 9F, the zero width
+        // space, joiners and direction marks, embeddings and overrides, the word joiner and its kin, and the byte order mark.
+        // It takes U+00A0, U+00AD, U+2028, U+2065, U+FE0F and the halves of a letter beyond U+FFFF.
+        private static bool IsRefusedMark(char c) =>
+            (c >= '\u007F' && c <= '\u009F')
+            || (c >= '\u200B' && c <= '\u200F')
+            || (c >= '\u202A' && c <= '\u202E')
+            || (c >= '\u2060' && c <= '\u2064')
+            || (c >= '\u206A' && c <= '\u206F')
+            || c == '\uFEFF';
+
         internal static void CheckName(string name, string parameter)
         {
             if (name.Length == 0 || name.Trim().Length != name.Length)
@@ -186,10 +197,10 @@ namespace GeometryHelper.Dxf
 
             foreach (char c in name)
             {
-                if (c < ' ' || "<>/\\\":;?*|=`".IndexOf(c) >= 0)
+                if (c < ' ' || "<>/\\\":;?*|=`".IndexOf(c) >= 0 || IsRefusedMark(c))
                 {
                     throw new ArgumentException(
-                        "A name cannot have a control character or any of < > / \\ \" : ; ? * | = ` in it, as AutoCAD does not take them: '"
+                        "A name cannot have a control character or any of < > / \\ \" : ; ? * | = ` in it, as AutoCAD does not take them, nor an invisible mark such as a zero width space: '"
                             + name
                             + "' has one.",
                         parameter

@@ -10,7 +10,7 @@ namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
     /// Annotative objects in drawings older than R2007: AutoCAD 2021 saves their scales in R2000 and R2004 and shows them
-    /// when the drawing is opened again, and its DXF of R12 writes no AcadAnnotative at all.
+    /// when the drawing is opened again, and its DXF of R12 says of a text that it is not annotative.
     /// </summary>
     public class DxfAnnotativeOlderDrawingTests
     {
@@ -156,19 +156,73 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        // AutoCAD 2021's DXF of R12 keeps the mark on a TEXT and an ATTRIB, saying it is not annotative (1070 1 and 1070 0),
+        // and on an ATTDEF as it was (1070 1 and 1070 1); an MTEXT, made texts, has none.
         [Fact]
-        public void ADxfOfR12Saved_WritesNoAcadAnnotative_AsAutoCADs()
+        public void ADxfOfR12Saved_HoldsTheMarkAsAutoCADs()
         {
             DxfDatabase source = Source(out _);
-            using (var stream = new MemoryStream())
+            var block = new DxfBlockTableRecord { Name = "TAG" };
+            source.BlockTable.Add(block);
+            var definition = new DxfAttributeDefinition
             {
-                source.Save(stream, "AC1009");
-                string saved = System.Text.Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
-                Assert.DoesNotContain("AcadAnnotative", saved, StringComparison.OrdinalIgnoreCase);
-            }
+                Tag = "T",
+                TextString = "d",
+                Height = 2.5,
+            };
+            block.AppendEntity(definition);
+            definition.Annotative = DxfAnnotativeStates.True;
+            var insert = new DxfBlockReference(new GeoPoint3(50, 0, 0), block);
+            source.ModelSpace.AppendEntity(insert);
+            var attribute = new DxfAttributeReference
+            {
+                Tag = "T",
+                TextString = "a",
+                Height = 2.5,
+            };
+            insert.AttributeCollection.AppendAttribute(attribute);
+            // The mark as AutoCAD writes it on an attribute, which the library does not make annotative itself.
+            attribute.XData = definition.GetXDataForApplication("AcadAnnotative");
+            var paragraph = new DxfMText { Contents = "m", TextHeight = 2.5 };
+            source.ModelSpace.AppendEntity(paragraph);
+            paragraph.Annotative = DxfAnnotativeStates.True;
+
+            var stream = new MemoryStream();
+            source.Save(stream, "AC1009");
+            string saved = System.Text.Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+
+            string[] marks = saved
+                .Split(new[] { "\n  0\n" }, StringSplitOptions.None)
+                .Where(r => r.Contains("\n1001\nACADANNOTATIVE\n"))
+                .Select(r =>
+                {
+                    string data = r.Substring(r.IndexOf("\n1001\nACADANNOTATIVE\n", StringComparison.Ordinal));
+                    string flags = string.Join(
+                        " ",
+                        System
+                            .Text.RegularExpressions.Regex.Matches(data, @"\n1070\n *(\d+)")
+                            .Cast<System.Text.RegularExpressions.Match>()
+                            .Select(m => m.Groups[1].Value)
+                    );
+                    return r.Substring(0, r.IndexOf('\n')) + " " + flags;
+                })
+                .OrderBy(m => m, StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.Equal(new[] { "ATTDEF 1 1", "ATTRIB 1 0", "TEXT 1 0" }, marks);
+            Assert.Contains("\n  0\nAPPID\n  2\nACADANNOTATIVE\n", saved);
+
+            DxfDatabase read = DxfDatabase.Open(new MemoryStream(stream.ToArray()));
+            Assert.Equal(
+                DxfAnnotativeStates.False,
+                read.ModelSpace.OfType<DxfDBText>().First(t => t.TextString == "A").Annotative
+            );
 
             // The drawing saved is left as it was.
-            Assert.Equal(DxfAnnotativeStates.True, source.ModelSpace.OfType<DxfDBText>().Single().Annotative);
+            Assert.Equal(
+                DxfAnnotativeStates.True,
+                source.ModelSpace.OfType<DxfDBText>().First(t => t.TextString == "A").Annotative
+            );
         }
     }
 }

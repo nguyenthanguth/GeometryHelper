@@ -3185,12 +3185,14 @@ namespace GeometryHelper.Dxf
         internal List<string> WrittenHandles(string first, string second)
         {
             EndBulkPlace();
-            var handles = new List<string>();
+            var handles = CarriedHandles == null ? new List<string>() : new List<string>(CarriedHandles);
 
             if (_slots == null)
             {
                 return handles;
             }
+
+            var carried = new HashSet<string>(handles, StringComparer.OrdinalIgnoreCase);
 
             foreach (List<Piece> slot in _slots)
             {
@@ -3209,7 +3211,12 @@ namespace GeometryHelper.Dxf
                             && HandleOf(record, out ulong handle)
                         )
                         {
-                            handles.Add(handle.ToString("X", CultureInfo.InvariantCulture));
+                            string said = handle.ToString("X", CultureInfo.InvariantCulture);
+
+                            if (!carried.Contains(said))
+                            {
+                                handles.Add(said);
+                            }
                         }
                     }
                 }
@@ -4784,9 +4791,16 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                // What an XRECORD of a layer group filter holds past its 1 AcLyLayerGroup names its layers by 330.
+                // What an XRECORD of a layer group filter holds past its 1 AcLyLayerGroup names its layers by 330. A filter's
+                // data begin with those words, after the 280 of the subclass: a tool's record that only holds them is none.
                 layerGroup |=
-                    pair.Code == 1 && !braced && record.Type == "XRECORD" && ValueIs(record, pair, "AcLyLayerGroup");
+                    pair.Code == 1
+                    && !braced
+                    && pairs[i - 1].Code == 280
+                    && i > 1
+                    && pairs[i - 2].Code == 100
+                    && record.Type == "XRECORD"
+                    && ValueIs(record, pair, "AcLyLayerGroup");
                 TakenKind kind = KindAt(record, pair.Code, braced, reactors);
                 int ordinal = 0;
 

@@ -32,10 +32,8 @@ namespace GeometryHelper.Dxf
             DxfFile file = Completed(0, true, 0, stop) ?? File;
             stop.ThrowIfCancellationRequested();
 
-            using (file.AsRead())
-            {
-                file.SaveState(stream, File.SkippedNotKept);
-            }
+            file.AsRead().SaveState(stream, File.SkippedNotKept);
+            File.NoteWrittenAfter(stream);
         }
 
         // A stream that only takes bytes, in pieces, and throws between two of them when the token says so.

@@ -17,8 +17,22 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   escapes (`\U+D83D\U+DE00`), which AutoCAD 2021 showed in names, texts, attributes and extended data. It holds the letter.
 - **FIXED.** A name of R12 has one underscore for each half of a letter beyond U+FFFF, as AutoCAD 2021 writes it (`LA`, two
   such letters and `Z` is `LA____Z`); it had the escapes' own characters in it.
+- **FIXED.** A DXF saved as R12 keeps the mark of an annotative object on a TEXT and an ATTRIB, saying it is not
+  annotative (`ACADANNOTATIVE`, 1070 1 and 1070 0), and on an ATTDEF as it was, as AutoCAD 2021's `DXFOUT` and `SAVEAS`
+  of R12 do with `SAVEFIDELITY` 1; the mark was left out.
 - **FIXED.** The INSERT of an annotative HATCH saved for R12 says it is not annotative (`ACADANNOTATIVE`, 1070 1 and 1070 0),
   as AutoCAD 2021's DXF of R12 does, and the application is listed in the APPID table.
+- **FIXED.** A drawing saved on one thread was changed while it was written, so that another thread reading it could be
+  given bytes of another place in the file (in a drawing whose first text style is not Standard and whose texts name
+  none). A save writes from a view of the bytes read and leaves the drawing as it is.
+- **FIXED.** After an undo, a table made in code carried the TABLECONTENT, and its style the cell style map, that only a
+  save adds: a state now holds what the drawing holds, and the drawing read from it saves the same bytes.
+- **FIXED.** A copy of a clip turned inside out (`IsInverted`) came out as an ordinary clip: the filter's extension
+  dictionary goes with it. `Explode` gives a nested clipped INSERT its clip, once it is added to a drawing, where the
+  three factors of the INSERT exploded are alike in size, as AutoCAD 2021's EXPLODE does.
+- **CHANGED.** A new name of a layer, block, style or other record may not hold an invisible mark AutoCAD 2021 refuses:
+  U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+206A to U+206F, U+FEFF and the controls U+007F to U+009F.
+  AutoCAD discards a DXF with such a name.
 - **CHANGED.** A tooltip and the words of a table's custom data may hold line breaks, as AutoCAD 2021 takes them
   (`SetToolTip`, `SetCustomData`); they were refused.
 - **NEW.** A row's and a column's own cell style and custom data: `DxfTable.GetRowCellStyleId`, `SetRowCellStyleId`,
@@ -101,8 +115,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - **FIXED.** A multiline that turns straight back had its miter and offsets wrong (0.5 where AutoCAD 2021 writes 5000,
   its offset over a cosine of 1E-4).
 - **FIXED.** A copy of an annotative object into a drawing of R2000 or R2004 keeps its scales, as AutoCAD 2021, and
-  `Insert` keeps an annotative block so; a DXF of
-  R12 saved, and a copy into a drawing of R12, carry no `AcadAnnotative`.
+  `Insert` keeps an annotative block so; a copy into a
+  drawing of R12 carries no `AcadAnnotative`.
 - **FIXED.** The SEQEND of a new INSERT with attributes and of a new old polyline takes the drawing's current linetype and
   colour, as AutoCAD 2021; a current linetype the drawing has not is left out.
 - **CHANGED.** `DxfMlineStyleSettings` takes angles of 10 to 170 degrees, as AutoCAD 2021, which discards a whole DXF of

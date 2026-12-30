@@ -127,6 +127,12 @@ namespace GeometryHelper.Dxf
                 walk = new Walk(this, stop);
             }
 
+            // The STYLE table after the entities, which AutoCAD writes first: walked again, the texts noted from the start.
+            if (walk.StyleLate)
+            {
+                walk = new Walk(this, stop, unnamed: true);
+            }
+
             _starts = walk.Starts.ToArray();
             _unnamedTexts = walk.Unnamed;
             _types = walk.Types.ToArray();
@@ -2015,8 +2021,14 @@ namespace GeometryHelper.Dxf
             private int _at;
             private int _line;
 
-            internal Walk(DxfFile file, CancellationToken stop)
+            internal Walk(DxfFile file, CancellationToken stop, bool unnamed = false)
             {
+                if (unnamed)
+                {
+                    Unnamed = new List<int>();
+                    _styleMet = true;
+                }
+
                 _file = file;
                 _stop = stop;
                 _at = file._decoding.Start;
@@ -2148,6 +2160,9 @@ namespace GeometryHelper.Dxf
             /// </summary>
             internal List<int> Unnamed { get; private set; }
 
+            /// <summary>Whether that style was met only after records of BLOCKS or ENTITIES, whose texts went unnoted.</summary>
+            internal bool StyleLate { get; private set; }
+
             // The text record being walked: where its words ended, below nought where it has none yet, and whether it names a style.
             private bool _text;
             private bool _named;
@@ -2171,6 +2186,7 @@ namespace GeometryHelper.Dxf
                 int sectionLine = 0;
                 int sectionFirst = 0;
                 bool entities = false;
+                bool drawn = false;
                 bool ended = false;
                 bool vertex = false;
                 int vertexMarker = -1;
@@ -2248,6 +2264,7 @@ namespace GeometryHelper.Dxf
                                 if (_styleMet && !string.Equals(style, "Standard", StringComparison.OrdinalIgnoreCase))
                                 {
                                     Unnamed = new List<int>();
+                                    StyleLate = drawn;
                                 }
                             }
 
@@ -2425,6 +2442,7 @@ namespace GeometryHelper.Dxf
                         sectionLine = line;
                         sectionFirst = Starts.Count - 1;
                         entities |= section == "ENTITIES";
+                        drawn |= section == "ENTITIES" || section == "BLOCKS";
                         scanning = section != "HEADER";
                         continue;
                     }
