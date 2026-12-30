@@ -234,7 +234,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Straightens a smoothed mesh, as AutoCAD's <c>Straighten</c> (PEDIT Desmooth): the points the smoothing made (flag 8 of
         /// their group 70) taken out, those of the grid (16) points of the mesh again, flag 4 of the mesh's group 70 and its
-        /// group 75 taken out; its densities (73 and 74) kept. A mesh that is not smoothed is left as it is.
+        /// group 75 taken out; its densities (73 and 74) written 0, as AutoCAD writes them. A mesh that is not smoothed is left
+        /// as it is.
         /// </summary>
         public void Straighten()
         {
@@ -274,6 +275,8 @@ namespace GeometryHelper.Dxf
 
             SetGroups(
                 new KeyValuePair<int, string>(70, (GetInt(70, 0) & ~4).ToString(CultureInfo.InvariantCulture)),
+                new KeyValuePair<int, string>(73, "0"),
+                new KeyValuePair<int, string>(74, "0"),
                 new KeyValuePair<int, string>(75, null)
             );
         }
@@ -508,12 +511,12 @@ namespace GeometryHelper.Dxf
         /// 3DFACE for each cell of its grid, row after row, from its corner (m, n) to (m + 1, n), (m + 1, n + 1) and (m, n + 1),
         /// the last row joined to the first where it is closed in M and the last point of each row to its first where it is
         /// closed in N; each with the mesh's look, every edge drawn. A grid of 3 rows of 4 points gives 6 faces, closed both ways
-        /// 12. A smoothed mesh breaks as AutoCAD 2021's <c>Explode</c> breaks one: its points the smoothing made (flag 8), a
-        /// grid of one point more than <see cref="MSurfaceDensity"/> and <see cref="NSurfaceDensity"/> along an open direction,
-        /// are read as a grid of the densities themselves, row after row from the first, each cell from (m, n) to (m, n + 1),
-        /// (m + 1, n + 1) and (m + 1, n): the 7 by 7 points of densities 6 and 6 give 25 faces, the first of the points 0, 1, 7
-        /// and 6, the last row of the points left out and the cells running across the ends of the rows, as AutoCAD's do. Where
-        /// those points fill neither grid, it breaks into the cells of its frame.
+        /// 12. A smoothed mesh breaks as AutoCAD 2021's <c>Explode</c> breaks one: its points the smoothing made (flag 8) are
+        /// read as a grid of <see cref="MSurfaceDensity"/> rows of <see cref="NSurfaceDensity"/> points, row after row from the
+        /// first, each cell from (m, n) to (m, n + 1), (m + 1, n + 1) and (m + 1, n): an open mesh smoothed at 6 and 6, which
+        /// records 7 and 7, gives 36 faces. One the library smoothed before it wrote the densities so records 6 and 6 over the
+        /// same 49 points and gives 25, the last row of the points left out and the cells running across the ends of the rows,
+        /// as AutoCAD's <c>Explode</c> does with it. Where those points fill neither grid, it breaks into the cells of its frame.
         /// </summary>
         /// <returns>The entities, in no file, to be added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>.</returns>
         /// <exception cref="InvalidOperationException">Thrown when the mesh has sizes below 2, or fewer points than its sizes ask

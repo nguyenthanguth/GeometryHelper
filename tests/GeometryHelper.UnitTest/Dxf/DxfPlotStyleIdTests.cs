@@ -175,6 +175,19 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Null(db.ThumbnailBitmap);
         }
 
+        // R12 has no THUMBNAILIMAGE: a drawing of it saved in its own version would hold a section it cannot.
+        [Fact]
+        public void ADrawingOfR12_TakesNoThumbnail()
+        {
+            var stream = new MemoryStream();
+            new DxfDatabase("AC1032").Save(stream, "AC1009");
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(stream.ToArray()));
+
+            Assert.Throws<InvalidOperationException>(() => db.ThumbnailBitmap = Picture());
+            db.ThumbnailBitmap = null;
+            Assert.Null(db.ThumbnailBitmap);
+        }
+
         // A drawing with a visual style, which the library makes none of: an XRECORD of its text made a VISUALSTYLE.
         private static DxfDatabase WithVisualStyle()
         {

@@ -31,6 +31,28 @@ namespace GeometryHelper.UnitTest.Dxf
             return mesh;
         }
 
+        // Straightened and smoothed again, over and over, it is the surface of SURFU and SURFV each time; AutoCAD 2021 writes
+        // 73 and 74 of 0 as it straightens one (PEDIT Desmooth and ConvertToPolyMeshType alike).
+        [Fact]
+        public void ASmoothedMesh_StraightenedAndSmoothedAgain_DoesNotGrow()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfPolygonMesh mesh = Smoothed(db);
+
+            for (int i = 0; i < 3; i++)
+            {
+                mesh.Straighten();
+
+                Assert.Equal(0, mesh.MSurfaceDensity);
+                Assert.Equal(0, mesh.NSurfaceDensity);
+
+                mesh.ConvertToPolyMeshType(DxfPolyMeshType.QuadSurfaceMesh);
+
+                Assert.Equal(7, mesh.MSurfaceDensity);
+                Assert.Equal(69, mesh.Cast<DxfPolygonMeshVertex>().Count());
+            }
+        }
+
         [Fact]
         public void ASmoothedMesh_IsWrittenInAutoCadsOrder_AndReadFromItsFrame()
         {

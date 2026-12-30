@@ -874,7 +874,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfPolyMeshType.SimpleMesh, mesh.PolyMeshType);
             Assert.Equal(grid, mesh.Select(v => v.Handle).ToArray());
             Assert.All(mesh, v => Assert.Equal(DxfVertex3dType.SimpleVertex, v.VertexType));
-            Assert.Equal(7, mesh.MSurfaceDensity);
+            // AutoCAD 2021 reads 0 and 0 of a mesh it straightened.
+            Assert.Equal(0, mesh.MSurfaceDensity);
         }
 
         [Fact]

@@ -24,10 +24,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   curves and not on others. `Clone` and `GetTransformedCopy` still refuse an erased entity.
 - **CHANGED.** `SurfaceFit` writes the surface's points after the first point of the grid and records the points each way
   (7 and 7 at densities 6 and 6) as AutoCAD 2021 does, which then explodes the mesh into 36 faces where it gave 25.
+  `Straighten` writes 73 and 74 of 0, as AutoCAD does, so that the mesh is smoothed again by SURFU and SURFV; it kept the
+  densities it had.
 - **FIXED.** A smoothed polygon mesh AutoCAD wrote was read from its first records, mostly points of the surface, and not
   from its grid: a grid reaching x = 40 read as reaching 15.
 - **FIXED.** A TEXT, MTEXT, ATTRIB or ATTDEF of a file that names no style was read as of Standard; AutoCAD 2021 reads it
-  as of the first style of the table. A dimension style with no 340 is read as of Standard.
+  as of the first style of the table (as of Standard in a file of R12). A file AutoCAD opens is still saved as it was read
+  where not edited, with no style named in it. A dimension style with no 340 is read as of Standard.
 - **FIXED.** A record that follows an entity, an ATTRIB, written into alone (as a text style renamed writes it) was read as
   it had been.
 - **FIXED.** An attribute written backwards (`IsMirroredInX`) made one of several lines is held as AutoCAD 2021 holds it,
@@ -45,8 +48,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   title 0.25 and the header and data 0.18 high), where it kept those of millimetres (1.5, 6 and 4.5); what was set before
   it is added stays.
 - **CHANGED.** `FileName` of a text style given another file takes its typeface away: a style of Arial given romans.shx
-  was still drawn in Arial. AutoCAD 2021 takes it away so; given another TrueType file it names that file's typeface,
-  where here the style keeps the file alone.
+  was still drawn in Arial. AutoCAD 2021 takes it away so.
 - **CHANGED.** A tag takes a space, as AutoCAD 2021's `Tag` does (`PART NO`); it threw `ArgumentException`.
 - **FIXED.** An aligned, fitted or middle attribute made one of several lines is held as AutoCAD 2021 holds it, its MTEXT
   centred half its width along from the first point: it was held by a corner at the second point. A centred or right one

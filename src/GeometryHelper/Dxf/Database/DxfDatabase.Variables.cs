@@ -393,6 +393,7 @@ namespace GeometryHelper.Dxf
         /// <c>System.Drawing.Bitmap</c> of another depth is converted to <c>Format8bppIndexed</c> first. Null takes it out.
         /// </value>
         /// <exception cref="ArgumentException">Thrown when the bytes are not such a bitmap.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when a picture is given to a drawing older than R2000 (AC1015), which keeps none.</exception>
         public byte[] ThumbnailBitmap
         {
             get => File.Thumbnail();
@@ -401,6 +402,7 @@ namespace GeometryHelper.Dxf
                 if (value != null)
                 {
                     CheckThumbnail(value);
+                    File.Requires(1015, "a thumbnail", "R2000 (AC1015)");
                 }
 
                 File.SetThumbnail(value);

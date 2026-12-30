@@ -92,11 +92,13 @@ namespace GeometryHelper.Dxf
         }
 
         // A text of a DXF that names no style is of the first of the STYLE table, as AutoCAD reads it. Where that is Standard,
-        // as in nearly every drawing, it is left as it is; else the style is written into each such text, so that it is read,
-        // measured, copied and saved as of that style, and a text made later that names none is still of Standard.
+        // as in nearly every drawing, it is left as it is; else the style is written into each such text in the memory, so that
+        // it is read, measured and copied as of that style, and a text made later that names none is still of Standard. A save
+        // writes the records not edited since as they were read (DxfFile.AsRead).
         private void NameTextsOfTheFirstStyle(bool ofDxf)
         {
-            if (!ofDxf)
+            // In a file of R12 such a text is of Standard wherever that stands in the table, as AutoCAD 2021 reads one.
+            if (!ofDxf || IsR12)
             {
                 return;
             }
@@ -105,7 +107,7 @@ namespace GeometryHelper.Dxf
 
             if (!string.Equals(first, "Standard", StringComparison.OrdinalIgnoreCase))
             {
-                File.NameUnnamedStyles(first);
+                File.NameUnnamedStyles(first, keepAsRead: true);
             }
         }
 
@@ -1070,6 +1072,8 @@ namespace GeometryHelper.Dxf
 
         private void SaveFile(DxfFile file, Stream stream, bool filterSkipped)
         {
+            using IDisposable asRead = file.AsRead();
+
             if (filterSkipped)
             {
                 file.SaveWithoutSkipped(stream, File.SkippedHandles);
@@ -1229,7 +1233,15 @@ namespace GeometryHelper.Dxf
         /// text written to a file by hand may also lack what AutoCAD 2021 opens a file with, where the file read lacked it:
         /// <see cref="Save(string)"/> puts that in, this does not.
         /// </remarks>
-        public string ToText() => (File.InPeriodicForm() ?? File).ToText();
+        public string ToText()
+        {
+            DxfFile file = File.InPeriodicForm() ?? File;
+
+            using (file.AsRead())
+            {
+                return file.ToText();
+            }
+        }
 
         #endregion
 

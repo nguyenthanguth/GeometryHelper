@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -167,6 +169,160 @@ namespace GeometryHelper.UnitTest.Dxf
                     ? a.TextStyleName
                     : null
             );
+        }
+
+        // What is not edited is saved as it was: the style is read where the file names none, and no 7 is written for it.
+        [Theory]
+        [InlineData("MY", "Standard")]
+        [InlineData("Notes", "MY")]
+        public void AFileOfAnotherFirstStyle_NotEdited_IsSavedByteForByte(string first, string second)
+        {
+            // Opened once and saved, so that what a save completes in any file is in it.
+            var completed = new MemoryStream();
+            DxfDatabase.Parse(Drawn(first, second)).Save(completed);
+            string text = Encoding.UTF8.GetString(completed.ToArray());
+            text = Regex.Replace(
+                text,
+                @"(?<=\n)  7\r?\n(Standard|MY|Notes)\r?\n(?=( 10|100|101| 73| 50| 72)\r?\n)",
+                string.Empty
+            );
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(bytes));
+            Assert.Equal(new[] { first, first, first }, Styles(db));
+            var stream = new MemoryStream();
+            db.Save(stream);
+
+            Assert.Equal(text, Encoding.UTF8.GetString(stream.ToArray()));
+            Assert.Equal(bytes, stream.ToArray());
+            Assert.Equal(text, db.ToText());
+
+            // Read and saved once more, after the save that left the records as read.
+            Assert.Equal(new[] { first, first, first }, Styles(db));
+        }
+
+        [Fact]
+        public void OfSuchAFile_OnlyTheTextEditedIsWrittenWithItsStyle()
+        {
+            DxfDatabase db = DxfDatabase.Parse(Drawn("MY", "Standard"));
+            DxfDBText edited = db.ModelSpace.OfType<DxfDBText>().Single();
+            edited.TextString = "other";
+            var stream = new MemoryStream();
+            db.Save(stream);
+            string saved = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+
+            Assert.Single(Regex.Matches(saved, @"\n  7\nMY(?=\n)").Cast<Match>());
+            Assert.Equal(new[] { "MY", "MY", "MY" }, Styles(DxfDatabase.Open(new MemoryStream(stream.ToArray()))));
+        }
+
+        [Fact]
+        public void OfSuchAFile_AFirstStyleRenamed_IsNamedInEveryText()
+        {
+            DxfDatabase db = DxfDatabase.Parse(Drawn("MY", "Standard"));
+            db.TextStyleTable["MY"].Name = "Other";
+            var stream = new MemoryStream();
+            db.Save(stream);
+
+            Assert.Equal(
+                new[] { "Other", "Other", "Other" },
+                Styles(DxfDatabase.Open(new MemoryStream(stream.ToArray())))
+            );
+        }
+
+        // Another version, a DWG, a step of an undo list and a copy into another drawing are of the style read.
+        [Theory]
+        [InlineData("AC1009")]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        [InlineData("dwg")]
+        [InlineData("state")]
+        [InlineData("insert")]
+        public void OfSuchAFile_WhatIsWrittenElsewhereKeepsTheStyle(string how)
+        {
+            DxfDatabase db = DxfDatabase.Parse(Drawn("MY", "Standard"));
+            var stream = new MemoryStream();
+            DxfDatabase read;
+
+            if (how == "dwg")
+            {
+                DwgWriter.Write(db, stream);
+                stream.Position = 0;
+                read = DwgReader.Open(stream);
+            }
+            else if (how == "state")
+            {
+                db.SaveState(stream);
+                read = DxfDatabase.OpenState(new MemoryStream(stream.ToArray()));
+            }
+            else if (how == "insert")
+            {
+                read = DxfDatabase.Parse(Drawn("Standard", "MY"));
+                read.Insert("Copied", db, false);
+                Assert.Equal(
+                    "MY",
+                    read.BlockTable["Copied"].Cast<DxfEntity>().OfType<DxfDBText>().Single().TextStyleName
+                );
+                return;
+            }
+            else
+            {
+                db.Save(stream, how);
+                read = DxfDatabase.Open(new MemoryStream(stream.ToArray()));
+            }
+
+            // R12 has no MTEXT: its words are written as something else there.
+            Assert.Equal(how == "AC1009" ? new[] { "MY", "MY" } : new[] { "MY", "MY", "MY" }, Styles(read));
+        }
+
+        // In a file of R12 it is of Standard whatever the table's order, as AutoCAD 2021 reads the R12 DXF it wrote itself
+        // with the STYLE records swapped.
+        [Theory]
+        [InlineData("AC1009")]
+        [InlineData("AC1032")]
+        [InlineData("dwg")]
+        public void InAFileOfR12_ATextThatNamesNoStyle_IsOfStandard(string how)
+        {
+            string text =
+                string.Join(
+                    "\n",
+                    "  0|SECTION|  2|HEADER|  9|$ACADVER|  1|AC1009|  0|ENDSEC|  0|SECTION|  2|TABLES|  0|TABLE|  2|STYLE| 70|2"
+                        .Split('|')
+                        .Concat(
+                            new[] { "MY", "STANDARD" }.SelectMany(n =>
+                                (
+                                    "  0|STYLE|  2|" + n + "| 70|0| 40|0.0| 41|1.0| 50|0.0| 71|0| 42|2.5|  3|txt|  4|"
+                                ).Split('|')
+                            )
+                        )
+                        .Concat(
+                            "  0|ENDTAB|  0|ENDSEC|  0|SECTION|  2|ENTITIES|  0|TEXT|  8|0| 10|0| 20|0| 30|0| 40|2.5|  1|abc|  0|ENDSEC|  0|EOF".Split(
+                                '|'
+                            )
+                        )
+                ) + "\n";
+            DxfDatabase db = DxfDatabase.Parse(text);
+
+            Assert.Equal(new[] { "Standard" }, Styles(db), StringComparer.OrdinalIgnoreCase);
+
+            var stream = new MemoryStream();
+            DxfDatabase read;
+
+            if (how == "dwg")
+            {
+                DwgWriter.Write(db, stream, "AC1032");
+                stream.Position = 0;
+                read = DwgReader.Open(stream);
+            }
+            else if (how == "AC1032")
+            {
+                read = db.ConvertR12(how, out _);
+            }
+            else
+            {
+                db.Save(stream, how);
+                read = DxfDatabase.Open(new MemoryStream(stream.ToArray()));
+            }
+
+            Assert.Equal(new[] { "Standard" }, Styles(read), StringComparer.OrdinalIgnoreCase);
         }
 
         [Fact]

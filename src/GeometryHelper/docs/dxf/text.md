@@ -288,7 +288,8 @@ so a program that draws the frame itself leaves that polyline out. A text's, an 
 drawing's table names it, letters of either case the same, or as its record, `TextStyle` (AutoCAD's `TextStyleId`):
 `text.TextStyle = db.TextStyleTable["GH_TXT"]` writes `7 GH_TXT`. A style the drawing has not, or a record of another
 drawing, is refused. A TEXT, MTEXT, ATTRIB or ATTDEF of a file that names no style (no group 7) is of the first style of
-the STYLE table, as AutoCAD 2021 reads it: where that is not Standard, the style is written into it as the file is read. A
+the STYLE table, as AutoCAD 2021 reads it, and of Standard in a file of R12. A save writes a text not edited as it was
+read, with no style named in it; one edited, copied or saved in another version or as a DWG names its style. A
 dimension style with no 340 is of Standard. A style given a TrueType file (`FileName = "times.ttf"`) takes that file's
 typeface, as AutoCAD names it, where the drawing's `FontSearchPath` finds the file. A text, an MTEXT or an attribute made in code takes any style name, and is refused when it is added to a
 drawing that has no style of that name, by `AppendEntity`, by `AppendAttribute`, or as an INSERT's attribute when the INSERT is

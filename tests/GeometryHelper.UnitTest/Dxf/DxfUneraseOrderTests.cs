@@ -201,6 +201,37 @@ namespace GeometryHelper.UnitTest.Dxf
                 _all?.Add(made);
             }
 
+            // Moved to another block and back, an entity is last; so is one cloned in from another drawing.
+            private void Reorder()
+            {
+                List<DxfEntity> present = Present();
+
+                if (_random.Next(2) == 0 && present.Count > 0)
+                {
+                    DxfEntity moved = present[_random.Next(present.Count)];
+
+                    if (!_db.BlockTable.Has("O"))
+                    {
+                        _db.BlockTable.Add(new DxfBlockTableRecord { Name = "O" });
+                    }
+
+                    Note("move " + moved.Handle);
+                    _db.BlockTable["O"].AssumeOwnershipOf(new[] { moved });
+                    Space(_db, _where).AssumeOwnershipOf(new[] { moved });
+                    _all.Remove(moved);
+                    _all.Add(moved);
+                }
+                else
+                {
+                    var other = new DxfDatabase("AC1032");
+                    other.ModelSpace.AppendEntity(Line(_made++));
+                    Note("clone");
+                    _all.AddRange(
+                        other.WblockCloneObjects(other.ModelSpace.Cast<DxfEntity>().ToList(), Space(_db, _where))
+                    );
+                }
+            }
+
             // The draw order table of the space, where nothing is erased yet: it must be what it was at the end.
             private void Move()
             {
@@ -260,11 +291,17 @@ namespace GeometryHelper.UnitTest.Dxf
                 return new State { Bytes = stream.ToArray(), From = _db };
             }
 
-            internal void Run(int steps)
+            internal void Run(int steps, bool reorder = false)
             {
                 for (int step = 0; step < steps; step++)
                 {
                     int what = _random.Next(100);
+
+                    if (reorder && _random.Next(6) == 0)
+                    {
+                        Reorder();
+                        Check();
+                    }
 
                     if (what < 30)
                     {
@@ -358,6 +395,17 @@ namespace GeometryHelper.UnitTest.Dxf
                 life.Run(25);
                 (string now, string read) = life.DrawOrder();
                 Assert.Equal(now, read);
+            }
+        }
+
+        [Theory]
+        [InlineData(1000)]
+        [InlineData(1500)]
+        public void RandomLivesWithMovesAndClones_LeaveTheSpaceAsIfNothingHadBeenErased(int from)
+        {
+            for (int seed = from; seed < from + 500; seed++)
+            {
+                new Life(seed).Run(30, reorder: true);
             }
         }
 
