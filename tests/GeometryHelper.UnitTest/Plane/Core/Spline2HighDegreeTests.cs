@@ -16,8 +16,6 @@ namespace GeometryHelper.UnitTest.Plane
     {
         private static readonly Tolerance Tol = new Tolerance(1E-6, 1E-6);
 
-        private const string P = @"D:\GitHub\GeometryHelper\.claude\scratch\spl11\counts.txt";
-
         private static GeoSpline2 Random(int seed, int degree, int count, bool rational)
         {
             var random = new Random(seed);

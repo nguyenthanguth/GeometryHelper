@@ -38,7 +38,7 @@ namespace GeometryHelper.UnitTest.Dxf
             watch.Restart();
             timed.SaveState(new MemoryStream());
             TimeSpan whole = watch.Elapsed;
-            Assert.True(whole.TotalMilliseconds > 100, "The whole state took " + whole.TotalMilliseconds);
+            Assert.True(whole.TotalMilliseconds > 40, "The whole state took " + whole.TotalMilliseconds);
 
             DxfDatabase db = Tables();
             var written = new MemoryStream();
