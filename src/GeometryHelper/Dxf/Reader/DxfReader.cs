@@ -1786,6 +1786,62 @@ namespace GeometryHelper.Dxf
             return read.Append(name, from, name.Length - from).ToString();
         }
 
+        /// <summary>
+        /// A text with the two escapes of a letter beyond U+FFFF, as <c>\U+D83D\U+DE00</c> of a smiling face, read as the
+        /// letter, and every other escape as it is: how AutoCAD 2021 reads such a letter in a DXF of any version.
+        /// </summary>
+        internal static string JoinSurrogates(string text)
+        {
+            int at = text.IndexOf("\\U+D", StringComparison.OrdinalIgnoreCase);
+
+            if (at < 0)
+            {
+                return text;
+            }
+
+            var read = new StringBuilder(text.Length);
+            int from = 0;
+
+            for (; at >= 0; at = text.IndexOf("\\U+D", at + 1, StringComparison.OrdinalIgnoreCase))
+            {
+                if (at >= from && TryHalf(text, at, out char high) && char.IsHighSurrogate(high))
+                {
+                    if (TryHalf(text, at + 7, out char low) && char.IsLowSurrogate(low))
+                    {
+                        read.Append(text, from, at - from).Append(high).Append(low);
+                        from = at + 14;
+                    }
+                }
+            }
+
+            return read.Append(text, from, text.Length - from).ToString();
+        }
+
+        // The half of a letter an escape at a place gives, as \U+D83D.
+        private static bool TryHalf(string text, int at, out char half)
+        {
+            half = default;
+
+            if (
+                at + 7 > text.Length
+                || text[at] != '\\'
+                || (text[at + 1] != 'U' && text[at + 1] != 'u')
+                || text[at + 2] != '+'
+                || !int.TryParse(
+                    text.Substring(at + 3, 4),
+                    NumberStyles.AllowHexSpecifier,
+                    CultureInfo.InvariantCulture,
+                    out int value
+                )
+            )
+            {
+                return false;
+            }
+
+            half = (char)value;
+            return true;
+        }
+
         /// <summary>Where the next <c>\U+</c>, <c>\u+</c>, <c>\M+</c> or <c>\m+</c> of a text begins, from a place on; -1 where none does.</summary>
         private static int EscapeAt(string text, int from)
         {

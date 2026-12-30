@@ -6,6 +6,25 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** A drawing whose first text style is not Standard, with 50,000 texts that name no style, took 183 ms to open
+  (100 before G60), 139 ms to save as DXF (41) and 99 ms to undo (20). The style is now written into one copy of the file's
+  bytes at the places the reading found, and a save writes the bytes read: a save and a state cost what they did, and an
+  opening a few milliseconds more.
+- **FIXED.** A layer named by a layer group filter can be erased and purged, as AutoCAD 2021's `PURGE` takes it; a save
+  takes the erased layer out of the filter. AutoCAD keeps the pointer at the layer it erased, and its own DXF with a nested
+  group purged empty then fails to give its `LayerFilters`; the library's is read, AUDIT finding no error.
+- **FIXED.** A DWG of R2007 or later held a letter beyond U+FFFF, such as an emoji, as the eight letters of each of its
+  escapes (`\U+D83D\U+DE00`), which AutoCAD 2021 showed in names, texts, attributes and extended data. It holds the letter.
+- **FIXED.** A name of R12 has one underscore for each half of a letter beyond U+FFFF, as AutoCAD 2021 writes it (`LA`, two
+  such letters and `Z` is `LA____Z`); it had the escapes' own characters in it.
+- **FIXED.** The INSERT of an annotative HATCH saved for R12 says it is not annotative (`ACADANNOTATIVE`, 1070 1 and 1070 0),
+  as AutoCAD 2021's DXF of R12 does, and the application is listed in the APPID table.
+- **CHANGED.** A tooltip and the words of a table's custom data may hold line breaks, as AutoCAD 2021 takes them
+  (`SetToolTip`, `SetCustomData`); they were refused.
+- **NEW.** A row's and a column's own cell style and custom data: `DxfTable.GetRowCellStyleId`, `SetRowCellStyleId`,
+  `GetColumnCellStyleId`, `SetColumnCellStyleId`, `GetRowCustomData`, `SetRowCustomData`, `GetColumnCustomData` and
+  `SetColumnCustomData`, as AutoCAD's `Rows[i]` and `Columns[i]`. A copy of a table keeps them, and a DWG written of a
+  table that was changed, which lost them.
 - **FIXED.** `UneraseObjects` brings entities back in the order they stood, whatever was erased, saved or read in
   between: of lines a, b and c, a erased, the drawing saved, b erased, then a and b brought back one after the other,
   came out b, a, c. AutoCAD keeps an erased entity in its place, and so does the library now.

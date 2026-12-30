@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
@@ -306,33 +307,72 @@ namespace GeometryHelper.Dxf
             || code == 481;
 
         /// <summary>
-        /// The handles of the XRECORDs in <c>ACAD_LAYERSTATES</c> (including <c>ACAD_VIEWS_*</c> view layer snapshots):
-        /// AutoCAD 2021 purges layers and linetypes whose handles appear as soft pointers (330/331) in a layer state and
-        /// leaves the pointers dangling in the XRECORD. Null where the drawing has no layer states.
+        /// The handles of the XRECORDs in <c>ACAD_LAYERSTATES</c> (including <c>ACAD_VIEWS_*</c> view layer snapshots), and of
+        /// the layer group filters (<c>AcLyLayerGroup</c> in the <c>ACLYDICTIONARY</c> of the layer table's extension
+        /// dictionary, those nested in one another with them): AutoCAD 2021 purges layers and linetypes whose handles appear as
+        /// soft pointers (330/331) in one. A layer state keeps the pointer dangling; a group filter is cleaned of it
+        /// (<see cref="Clean"/>). Null where the drawing has neither.
         /// </summary>
         private HashSet<ulong> LayerStateRecords()
         {
+            HashSet<ulong> handles = null;
             DxfDBDictionary states = Database?.LayerStateManager.LayerStatesDictionary;
 
-            if (states == null)
+            if (states != null)
             {
-                return null;
+                foreach (DxfDBDictionaryEntry entry in states)
+                {
+                    Add(entry.Value);
+                }
             }
 
-            HashSet<ulong> handles = null;
+            var filters = new Queue<DxfDBObject>();
 
-            foreach (DxfDBDictionaryEntry entry in states)
+            if (Database != null)
             {
-                string handle = entry.Value?.Handle;
+                filters.Enqueue(Database.LayerTable);
+            }
 
-                if (handle != null && TryHex(handle.Trim(), out ulong key) && key != 0)
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            while (filters.Count > 0)
+            {
+                DxfDBDictionary extension = filters.Dequeue().ExtensionDictionary;
+
+                if (
+                    extension == null
+                    || !extension.Contains("ACLYDICTIONARY")
+                    || !(extension.GetAt("ACLYDICTIONARY") is DxfDBDictionary kept)
+                )
+                {
+                    continue;
+                }
+
+                foreach (DxfDBDictionaryEntry entry in kept)
+                {
+                    if (
+                        entry.Value is DxfXrecord filter
+                        && filter.Handle != null
+                        && seen.Add(filter.Handle)
+                        && filter.Data.Any(g => g.TypeCode == 1 && g.Value == "AcLyLayerGroup")
+                    )
+                    {
+                        Add(filter);
+                        filters.Enqueue(filter);
+                    }
+                }
+            }
+
+            return handles;
+
+            void Add(DxfDBObject value)
+            {
+                if (value?.Handle != null && TryHex(value.Handle.Trim(), out ulong key) && key != 0)
                 {
                     handles = handles ?? new HashSet<ulong>();
                     handles.Add(key);
                 }
             }
-
-            return handles;
         }
 
         /// <summary>The table whose record a group names by name, as <see cref="CountUses()"/> counts them; null for a group that names none.</summary>

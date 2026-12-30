@@ -45,9 +45,9 @@ namespace GeometryHelper.Dxf
     /// </remarks>
     internal sealed partial class DxfFile
     {
-        private readonly byte[] _bytes;
-        private readonly int _length;
-        private readonly int[] _starts;
+        private byte[] _bytes;
+        private int _length;
+        private int[] _starts;
         private readonly string[] _types;
         private readonly Section[] _sections;
         private readonly Lazy<Drawing> _drawing;
@@ -128,6 +128,7 @@ namespace GeometryHelper.Dxf
             }
 
             _starts = walk.Starts.ToArray();
+            _unnamedTexts = walk.Unnamed;
             _types = walk.Types.ToArray();
             _sections = walk.Sections.ToArray();
             _walkedHandle = walk.MostHandle;
@@ -2140,6 +2141,30 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            /// <summary>
+            /// Where a text style name (group 7) would go in each TEXT, MTEXT, ATTDEF and ATTRIB that has none, after its words
+            /// (1) and those of the MTEXT embedded in it; null where the first style the STYLE table names is Standard, when none
+            /// is ever written (<see cref="NameFirstStyle"/>).
+            /// </summary>
+            internal List<int> Unnamed { get; private set; }
+
+            // The text record being walked: where its words ended, below nought where it has none yet, and whether it names a style.
+            private bool _text;
+            private bool _named;
+            private bool _styleMet;
+            private int _wordsEnd = -1;
+
+            private void EndOfText()
+            {
+                if (_wordsEnd >= 0 && !_named)
+                {
+                    Unnamed.Add(_wordsEnd);
+                }
+
+                _wordsEnd = -1;
+                _named = false;
+            }
+
             private void Run()
             {
                 string section = null;
@@ -2196,8 +2221,36 @@ namespace GeometryHelper.Dxf
 
                     if (code != 0)
                     {
+                        if (_text)
+                        {
+                            if (code == 1)
+                            {
+                                _wordsEnd = _at;
+                            }
+                            else if (code == 7)
+                            {
+                                _named = true;
+                            }
+                            else if (code == 101 || code == 1001)
+                            {
+                                EndOfText();
+                                _text = code == 101;
+                            }
+                        }
+
                         if (scanning)
                         {
+                            if (!_styleMet && code == 2 && kind == "STYLE" && section == "TABLES")
+                            {
+                                string style = DxfReader.NameOf(_file.Text(valueStart, valueEnd));
+                                _styleMet = style.Length > 0;
+
+                                if (_styleMet && !string.Equals(style, "Standard", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    Unnamed = new List<int>();
+                                }
+                            }
+
                             if ((!handled || sortents) && (code == wanted || (wanted == 5 && code == 105)))
                             {
                                 bool first = !handled;
@@ -2291,6 +2344,13 @@ namespace GeometryHelper.Dxf
                     }
 
                     string word = Word(valueStart, valueEnd);
+
+                    if (_text)
+                    {
+                        EndOfText();
+                    }
+
+                    _text = Unnamed != null && (section == "ENTITIES" || section == "BLOCKS") && IsText(word);
                     Bare |= (strict && (!handled || !marked)) || (kind == "TABLE" && !handled);
                     headNamed = false;
                     BareViewport |= kind == "VIEWPORT" && !viewed;

@@ -687,7 +687,8 @@ header's `$CLAYER`, `$CELTYPE`, `$TEXTSTYLE`, `$DIMSTYLE` and their kin; an enti
 linetypes ByBlock, ByLayer and Continuous, the Standard styles (text, dimension, multiline, multileader and table), every text
 style of a file of shapes, the materials Global, ByLayer and ByBlock, the plot style Normal, every visual style, the
 DICTIONARYVAR variables and those of images and of wipeouts, the blocks of the layouts, the external references and what they
-brought. A layer, a linetype or a block any pointer names, a soft one too, is kept, as its `Erase` refuses it: of the layers
+brought. A layer a group filter names is one to purge and to erase all the same, as AutoCAD 2021 takes it, and the next save
+takes it out of the filter. A layer, a linetype or a block any other pointer names, a soft one too, is kept, as its `Erase` refuses it: of the layers
 0, steel with a line on it, one a viewport freezes and an empty one, the empty one. A layer, a linetype, a dimension style, a
 block, an XRECORD and a GROUP given back are erased by their own `Erase`, which refuses none of them; a text style, an
 MLINESTYLE, a MATERIAL, a DICTIONARYVAR and the other objects of the OBJECTS section are not erased by the library yet, and

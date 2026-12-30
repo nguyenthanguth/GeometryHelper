@@ -107,7 +107,7 @@ namespace GeometryHelper.Dxf
 
             if (!string.Equals(first, "Standard", StringComparison.OrdinalIgnoreCase))
             {
-                File.NameUnnamedStyles(first, keepAsRead: true);
+                File.NameFirstStyle(first);
             }
         }
 

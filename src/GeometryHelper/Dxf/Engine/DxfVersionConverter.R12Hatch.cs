@@ -20,13 +20,16 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The applications of the extended data of the INSERT a hatch is broken into: those the hatch holds but <c>ACAD</c>, in
-        /// capitals, then the hatch as <c>ACAD</c> holds it; the old ones alone where the hatch cannot be read.
+        /// capitals, then the hatch as <c>ACAD</c> holds it; the old ones alone where the hatch cannot be read. The mark of an
+        /// annotative hatch says on the INSERT that it is not annotative (1070 1 and 1070 0), as AutoCAD 2021's DXF of R12.
         /// </summary>
         private List<Group> HatchData(Record hatch)
         {
             var kept = new List<Group>();
             bool application = false;
             bool skipping = false;
+            bool mark = false;
+            int flags = 0;
             int at = -1;
 
             for (int i = 0; i < hatch.Groups.Count; i++)
@@ -36,6 +39,9 @@ namespace GeometryHelper.Dxf
                 if (group.Code == 1001)
                 {
                     application = true;
+                    mark = IsAnnotativeApplication(group.Value);
+                    _annotativeApplication |= mark;
+                    flags = 0;
                     skipping = string.Equals(group.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase);
 
                     if (skipping)
@@ -50,7 +56,8 @@ namespace GeometryHelper.Dxf
 
                 if (application && !skipping && group.Code >= 1000)
                 {
-                    kept.Add(group);
+                    // The second 1070 of the mark: whether the object is annotative.
+                    kept.Add(mark && group.Code == 1070 && ++flags == 2 ? Whole(1070, 0) : group);
                 }
             }
 

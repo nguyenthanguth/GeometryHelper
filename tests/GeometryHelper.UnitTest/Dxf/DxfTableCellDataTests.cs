@@ -202,7 +202,6 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfTable made = Table(new DxfDatabase("AC1032"));
             Assert.Throws<ArgumentException>(() => made.SetCustomData(1, 1, "Key", new object()));
             Assert.Throws<ArgumentException>(() => made.SetCustomData(1, 1, "ACAD_ROUNDTRIP_2008_CELL_CHECKSUM", 1));
-            Assert.Throws<ArgumentException>(() => made.SetToolTip(1, 1, "two\nlines"));
             Assert.Throws<ArgumentOutOfRangeException>(() => made.SetToolTip(9, 1, "tip"));
         }
     }

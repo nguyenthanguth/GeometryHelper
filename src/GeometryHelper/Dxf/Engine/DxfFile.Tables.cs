@@ -423,16 +423,8 @@ namespace GeometryHelper.Dxf
         /// the first style of a drawing read where that is not Standard.
         /// </summary>
         /// <param name="name">The style.</param>
-        /// <param name="keepAsRead">Whether the records named are still to be saved as they stood (<see cref="AsRead"/>): a
-        /// naming that only says what the file already means.</param>
-        internal void NameUnnamedStyles(string name, bool keepAsRead = false)
+        internal void NameUnnamedStyles(string name)
         {
-            if (keepAsRead)
-            {
-                _asRead = new Dictionary<byte[], Rec>();
-                _asReadStyle = name;
-            }
-
             foreach (Section section in _sections)
             {
                 if (section.Name != "ENTITIES" && section.Name != "BLOCKS")
@@ -444,12 +436,7 @@ namespace GeometryHelper.Dxf
                 {
                     now = null;
 
-                    if (
-                        record.Type != "TEXT"
-                        && record.Type != "MTEXT"
-                        && record.Type != "ATTDEF"
-                        && record.Type != "ATTRIB"
-                    )
+                    if (!IsText(record.Type))
                     {
                         return false;
                     }
@@ -502,12 +489,6 @@ namespace GeometryHelper.Dxf
                     }
 
                     now = b.Done(record.Type);
-
-                    if (keepAsRead)
-                    {
-                        _asRead[now.Value.Bytes] = record;
-                    }
-
                     return true;
                 });
             }
@@ -516,61 +497,179 @@ namespace GeometryHelper.Dxf
             Edited();
         }
 
-        // The records named the first text style as the drawing was read (NameUnnamedStyles), each as it stood by the bytes of
-        // it as named, which any later writing into it replaces; and that style. Null where none was named.
-        private Dictionary<byte[], Rec> _asRead;
+        // Where a group 7 would go in each text of the file as read that names no style (Walk.Unnamed), until it is used.
+        private List<int> _unnamedTexts;
+
+        private static bool IsText(string type) =>
+            type == "TEXT" || type == "MTEXT" || type == "ATTDEF" || type == "ATTRIB";
+
+        // The bytes of the file as it was read, where the first text style was written into its texts that name none
+        // (NameFirstStyle): where each record began in them and in the bytes made, and that style. Null where none was.
+        private byte[] _readBytes;
+        private int[] _readStarts;
+        private int _readLength;
+        private byte[] _namedBytes;
+        private int[] _namedStarts;
         private string _asReadStyle;
 
         /// <summary>
-        /// Puts back, while the file is written, each text record that was only named the first text style as the drawing was
-        /// read, so that what is not edited is saved as it was: disposed, they are named again. Null where there is none, or the
+        /// Writes the first text style of a drawing just read (group 7) into each TEXT, MTEXT, ATTDEF and ATTRIB that names
+        /// none, as <see cref="NameUnnamedStyles"/> does, but into a second buffer of the whole file, at the places the walk
+        /// found: record by record, 50 000 texts made the opening, each save and each state some 100 ms longer. The bytes read
+        /// are kept, and saved where nothing has changed them (<see cref="AsRead"/>). Call it before anything is written.
+        /// </summary>
+        /// <param name="name">The style.</param>
+        internal void NameFirstStyle(string name)
+        {
+            var group = new Builder(this);
+            group.Group(7, name);
+            byte[] named = group.ToArray();
+
+            // Where the walk found a group to go in; none where the file was edited before this, which no reading is.
+            List<int> after = _unnamedTexts;
+            _unnamedTexts = null;
+
+            if (after != null && after.Count > 0)
+            {
+                var bytes = new byte[_length + after.Count * named.Length];
+                int from = 0;
+                int at = 0;
+
+                foreach (int offset in after)
+                {
+                    Buffer.BlockCopy(_bytes, from, bytes, at, offset - from);
+                    at += offset - from;
+                    from = offset;
+                    Buffer.BlockCopy(named, 0, bytes, at, named.Length);
+                    at += named.Length;
+                }
+
+                Buffer.BlockCopy(_bytes, from, bytes, at, _length - from);
+                var starts = new int[_starts.Length];
+
+                // A group that goes in at the end of a record stands before the next one.
+                for (int i = 0, before = 0; i < starts.Length; i++)
+                {
+                    while (before < after.Count && after[before] <= _starts[i])
+                    {
+                        before++;
+                    }
+
+                    starts[i] = _starts[i] + before * named.Length;
+                }
+
+                _readBytes = _bytes;
+                _readStarts = _starts;
+                _readLength = _length;
+                _namedBytes = bytes;
+                _namedStarts = starts;
+                _asReadStyle = name;
+                _bytes = bytes;
+                _starts = starts;
+                _length = bytes.Length;
+            }
+
+            ForgetReadings();
+            Edited();
+        }
+
+        /// <summary>
+        /// Puts back, while the file is written, the bytes it was read from, so that a text that was only named the first text
+        /// style as the drawing was read is saved as it was: disposed, it is named again. Null where none was named, or the
         /// first style is another by now, when the records say what a file without the name would not.
         /// </summary>
         internal IDisposable AsRead()
         {
-            if (_asRead == null || !string.Equals(FirstTextStyle(), _asReadStyle, StringComparison.OrdinalIgnoreCase))
+            if (
+                _readBytes == null
+                || !string.Equals(FirstTextStyle(), _asReadStyle, StringComparison.OrdinalIgnoreCase)
+            )
             {
                 return null;
             }
 
-            Flush();
+            FlushToWrite();
             EndBulkPlace();
-            var back = new TextsAsRead();
+            var back = new TextsAsRead(this);
 
+            // A record put among others as it stood, its neighbour having been written, is as read too.
             for (int i = 0; _slots != null && i < _slots.Length; i++)
             {
                 for (int p = 0; _slots[i] != null && p < _slots[i].Count; p++)
                 {
                     Piece piece = _slots[i][p];
-                    List<Rec> named = piece.Records;
+                    List<Rec> standing = piece.Records;
                     List<Rec> read = null;
 
-                    for (int r = 0; r < named.Count; r++)
+                    for (int r = 0; r < standing.Count; r++)
                     {
-                        if (_asRead.TryGetValue(named[r].Bytes, out Rec was))
+                        if (TryAsRead(standing[r], out Rec was))
                         {
-                            read = read ?? new List<Rec>(named);
+                            read = read ?? new List<Rec>(standing);
                             read[r] = was;
                         }
                     }
 
                     if (read != null)
                     {
-                        back.Pieces.Add(new KeyValuePair<Piece, List<Rec>>(piece, named));
+                        back.Pieces.Add(new KeyValuePair<Piece, List<Rec>>(piece, standing));
                         piece.Records = read;
                     }
                 }
             }
 
+            _bytes = _readBytes;
+            _starts = _readStarts;
+            _length = _readLength;
             return back;
+        }
+
+        // A whole record of the bytes the style was written into, as it stands in the bytes read.
+        private bool TryAsRead(Rec record, out Rec was)
+        {
+            was = default;
+
+            if (!ReferenceEquals(record.Bytes, _namedBytes))
+            {
+                return false;
+            }
+
+            int i = Array.BinarySearch(_namedStarts, record.Start);
+            int end = i >= 0 && i + 1 < _namedStarts.Length ? _namedStarts[i + 1] : _namedBytes.Length;
+
+            if (i < 0 || record.End != end)
+            {
+                return false;
+            }
+
+            int readEnd = i + 1 < _readStarts.Length ? _readStarts[i + 1] : _readLength;
+            was = new Rec(_readBytes, _readStarts[i], readEnd, record.Type);
+            return true;
         }
 
         private sealed class TextsAsRead : IDisposable
         {
+            private readonly DxfFile _file;
+            private readonly byte[] _bytes;
+            private readonly int[] _starts;
+            private readonly int _length;
+
+            internal TextsAsRead(DxfFile file)
+            {
+                _file = file;
+                _bytes = file._bytes;
+                _starts = file._starts;
+                _length = file._length;
+            }
+
             internal List<KeyValuePair<Piece, List<Rec>>> Pieces { get; } = new List<KeyValuePair<Piece, List<Rec>>>();
 
             public void Dispose()
             {
+                _file._bytes = _bytes;
+                _file._starts = _starts;
+                _file._length = _length;
+
                 foreach (KeyValuePair<Piece, List<Rec>> pair in Pieces)
                 {
                     pair.Key.Records = pair.Value;

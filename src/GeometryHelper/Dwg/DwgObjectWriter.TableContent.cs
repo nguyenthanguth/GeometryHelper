@@ -1136,7 +1136,18 @@ namespace GeometryHelper.Dwg
                 return;
             }
 
-            // What the TABLE entity does not hold, each cell's tooltip and custom data, is taken from the TABLECONTENT as it is.
+            // What the TABLE entity does not hold, the custom data of each row and column and each cell's tooltip and custom
+            // data, is taken from the TABLECONTENT as it is.
+            if (parsed != null && parsed.Rows.Count == content.Rows.Count)
+            {
+                TakeLineData(content.Rows, parsed.Rows);
+            }
+
+            if (parsed != null && parsed.Columns.Count == content.Columns.Count)
+            {
+                TakeLineData(content.Columns, parsed.Columns);
+            }
+
             List<CellData> held = CellDataOf(_record);
             int at = 0;
 
@@ -1154,6 +1165,16 @@ namespace GeometryHelper.Dwg
             }
 
             WriteTableContent(content);
+        }
+
+        private static void TakeLineData(List<DwgTableLine> lines, List<DwgTableLine> held)
+        {
+            for (int i = 0; i < lines.Count; i++)
+            {
+                lines[i].Custom = held[i].Custom;
+                lines[i].Items.Clear();
+                lines[i].Items.AddRange(held[i].Items);
+            }
         }
 
         /// <summary>

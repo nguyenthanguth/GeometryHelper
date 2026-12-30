@@ -34,9 +34,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="column">The column, from nought.</param>
-        /// <param name="tooltip">The words, one line.</param>
+        /// <param name="tooltip">The words; a line break is kept, as AutoCAD 2021 keeps it, a DXF writing <c>^J</c> and
+        /// <c>^M</c>.</param>
         /// <exception cref="ArgumentNullException">Thrown when the words are null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the words have a line break in them.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the table is erased or in no drawing, or is of a drawing
         /// before R2007 (AC1021), which keeps no tooltip.</exception>
@@ -47,7 +47,6 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(tooltip));
             }
 
-            DxfTypedValue.CheckSingleLine(tooltip, nameof(tooltip));
             EditCellData(row, column, cell =>
             {
                 int at = TipAt(cell);
@@ -102,48 +101,63 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(key));
             }
 
-            List<KeyValuePair<int, string>> cell = DataOfCell(row, column);
-
-            if (cell != null && FindItem(cell, key, out int from, out int to))
+            if (TryGetItem(DataOfCell(row, column), key, out object held))
             {
-                for (int i = from; i + 1 < to; i++)
-                {
-                    if (cell[i].Key != 90)
-                    {
-                        continue;
-                    }
-
-                    string kind = cell[i].Value.Trim();
-                    KeyValuePair<int, string> value = cell[i + 1];
-
-                    if (kind == "1" && value.Key == 91 && int.TryParse(value.Value.Trim(), out int whole))
-                    {
-                        return whole;
-                    }
-
-                    if (kind == "2" && value.Key == 140 && Numbers.TryRead(value.Value, out double real))
-                    {
-                        return real;
-                    }
-
-                    if (kind == "4" && value.Key == 1)
-                    {
-                        return DxfReader.Decode(DxfReader.Carets(value.Value));
-                    }
-
-                    break;
-                }
+                return held;
             }
 
-            throw new KeyNotFoundException(
+            throw NoItem(
                 "The cell ("
                     + row.ToString(CultureInfo.InvariantCulture)
                     + ", "
                     + column.ToString(CultureInfo.InvariantCulture)
-                    + ") has no custom data of the key "
-                    + key
-                    + " that is a whole number, a number or words."
+                    + ")",
+                key
             );
+        }
+
+        private static KeyNotFoundException NoItem(string of, string key) =>
+            new KeyNotFoundException(
+                of + " has no custom data of the key " + key + " that is a whole number, a number or words."
+            );
+
+        // The value of the item of a key among the groups that hold a DATAMAP: a cell's, a row's or a column's.
+        private static bool TryGetItem(List<KeyValuePair<int, string>> groups, string key, out object held)
+        {
+            held = null;
+
+            if (groups == null || !FindItem(groups, key, out int from, out int to))
+            {
+                return false;
+            }
+
+            for (int i = from; i + 1 < to; i++)
+            {
+                if (groups[i].Key != 90)
+                {
+                    continue;
+                }
+
+                string kind = groups[i].Value.Trim();
+                KeyValuePair<int, string> value = groups[i + 1];
+
+                if (kind == "1" && value.Key == 91 && int.TryParse(value.Value.Trim(), out int whole))
+                {
+                    held = whole;
+                }
+                else if (kind == "2" && value.Key == 140 && Numbers.TryRead(value.Value, out double real))
+                {
+                    held = real;
+                }
+                else if (kind == "4" && value.Key == 1)
+                {
+                    held = DxfReader.Decode(DxfReader.Carets(value.Value));
+                }
+
+                break;
+            }
+
+            return held != null;
         }
 
         /// <summary>
@@ -157,11 +171,27 @@ namespace GeometryHelper.Dxf
         /// <param name="value">The value.</param>
         /// <exception cref="ArgumentNullException">Thrown when the key or the value is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the key is empty, has a line break or is AutoCAD's own, or the value
-        /// is of another type, a number that is not finite, or words of more than one line.</exception>
+        /// is of another type or a number that is not finite.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the table is erased or in no drawing, or is of a drawing
         /// before R2007 (AC1021), which keeps no custom data.</exception>
         public void SetCustomData(int row, int column, string key, object value)
+        {
+            List<KeyValuePair<int, string>> item = ItemOf(key, value);
+            EditCellData(row, column, cell =>
+            {
+                if (MapAt(cell, out _) < 0)
+                {
+                    return false;
+                }
+
+                PutItem(cell, key, item);
+                return true;
+            });
+        }
+
+        // The groups of an item of custom data, its key and value checked.
+        private static List<KeyValuePair<int, string>> ItemOf(string key, object value)
         {
             if (key == null)
             {
@@ -193,18 +223,17 @@ namespace GeometryHelper.Dxf
                     held = new KeyValuePair<int, string>(140, AsReal(real));
                     break;
                 case string words:
-                    DxfTypedValue.CheckSingleLine(words, nameof(value));
                     kind = "4";
                     held = new KeyValuePair<int, string>(1, DxfReader.InCaretForm(words));
                     break;
                 default:
                     throw new ArgumentException(
-                        "Custom data of a cell is a whole number (int), a finite number (double) or words (string).",
+                        "Custom data of a table is a whole number (int), a finite number (double) or words (string).",
                         nameof(value)
                     );
             }
 
-            var item = new List<KeyValuePair<int, string>>
+            return new List<KeyValuePair<int, string>>
             {
                 new KeyValuePair<int, string>(300, DxfReader.InCaretForm(key)),
                 new KeyValuePair<int, string>(301, "DATAMAP_VALUE"),
@@ -216,33 +245,24 @@ namespace GeometryHelper.Dxf
                 new KeyValuePair<int, string>(302, string.Empty),
                 new KeyValuePair<int, string>(304, "ACVALUE_END"),
             };
-
-            EditCellData(row, column, cell =>
-            {
-                if (MapAt(cell, out _) < 0)
-                {
-                    return false;
-                }
-
-                PutItem(cell, key, item);
-                return true;
-            });
         }
 
         // The tooltips and custom data of the table a copy was made of, kept until the copy is in a drawing: its cells are in
         // the TABLE, which holds neither, and its TABLECONTENT is made anew.
         private List<HeldData> _copiedData;
 
+        // A cell's, a row's own (Column -1) or a column's own (Row -1).
         private sealed class HeldData
         {
             public int Row;
             public int Column;
+            public int Style;
             public string Tip;
             public string Number;
             public List<(string Key, List<KeyValuePair<int, string>> Groups)> Items;
         }
 
-        /// <summary>The tooltips and custom data of the cells that have any; null where none has.</summary>
+        /// <summary>The tooltips and custom data of the cells that have any, and the styles and custom data rows and columns have of their own; null where none has.</summary>
         private List<HeldData> HeldCellData()
         {
             ContentGrid grid = ContentToRead();
@@ -255,26 +275,7 @@ namespace GeometryHelper.Dxf
                     List<KeyValuePair<int, string>> cell = grid.Rows[r].Cells[c].Groups;
                     int tip = TipAt(cell);
                     int number = NumberAt(cell);
-                    var items = new List<(string, List<KeyValuePair<int, string>>)>();
-                    int begin = MapAt(cell, out int end);
-
-                    for (int from = begin + 2, to; begin >= 0 && from + 1 < end; from = to)
-                    {
-                        to = cell.FindIndex(from, g => g.Key == 304 && g.Value.Trim() == "ACVALUE_END") + 1;
-
-                        if (to <= from || to > end)
-                        {
-                            break;
-                        }
-
-                        // AutoCAD's own items, the cell's checksum among them, are of the content they stand in.
-                        string key = cell[from].Value;
-
-                        if (cell[from].Key == 300 && !key.StartsWith(Reserved, StringComparison.OrdinalIgnoreCase))
-                        {
-                            items.Add((key, cell.GetRange(from, to - from)));
-                        }
-                    }
+                    List<(string Key, List<KeyValuePair<int, string>> Groups)> items = ItemsOf(cell);
 
                     var held = new HeldData
                     {
@@ -292,7 +293,77 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            for (int r = 0; grid != null && r < grid.Rows.Count && r < NumRows; r++)
+            {
+                // A row's style is its own where it is not that of its kind, which a table made anew gives it.
+                int style = StyleIdOf(grid.Rows[r].Tail, "TABLEROW_BEGIN");
+                DxfRowType type = RowType(r);
+                int usual =
+                    type == DxfRowType.TitleRow ? 1
+                    : type == DxfRowType.HeaderRow ? 2
+                    : 3;
+                Hold(ref all, r, -1, style == usual ? 0 : style, grid.Rows[r].Tail);
+            }
+
+            for (int c = 0; grid != null && c < grid.Columns.Count; c++)
+            {
+                Hold(ref all, -1, c, StyleIdOf(grid.Columns[c], "TABLECOLUMN_BEGIN"), grid.Columns[c]);
+            }
+
             return all;
+        }
+
+        private static void Hold(
+            ref List<HeldData> all,
+            int row,
+            int column,
+            int style,
+            List<KeyValuePair<int, string>> groups
+        )
+        {
+            List<(string Key, List<KeyValuePair<int, string>> Groups)> items = ItemsOf(groups);
+
+            if (style > 0 || items.Count > 0)
+            {
+                (all ?? (all = new List<HeldData>())).Add(
+                    new HeldData
+                    {
+                        Row = row,
+                        Column = column,
+                        Style = style,
+                        Items = items,
+                    }
+                );
+            }
+        }
+
+        // The items of custom data of a cell, a row or a column, but AutoCAD's own, a cell's checksum among them, which are
+        // of the content they stand in.
+        private static List<(string Key, List<KeyValuePair<int, string>> Groups)> ItemsOf(
+            List<KeyValuePair<int, string>> groups
+        )
+        {
+            var items = new List<(string, List<KeyValuePair<int, string>>)>();
+            int begin = MapAt(groups, out int end);
+
+            for (int from = begin + 2, to; begin >= 0 && from + 1 < end; from = to)
+            {
+                to = groups.FindIndex(from, g => g.Key == 304 && g.Value.Trim() == "ACVALUE_END") + 1;
+
+                if (to <= from || to > end)
+                {
+                    break;
+                }
+
+                string key = groups[from].Value;
+
+                if (groups[from].Key == 300 && !key.StartsWith(Reserved, StringComparison.OrdinalIgnoreCase))
+                {
+                    items.Add((key, groups.GetRange(from, to - from)));
+                }
+            }
+
+            return items;
         }
 
         /// <summary>Takes the data a copy holds along as rows or columns go into it or out of it before it is in a drawing.</summary>
@@ -302,6 +373,13 @@ namespace GeometryHelper.Dxf
             {
                 HeldData held = _copiedData[i];
                 int line = rowsOf ? held.Row : held.Column;
+
+                // A column's own stays as rows go in and out, and a row's as columns do.
+                if (line < 0)
+                {
+                    continue;
+                }
+
                 int[] now = lines(line, line);
 
                 if (now == null)
@@ -315,6 +393,7 @@ namespace GeometryHelper.Dxf
                 {
                     Row = rowsOf ? now[0] : held.Row,
                     Column = rowsOf ? held.Column : now[0],
+                    Style = held.Style,
                     Tip = held.Tip,
                     Number = held.Number,
                     Items = held.Items,
@@ -342,6 +421,12 @@ namespace GeometryHelper.Dxf
             {
                 foreach (HeldData held in all)
                 {
+                    if (held.Row < 0 || held.Column < 0)
+                    {
+                        WriteHeldLine(grid, held);
+                        continue;
+                    }
+
                     if (held.Row >= grid.Rows.Count || held.Column >= grid.Rows[held.Row].Cells.Count)
                     {
                         continue;
@@ -369,6 +454,42 @@ namespace GeometryHelper.Dxf
                     grid.Changed = true;
                 }
             });
+        }
+
+        private static void WriteHeldLine(ContentGrid grid, HeldData held)
+        {
+            bool rowsOf = held.Column < 0;
+            List<KeyValuePair<int, string>> groups = rowsOf
+                ? RowGroups(grid, held.Row)
+                : ColumnGroupsOf(grid, held.Column);
+
+            if (groups == null || MapAt(groups, out _) < 0)
+            {
+                return;
+            }
+
+            foreach ((string key, List<KeyValuePair<int, string>> item) in held.Items)
+            {
+                PutItem(groups, DxfReader.Decode(DxfReader.Carets(key)), item);
+            }
+
+            int at = LineStyleAt(groups, rowsOf ? "TABLEROW_BEGIN" : "TABLECOLUMN_BEGIN");
+
+            if (held.Style > 0 && at >= 0)
+            {
+                groups[at] = new KeyValuePair<int, string>(90, held.Style.ToString(CultureInfo.InvariantCulture));
+            }
+
+            if (rowsOf)
+            {
+                grid.Rows[held.Row].Start = -1;
+            }
+            else
+            {
+                grid.HeadStartByte = -1;
+            }
+
+            grid.Changed = true;
         }
 
         // Puts an item of custom data into a cell's map, in place of the item of its key or after the last.

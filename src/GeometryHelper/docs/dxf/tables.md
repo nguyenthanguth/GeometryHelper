@@ -497,7 +497,10 @@ groups after the last cell the DXF reference lists without their order.
 
 `SetToolTip(row, column, words)` and `SetCustomData(row, column, key, value)` (an `int`, a `double` or a `string`; also
 `SetCustomData(row, column, number)`) keep what AutoCAD's methods of the names keep, in the table's TABLECONTENT, which a
-table made in code is given. The table has to be in a drawing of R2007 (`AC1021`) or later. A DWG saved holds them for
+table made in code is given. A tooltip and words may be of several lines, `"one\ntwo"`, which a DXF writes as `one^Jtwo`.
+A row and a column hold a cell style and custom data of their own, as AutoCAD's `Rows[i]` and `Columns[i]`:
+`SetRowCellStyleId(2, 2)` gives the third row the style Header (its `RowType` does not change), `SetColumnCustomData(1, "C",
+5)` the second column an item no cell of it has. The table has to be in a drawing of R2007 (`AC1021`) or later. A DWG saved holds them for
 AutoCAD; a DXF holds them for this library alone, since AutoCAD 2021 reads none from a DXF, not from its own.
 
 ## The box of a table

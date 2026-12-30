@@ -65,6 +65,9 @@ namespace GeometryHelper.Dxf
         // Whether R12 conversion emitted extended data under application ACAD (MVIEW, HATCH or ASC_BOUNDS).
         private bool _acadApplication;
 
+        // Whether the INSERT of a hatch holds the mark of an annotative object, whose application the APPID table then lists.
+        private bool _annotativeApplication;
+
         #region The header
 
         // The variables of R12 in the order AutoCAD writes them, and the value of those a later version has not.
@@ -307,10 +310,13 @@ namespace GeometryHelper.Dxf
         /// <c>_</c> made an underscore (a <c>*</c> first, as an anonymous block has it, kept), the name cut to 26 characters
         /// (31 for an <c>APPID</c>, cutting to 26 when longer than 31):
         /// <c>{18b73a54-fa43-428c-adcb-c1c7bbdf2c84}</c> is <c>_18B73A54-FA43-428C-ADCB-C</c> and <c>With space</c> is
-        /// <c>WITH_SPACE</c>. A name R12 does not allow makes AutoCAD discard the drawing: "Improper table entry name".
+        /// <c>WITH_SPACE</c>. Each half of a letter beyond U+FFFF is one underscore, as AutoCAD 2021 writes it, however the name
+        /// holds it: <c>LA</c>, a smiling face and <c>Z</c> is <c>LA__Z</c>. A name R12 does not allow makes AutoCAD discard
+        /// the drawing: "Improper table entry name".
         /// </summary>
         internal static string CleanR12Name(string name, bool appId)
         {
+            name = DxfReader.JoinSurrogates(name);
             int limit = appId && name.Length <= R12AppIdLength ? R12AppIdLength : R12NameLength;
             var made = new StringBuilder(Math.Min(name.Length, limit));
 
@@ -987,7 +993,19 @@ namespace GeometryHelper.Dxf
                 records["APPID"] = appList = new List<Record>();
             }
 
-            appList.RemoveAll(a => IsAnnotativeApplication(Name(a)));
+            // The mark of an annotative object is kept where the INSERT of a hatch holds it, its application with it.
+            if (!_annotativeApplication)
+            {
+                appList.RemoveAll(a => IsAnnotativeApplication(Name(a)));
+            }
+            else if (!appList.Any(a => IsAnnotativeApplication(Name(a))))
+            {
+                var mark = new Record();
+                mark.Groups.Add(new Group(0, "APPID"));
+                mark.Groups.Add(new Group(2, "ACADANNOTATIVE"));
+                mark.Groups.Add(Whole(70, 0));
+                appList.Add(mark);
+            }
 
             // Ensure ACAD is present in the APPID table whenever R12 output emits 1001 ACAD extended data.
             if (

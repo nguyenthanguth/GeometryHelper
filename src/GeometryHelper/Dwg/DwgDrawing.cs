@@ -318,6 +318,12 @@ namespace GeometryHelper.Dwg
                 {
                     value = DxfReader.Decode(value);
                 }
+                else if (!_decodeEscapes && value.IndexOf('\\') >= 0)
+                {
+                    // A DXF from R2007 holds a letter beyond U+FFFF as the escapes of its halves, a DWG as the letter:
+                    // AutoCAD 2021 reads the escapes written into one as they stand.
+                    value = DxfReader.JoinSurrogates(value);
+                }
 
                 if (code == 0)
                 {

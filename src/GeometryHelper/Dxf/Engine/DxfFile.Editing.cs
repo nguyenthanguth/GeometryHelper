@@ -4745,6 +4745,7 @@ namespace GeometryHelper.Dxf
             int[] instances = null;
             ulong holder = 0;
             bool holderKnown = false;
+            bool layerGroup = false;
 
             for (int i = 1; i < pairs.Count; i++)
             {
@@ -4783,6 +4784,9 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                // What an XRECORD of a layer group filter holds past its 1 AcLyLayerGroup names its layers by 330.
+                layerGroup |=
+                    pair.Code == 1 && !braced && record.Type == "XRECORD" && ValueIs(record, pair, "AcLyLayerGroup");
                 TakenKind kind = KindAt(record, pair.Code, braced, reactors);
                 int ordinal = 0;
 
@@ -4814,6 +4818,10 @@ namespace GeometryHelper.Dxf
                     drop[i] = true;
                     taken++;
                     Took(record, ref holder, ref holderKnown, kind, ordinal, handle, pair.Start, pair.End);
+                }
+                else if (!braced && layerGroup && pair.Code == 330)
+                {
+                    drop[i] = true;
                 }
                 else if (!braced && record.Type == "GROUP" && pair.Code == 340)
                 {
