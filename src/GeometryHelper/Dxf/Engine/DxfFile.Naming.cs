@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace GeometryHelper.Dxf
 {
@@ -27,6 +30,9 @@ namespace GeometryHelper.Dxf
         private bool[] _asked;
         private int _askedGone;
         private int _askedWritten;
+
+        // Whether every record is asked from here on in the cleaning under way, the places no longer looked at.
+        private bool _askedAll;
 
         // Whether a pointer of a record names a handle of the set, told without making the list of its groups.
         private static bool PointsAt(Rec record, HashSet<ulong> handles)
@@ -106,7 +112,36 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private bool[] PlacesToAsk(HashSet<ulong> gone)
+        /// <summary>
+        /// The records a file has at least for those naming something removed to be found on several threads. Set by the tests
+        /// alone; what is saved is the same whatever it is.
+        /// </summary>
+        internal static int FindingRecords = 1 << 16;
+
+        /// <summary>How many times the records naming something removed were found on several threads.</summary>
+        internal int FoundNaming { get; private set; }
+
+        /// <summary>How many times a cleaning turned to asking every record, one having removed another.</summary>
+        internal int TurnedToAll { get; private set; }
+
+        /// <summary>How many places the cleanings have asked one by one.</summary>
+        internal int AskedOneByOne { get; private set; }
+
+        // Marks the places of the records as read that name one of the handles, asked of every record on several threads:
+        // asking reads the record and nothing more.
+        private void FindNaming(HashSet<ulong> handles, bool[] places)
+        {
+            FoundNaming++;
+            Parallel.ForEach(Partitioner.Create(0, _starts.Length), range =>
+            {
+                for (int i = range.Item1; i < range.Item2; i++)
+                {
+                    places[i] |= PointsAt(Original(i), handles);
+                }
+            });
+        }
+
+        private bool[] PlacesToAsk(HashSet<ulong> gone, bool find)
         {
             if (_asked == null)
             {
@@ -118,9 +153,16 @@ namespace GeometryHelper.Dxf
             // More was removed than was marked from: by what let go of the erased, or at the end of a section.
             if (gone.Count != _askedGone)
             {
-                foreach (ulong handle in gone)
+                if (find)
                 {
-                    PlacesNaming(handle, _asked);
+                    FindNaming(gone, _asked);
+                }
+                else
+                {
+                    foreach (ulong handle in gone)
+                    {
+                        PlacesNaming(handle, _asked);
+                    }
                 }
 
                 _askedGone = gone.Count;
@@ -148,7 +190,17 @@ namespace GeometryHelper.Dxf
             bool all = Cleanings < 2 || (long)(gone.Count - _cleaned) * 16 > _starts.Length;
             _named = all ? _named : _named ?? IndexNamed();
 
-            if (all)
+            // Of a large file they are found first, and the walk asks those alone: a layer state removed by LAYUNISO, named by
+            // its dictionary, was walked for through every record two and three times, 0.2 to 0.4 s of a drawing of 40 000
+            // entities and 6 000 blocks.
+            // A save behind other work, on a thread of low priority, takes no more than its own, as a reading does.
+            bool find =
+                all
+                && _starts.Length >= FindingRecords
+                && Environment.ProcessorCount > 1
+                && Thread.CurrentThread.Priority >= ThreadPriority.Normal;
+
+            if (all && (!find || _askedAll))
             {
                 Visit(first, end, asked);
                 return;
@@ -156,7 +208,7 @@ namespace GeometryHelper.Dxf
 
             // What is held back to be placed together is placed first, so that its places are among those written.
             EndBulkPlace();
-            bool[] places = PlacesToAsk(gone);
+            bool[] places = PlacesToAsk(gone, find);
 
             for (int place = first; place < end; place++)
             {
@@ -166,7 +218,24 @@ namespace GeometryHelper.Dxf
                 }
 
                 added?.Clear();
+                AskedOneByOne++;
                 Visit(place, place + 1, asked);
+
+                if (find)
+                {
+                    if (added?.Count > 0)
+                    {
+                        // What names a handle removed now stands anywhere: every record is asked from here on, in one run,
+                        // as the plain walk asks them. Every place marked after each record that removed something, the
+                        // first save of a DWG of 40 000 entities took 9 to 15 s for 0.5.
+                        _askedAll = true;
+                        TurnedToAll++;
+                        Visit(place + 1, end, asked);
+                        return;
+                    }
+
+                    continue;
+                }
 
                 foreach (ulong handle in added ?? new List<ulong>())
                 {

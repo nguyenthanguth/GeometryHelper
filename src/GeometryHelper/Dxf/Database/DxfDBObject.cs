@@ -1130,6 +1130,13 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(applicationName));
             }
 
+            // None at all is told without reading the record into its groups: the annotative mark is asked of every INSERT
+            // drawn.
+            if (_item != null && !_item.File.HasXData(_item))
+            {
+                return null;
+            }
+
             foreach (KeyValuePair<string, List<DxfTypedValue>> application in Applications(XData, null))
             {
                 if (string.Equals(application.Key, applicationName.Trim(), StringComparison.OrdinalIgnoreCase))

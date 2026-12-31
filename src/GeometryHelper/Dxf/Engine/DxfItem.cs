@@ -202,6 +202,10 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>The handle as <see cref="Handle"/> gives it, without the look being read where it has not been.</summary>
+        internal string HandleAlone =>
+            Parent == null && Volatile.Read(ref _look) == null ? _file.HandleOf(this) : Handle;
+
         /// <summary>
         /// Gets or sets the layer of the entity (group 8) as its record writes it, any space around the name and any escape in
         /// it (<c>\U+00E9</c>) kept; null where the record gives none, which the reader takes as layer 0.

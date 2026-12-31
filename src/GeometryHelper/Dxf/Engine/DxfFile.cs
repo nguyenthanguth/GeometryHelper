@@ -115,7 +115,7 @@ namespace GeometryHelper.Dxf
                 throw Binary();
             }
 
-            var walk = new Walk(this, stop);
+            Walk walk = Walked(stop);
 
             // A face of a polyface mesh with AcDbVertex before its AcDbFaceRecord, as GeometryHelper 13.0.0 and 13.1.0 wrote
             // one, which AutoCAD 2021 refuses ("Class separator for class AcDbFaceRecord expected"), is read with its own
@@ -124,7 +124,7 @@ namespace GeometryHelper.Dxf
             if (walk.Extra.Count > 0)
             {
                 _bytes = Without(bytes, length, walk.Extra, out _length);
-                walk = new Walk(this, stop);
+                walk = Walked(stop);
             }
 
             // The STYLE table after the entities, which AutoCAD writes first: walked again, the texts noted from the start.
@@ -144,6 +144,7 @@ namespace GeometryHelper.Dxf
             _walkedNames = walk.Named;
             _walkedSuspects = walk.Suspects;
             _walkedBareViewport = walk.BareViewport;
+            _walkedLines = new[] { walk.CrLf, walk.Lf, walk.Padded };
             ReadHeader();
             FixDefpointsPlotFlag();
 
@@ -1926,7 +1927,6 @@ namespace GeometryHelper.Dxf
                             stop.ThrowIfCancellationRequested();
                         }
 
-                        List<DxfItem> items = Items(i + 1, end, name, stop);
                         DxfReader.BlockOf(header, out GeoPoint3 basePoint, out int flags);
                         blocks.Add(
                             name,
@@ -1935,7 +1935,8 @@ namespace GeometryHelper.Dxf
                                 name,
                                 basePoint,
                                 flags,
-                                items,
+                                i + 1,
+                                end,
                                 new DxfItem(this, i, 1, "BLOCK", null),
                                 end
                             )
@@ -1957,11 +1958,75 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The entities of model space, paper space and the blocks whose handles are among those given, as
+        /// <see cref="DxfDatabase.HandleKey"/> writes them: of a block with none of them no entity is made. For a drawing as
+        /// it is opened, before anything is added to it.
+        /// </summary>
+        internal Dictionary<string, DxfItem> EntitiesOf(HashSet<string> wanted)
+        {
+            var found = new Dictionary<string, DxfItem>(StringComparer.OrdinalIgnoreCase);
+
+            void Take(DxfItem item)
+            {
+                string own = HandleOf(item);
+
+                if (own != null)
+                {
+                    string key = DxfDatabase.HandleKey(own);
+
+                    if (wanted.Contains(key) && !found.ContainsKey(key))
+                    {
+                        found.Add(key, item);
+                    }
+                }
+            }
+
+            foreach (DxfSpace space in new[] { ModelSpace, PaperSpace })
+            {
+                foreach (DxfItem item in space)
+                {
+                    Take(item);
+                }
+            }
+
+            // As numbers, which each record's handle is read as with no string made of it.
+            var numbers = new HashSet<ulong>();
+
+            foreach (string handle in wanted)
+            {
+                if (TryHex(handle, out ulong number))
+                {
+                    numbers.Add(number);
+                }
+            }
+
+            foreach (DxfFileBlock block in Blocks.Values)
+            {
+                bool holds = block.Items.IsMade;
+
+                for (int i = block.First + 1; !holds && i < block.End; i++)
+                {
+                    holds = HandleOf(Original(i), out ulong own) && numbers.Contains(own);
+                }
+
+                if (holds)
+                {
+                    foreach (DxfItem item in block.Items)
+                    {
+                        Take(item);
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>
         /// The entities of records, each gathered with those that belong to it as the reader gathers them: a POLYLINE with the
         /// VERTEX records after it and the SEQEND that ends them, and an INSERT with the ATTRIB records after it and their
         /// SEQEND.
         /// </summary>
-        private List<DxfItem> Items(int first, int end, string block, CancellationToken stop = default)
+        internal List<DxfItem> Items(int first, int end, string block, CancellationToken stop = default)
         {
             var items = new List<DxfItem>();
             int i = first;
@@ -2008,7 +2073,7 @@ namespace GeometryHelper.Dxf
         /// The records of a file: where each begins, at the line of its group 0, and its type, and the sections they are in;
         /// the file checked as <see cref="DxfReader"/> checks it, with the same messages.
         /// </summary>
-        private sealed class Walk
+        private sealed partial class Walk
         {
             // The token is looked at every 4 096 records, a record in a few groups of ten: 0.6 ms of the walk at 1 000 000
             // entities, so that the file is given up within a few milliseconds. Counted by record, not by group, the look costs
@@ -2020,6 +2085,11 @@ namespace GeometryHelper.Dxf
             private readonly Dictionary<string, string> _words = new Dictionary<string, string>(StringComparer.Ordinal);
             private int _at;
             private int _line;
+
+            // Where a walk of a part stops: before the first record at or past this, or, for the part before the drawing,
+            // before the first record of BLOCKS or ENTITIES.
+            private int _limit = int.MaxValue;
+            private bool _toDrawing;
 
             internal Walk(DxfFile file, CancellationToken stop, bool unnamed = false)
             {
@@ -2182,16 +2252,16 @@ namespace GeometryHelper.Dxf
 
             private void Run()
             {
-                string section = null;
+                string section = _section;
                 int sectionLine = 0;
-                int sectionFirst = 0;
+                int sectionFirst = _section == null ? 0 : -1;
                 bool entities = false;
                 bool drawn = false;
                 bool ended = false;
                 bool vertex = false;
                 int vertexMarker = -1;
                 int records = 0;
-                bool scanning = false;
+                bool scanning = _section != null && _section != "HEADER";
                 bool handled = true;
                 bool sortents = false;
                 bool strict = false;
@@ -2372,6 +2442,17 @@ namespace GeometryHelper.Dxf
                     headNamed = false;
                     BareViewport |= kind == "VIEWPORT" && !viewed;
                     viewed = false;
+
+                    // The record before is seen to; this one is the next part's.
+                    if (codeStart >= _limit || (_toDrawing && drawn))
+                    {
+                        EndAt = codeStart;
+                        _section = section;
+                        _openFirst = sectionFirst;
+                        HasEntities = entities;
+                        return;
+                    }
+
                     strict =
                         (section == "ENTITIES" || section == "BLOCKS" || section == "TABLES")
                         && word != "TABLE"
@@ -2494,9 +2575,12 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                if (!entities)
+                HasEntities = entities;
+                Ended = true;
+
+                if (!entities && !_part)
                 {
-                    throw new FormatException("This is not a DXF that can be read: it has no ENTITIES section.");
+                    throw NoEntities();
                 }
             }
 
@@ -2504,7 +2588,31 @@ namespace GeometryHelper.Dxf
             {
                 Starts.Add(start);
                 Types.Add(type);
+
+                // How the lines of the records' codes end and whether they are padded, which the writing of the file goes by:
+                // counted here, where the walk stands, not by a second pass over every record.
+                int end = _file.LineEnd(start, out int next);
+
+                if (next - end == 2)
+                {
+                    CrLf++;
+                }
+                else if (next - end == 1)
+                {
+                    Lf++;
+                }
+
+                if (start < end && (_file._bytes[start] == ' ' || _file._bytes[start] == '\t'))
+                {
+                    Padded++;
+                }
             }
+
+            internal int CrLf { get; private set; }
+
+            internal int Lf { get; private set; }
+
+            internal int Padded { get; private set; }
 
             // The words of the last records, one to a slot, by a key of the bytes of a word: a drawing is long runs of a few kinds
             // of record, and the word of each is found again by its bytes, with no string made of them (a string and a lookup

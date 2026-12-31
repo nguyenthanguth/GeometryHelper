@@ -6,6 +6,21 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **CHANGED.** A large drawing is read in less time, a file opened and a state of an undo list alike, and what is read and
+  saved is the same. A file of 8 MB or more has its header and tables walked first and the rest in parts on several
+  threads, which have all ended their work when the reading returns; a thread of low priority walks it alone. The entities
+  of a block are made when first asked for, not as the drawing is opened. A state of 275 MB, 38 700 entities and 6 400
+  blocks, is read back in 0.3 to 0.4 s where it took 0.65 to 1, one of 800 MB and 51 000 blocks in 1.2 s where it took
+  2.6 to 4, with about half the memory at the most.
+- **CHANGED.** A layer, another table record or an object is found by its handle without every entity of the drawing being
+  indexed first, where no two records of the file have one handle: 15 to 35 ms for 0.4 to 0.9 s at the first look-up in a
+  drawing of 40 000 entities and 6 400 blocks.
+- **CHANGED.** The first two savings of a drawing find what names a removed record on several threads, then walk those
+  records alone: a state saved after a record is removed, 0.1 to 0.2 s where it took 0.3 to 0.6. A save on a thread of
+  low priority finds them on its own thread.
+- **FIXED.** A drawing with a letter beyond ASCII was made a string of twice its size, whole, to read two header variables.
+- **FIXED.** `LinetypeScale` and `GetXDataForApplication` made the list of a record's groups to find that it had none.
+
 ## 15.2.0 (2026-12-30)
 
 - **FIXED.** A layer named by a layer group filter can be erased and purged, as AutoCAD 2021's `PURGE` takes it; a save

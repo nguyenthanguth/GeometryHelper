@@ -734,6 +734,30 @@ namespace GeometryHelper.Dxf
             return _usage;
         }
 
+        /// <summary>
+        /// The names the records draw by, as <see cref="Usage.Drawn"/> counts them: that of <see cref="UsageOfRecords"/> where
+        /// it is known, else counted of the records that draw blocks alone and not kept.
+        /// </summary>
+        internal Dictionary<string, int> DrawnNames()
+        {
+            if (_usage != null)
+            {
+                return _usage.Drawn;
+            }
+
+            var usage = new Usage();
+
+            foreach (Rec record in Current(0, _starts.Length))
+            {
+                if (DxfBlockTableRecord.NamesBlockEntity(record.Type))
+                {
+                    CountUsage(usage, record, 1);
+                }
+            }
+
+            return usage.Drawn;
+        }
+
         /// <summary>Counts what records put into the file use, where what is used is known.</summary>
         private void UsagePut(List<Rec> records)
         {
