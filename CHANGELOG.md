@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 15.2.1 (2027-01-01)
+
 - **CHANGED.** A large drawing is read in less time, a file opened and a state of an undo list alike, and what is read and
   saved is the same. A file of 8 MB or more has its header and tables walked first and the rest in parts on several
   threads, which have all ended their work when the reading returns; a thread of low priority walks it alone. The entities

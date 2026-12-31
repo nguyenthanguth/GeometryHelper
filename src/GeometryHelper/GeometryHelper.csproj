@@ -13,36 +13,22 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 15.2.0
+      NEW IN 15.2.1
 
-      Nothing public of 15.1.0 is gone. Take it if you copy tables between drawings or save constrained drawings: 15.1.0 could lose
-      data there without a word. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released with it.
-
-      FIXED, wrong without a word in 15.1.0
-      - A table copied into another drawing lost the fields and formulas of its cells; one copied from a drawing before R2007 lost its
-        words in AutoCAD.
-      - A drawing of AutoCAD's with a spline under a constraint, saved in another version of DXF, was thrown away by AutoCAD; a
-        constraint on the insert of a block lost its object in a DWG.
-      - A text that names no style is read as of the first style of the table, as AutoCAD 2021 reads it.
-      - Letters beyond U+FFFF, such as an emoji, in the names and texts of a DWG.
-      - The width and height of an MTEXT in a TrueType style with a height change or a stack inside its words were nought.
-
-      NEW
-      - Tables: tooltips and custom data of cells, rows and columns, margins of a cell, merged ranges, cell styles of a row and of a
-        column.
-      - Plot styles by their object, shade plots by a visual style, settable page setups, preview pictures, viewport table records,
-        spatial filters, grips and stretch points of splines, and more setters of multileaders and their styles.
-      - WblockCloneObjects, Insert, CloneWithConstraints and BindXref say how far they are and can be stopped.
-      - An erased entity can be written, and UneraseObjects brings it back as written, where it stood in the draw order; XRECORDs and
-        dictionaries too.
+      Large drawings are read in less time and memory; what is read and saved is the same. Nothing public changes.
+      GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released with it.
 
       CHANGED
-      - Every setter of a page setup, a multileader or an erased entity that threw because the object is in no drawing, or erased, works
-        now as in AutoCAD 2021.
-      - IntersectWith asked to extend, closed and periodic splines edited, unions of regions, and text styles given another font file
-        answer as AutoCAD 2021 does.
-      - A new name of a layer, block or style refuses the invisible characters AutoCAD refuses (U+200B, U+200D and the like).
-      - Tables of thousands of rows, unions of many regions and colours set on many polylines are many times faster.
+      - A drawing of 8 MB or more, opened or read back as a state of an undo list, is walked in parts on several threads: 38,700
+        entities and 6,400 blocks (275 MB) in 0.3 to 0.4 s where it took 0.65 to 1, 51,000 blocks (800 MB) in 1.2 s where it took 2.6
+        to 4, with about half the memory at the most.
+      - A layer, another table record or an object is found by its handle without every entity being indexed first: 15 to 35 ms for
+        0.4 to 0.9 s at the first look-up in a drawing of 40,000 entities.
+      - The first savings after a record is removed take 0.1 to 0.2 s where they took 0.3 to 0.6.
+
+      FIXED
+      - A drawing with a letter beyond ASCII was made a string of twice its size to read two header variables.
+      - LinetypeScale and GetXDataForApplication made the list of a record's groups to find that it had none.
 
       The full list is in CHANGELOG.md of the repository.
 
