@@ -235,6 +235,29 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        [Fact]
+        public void ARecordLargerThanAPart_IsLookedPastOnce()
+        {
+            DxfDatabase made = Drawing(new Random(4));
+            var data = new List<DxfTypedValue>();
+
+            for (int i = 0; i < 100000; i++)
+            {
+                data.Add(new DxfTypedValue(70, "1"));
+            }
+
+            made.NamedObjectsDictionary.SetAt("BIG", new DxfXrecord { Data = data });
+            byte[] state = State(made);
+
+            // A part of a thirtieth of the file, so that many of the places to cut at stand in the one record.
+            DxfFile file = With(state.Length / 30, int.MaxValue, () => Read(state).File);
+
+            Assert.True(
+                Environment.ProcessorCount < 2 || (file.WalkedParts > 1 && file.CutsSought <= file.WalkedParts),
+                file.CutsSought + " sought for " + file.WalkedParts + " parts"
+            );
+        }
+
         // Removes some records that dictionaries name, some entities and a layer, and gives the state saved.
         private static byte[] Removed(byte[] state, int seed, out int found)
         {
@@ -262,6 +285,83 @@ namespace GeometryHelper.UnitTest.Dxf
             byte[] second = State(database);
             found = database.File.FoundNaming;
             return first.Concat(second).ToArray();
+        }
+
+        [Fact]
+        public void OnAThreadOfLowPriority_WhatNamesARemovedRecordIsFoundOnItsOwn()
+        {
+            byte[] state = State(Drawing(new Random(3)));
+            int found = -1;
+            Exception failed = null;
+
+            With(int.MaxValue, 1, () =>
+            {
+                var thread = new Thread(() =>
+                {
+                    try
+                    {
+                        Removed(state, 3, out found);
+                    }
+                    catch (Exception e)
+                    {
+                        failed = e;
+                    }
+                })
+                {
+                    Priority = ThreadPriority.BelowNormal,
+                };
+                thread.Start();
+                thread.Join();
+                return 0;
+            });
+
+            Assert.Null(failed);
+            Assert.Equal(0, found);
+        }
+
+        [Fact]
+        public void RecordsRemovedWithTheirOwners_TurnToAskingEveryRecordOnce()
+        {
+            var made = new DxfDatabase("AC1032");
+
+            // Lines whose extension dictionaries go with them, each with a dictionary and a record in it.
+            for (int i = 0; i < 100; i++)
+            {
+                var line = new DxfLine(new GeoPoint3(i, 0, 0), new GeoPoint3(i, 10, 0));
+                made.ModelSpace.AppendEntity(line);
+                line.CreateExtensionDictionary();
+                var child = new DxfDBDictionary();
+                line.ExtensionDictionary.SetAt("C", child);
+                child.SetAt("R", new DxfXrecord { Data = new List<DxfTypedValue> { new DxfTypedValue(1, "r") } });
+            }
+
+            byte[] state = State(made);
+            int turned = -1;
+            int single = -1;
+            byte[] Emptied()
+            {
+                DxfDatabase database = Read(state);
+
+                foreach (DxfEntity line in database.ModelSpace.Where((_, i) => i % 2 == 0).ToList())
+                {
+                    line.Erase();
+                }
+
+                byte[] saved = State(database);
+                turned = database.File.TurnedToAll;
+                single = database.File.AskedOneByOne;
+                return saved;
+            }
+
+            byte[] walked = With(int.MaxValue, int.MaxValue, Emptied);
+            byte[] asked = With(int.MaxValue, 1, Emptied);
+
+            Assert.Equal(walked, asked);
+            Assert.True(Environment.ProcessorCount < 2 || turned == 1, turned.ToString());
+
+            // Once every record is to be asked they are walked in one run, not one call each: 200 or so name what was
+            // removed, where 400 records stand in the OBJECTS section alone.
+            Assert.True(single < 200, single.ToString());
         }
 
         [Fact]

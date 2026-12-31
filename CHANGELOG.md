@@ -16,7 +16,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
   indexed first, where no two records of the file have one handle: 15 to 35 ms for 0.4 to 0.9 s at the first look-up in a
   drawing of 40 000 entities and 6 400 blocks.
 - **CHANGED.** The first two savings of a drawing find what names a removed record on several threads, then walk those
-  records alone: a state saved after a record is removed, 0.1 to 0.2 s where it took 0.3 to 0.6.
+  records alone: a state saved after a record is removed, 0.1 to 0.2 s where it took 0.3 to 0.6. A save on a thread of
+  low priority finds them on its own thread.
 - **FIXED.** A drawing with a letter beyond ASCII was made a string of twice its size, whole, to read two header variables.
 - **FIXED.** `LinetypeScale` and `GetXDataForApplication` made the list of a record's groups to find that it had none.
 

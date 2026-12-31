@@ -136,6 +136,41 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void ALayerFoundByItsHandleAfterAnErasure_DoesNotListTheTablesAgain()
+        {
+            var made = new DxfDatabase("AC1032");
+
+            for (int i = 0; i < 3000; i++)
+            {
+                made.LayerTable.Add(new DxfLayerTableRecord { Name = "L" + i });
+            }
+
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0));
+            made.ModelSpace.AppendEntity(line);
+
+            DxfDatabase database = Read(State(made));
+            string handle = database.LayerTable["L7"].Handle;
+            DxfEntity first = null;
+
+            foreach (DxfEntity entity in database.ModelSpace)
+            {
+                first = entity;
+            }
+
+            Assert.True(database.TryGetObject(handle, out _));
+            first.Erase();
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.True(database.TryGetObject(handle, out DxfDBObject found));
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.Equal("L7", Assert.IsType<DxfLayerTableRecord>(found).Name);
+
+            // A list of 3 000 layers by their handles is more than 100 000 bytes.
+            Assert.True(allocated < 20000, allocated.ToString());
+        }
+
+        [Fact]
         public void ALetterBeyondAscii_DoesNotMakeTheWholeDrawingAString()
         {
             byte[] plain = Drawing(false, "walls");

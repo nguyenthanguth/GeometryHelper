@@ -4503,6 +4503,7 @@ namespace GeometryHelper.Dxf
             Cleanings++;
             HashSet<ulong> gone = _removed;
             _asked = null;
+            _askedAll = false;
             LetGoOfRemoved(gone);
 
             // The data of the bodies removed, which no record owns; in any order, each its own record taken out.

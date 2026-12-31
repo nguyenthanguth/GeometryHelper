@@ -22,6 +22,9 @@ namespace GeometryHelper.Dxf
         /// <summary>How many parts the file was last walked in; 1 where it was walked on one thread.</summary>
         internal int WalkedParts { get; private set; }
 
+        /// <summary>How many times a record to cut the file at was looked for, by going through its lines.</summary>
+        internal int CutsSought { get; private set; }
+
         private Walk Walked(CancellationToken stop)
         {
             WalkedParts = 1;
@@ -72,14 +75,24 @@ namespace GeometryHelper.Dxf
 
             var begins = new List<int> { from };
             int size = (_length - from) / count;
+            int reached = from;
 
             for (int i = 1; i < count; i++)
             {
-                int at = RecordAfter(from + i * size);
-
-                if (at > begins[begins.Count - 1] && at < _length)
+                // No record begins between the last place looked from and the one found: a record of many megabytes, an
+                // OLE object's, was gone through once for each part that would have begun in it, 45 MB read in 390 ms
+                // for 150.
+                if (from + i * size <= reached)
                 {
-                    begins.Add(at);
+                    continue;
+                }
+
+                CutsSought++;
+                reached = RecordAfter(from + i * size);
+
+                if (reached < _length)
+                {
+                    begins.Add(reached);
                 }
             }
 

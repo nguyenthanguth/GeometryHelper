@@ -448,7 +448,8 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether the entities have been indexed by handle, as the first look for one indexes them.</summary>
         internal bool EntitiesIndexed => Volatile.Read(ref _entities) != null;
 
-        // The tables and their records by handle, without the entities and what follows them, kept while no record changes.
+        // The tables and their records by handle, without the entities and what follows them, kept until the records change
+        // otherwise than by an entity erased, as those of OtherByHandle are.
         private Dictionary<string, DxfDBObject> _tabled;
         private long _tabledAt;
 
@@ -461,7 +462,7 @@ namespace GeometryHelper.Dxf
 
             lock (_entitiesMade)
             {
-                if (_tabled == null || _tabledAt != File.EditCount)
+                if (_tabled == null || _tabledAt != File.EditCountButErasures)
                 {
                     var tabled = new Dictionary<string, DxfDBObject>(StringComparer.OrdinalIgnoreCase);
 
@@ -489,7 +490,7 @@ namespace GeometryHelper.Dxf
                     }
 
                     _tabled = tabled;
-                    _tabledAt = File.EditCount;
+                    _tabledAt = File.EditCountButErasures;
                 }
 
                 return _tabled.TryGetValue(HandleKey(key), out DxfDBObject held) ? held : null;
