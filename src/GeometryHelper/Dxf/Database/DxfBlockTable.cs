@@ -398,7 +398,9 @@ namespace GeometryHelper.Dxf
             DxfFile file = _database.File;
             var blocks = new List<DxfFileBlock>(file.Blocks.Values);
             blocks.Sort((a, b) => a.Head.First.CompareTo(b.Head.First));
-            var taken = new HashSet<DxfFileBlock>();
+            // By the record each begins with, its BLOCK: a set of the blocks themselves made a hash for each object, a quarter of
+            // this pass over 51 000 blocks.
+            var taken = new HashSet<int>();
             var records = new List<DxfBlockTableRecord>();
             bool model = false;
             bool paper = false;
@@ -410,7 +412,7 @@ namespace GeometryHelper.Dxf
                 // The blocks by name, letters of either case the same, the first of a name kept: looked up, not searched.
                 if (file.Blocks.TryGetValue(name, out DxfFileBlock block))
                 {
-                    taken.Add(block);
+                    taken.Add(block.Head.First);
                 }
 
                 records.Add(Record(item, block, name, ref model, ref paper));
@@ -423,7 +425,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfFileBlock block in blocks)
             {
-                if (!taken.Contains(block))
+                if (!taken.Contains(block.Head.First))
                 {
                     records.Add(Record(null, block, block.Name, ref model, ref paper));
                 }

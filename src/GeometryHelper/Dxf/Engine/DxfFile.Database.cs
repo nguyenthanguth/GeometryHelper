@@ -6433,6 +6433,14 @@ namespace GeometryHelper.Dxf
         internal string CommonValueOf(DxfItem item, int code)
         {
             Rec head = HeadOf(item);
+
+            // A record with no group of the code, as most have no linetype scale (48), is told so without making the list of
+            // its groups: 280 MB at each REGEN of a drawing of 40 000 entities.
+            if (!HasGroup(head, code))
+            {
+                return null;
+            }
+
             Parsed parsed = ParsedOf(head);
             List<Pair> pairs = parsed.Pairs;
             int end = parsed.Body >= 0 ? parsed.Body : parsed.Data;
@@ -8408,6 +8416,31 @@ namespace GeometryHelper.Dxf
         /// letters, as a layer's name is read.
         /// </summary>
         internal IReadOnlyList<DxfTypedValue> XDataOf(DxfItem item) => XDataOf(item, 0);
+
+        /// <summary>Whether the record of an entity or object may have extended data: false only where it is seen to have none.</summary>
+        internal bool HasXData(DxfItem item) => HasGroup(RecordAt(item, 0), 1001);
+
+        // True also of a long record, which is not asked: its list of groups is kept between readings, and a polyline of
+        // 10 000 vertices walked at each of its vertices taken out took seconds.
+        private static bool HasGroup(Rec record, int wanted)
+        {
+            if (record.End - record.Start > 4096)
+            {
+                return true;
+            }
+
+            var walk = new GroupWalk(record);
+
+            while (walk.Next(out int code, out _, out _))
+            {
+                if (code == wanted)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>The extended data of a record of an entity, 0 its own, as <see cref="XDataOf(DxfItem)"/> reads it.</summary>
         internal IReadOnlyList<DxfTypedValue> XDataOf(DxfItem item, int index)

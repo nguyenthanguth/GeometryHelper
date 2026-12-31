@@ -68,10 +68,15 @@ namespace GeometryHelper.Dxf
             }
 
             var entities = new List<DxfEntity>();
+            Dictionary<string, DxfItem> named = ItemsListed(list);
 
             foreach (DxfTypedValue group in list.Data)
             {
-                if (group.TypeCode != 330 || !(Found(group.Value.Trim()) is DxfEntity entity) || entity.IsErased)
+                if (
+                    group.TypeCode != 330
+                    || !(Listed(group.Value.Trim(), named) is DxfEntity entity)
+                    || entity.IsErased
+                )
                 {
                     continue;
                 }
@@ -81,7 +86,9 @@ namespace GeometryHelper.Dxf
 
             // What draws each block, listed or not: a block of copies another INSERT draws too, as a program that knows nothing
             // of the scales copies one, is not taken away from under it.
-            Dictionary<string, int> drawn = File.UsageOfRecords().Drawn;
+            // Counted when the first decomposition is met, of the records that draw blocks alone: what every record uses took
+            // 0.35 s of a drawing of 800 MB.
+            Dictionary<string, int> drawn = null;
 
             var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var left = new List<string>();
@@ -116,6 +123,7 @@ namespace GeometryHelper.Dxf
 
                 if (entity is DxfBlockReference insert && IsDecomposition(insert))
                 {
+                    drawn = drawn ?? File.DrawnNames();
                     put = drawn.TryGetValue(insert.Name, out int count) && count == 1;
                     why = put ? null : "its block is inserted more than once";
                     put = put && TryRecompose(insert, layers, ofDwg, out why);
@@ -225,6 +233,35 @@ namespace GeometryHelper.Dxf
         }
 
         private DxfDBObject Found(string handle) => TryGetObject(handle, out DxfDBObject found) ? found : null;
+
+        // The entities the list names, found by their handles alone where the file gives none twice: indexing every entity to
+        // find them made all those of every block, a million of a drawing of 800 MB and 0.7 s, for a list of a thousand. Null
+        // where each is to be looked up as any handle is.
+        private Dictionary<string, DxfItem> ItemsListed(DxfXrecord list)
+        {
+            if (!File.HandlesOnce || EntitiesIndexed)
+            {
+                return null;
+            }
+
+            var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfTypedValue group in list.Data)
+            {
+                if (group.TypeCode == 330)
+                {
+                    wanted.Add(HandleKey(group.Value));
+                }
+            }
+
+            return File.EntitiesOf(wanted);
+        }
+
+        // What is no entity of its own, an ATTRIB listed with its INSERT among them, is looked up as any handle is.
+        private DxfDBObject Listed(string handle, Dictionary<string, DxfItem> named) =>
+            named != null && named.TryGetValue(HandleKey(handle), out DxfItem item) && !item.IsRemoved
+                ? DxfEntity.Of(item)
+                : Found(handle);
 
         private static bool IsDecomposition(DxfEntity entity) =>
             DecompositionApplications.Any(name => entity.GetXDataForApplication(name) != null);

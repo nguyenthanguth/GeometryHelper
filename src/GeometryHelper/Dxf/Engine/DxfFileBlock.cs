@@ -24,14 +24,38 @@ namespace GeometryHelper.Dxf
             DxfItem head,
             int end
         )
+            : this(name, basePoint, flags, head, end)
+        {
+            Items = new DxfSpace(file, items, DxfSpaceKind.Block, this);
+        }
+
+        /// <summary>A block of the file as it is read: its entities, the records from <paramref name="first"/> to before <paramref name="last"/>, are made when first asked for.</summary>
+        internal DxfFileBlock(
+            DxfFile file,
+            string name,
+            GeoPoint3 basePoint,
+            int flags,
+            int first,
+            int last,
+            DxfItem head,
+            int end
+        )
+            : this(name, basePoint, flags, head, end)
+        {
+            Items = new DxfSpace(file, first, last, this);
+        }
+
+        private DxfFileBlock(string name, GeoPoint3 basePoint, int flags, DxfItem head, int end)
         {
             Name = name;
             BasePoint = basePoint;
             Flags = flags;
             Head = head;
             End = end;
-            Items = new DxfSpace(file, items, DxfSpaceKind.Block, this);
         }
+
+        /// <summary>The index of the record a block of the file as it was read begins with, its BLOCK.</summary>
+        internal int First => Head.First;
 
         /// <summary>The BLOCK record of the block, which holds its name, base point and flags.</summary>
         internal DxfItem Head { get; }

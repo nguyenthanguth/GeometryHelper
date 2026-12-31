@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace GeometryHelper.Dxf
 {
@@ -24,7 +25,12 @@ namespace GeometryHelper.Dxf
     internal sealed class DxfSpace : IReadOnlyList<DxfItem>
     {
         private readonly DxfFile _file;
-        private readonly List<DxfItem> _items;
+
+        // Null for a block of the file until its entities are first asked for: then made of its records, from the first after
+        // its BLOCK to the one that ends it.
+        private List<DxfItem> _listed;
+        private readonly int _first;
+        private readonly int _end;
         private int _removed;
         private int _version;
 
@@ -39,7 +45,7 @@ namespace GeometryHelper.Dxf
         )
         {
             _file = file;
-            _items = items;
+            _listed = items;
             Kind = kind;
             Block = block;
 
@@ -47,6 +53,37 @@ namespace GeometryHelper.Dxf
             {
                 item.Space = this;
             }
+        }
+
+        /// <summary>
+        /// The entities of a block of the file, the records from one to before another, made when first asked for: a drawing of
+        /// 6 400 blocks holding 860 000 entities made them all as it was opened, some 0.2 s, though an undo asks for few.
+        /// </summary>
+        internal DxfSpace(DxfFile file, int first, int end, DxfFileBlock block)
+        {
+            _file = file;
+            _first = first;
+            _end = end;
+            Kind = DxfSpaceKind.Block;
+            Block = block;
+        }
+
+        private List<DxfItem> Listed => Volatile.Read(ref _listed) ?? Make();
+
+        /// <summary>Whether the entities have been made.</summary>
+        internal bool IsMade => Volatile.Read(ref _listed) != null;
+
+        // Two threads that ask at once make a list each, and both take the one that came first.
+        private List<DxfItem> Make()
+        {
+            List<DxfItem> made = _file.Items(_first, _end, Block.Name);
+
+            foreach (DxfItem item in made)
+            {
+                item.Space = this;
+            }
+
+            return Interlocked.CompareExchange(ref _listed, made, null) ?? made;
         }
 
         /// <summary>Which space the list is: model space, paper space, or the entities of a block.</summary>
@@ -61,7 +98,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets how many entities the space holds.
         /// </summary>
-        public int Count => _items.Count - _removed;
+        public int Count => Listed.Count - _removed;
 
         /// <summary>
         /// Gets the entity at an index, in the order of the file, those added after the rest.
@@ -74,7 +111,7 @@ namespace GeometryHelper.Dxf
             get
             {
                 Compact();
-                return _items[index];
+                return Listed[index];
             }
         }
 
@@ -174,7 +211,7 @@ namespace GeometryHelper.Dxf
             Compact();
             int version = _version;
 
-            for (int i = 0; i < _items.Count; i++)
+            for (int i = 0; i < Listed.Count; i++)
             {
                 if (version != _version)
                 {
@@ -183,7 +220,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                yield return _items[i];
+                yield return Listed[i];
             }
 
             if (version != _version)
@@ -210,7 +247,7 @@ namespace GeometryHelper.Dxf
                 return items;
             }
 
-            DxfItem[] made = _items.ToArray();
+            DxfItem[] made = Listed.ToArray();
             _snapshot = new SnapshotKept(_version, made);
             return made;
         }
@@ -241,9 +278,9 @@ namespace GeometryHelper.Dxf
         {
             Compact();
 
-            for (int i = start; i < end && i < _items.Count; i++)
+            for (int i = start; i < end && i < Listed.Count; i++)
             {
-                if (ReferenceEquals(_items[i], item))
+                if (ReferenceEquals(Listed[i], item))
                 {
                     return i;
                 }
@@ -257,7 +294,7 @@ namespace GeometryHelper.Dxf
         {
             item.Space = this;
             item.Added = ++_added;
-            _items.Add(item);
+            Listed.Add(item);
             _version++;
             _file.Joined(item);
         }
@@ -275,7 +312,7 @@ namespace GeometryHelper.Dxf
             var coming = new List<DxfItem>(batch);
             coming.Sort((a, b) => a.Order.CompareTo(b.Order));
 
-            var result = new List<DxfItem>(_items.Count + coming.Count);
+            var result = new List<DxfItem>(Listed.Count + coming.Count);
             var made = new List<DxfItem>(coming.Count);
             int next = 0;
 
@@ -292,15 +329,15 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            foreach (DxfItem item in _items)
+            foreach (DxfItem item in Listed)
             {
                 PutBefore(item.Order);
                 result.Add(item);
             }
 
             PutBefore(long.MaxValue);
-            _items.Clear();
-            _items.AddRange(result);
+            Listed.Clear();
+            Listed.AddRange(result);
             _version++;
 
             foreach (DxfItem to in made)
@@ -326,17 +363,17 @@ namespace GeometryHelper.Dxf
 
             int kept = 0;
 
-            for (int i = 0; i < _items.Count; i++)
+            for (int i = 0; i < Listed.Count; i++)
             {
-                DxfItem item = _items[i];
+                DxfItem item = Listed[i];
 
                 if (!item.IsRemoved)
                 {
-                    _items[kept++] = item;
+                    Listed[kept++] = item;
                 }
             }
 
-            _items.RemoveRange(kept, _items.Count - kept);
+            Listed.RemoveRange(kept, Listed.Count - kept);
             _removed = 0;
         }
     }

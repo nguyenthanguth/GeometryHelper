@@ -90,7 +90,13 @@ namespace GeometryHelper.Dxf
         // records give: what a save of a file of R13 or later looks at (LacksForAutoCad).
         private bool _walkedBare;
         private bool _walkedClash;
+
+        /// <summary>Whether no two records of the file as walked have one handle.</summary>
+        internal bool HandlesOnce => !_walkedClash;
         private bool _walkedBareViewport;
+
+        // Of the records walked: how many code lines end with CR LF, with LF alone, and are padded; null for a file not walked.
+        private int[] _walkedLines;
         private HashSet<(string Table, string Name)> _walkedNames;
         private HashSet<(string Table, string Name)> _walkedSuspects;
         private HashSet<ulong> _removed;
@@ -505,7 +511,15 @@ namespace GeometryHelper.Dxf
             int padded = 0;
             int plain = 0;
 
-            for (int i = 0; i < _starts.Length; i++)
+            if (_walkedLines != null)
+            {
+                crlf = _walkedLines[0];
+                lf = _walkedLines[1];
+                padded = _walkedLines[2];
+                plain = _starts.Length - padded;
+            }
+
+            for (int i = 0; _walkedLines == null && i < _starts.Length; i++)
             {
                 int at = _starts[i];
                 int end = LineEnd(at, out int next);

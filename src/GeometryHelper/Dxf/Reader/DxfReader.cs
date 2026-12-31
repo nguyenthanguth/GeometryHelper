@@ -485,7 +485,9 @@ namespace GeometryHelper.Dxf
                     return new TextDecoding(start, Latin1, false, null);
                 }
 
-                string latin = Latin1.GetString(bytes, start, length - start);
+                // The header alone, up to its ENDSEC: the whole of a drawing of 800 MB made a string of 1.6 GB to be read of
+                // two variables.
+                string latin = Latin1.GetString(bytes, start, FirstSectionEnd(bytes, start, length) - start);
                 Header(latin, out string version, out string codePage);
 
                 if (marked || string.CompareOrdinal(version ?? string.Empty, "AC1021") >= 0)
@@ -672,6 +674,52 @@ namespace GeometryHelper.Dxf
                 }
 
                 return false;
+            }
+
+            /// <summary>
+            /// Where the line after the first ENDSEC begins, the line before it its code 0: a value is followed by a code, a
+            /// number, so that no value of 0 before a value ENDSEC is taken for one. The length where there is none.
+            /// </summary>
+            private static int FirstSectionEnd(byte[] bytes, int start, int length)
+            {
+                bool zero = false;
+
+                for (int at = start; at < length; )
+                {
+                    int feed = Array.IndexOf(bytes, (byte)'\n', at, length - at);
+                    int next = feed < 0 ? length : feed + 1;
+                    int from = at;
+                    int to = feed < 0 ? length : feed;
+
+                    while (from < to && (bytes[from] == ' ' || bytes[from] == '\t'))
+                    {
+                        from++;
+                    }
+
+                    while (to > from && (bytes[to - 1] == ' ' || bytes[to - 1] == '\t' || bytes[to - 1] == '\r'))
+                    {
+                        to--;
+                    }
+
+                    if (
+                        zero
+                        && to - from == 6
+                        && bytes[from] == 'E'
+                        && bytes[from + 1] == 'N'
+                        && bytes[from + 2] == 'D'
+                        && bytes[from + 3] == 'S'
+                        && bytes[from + 4] == 'E'
+                        && bytes[from + 5] == 'C'
+                    )
+                    {
+                        return next;
+                    }
+
+                    zero = to - from == 1 && bytes[from] == '0';
+                    at = next;
+                }
+
+                return length;
             }
 
             private static bool IsUtf8(byte[] bytes, int start, int length)
